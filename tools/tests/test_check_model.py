@@ -358,6 +358,40 @@ class FixtureRules(ModelCheckCase):
         self.assertIn(f"model.json:{functions[1]} r7_reviewed entry kpnp_names_len / m", out)
         self.assertIn("(stale)", out)
 
+    def test_r7_exported_constructor_is_skipped(self):
+        self.append(
+            "include/kpnp/types.h",
+            "typedef struct kpnp_seq { uint64_t v; } kpnp_seq;\nKPNP_API kpnp_seq kpnp_seq_of(uint64_t v);\n",
+        )
+        out = self.assert_clean()
+        self.assertIn("R7: 0 ", out)
+
+    def test_r6_value_type_declared_under_src(self):
+        self.append("src/base/kpnp_bytes.h", "typedef struct kpnp_seq { uint64_t v; } kpnp_seq;\n")
+        self.assert_breach("R6", "value type kpnp_seq is declared outside the public headers")
+
+    def test_undeclared_value_types_are_listed(self):
+        out = self.assert_clean()
+        self.assertIn("value types no header declares yet:", out)
+        self.assertIn("kpnp_arena_mark", out)
+
+    def test_public_declarations(self):
+        self.append(
+            "include/kpnp/kpnp.h",
+            "/* KPNP_API int kpnp_in_comment(void); */\n"
+            "KPNP_API kpnp_result\nkpnp_new_call(int a);\n"
+            "int kpnp_not_exported(int a);\n"
+            "typedef void (*kpnp_alloc_fn)(void *ctx, size_t n);\n"
+            "typedef struct kpnp_new { uint32_t size; } kpnp_new;\n"
+            "typedef int kpnp_fn_type(int a), *kpnp_int_ptr;\n",
+        )
+        functions, types = check_model.public_declarations(self.root)
+        self.assertIn("kpnp_new_call", functions)
+        self.assertNotIn("kpnp_in_comment", functions)
+        self.assertNotIn("kpnp_not_exported", functions)
+        self.assertTrue({"kpnp_alloc_fn", "kpnp_new", "kpnp_fn_type", "kpnp_int_ptr"} <= types, types)
+        self.assertNotIn("kpnp_new_call", types)
+
     def test_r5_counts_decoders_only(self):
         # kpnp_seq_next is defined by types (not a codec, not marked r5_definer): its callers are not listed
         self.append(

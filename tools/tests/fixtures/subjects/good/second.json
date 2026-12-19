@@ -1,0 +1,5 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.example", "case": "every_axis", "level": "L2x", "covers": ["msg:PAD"], "presets": "all",
+   "reference": null}
+ ]}

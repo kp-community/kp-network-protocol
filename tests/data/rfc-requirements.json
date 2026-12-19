@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-07",
- "source_sha256": "172f300e6b68090f609e2ccbc95515fb50a1a7d325beaee7d787dacae03b51d9",
+ "draft": "-08",
+ "source_sha256": "8fd2bcbfa98726c6f166cc0886974b3ec34090c7b86bff32bf2a15879b27ed71",
  "requirements": [
   {
    "id": "REQ-TERM-001",
@@ -14,6 +14,18 @@
    "fingerprint": "d3f79d370d1c2b95805b631c5bb1944725a0d7308c0f690aa1d83a1b74b63125",
    "status": "active",
    "since": "-07",
+   "retired_in": null
+  },
+  {
+   "id": "REQ-CONNECT-009",
+   "section": "4.1",
+   "kind": "MUST",
+   "actor": "client",
+   "context": null,
+   "text": "The client MUST send the word unquoted, in ASCII, separated from what precedes it by one space (0x20).",
+   "fingerprint": "d75e6fd28265a93825b72af959248a5c41d995b2b455debe3ee31aa4f6d1f1c0",
+   "status": "active",
+   "since": "-08",
    "retired_in": null
   },
   {
@@ -53,13 +65,25 @@
    "retired_in": null
   },
   {
+   "id": "REQ-CONNECT-010",
+   "section": "4.1",
+   "kind": "MUST",
+   "actor": "client",
+   "context": null,
+   "text": "The client MUST send the user information string between double quotes, as protocol 32 clients do; the user information string of protocol 32 cannot hold a double quote.",
+   "fingerprint": "b60691fe060b511f6aaa8629d5a4e6feb471c8fcf5bd3e1e70e585bf11d702cc",
+   "status": "active",
+   "since": "-08",
+   "retired_in": null
+  },
+  {
    "id": "REQ-CONNECT-004",
    "section": "4.1",
    "kind": "MUST NOT",
    "actor": "client",
    "context": null,
-   "text": "The client MUST NOT send the word when the connect request with it, counted from its first byte to its last, would be longer than 544 bytes, because at least one deployed protocol 32 server discards a longer connectionless datagram without an answer and the client could then not connect at all.",
-   "fingerprint": "80164179619fe833044b032d1223f112088082dd3fe1097c03fdce05e854de3a",
+   "text": "The client MUST NOT send the word when the connect request with it would be longer than 544 bytes, because at least one deployed protocol 32 server discards a longer connectionless datagram without an answer and the client could then not connect at all.",
+   "fingerprint": "a9bc6d2f5964f6a6db9de67c11662fdb5877356bcc0f900d243b52a6b271ad0c",
    "status": "active",
    "since": "-07",
    "retired_in": null
@@ -74,6 +98,18 @@
    "fingerprint": "ec8028e35df8e5a5b839bab362b742037772053cbfe9c599396230a6305c21c5",
    "status": "active",
    "since": "-07",
+   "retired_in": null
+  },
+  {
+   "id": "REQ-CONNECT-011",
+   "section": "4.1",
+   "kind": "MUST NOT",
+   "actor": "client",
+   "context": null,
+   "text": "Some protocol 32 servers treat them as separators outside double quotes, so a KPNP client MUST NOT send such a byte in a connect request outside the double quotes of the user information string.",
+   "fingerprint": "286c5c402b5efaca9d0b7265473b65847a8881195b477ad5d97f11c110b375b5",
+   "status": "active",
+   "since": "-08",
    "retired_in": null
   },
   {
@@ -225,7 +261,7 @@
    "section": "4.3",
    "kind": "MUST",
    "actor": "server",
-   "context": "\"such a level\": a level that is not an open level",
+   "context": "\"such a level\": a level that is not an open level; \"the print\": the connectionless \"print\" answer that refuses a connect request",
    "text": "A KPNP server on such a level MUST refuse a connect request that carries no well-formed connect word, or one that lists no version the server implements, with the connectionless \"print\" answer of protocol 32 and no \"client_connect\".",
    "fingerprint": "62bf8ae0c9f678f96ea657f89b7a4bff62d8e991828b6206ff6b0d4f4efabc77",
    "status": "active",
@@ -237,11 +273,23 @@
    "section": "4.3",
    "kind": "MUST",
    "actor": "server",
-   "context": "\"the print\": the connectionless \"print\" answer that refuses a connect request",
-   "text": "The text of the print is for the user, and it MUST end with the versions the server implements in the form of the connect word, in parentheses, and a line feed:",
-   "fingerprint": "8e012ae52ae1acf09f74dcc36bd488b774b587285f7f6027638c4bd9a4cf2dc6",
+   "context": null,
+   "text": "The server MUST send as the text a text for the user followed by the refusal-end, which gives the versions the server implements in the form of the connect word, in parentheses, and a line feed:",
+   "fingerprint": "a3971be9f6c76bb410a4cb2357ca2dd94e71e2b493465b35c12ff12a904b8584",
    "status": "active",
    "since": "-07",
+   "retired_in": null
+  },
+  {
+   "id": "REQ-FALLBACK-008",
+   "section": "4.3",
+   "kind": "SHOULD",
+   "actor": "server",
+   "context": null,
+   "text": "A server SHOULD write it in ASCII, because a protocol 32 client does not decode UTF-8 and would show the bytes of any other character as something else.",
+   "fingerprint": "c9f9176c0dea5be38e28436490a5e5bc3aeb2bb309a2bf0f0fc079c28f72f20d",
+   "status": "active",
+   "since": "-08",
    "retired_in": null
   },
   {
@@ -250,10 +298,22 @@
    "kind": "MUST NOT",
    "actor": "server",
    "context": null,
-   "text": "The server MUST NOT send a refusal that is longer than the connect request it answers, so that the refusal cannot be used to enlarge traffic aimed at a forged address.",
-   "fingerprint": "c708460250ab1272507eea045644e2b800e9e94dd9cd285077aced4ee5b1cb74",
+   "text": "The server MUST NOT send a refusal whose UDP payload is longer than that of the connect request it answers, both counted as Section 4.1 counts a connect request, so that the refusal cannot be used to enlarge traffic aimed at a forged address.",
+   "fingerprint": "a2f8e9a03a0bd7cfa5ab1c6188d4f3238749169b12f83a0a7d8fd29602526e03",
    "status": "active",
    "since": "-07",
+   "retired_in": null
+  },
+  {
+   "id": "REQ-FALLBACK-009",
+   "section": "4.3",
+   "kind": "MUST",
+   "actor": "server",
+   "context": null,
+   "text": "When the whole text does not fit, the server MUST shorten the text for the user, and remove no more bytes than this rule requires, so that two servers send the same refusal: it keeps the longest start of the text for the user that fits, possibly none of it; then, while the byte that follows what it keeps is a continuation byte of UTF-8 (0x80 to 0xBF), it drops the last byte it keeps, so that no UTF-8 sequence is cut.",
+   "fingerprint": "fc8ed501bb22b3e67dc835b465f8f361d1903dfc8ecf341deccf589534cf658c",
+   "status": "active",
+   "since": "-08",
    "retired_in": null
   },
   {
@@ -698,6 +758,18 @@
    "fingerprint": "4fddc22a0d8330a7980deaba431e9ad585ecd67bd4536d2bbf0df63f2e150464",
    "status": "active",
    "since": "-07",
+   "retired_in": null
+  },
+  {
+   "id": "REQ-HDR-011",
+   "section": "5.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "Multi-byte integers in the header are little-endian.",
+   "fingerprint": "a9d5c36d1beefc3f8904b492a56e3cea5a98272da50527dbd5bf103dc96313f4",
+   "status": "active",
+   "since": "-08",
    "retired_in": null
   },
   {
@@ -1301,27 +1373,39 @@
    "retired_in": null
   },
   {
-   "id": "REQ-FRAME-007",
+   "id": "REQ-FRAME-009",
    "section": "6.2",
    "kind": "MUST",
    "actor": "receiver",
    "context": null,
-   "text": "A receiver MUST ignore bytes that remain in a body after the fields it knows, so that a later revision can append fields to a message.",
-   "fingerprint": "3c44c699527629fbba273bfca8b314ba57f4e40b4d38b71d801e940373f37f05",
+   "text": "A body of fixed fields (LEVEL, TABLEDEF, READY, ENTER, FILEREQ) or one that ends in a counted list of items (CLASSDEF, MANIFEST): a receiver MUST ignore the bytes after the last field it knows, or after the last counted item, so that a later revision can append fields to the message.",
+   "fingerprint": "4cc9b72941d203ebec9d8970b8124965b0412c184d4e1bca182de905a13cfa5b",
    "status": "active",
-   "since": "-07",
+   "since": "-08",
    "retired_in": null
   },
   {
-   "id": "REQ-FRAME-008",
+   "id": "REQ-FRAME-010",
    "section": "6.2",
    "kind": "PROTOCOL_ERROR",
    "actor": "either",
    "context": null,
-   "text": "The bodies that end in a run of records or of other messages (SNAP, EVENT, INPUT, CEVENT, LEGACY, GAMEDATA) are read to their end and cannot be extended in this way: bytes that remain after the last whole record or message are a protocol error.",
-   "fingerprint": "f407404c2b29199b500c8a7b9137c53c4fc763abe8d438121781e6e966fbc2f3",
+   "text": "A list of parameters (HELLO, PARAM): the body is read to its end, parameter by parameter (Section 4.5), and bytes that do not make a whole parameter are a protocol error.",
+   "fingerprint": "7ea8309b331e9096d5b78e993d62d7edd26d27ab83fc28115b7b74d425d30e51",
    "status": "active",
-   "since": "-07",
+   "since": "-08",
+   "retired_in": null
+  },
+  {
+   "id": "REQ-FRAME-011",
+   "section": "6.2",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "either",
+   "context": null,
+   "text": "A body that is or ends in records or other messages (BASELINE, SNAP, EVENT, INPUT, CEVENT, LEGACY, GAMEDATA): the body is read to its end, and bytes that remain after the last whole record or message are a protocol error.",
+   "fingerprint": "b9a67d6cacd794ea8fd6ab80cb3c510751f65a6dc4519f6b829e46949b2052f3",
+   "status": "active",
+   "since": "-08",
    "retired_in": null
   },
   {
@@ -1397,15 +1481,15 @@
    "retired_in": null
   },
   {
-   "id": "REQ-STREAM-001",
+   "id": "REQ-STREAM-010",
    "section": "6.4",
    "kind": "PROTOCOL_ERROR",
    "actor": "either",
    "context": null,
-   "text": "A STREAM message for a stream other than these three is a protocol error unless an active extension defines it.",
-   "fingerprint": "df4cac5e6592bd22a43336dae3e9d748f42231d02276460688e7bea5214967b3",
+   "text": "A STREAM message for any other stream, the client's stream 1 included, is a protocol error unless an active extension defines that stream.",
+   "fingerprint": "d88a8742dfbc902bc84b79e4a07dad0fd358e516319126343d2bd19333ea55d1",
    "status": "active",
-   "since": "-07",
+   "since": "-08",
    "retired_in": null
   },
   {
@@ -1937,15 +2021,15 @@
    "retired_in": null
   },
   {
-   "id": "REQ-FORM-010",
+   "id": "REQ-FORM-011",
    "section": "7.3",
    "kind": "RULE",
    "actor": "receiver",
    "context": null,
-   "text": "A receiver that does not know an encoding of a form treats the field as one it does not know and steps over the value by its form.",
-   "fingerprint": "b0238e060263e2c2c05d219dfe45aeee59d54f586cafadfd488d5d556ca5fe02",
+   "text": "A receiver that does not know an encoding of a form treats the field as one it does not know and steps over the value by its form, a form 2 value by its length; a client does not keep a form 2 value of such an encoding, so what it holds for a snapshot history is bounded by the declarations it knows.",
+   "fingerprint": "80f027ff8e7bd46bb19aa5685b34281da71d2279f0e70bb97882c6fe7f8eba4e",
    "status": "active",
-   "since": "-07",
+   "since": "-08",
    "retired_in": null
   },
   {
@@ -1990,8 +2074,8 @@
    "kind": "PROTOCOL_ERROR",
    "actor": "either",
    "context": null,
-   "text": "The following are protocol errors: a form 2 value longer than its param.",
-   "fingerprint": "71be1340b5920ffaa106da7b040289501e412ef9d069455048530f4c4cf9f068",
+   "text": "The following are protocol errors: a form 2 value of encoding 0 or 1 that is longer than its param.",
+   "fingerprint": "e59db836ebc556e0991aac2053f87331680d8282e9da76e4f6a269bc3e87a569",
    "status": "active",
    "since": "-07",
    "retired_in": null
@@ -2081,15 +2165,27 @@
    "retired_in": null
   },
   {
-   "id": "REQ-FNAME-008",
+   "id": "REQ-FNAME-012",
    "section": "7.4",
    "kind": "PROTOCOL_ERROR",
    "actor": "either",
    "context": null,
-   "text": "A value that the registered meaning cannot hold (an entity number beyond the limit, a negative count) is a protocol error.",
-   "fingerprint": "dd0d9d7143b4f2aa540568accafc10837a42c549a8e9600f687335c6e9e4b258",
+   "text": "The values of a field that are protocol errors are closed by this document and the registry: an index at or beyond the table's \"entries\" and an entity number at or above \"max_entities\" (Section 7.3), and a value outside the range that the registry entry of a field name states, where it states one, checked as below.",
+   "fingerprint": "91fcf294e5939074b55c547cd4d234bd47ea0144b81a94458729978497091ed2",
    "status": "active",
-   "since": "-07",
+   "since": "-08",
+   "retired_in": null
+  },
+  {
+   "id": "REQ-FNAME-013",
+   "section": "7.4",
+   "kind": "MUST NOT",
+   "actor": "receiver",
+   "context": null,
+   "text": "A receiver MUST NOT treat any other value of a field as a protocol error on account of its meaning.",
+   "fingerprint": "a43daf4b2e1a0124aa85c72d2a06541233cdafe8fc101a970868e587e7538e1f",
+   "status": "active",
+   "since": "-08",
    "retired_in": null
   },
   {
@@ -2102,6 +2198,18 @@
    "fingerprint": "c88aa29def507e6496a36ddb4ec1b4f4044eed3f4c7bab9e3c6b1e31e45ffbdc",
    "status": "active",
    "since": "-07",
+   "retired_in": null
+  },
+  {
+   "id": "REQ-FNAME-014",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "The default is added to the integer of the field as default * d, modulo 2^64 as Section 6.1 takes sums, and the result is read as Section 7.3 reads a form 0 value of the field's encoding.",
+   "fingerprint": "95b009e762c55623a786842ddd025f2cdd598fcb0e1a8db7156068888559326f",
+   "status": "active",
+   "since": "-08",
    "retired_in": null
   },
   {
@@ -2930,6 +3038,18 @@
    "fingerprint": "8020b4ed5ca89504e1268321ceaf4255cec6191c013a62a4ba526613a4252d90",
    "status": "active",
    "since": "-07",
+   "retired_in": null
+  },
+  {
+   "id": "REQ-STUFF-005",
+   "section": "9.4",
+   "kind": "MUST",
+   "actor": "client",
+   "context": null,
+   "text": "The client MUST act only on a command whose first word is in the registry and whose further words are those its entry takes.",
+   "fingerprint": "028b13eb37249665523b40fb6043386675c4a7c2570ffcf85b1b3698fec32ba2",
+   "status": "active",
+   "since": "-08",
    "retired_in": null
   },
   {
@@ -3951,6 +4071,90 @@
    "status": "active",
    "since": "-07",
    "retired_in": null
+  },
+  {
+   "id": "REQ-REG-002",
+   "section": "16",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "either",
+   "context": null,
+   "text": "An entry for a field name gives its type (Section 7.4), its unit and its meaning, and it can give the range of values the field holds; a value outside a stated range is a protocol error (Section 7.4).",
+   "fingerprint": "8338590fa3456a198c38b21b282385c74e054e81ed320b731091af1be171d99b",
+   "status": "active",
+   "since": "-08",
+   "retired_in": null
+  },
+  {
+   "id": "REQ-REG-003",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "disconnect: \"disconnect\", and any further words, which the client ignores.",
+   "fingerprint": "d4077ae12695250383ae5e6b06cce3ac503d314caf1f57f8bf80bcd15dd9472d",
+   "status": "active",
+   "since": "-08",
+   "retired_in": null
+  },
+  {
+   "id": "REQ-FRAME-007",
+   "section": "6.2",
+   "kind": "MUST",
+   "actor": "receiver",
+   "context": null,
+   "text": "A receiver MUST ignore bytes that remain in a body after the fields it knows, so that a later revision can append fields to a message.",
+   "fingerprint": "3c44c699527629fbba273bfca8b314ba57f4e40b4d38b71d801e940373f37f05",
+   "status": "retired",
+   "since": "-07",
+   "retired_in": "-08"
+  },
+  {
+   "id": "REQ-FRAME-008",
+   "section": "6.2",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "either",
+   "context": null,
+   "text": "The bodies that end in a run of records or of other messages (SNAP, EVENT, INPUT, CEVENT, LEGACY, GAMEDATA) are read to their end and cannot be extended in this way: bytes that remain after the last whole record or message are a protocol error.",
+   "fingerprint": "f407404c2b29199b500c8a7b9137c53c4fc763abe8d438121781e6e966fbc2f3",
+   "status": "retired",
+   "since": "-07",
+   "retired_in": "-08"
+  },
+  {
+   "id": "REQ-STREAM-001",
+   "section": "6.4",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "either",
+   "context": null,
+   "text": "A STREAM message for a stream other than these three is a protocol error unless an active extension defines it.",
+   "fingerprint": "df4cac5e6592bd22a43336dae3e9d748f42231d02276460688e7bea5214967b3",
+   "status": "retired",
+   "since": "-07",
+   "retired_in": "-08"
+  },
+  {
+   "id": "REQ-FORM-010",
+   "section": "7.3",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "A receiver that does not know an encoding of a form treats the field as one it does not know and steps over the value by its form.",
+   "fingerprint": "b0238e060263e2c2c05d219dfe45aeee59d54f586cafadfd488d5d556ca5fe02",
+   "status": "retired",
+   "since": "-07",
+   "retired_in": "-08"
+  },
+  {
+   "id": "REQ-FNAME-008",
+   "section": "7.4",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "either",
+   "context": null,
+   "text": "A value that the registered meaning cannot hold (an entity number beyond the limit, a negative count) is a protocol error.",
+   "fingerprint": "dd0d9d7143b4f2aa540568accafc10837a42c549a8e9600f687335c6e9e4b258",
+   "status": "retired",
+   "since": "-07",
+   "retired_in": "-08"
   },
   {
    "id": "REQ-HELLO-011",

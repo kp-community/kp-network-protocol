@@ -255,9 +255,32 @@ class Gates(unittest.TestCase):
         with mock.patch.object(check, "run_preset", side_effect=lambda r: Step(r.step, "FAILED", "x")):
             names = [s.name for s in check.run_all(chosen, 5)]
         self.assertEqual(names, ["clang", "clang-fuzz", "metrics", "fuzz"])
-        with mock.patch.object(check, "run_preset", side_effect=lambda r: Step(r.step, "ok")):
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(check, "HOST", "Linux"))
+            stack.enter_context(mock.patch.object(check, "run_preset", side_effect=lambda r: Step(r.step, "ok")))
+            subjects = stack.enter_context(
+                mock.patch.object(check, "run_subjects", side_effect=lambda build, name: Step(name, "ok"))
+            )
             names = [s.name for s in check.run_all([r for r in runs if r.step == "gcc"], 5)]
-        self.assertEqual(names, ["gcc"])
+        self.assertEqual(names, ["gcc", "subjects gcc"])
+        self.assertEqual(subjects.call_args[0][0], os.path.join("build", "gcc-Linux"))
+
+    def test_subjects_follow_each_passing_preset(self):
+        runs = check.plan_runs(check.load_presets(os.path.join(TOOLS, "..", "CMakePresets.json")), "Windows")
+        chosen = [r for r in runs if r.step in ("gcc", "wsl-gcc", "msvc-x64")]
+        results = {"gcc": "ok", "wsl-gcc": "ok", "msvc-x64": "FAILED"}
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(check, "HOST", "Windows"))
+            stack.enter_context(
+                mock.patch.object(check, "run_preset", side_effect=lambda r: Step(r.step, results[r.step]))
+            )
+            subjects = stack.enter_context(
+                mock.patch.object(check, "run_subjects", side_effect=lambda build, name: Step(name, "ok"))
+            )
+            names = [s.name for s in check.run_all(chosen, 5)]
+        self.assertEqual(names, ["msvc-x64", "gcc", "subjects gcc", "wsl-gcc", "subjects wsl-gcc"])
+        trees = [c[0][0] for c in subjects.call_args_list]
+        self.assertEqual(trees, [os.path.join("build", "gcc-Windows"), os.path.join("build", "gcc-Linux")])
 
 
 class ExitStatus(unittest.TestCase):
@@ -266,6 +289,7 @@ class ExitStatus(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(check, "run_model", return_value=Step("model", "ok", "R5: 0, R7: 0")))
             stack.enter_context(mock.patch.object(check, "run_ruff", return_value=[]))
+            stack.enter_context(mock.patch.object(check, "run_subjects", return_value=Step("subjects", "ok")))
             stack.enter_context(mock.patch.object(check, "run_all", return_value=steps))
             stack.enter_context(contextlib.redirect_stdout(out))
             code = check.main([])
@@ -285,6 +309,20 @@ class ExitStatus(unittest.TestCase):
         code, out = self.main([])
         self.assertEqual(code, 0, out)
         self.assertIn("R5: 0, R7: 0", out)
+
+    def test_subjects_step_always_runs(self):
+        code, out = self.main([])
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^subjects ")
+
+    def test_subjects_command(self):
+        with mock.patch.object(check, "execute", return_value=Step("subjects", "ok")) as execute:
+            check.run_subjects()
+            self.assertEqual(execute.call_args[0][0], [sys.executable, check.SUBJECTS])
+            check.run_subjects(os.path.join("build", "gcc-Linux"), "subjects wsl-gcc")
+            argv, name = execute.call_args[0]
+        self.assertEqual(argv[-2:], ["--build", os.path.join(check.ROOT, "build", "gcc-Linux")])
+        self.assertEqual(name, "subjects wsl-gcc")
 
     def test_ruff_missing_fails(self):
         with mock.patch.object(check.shutil, "which", return_value=None):

@@ -1,0 +1,15 @@
+{
+ "schema": 1,
+ "subjects": [
+  {
+   "test": "unit.x",
+   "case": "c",
+   "level": "L2",
+   "covers": [
+    "REQ-TERM-999"
+   ],
+   "presets": "all",
+   "reference": null
+  }
+ ]
+}

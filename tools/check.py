@@ -6,7 +6,8 @@
 Steps, in order:
   model     tools/check_model.py; its R5 and R7 review lists are printed every time and written, with the
             findings, to build/model-check.json
-  subjects  tools/check_subjects.py, when the file exists
+  subjects  tools/check_subjects.py on tests/subjects; again after each preset step that passed, with --build on
+            that step's tree (build/<preset>-<host>), as the step "subjects <step>"
   ruff      "ruff check" and "ruff format --check" on tools/, with the rule set below
   presets   the workflow preset (configure, build, test) of every preset in CMakePresets.json; on Windows a preset
             that also runs on Linux runs a second time in WSL, as the step wsl-<name>
@@ -14,8 +15,8 @@ Steps, in order:
             preset ran and passed in this run
   fuzz      each fuzz_<name> binary of build/clang-fuzz-Linux/bin for --fuzz-seconds (default 30), when the
             clang-fuzz preset ran and passed in this run
---quick runs the model and subjects steps only; --presets runs the named steps only (metrics and fuzzing follow
-the clang and clang-fuzz steps). Nothing here opens a socket.
+--quick runs the model and subjects steps only (the subjects check without a tree); --presets runs the named steps
+only (metrics and fuzzing follow the clang and clang-fuzz steps). Nothing here opens a socket.
 
 Results: "ok"; "FAILED" (the step failed, or could not start because a variable or a tool is missing: the reason
 is given); "skipped" only when this kind of host cannot run the step at all (the MSVC presets and the WSL runs on
@@ -58,6 +59,7 @@ MODEL_JSON = os.path.join("build", "model-check.json")
 LINE_LENGTH = ["--line-length", "120"]
 RUFF_CHECK = ["ruff", "check", *LINE_LENGTH, "--select", "E,F,W,I,UP,B,SIM,RUF", "tools"]
 RUFF_FORMAT = ["ruff", "format", "--check", *LINE_LENGTH, "tools"]
+SUBJECTS = os.path.join(TOOLS, "check_subjects.py")
 METRICS_ARGS = ["--tidy", "--exclude", "^tools/tests/fixtures/", "--build-dir"]
 FUZZ_PREFIX = "fuzz_"
 FUZZ_BIN = "build/clang-fuzz-Linux/bin"
@@ -244,6 +246,26 @@ def run_model():
     return step._replace(detail=detail)
 
 
+def build_dir(run, host=None):
+    """The build tree of a preset step, relative to the root: build/<preset>-<host>, the host being the one that
+    configured it (WSL runs configure on Linux)."""
+    if run.launch == "wsl":
+        system = "Linux"
+    elif run.launch == "msvc":
+        system = "Windows"
+    else:
+        system = host or HOST
+    return os.path.join("build", f"{run.preset.name}-{system}")
+
+
+def run_subjects(build=None, name="subjects"):
+    """The subjects check; with a build tree, also every test and case against that tree."""
+    argv = [sys.executable, SUBJECTS]
+    if build:
+        argv += ["--build", os.path.join(ROOT, build)]
+    return execute(argv, name)
+
+
 def run_ruff():
     if not shutil.which("ruff"):
         return [
@@ -328,8 +350,13 @@ def print_table(steps):
 
 
 def run_all(runs, fuzz_seconds):
-    """The preset steps, then metrics (after clang) and fuzzing (after clang-fuzz) when those were chosen."""
-    steps = [run_preset(r) for r in runs]
+    """The preset steps, each one that passed followed by the subjects check on its tree, then metrics (after
+    clang) and fuzzing (after clang-fuzz) when those were chosen."""
+    steps = []
+    for r in runs:
+        steps.append(run_preset(r))
+        if steps[-1].status == "ok":
+            steps.append(run_subjects(build_dir(r), "subjects " + r.step))
     names = {r.step for r in runs}
     if "clang" in names:
         steps.append(run_metrics(steps))
@@ -353,10 +380,7 @@ def main(argv=None):
         if unknown:
             parser.error("unknown preset step(s): " + ", ".join(unknown))
         runs = [r for r in runs if r.step in wanted]
-    steps = [run_model()]
-    subjects = os.path.join(TOOLS, "check_subjects.py")
-    if os.path.isfile(subjects):
-        steps.append(execute([sys.executable, subjects], "subjects"))
+    steps = [run_model(), run_subjects()]
     if not args.quick:
         steps += run_ruff()
         steps += run_all(runs, args.fuzz_seconds)

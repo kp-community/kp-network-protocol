@@ -1,0 +1,15 @@
+{
+ "schema": 1,
+ "subjects": [
+  {
+   "test": "unit.x",
+   "case": "c",
+   "level": "L2",
+   "covers": [
+    "api:kpnp_no_such_function"
+   ],
+   "presets": "all",
+   "reference": null
+  }
+ ]
+}

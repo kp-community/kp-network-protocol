@@ -20,7 +20,8 @@ function(kpnp_add_test)
 	set_target_properties(${exe} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 	kpnp_target_flags(${exe})
 	add_test(NAME ${T_NAME} COMMAND ${exe} "--xml-output=${PROJECT_BINARY_DIR}/junit/${T_NAME}.xml")
-	set_tests_properties(${T_NAME} PROPERTIES LABELS "${T_LABELS}" TIMEOUT 60)
+	# The fixture kpnp_junit: tools.subjects reads the junit file each of these writes, so ctest runs them first.
+	set_tests_properties(${T_NAME} PROPERTIES LABELS "${T_LABELS}" TIMEOUT 60 FIXTURES_SETUP kpnp_junit)
 endfunction()
 
 # kpnp_add_nocompile(NAME <n> SOURCE <file> LABELS <labels>)

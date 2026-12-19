@@ -1,0 +1,11 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.example", "case": "every_axis", "level": "L2",
+   "covers": ["REQ-TERM-001", "msg:HELLO", "param:mtu", "close:4", "enc:0/3", "record:player", "tb:TB7",
+              "port:K2", "negotiation:544", "primitive:varint", "type:kpnp_seq", "rule:R6", "api:kpnp_version",
+              "record:input", "record:baseline", "primitive:text", "rule:R0", "tool:check", "type:kpnp_result"],
+   "presets": "all", "reference": null},
+  {"test": "unit.example", "case": null, "level": "L1", "covers": ["tb:TB1"], "presets": ["gcc"], "reference": null},
+  {"test": "unit.sha256", "case": "nist_abc", "level": "L3", "covers": ["primitive:run"], "presets": "all",
+   "reference": {"what": "the published digest of abc", "checked_by": "NIST", "date": "2026-12-19"}}
+ ]}

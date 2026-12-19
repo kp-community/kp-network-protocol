@@ -16,7 +16,8 @@ removed):
         operand is not a literal <...> or "..." (a macro); in a public header, any include but kpnp/... and the
         standard headers
   R6    a public struct (nested named structs too) whose first member is not "uint32_t size" (value types are
-        listed in the model)
+        listed in the model); a value type of the model that a header under src/ declares (value types are
+        public). A value type no header declares yet is listed, not a finding
   SPDX  a file whose first three lines lack the licence the model gives its path
 
 Levels: a file's level is its component's, except that a public header's level is the one "public_headers" gives
@@ -45,9 +46,9 @@ from collections import defaultdict, namedtuple
 
 Finding = namedtuple("Finding", "rule file line message")
 Tok = namedtuple("Tok", "text line idx")
-Func = namedtuple("Func", "name line idx params ret")  # ret: the words of the return type
+Func = namedtuple("Func", "name line idx params ret api")  # ret: the words of the return type; api: KPNP_API
 Struct = namedtuple("Struct", "tag typedef line first")
-Scan = namedtuple("Scan", "objects funcs structs")  # objects: (line, message) of mutable state
+Scan = namedtuple("Scan", "objects funcs structs typedefs")  # objects: (line, message); typedefs: (line, name)
 Views = namedtuple("Views", "includes bad_includes defines parse rule")
 
 # fmt: off
@@ -84,7 +85,9 @@ SPDX_RE = re.compile(r"SPDX-License-Identifier:\s*([A-Za-z0-9.+-]+)")
 TAG_WORDS = ("struct", "union", "enum")
 ATTRIBUTES = ("__attribute__", "__declspec", "_Alignas", "alignas")
 FUNC_FOLLOWERS = (None, ";", ",", "{", "{}")
-NOT_RETURN_TYPE = ("static", "inline", "extern", "const")
+NOT_RETURN_TYPE = ("static", "inline", "extern", "const", "KPNP_API")
+API_MARK = "KPNP_API"
+RULES = ("R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7")  # the structure rules this check knows
 
 
 class Model:
@@ -597,8 +600,10 @@ def record_function(scan, d):
     found = find_function([t.text for t in d])
     if found:
         name, open_idx, close_idx = found
-        ret = tuple(t.text for t in d[:name] if t.text not in NOT_RETURN_TYPE)
-        scan.funcs.append(Func(d[name].text, d[name].line, d[name].idx, param_lists(d, open_idx, close_idx), ret))
+        head = [t.text for t in d[:name]]
+        ret = tuple(t for t in head if t not in NOT_RETURN_TYPE)
+        params = param_lists(d, open_idx, close_idx)
+        scan.funcs.append(Func(d[name].text, d[name].line, d[name].idx, params, ret, API_MARK in head))
     return found
 
 
@@ -612,6 +617,8 @@ def finish_declaration(scan, d, struct_info, block_scope, kind=None):
         scan.structs.append(Struct(struct_info[0], typedef, struct_info[1], struct_info[2]))
     record_function(scan, d)
     if "typedef" in texts:
+        if not block_scope:
+            scan.typedefs.extend((d[0].line, name) for name in typedef_names(texts))
         return
     if "extern" in texts and "=" not in texts:
         return  # a declaration; with an initialiser it is a definition and is checked
@@ -620,6 +627,21 @@ def finish_declaration(scan, d, struct_info, block_scope, kind=None):
     kind = kind or ("block-scope static" if block_scope else "mutable file-scope object")
     for name in mutable_objects(texts):
         scan.objects.append((d[0].line, f"{kind} {name}"))
+
+
+def typedef_names(texts):
+    """The names a typedef declares: one per declarator, function-pointer and function types too."""
+    names = []
+    for n, part in enumerate(split_top([t for t in texts if t != "typedef"], ",")):
+        function = find_function(part)
+        if function:
+            names.append(part[function[0]])
+            continue
+        pre = strip_groups(split_top(part, "=")[0])
+        found = declarator_object(["int", *pre] if n else pre, False)
+        if found:
+            names.append(found[0])
+    return names
 
 
 def scan_statics(scan, body, kind=None):
@@ -653,7 +675,7 @@ def nested_structs(scan, body):
 
 
 def scan_declarations(toks):
-    scan = Scan([], [], [])
+    scan = Scan([], [], [], [])
     d, struct_info, paren, i = [], None, 0, 0
     while i < len(toks):
         tk = toks[i]
@@ -696,7 +718,7 @@ def open_brace(scan, toks, d, struct_info, i, end):
 
 def scan_macro_statics(defines):
     """Non-const statics written in macro bodies, as (line, message)."""
-    scan = Scan([], [], [])
+    scan = Scan([], [], [], [])
     for line, body in defines:
         scan_statics(scan, tokenize([body], line), "static in a macro body:")
     return scan.objects
@@ -715,6 +737,8 @@ class Checker:
         self.r7 = []
         self.r7_reviewed_used = set()
         self.definers = defaultdict(set)  # function name -> components declaring it
+        self.typedef_files = defaultdict(set)  # typedef name -> the files declaring it
+        self.undeclared_value_types = []
 
     def add(self, rule, path, line, message):
         self.findings.append(Finding(rule, path, line, message))
@@ -860,10 +884,23 @@ class Checker:
         self.check_state(path, scan, views)
         self.check_structs(path, scan)
         self.collect_lists(path, comp, scan, toks)
+        for _, name in scan.typedefs:
+            self.typedef_files[name].add(path)
         if comp != "names":
             for number, line in enumerate(views.rule, 1):
                 if BRACE_INIT_RE.search(line):
                     self.r7.append(f"{path}:{number} brace initialiser of a checked string type")
+
+    def check_value_types(self):
+        """R6: value types are public, so a value type declared under src/ is a finding; one that no header
+        declares yet is listed (its work package has not landed)."""
+        for vt in sorted(self.model.value_types):
+            files = self.typedef_files.get(vt)
+            if not files:
+                self.undeclared_value_types.append(vt)
+                continue
+            for path in sorted(f for f in files if not f.startswith("include/kpnp/")):
+                self.add("R6", path, 1, f"value type {vt} is declared outside the public headers")
 
     def decoder(self, name):
         """Whether a codec component, or one the model marks r5_definer, defines the function."""
@@ -957,12 +994,26 @@ def run(root, model):
     for path in source_files(root, model.data["scan_roots"]):
         checker.check_file(path, read_text(os.path.join(root, path)))
     check_spdx(checker, root)
+    checker.check_value_types()
     label = model_label(root, model.path)
     for function, param in sorted(set(model.reviewed) - checker.r7_reviewed_used):
         stale = f"r7_reviewed entry {function} / {param} matches no bare-integer parameter (stale)"
         checker.add("R7", label, model.reviewed_line(function, param), stale)
     checker.findings.sort(key=lambda f: (f.file, f.line, f.rule, f.message))
     return checker
+
+
+def public_declarations(root):
+    """(functions marked KPNP_API, typedef names) of the public headers ROOT/include/kpnp/**/*.h, read with this
+    check's scanner (comments and strings removed; function-pointer typedefs too). Used by check_subjects.py."""
+    functions, types = set(), set()
+    for path in source_files(root, ["include"]):
+        if path.startswith("include/kpnp/") and path.endswith(".h"):
+            views = split_views(read_text(os.path.join(root, path)))
+            scan = scan_declarations(tokenize(views.parse))
+            functions.update(fn.name for fn in scan.funcs if fn.api)
+            types.update(name for _, name in scan.typedefs)
+    return functions, types
 
 
 def main(argv=None):
@@ -986,6 +1037,9 @@ def main(argv=None):
     print(f"  reviewed (not listed): {len(checker.r7_reviewed_used)}")
     for function, param in sorted(checker.r7_reviewed_used):
         print(f"    {function} / {param}: {model.reviewed[(function, param)]}")
+    print(f"value types no header declares yet: {len(checker.undeclared_value_types)}")
+    if checker.undeclared_value_types:
+        print("  " + ", ".join(checker.undeclared_value_types))
     print(f"check_model: {len(checker.findings)} finding(s)")
     if args.json:
         os.makedirs(os.path.dirname(os.path.abspath(args.json)), exist_ok=True)

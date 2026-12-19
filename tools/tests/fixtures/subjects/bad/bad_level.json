@@ -1,0 +1,15 @@
+{
+ "schema": 1,
+ "subjects": [
+  {
+   "test": "unit.x",
+   "case": "c",
+   "level": "L4",
+   "covers": [
+    "msg:HELLO"
+   ],
+   "presets": "all",
+   "reference": null
+  }
+ ]
+}

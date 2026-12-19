@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-07",
- "source_sha256": "172f300e6b68090f609e2ccbc95515fb50a1a7d325beaee7d787dacae03b51d9",
+ "draft": "-08",
+ "source_sha256": "8fd2bcbfa98726c6f166cc0886974b3ec34090c7b86bff32bf2a15879b27ed71",
  "messages": [
   {
    "type": 0,
@@ -258,6 +258,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -272,6 +273,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -286,6 +288,7 @@
    "read_floor": 2500,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "either",
    "section": "4.5"
   },
   {
@@ -300,6 +303,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -314,6 +318,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -328,6 +333,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -342,6 +348,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -356,6 +363,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -370,6 +378,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -384,6 +393,7 @@
    "read_floor": null,
    "repeatable": true,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -398,6 +408,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "either",
    "section": "4.5"
   },
   {
@@ -412,6 +423,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": 64,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -426,6 +438,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -440,6 +453,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -454,6 +468,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -468,6 +483,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   },
   {
@@ -482,6 +498,7 @@
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
+   "param_from": "none",
    "section": "4.5"
   }
  ],
@@ -570,6 +587,8 @@
    "meaning": "unsigned integer",
    "param": "divisor",
    "param_text": "divisor, or 0",
+   "param_min": null,
+   "param_max": null,
    "section": "7.3"
   },
   {
@@ -578,6 +597,8 @@
    "meaning": "signed integer, zigzag",
    "param": "divisor",
    "param_text": "divisor, or 0",
+   "param_min": null,
+   "param_max": null,
    "section": "7.3"
   },
   {
@@ -586,6 +607,8 @@
    "meaning": "signed integer, sent as the zigzag difference from the start value",
    "param": "divisor",
    "param_text": "divisor, or 0",
+   "param_min": null,
+   "param_max": null,
    "section": "7.3"
   },
   {
@@ -594,6 +617,8 @@
    "meaning": "angle, sent as the zigzag difference from the start value",
    "param": "bits",
    "param_text": "bits, 8 to 32",
+   "param_min": 8,
+   "param_max": 32,
    "section": "7.3"
   },
   {
@@ -602,6 +627,8 @@
    "meaning": "index into a resource table",
    "param": "table",
    "param_text": "table number",
+   "param_min": null,
+   "param_max": null,
    "section": "7.3"
   },
   {
@@ -610,6 +637,8 @@
    "meaning": "entity number",
    "param": "zero",
    "param_text": "0",
+   "param_min": null,
+   "param_max": null,
    "section": "7.3"
   },
   {
@@ -618,6 +647,8 @@
    "meaning": "IEEE 754 binary32 [IEEE754], little-endian",
    "param": "zero",
    "param_text": "0",
+   "param_min": null,
+   "param_max": null,
    "section": "7.3"
   },
   {
@@ -626,6 +657,8 @@
    "meaning": "bytes",
    "param": "length",
    "param_text": "greatest length",
+   "param_min": null,
+   "param_max": null,
    "section": "7.3"
   },
   {
@@ -634,7 +667,123 @@
    "meaning": "text",
    "param": "length",
    "param_text": "greatest length",
+   "param_min": null,
+   "param_max": null,
    "section": "7.3"
+  }
+ ],
+ "type_declarations": [
+  {
+   "type": "integer",
+   "form": 0,
+   "enc": 0,
+   "param": "zero",
+   "section": "7.4"
+  },
+  {
+   "type": "integer",
+   "form": 0,
+   "enc": 1,
+   "param": "zero",
+   "section": "7.4"
+  },
+  {
+   "type": "integer",
+   "form": 0,
+   "enc": 2,
+   "param": "zero",
+   "section": "7.4"
+  },
+  {
+   "type": "real",
+   "form": 0,
+   "enc": 0,
+   "param": "any",
+   "section": "7.4"
+  },
+  {
+   "type": "real",
+   "form": 0,
+   "enc": 1,
+   "param": "any",
+   "section": "7.4"
+  },
+  {
+   "type": "real",
+   "form": 0,
+   "enc": 2,
+   "param": "any",
+   "section": "7.4"
+  },
+  {
+   "type": "real",
+   "form": 1,
+   "enc": 0,
+   "param": "any",
+   "section": "7.4"
+  },
+  {
+   "type": "angle",
+   "form": 0,
+   "enc": 3,
+   "param": "range",
+   "section": "7.4"
+  },
+  {
+   "type": "angle",
+   "form": 0,
+   "enc": 0,
+   "param": "any",
+   "section": "7.4"
+  },
+  {
+   "type": "angle",
+   "form": 0,
+   "enc": 1,
+   "param": "any",
+   "section": "7.4"
+  },
+  {
+   "type": "angle",
+   "form": 0,
+   "enc": 2,
+   "param": "any",
+   "section": "7.4"
+  },
+  {
+   "type": "angle",
+   "form": 1,
+   "enc": 0,
+   "param": "any",
+   "section": "7.4"
+  },
+  {
+   "type": "index",
+   "form": 0,
+   "enc": 4,
+   "param": "table",
+   "section": "7.4"
+  },
+  {
+   "type": "entity",
+   "form": 0,
+   "enc": 5,
+   "param": "any",
+   "section": "7.4"
+  },
+  {
+   "type": "bytes",
+   "form": 2,
+   "enc": 0,
+   "param": "any",
+   "section": "7.4"
+  },
+  {
+   "type": "bytes",
+   "form": 2,
+   "enc": 1,
+   "param": "any",
+   "section": "7.4"
   }
  ],
  "class_kinds": [
@@ -2165,17 +2314,17 @@
   "stuffed_words": [
    {
     "name": "play",
-    "action": "\"play\" and a sound name. The client plays that sound once, if the name passes the path checks of Section 12.5.",
+    "action": "\"play\" and any number of further words, each a sound name, as protocol 32 has it. For each word in order, the client adds \".wav\" to a name that holds no \".\", as protocol 32 does, and plays that sound once if the name then passes the path checks of Section 12.5; a name that fails them is not played and the others still are. A \"play\" with no further word plays nothing.",
     "section": "16"
    },
    {
     "name": "cmd",
-    "action": "\"cmd\" and a text. The client sends the text to the server as a COMMAND (Section 10).",
+    "action": "\"cmd\" and a text. A \"cmd\" with no further word by the argument split (Section 4.1) sends nothing, so \"cmd //x\" sends nothing and \"cmd \"\"\" sends the two bytes \"\". Otherwise the text is the bytes of the command after the first word, without the separator bytes that precede and follow it; double quotes and every other byte are kept as they are, and nothing is expanded. The client sends the text to the server as a COMMAND (Section 10). A text longer than the 1023 bytes that COMMAND can carry makes the command a discarded one (Section 9.4), and nothing is sent.",
     "section": "16"
    },
    {
     "name": "disconnect",
-    "action": "The client closes the connection with reason 0.",
+    "action": "\"disconnect\", and any further words, which the client ignores. The client closes the connection with reason 0.",
     "section": "16"
    }
   ]
