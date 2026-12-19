@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# api.binding_shape: the binding structs of kpnp/kpnp.h against rows shaped as RFC Section 16 describes them
+# (tests/api/game_shapes.h). The registered fields come from the library's registry (kpnp/registry.h).
+kpnp_add_test(NAME api.binding_shape SOURCES api/test_binding_shape.c LABELS "api;binding")
+target_include_directories(t_api_binding_shape PRIVATE "${PROJECT_SOURCE_DIR}/tests/api")

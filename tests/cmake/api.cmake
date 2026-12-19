@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+kpnp_add_test(NAME unit.api SOURCES api/test_api.c LABELS "unit;api")
+foreach(header IN ITEMS kpnp.h ports.h codec.h codec/prim.h codec/header.h codec/frame.h codec/gamebytes.h)
+	kpnp_add_header_check(HEADER kpnp/${header})
+endforeach()
+# the layout proof that unit.api compiles is what tools/gen_layout_asserts.py writes from the headers of today
+kpnp_add_py_test(NAME api.layout_current SCRIPT "${PROJECT_SOURCE_DIR}/tools/gen_layout_asserts.py"
+	ARGS --check "${PROJECT_SOURCE_DIR}" LABELS api)
+# a shared library exports every function the public headers declare with KPNP_API, and nothing else: dumpbin
+# reads the DLL (it is on PATH inside the MSVC environment the workflow runs in), nm the ELF library
+if(KPNP_SHARED AND (MSVC OR NOT WIN32))
+	kpnp_add_py_test(NAME api.exports SCRIPT api/count_exports.py
+		ARGS "${PROJECT_SOURCE_DIR}/include" "$<TARGET_FILE:kpnp>" LABELS api)
+	if(NOT WIN32 AND TEST api.exports AND CMAKE_NM)
+		set_tests_properties(api.exports PROPERTIES ENVIRONMENT "NM=${CMAKE_NM}")
+	endif()
+endif()

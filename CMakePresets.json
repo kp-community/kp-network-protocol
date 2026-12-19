@@ -66,6 +66,13 @@
       "cacheVariables": { "CMAKE_C_COMPILER": "gcc", "CMAKE_CXX_COMPILER": "g++" }
     },
     {
+      "name": "gcc-shared",
+      "displayName": "Linux, gcc, shared library",
+      "description": "As gcc on Linux, with the library built as a shared object; the tests run against it and check what it exports.",
+      "inherits": "linux-base",
+      "cacheVariables": { "CMAKE_C_COMPILER": "gcc", "CMAKE_CXX_COMPILER": "g++", "KPNP_SHARED": "ON" }
+    },
+    {
       "name": "clang-asan",
       "displayName": "Linux, clang with AddressSanitizer and UBSan",
       "inherits": "linux-base",
@@ -97,6 +104,7 @@
     { "name": "msvc-x64-dll", "configurePreset": "msvc-x64-dll" },
     { "name": "clang", "configurePreset": "clang" },
     { "name": "gcc", "configurePreset": "gcc" },
+    { "name": "gcc-shared", "configurePreset": "gcc-shared" },
     { "name": "clang-asan", "configurePreset": "clang-asan" },
     { "name": "clang-fuzz", "configurePreset": "clang-fuzz" }
   ],
@@ -106,6 +114,7 @@
     { "name": "msvc-x64-dll", "configurePreset": "msvc-x64-dll", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
     { "name": "clang", "configurePreset": "clang", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
     { "name": "gcc", "configurePreset": "gcc", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
+    { "name": "gcc-shared", "configurePreset": "gcc-shared", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
     { "name": "clang-asan", "configurePreset": "clang-asan", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
     { "name": "clang-fuzz", "configurePreset": "clang-fuzz", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } }
   ],
@@ -115,6 +124,7 @@
     { "name": "msvc-x64-dll", "steps": [ { "type": "configure", "name": "msvc-x64-dll" }, { "type": "build", "name": "msvc-x64-dll" }, { "type": "test", "name": "msvc-x64-dll" } ] },
     { "name": "clang", "steps": [ { "type": "configure", "name": "clang" }, { "type": "build", "name": "clang" }, { "type": "test", "name": "clang" } ] },
     { "name": "gcc", "steps": [ { "type": "configure", "name": "gcc" }, { "type": "build", "name": "gcc" }, { "type": "test", "name": "gcc" } ] },
+    { "name": "gcc-shared", "steps": [ { "type": "configure", "name": "gcc-shared" }, { "type": "build", "name": "gcc-shared" }, { "type": "test", "name": "gcc-shared" } ] },
     { "name": "clang-asan", "steps": [ { "type": "configure", "name": "clang-asan" }, { "type": "build", "name": "clang-asan" }, { "type": "test", "name": "clang-asan" } ] },
     { "name": "clang-fuzz", "steps": [ { "type": "configure", "name": "clang-fuzz" }, { "type": "build", "name": "clang-fuzz" }, { "type": "test", "name": "clang-fuzz" } ] }
   ]

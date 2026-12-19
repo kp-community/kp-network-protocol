@@ -1,0 +1,76 @@
+# Seed inputs of fuzz_reader, one a line in hex: the data, '|', the operation bytes, '|', their count (the
+# input format is described at the top of fuzz_reader.c). Operation bytes: the low nibble is the operation,
+# 0 u8, 1 u16le, 2 u32le, 3 varint, 4 zigzag, 5 bits, 6 run, 7 run_max, 8 string, 9 bytes, a rest,
+# b write-back, c varint, d run_max, e bits, f write-back; the high nibble is run_max's limit (index of
+# 0 1 2 3 4 7 8 15 16 31 127 128 255 300 4096 none), bytes' count (index of 0 1 2 3 4 5 7 8 9 15 16 17 31
+# 64 255 4096), or for the write-back the kind (bits 0-2: u8 u16 u32 varint zigzag bits run string) and,
+# with bit 3, a smaller value. fuzz/check_seeds.py checks that every primitive vector of the RFC's
+# Appendix A.2 is the data of a seed here.
+
+# ---- Appendix A.2, verbatim ----
+00 | 03 | 01  # A.2 Varints: 0
+01 | 03 | 01  # A.2 Varints: 1
+7f | 03 | 01  # A.2 Varints: 127
+80 01 | 03 | 01  # A.2 Varints: 128
+ac 02 | 03 | 01  # A.2 Varints: 300
+ff 7f | 03 | 01  # A.2 Varints: 16383
+80 80 01 | 03 | 01  # A.2 Varints: 16384
+ff ff ff ff 0f | 03 | 01  # A.2 Varints: 4294967295
+80 80 80 80 80 80 80 80 80 01 | 03 | 01  # A.2 Varints: 2^63
+ff ff ff ff ff ff ff ff ff 01 | 03 | 01  # A.2 Varints: 2^64 - 1
+80 00 | 03 03 | 02  # A.2 Malformed varints: 80 00 (not the shortest form); the 00 is read one byte on
+80 80 80 80 80 80 80 80 80 80 01 | 03 03 | 02  # A.2 Malformed varints: eleven bytes
+ff ff ff ff ff ff ff ff ff 02 | 03 03 | 02  # A.2 Malformed varints: ten bytes of which the last is 02
+00 | 04 | 01  # A.2 Zigzag integers: 0
+01 | 04 | 01  # A.2 Zigzag integers: -1
+02 | 04 | 01  # A.2 Zigzag integers: 1
+03 | 04 | 01  # A.2 Zigzag integers: -2
+18 | 04 | 01  # A.2 Zigzag integers: 12
+17 | 04 | 01  # A.2 Zigzag integers: -12
+fe ff ff ff ff ff ff ff ff 01 | 04 | 01  # A.2 Zigzag integers: 2^63 - 1
+ff ff ff ff ff ff ff ff ff 01 | 04 | 01  # A.2 Zigzag integers: -2^63
+00 | 05 | 01  # A.2 Bit strings: no bit set
+01 | 05 | 01  # A.2 Bit strings: bit 0
+40 | 05 | 01  # A.2 Bit strings: bit 6
+80 01 | 05 | 01  # A.2 Bit strings: bit 7
+84 02 | 05 | 01  # A.2 Bit strings: bits 2 and 8
+80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 40 | 05 | 01  # A.2 Bit strings: bit 258
+03 61 62 63 | 08 | 01  # A.2 the string "abc"
+03 61 62 63 | 06 | 01  # A.2 the string "abc", as a run
+41 a7 c2 01 5e 07 00 04 00 0d 00 00 00 03 | 00 02 01 01 02 00 | 06  # A.2 a datagram with no message: flags, connection, sequence, ack, ack bits, ack delay
+40 a7 c2 01 5e 00 00 | 00 02 01 | 03  # A.2 the client's first datagram, its header
+07 0b 06 6d 61 70 20 63 68 61 6e 67 65 | 03 06 | 02  # A.2 a CLOSE message: type, then the body as a run
+07 0b 06 6d 61 70 20 63 68 61 6e 67 65 | 03 87 03 | 03  # A.2 a CLOSE message: type, the body as a run of at most 15, the reason
+09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32 33 | 03 b7 | 02  # A.2 the client's HELLO as a message: type, then the body as a run of at most 128
+01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32 33 | 03 06 03 06 03 06 03 06 03 06 | 0a  # A.2 a client's HELLO body: five parameters, each an identifier and a run
+03 03 d0 86 03 0c 03 d0 86 03 | 03 06 03 06 | 04  # A.2 a PARAM body: two parameters
+01 02 a0 8d 06 01 04 6d 61 69 6e 03 73 72 31 07 53 6b 69 64 72 6f 77 08 6b 70 2e 70 6d 6f 76 65 00 | 03 03 03 03 08 08 08 08 06 | 09  # A.2 a LEVEL body: four varints, four strings, an empty run
+01 09 6b 70 2e 6d 6f 64 65 6c 73 08 3f | 03 08 03 03 | 04  # A.2 a TABLEDEF body: a varint, a string, two varints
+0c 73 61 79 20 68 69 | 03 0a | 02  # A.2 a COMMAND body: a varint and the rest
+
+# ---- edge cases ----
+ff ff ff ff ff 01 | 03 | 01  # a varint of six bytes
+ff ff ff ff ff ff ff ff 01 | 03 04 | 02  # varints of nine bytes, and one byte on
+81 80 00 | 03 03 03 | 03  # a zero last byte after a continuation byte
+80 80 | 03 04 05 | 03  # a varint, a zigzag and a bit string cut short
+ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 7f | 05 | 01  # the longest bit string (37 bytes)
+ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 7f | 05 05 | 02  # a bit string one byte too long, then one byte on
+81 00 | 05 | 01  # a bit string with a zero last byte
+02 61 62 | 27 | 01  # run_max at its limit (2)
+02 61 62 | 17 00 | 02  # run_max one past its limit (1), then a byte
+05 61 | 47 06 | 02  # run_max past its limit (4) with the bytes missing: LIMIT, not SHORT; then a run: SHORT
+80 01 | 07 b7 | 02  # a length of 128: past the limit 0, at the limit 128 with the bytes missing
+ff ff ff ff ff ff ff ff ff 01 | f7 06 | 02  # the largest length with no limit: SHORT
+03 61 00 63 | 08 00 06 | 03  # a string with a zero byte, then one byte on
+05 61 62 | 08 | 01  # a string cut short
+00 | 08 06 | 02  # the empty string at the end, then a run past it
+01 02 03 04 05 | 49 19 0a 0a | 04  # four bytes, one, the rest, the rest again at the end
+01 02 | f9 09 1a | 03  # 4096 bytes asked of two, none, and the rest
+01 | 01 02 00 00 | 04  # u16le and u32le cut short, then the byte, then nothing
+01 02 03 | 02 01 00 | 03  # u32le cut short, then u16le and u8
+01 23 45 67 89 ab cd ef 11 22 33 | 0b 1b 2b 3b 4b 5b 6b 7b 8b 9b ab bb cb db eb fb | 10  # the write-back of each kind, at full size and smaller
+ff ff ff ff ff ff ff ff 3f 7f | 3b 4b 5b 6b 7b | 05  # the write-back of the largest values
+ | 0b 3b 5b 6b 7b | 05  # the write-back with no data
+ab cd 40  # a count larger than the bytes before it
+00  # a count of zero
+-  # the empty input

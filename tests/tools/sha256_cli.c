@@ -11,21 +11,7 @@
 #include <string.h>
 
 #include "base/kpnp_sha256.h"
-
-/* The value of one hex digit, or -1. */
-static int hex_value(char ch)
-{
-	if (ch >= '0' && ch <= '9') {
-		return ch - '0';
-	}
-	if (ch >= 'a' && ch <= 'f') {
-		return ch - 'a' + 10;
-	}
-	if (ch >= 'A' && ch <= 'F') {
-		return ch - 'A' + 10;
-	}
-	return -1;
-}
+#include "kpnp_test_hex.h"
 
 /* Decodes text into bytes; false when the length is odd or a character is not a hex digit. */
 static int decode_hex(const char *text, uint8_t *out, size_t *out_len)
@@ -37,8 +23,8 @@ static int decode_hex(const char *text, uint8_t *out, size_t *out_len)
 		return 0;
 	}
 	for (i = 0; i < n / 2u; i++) {
-		int hi = hex_value(text[2u * i]);
-		int lo = hex_value(text[2u * i + 1u]);
+		int hi = kpnp_test_hex_value((unsigned char)text[2u * i]);
+		int lo = kpnp_test_hex_value((unsigned char)text[2u * i + 1u]);
 
 		if (hi < 0 || lo < 0) {
 			return 0;

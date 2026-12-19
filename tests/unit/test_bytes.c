@@ -1043,6 +1043,34 @@ static void init_invalid(void)
 	TEST_CHECK(kpnp_writer_result(&w) == KPNP_OK && kpnp_writer_written(&w).n == 0);
 }
 
+/* a reader made from a span with a length and no pointer: every read gives 0 or an empty span, the error stays
+   KPNP_E_INVALID and the position stays 0 */
+static void reader_invalid_reads(void)
+{
+	kpnp_reader r;
+	kpnp_bits b;
+	kpnp_span s;
+
+	kpnp_reader_init(&r, kpnp_span_of(NULL, 1));
+	TEST_CHECK(kpnp_reader_result(&r) == KPNP_E_INVALID && kpnp_reader_left(&r) == 0 && kpnp_reader_at_end(&r));
+	TEST_CHECK(kpnp_read_u8(&r) == 0 && kpnp_read_u16le(&r) == 0 && kpnp_read_u32le(&r) == 0);
+	TEST_CHECK(kpnp_read_varint(&r) == 0 && kpnp_read_zigzag(&r) == 0);
+	memset(&b, 0xA5, sizeof b);
+	kpnp_read_bits(&r, &b);
+	TEST_CHECK(kpnp_bits_highest(&b) == 0 && b.w[0] == 0);
+	s = kpnp_read_run(&r);
+	TEST_CHECK(s.p == NULL && s.n == 0);
+	s = kpnp_read_run_max(&r, 0);
+	TEST_CHECK(s.p == NULL && s.n == 0);
+	s = kpnp_read_string(&r);
+	TEST_CHECK(s.p == NULL && s.n == 0);
+	s = kpnp_read_bytes(&r, 0);
+	TEST_CHECK(s.p == NULL && s.n == 0);
+	s = kpnp_read_rest(&r);
+	TEST_CHECK(s.p == NULL && s.n == 0);
+	TEST_CHECK(kpnp_reader_result(&r) == KPNP_E_INVALID && kpnp_reader_pos(&r) == 0);
+}
+
 /* Each kind of write, as one call. */
 typedef void (*write_fn)(kpnp_writer *w);
 
@@ -1315,6 +1343,7 @@ TEST_LIST = {
 	{ "read_bytes_rest", read_bytes_rest },
 	{ "read_retry", read_retry },
 	{ "init_invalid", init_invalid },
+	{ "reader_invalid_reads", reader_invalid_reads },
 	{ "writer_overflow", writer_overflow },
 	{ "writer_rewind", writer_rewind },
 	{ "run_from_tail", run_from_tail },

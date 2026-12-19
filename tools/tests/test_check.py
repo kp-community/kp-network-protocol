@@ -84,6 +84,7 @@ class Discovery(unittest.TestCase):
         names = [p.name for p in check.load_presets(os.path.join(check.ROOT, "CMakePresets.json"))]
         self.assertIn("clang", names)
         self.assertIn("clang-fuzz", names)
+        self.assertIn("gcc-shared", names)  # the Linux shared library, whose exports a test checks with nm
 
 
 class Requirements(unittest.TestCase):
@@ -228,7 +229,8 @@ class Gates(unittest.TestCase):
             step = check.run_metrics([Step("clang", "ok")], "Windows", {"KPNP_METRICS_SCRIPT": self.script})
         self.assertEqual(step.status, "ok")
         argv = execute.call_args[0][0]
-        self.assertEqual(argv[1:], [self.script, *check.METRICS_ARGS, "build/clang-Windows"])
+        other = ["--exclude", r"_posix\.c$"]
+        self.assertEqual(argv[1:], [self.script, *check.METRICS_ARGS, *other, "--build-dir", "build/clang-Windows"])
         self.assertIn("^tools/tests/fixtures/", argv)
 
     def test_fuzz_gate(self):
@@ -245,9 +247,41 @@ class Gates(unittest.TestCase):
         with mock.patch.object(check, "execute", return_value=Step("fuzz fuzz_reader", "ok")) as execute:
             steps = check.run_fuzz(passed, 5, "Windows", {"KPNP_WSL_DISTRO": "Distro"})
         self.assertEqual([s.name for s in steps], ["fuzz fuzz_reader"])
-        argv = execute.call_args[0][0]
-        self.assertEqual(argv[:3], ["wsl", "-d", "Distro"])
-        self.assertEqual(argv[-2:], ["./build/clang-fuzz-Linux/bin/fuzz_reader", "-max_total_time=5"])
+        write, run = (c[0][0] for c in execute.call_args_list)
+        self.assertEqual(write[:3], ["wsl", "-d", "Distro"])
+        self.assertEqual(
+            write[-4:],
+            [
+                "./build/clang-fuzz-Linux/bin/t_fuzz_reader_smoke",
+                "--write-corpus",
+                "build/clang-fuzz-Linux/fuzz-corpus/reader",
+                "fuzz/corpus/reader/seeds.txt",
+            ],
+        )
+        self.assertEqual(
+            run[-4:],
+            [
+                "./build/clang-fuzz-Linux/bin/fuzz_reader",
+                "-max_total_time=5",
+                "-max_len=4096",
+                "build/clang-fuzz-Linux/fuzz-corpus/reader",
+            ],
+        )
+        self.assertTrue(os.path.isdir(os.path.join(self.root, "build", "clang-fuzz-Linux", "fuzz-corpus", "reader")))
+
+    def test_fuzz_corpus_writer_failing_stops_the_run(self):
+        touch(os.path.join(self.root, *check.FUZZ_BIN.split("/"), "fuzz_reader"))
+        with mock.patch.object(check, "execute", return_value=Step("fuzz fuzz_reader", "FAILED", "exit 1")) as execute:
+            steps = check.run_fuzz([Step("clang-fuzz", "ok")], 5, "Linux", {})
+        self.assertEqual([(s.name, s.status) for s in steps], [("fuzz fuzz_reader", "FAILED")])
+        self.assertEqual(execute.call_count, 1)
+
+    def test_fuzz_dictionary_when_the_target_has_one(self):
+        self.assertNotIn("-dict=fuzz/dict/reader.txt", check.fuzz_commands("fuzz_reader", 5, self.root)[1])
+        touch(os.path.join(self.root, "fuzz", "dict", "reader.txt"))
+        run = check.fuzz_commands("fuzz_reader", 5, self.root)[1]
+        self.assertIn("-dict=fuzz/dict/reader.txt", run)
+        self.assertEqual(run[-1], "build/clang-fuzz-Linux/fuzz-corpus/reader")
 
     def test_metrics_and_fuzz_follow_their_presets(self):
         runs = check.plan_runs(check.load_presets(os.path.join(TOOLS, "..", "CMakePresets.json")), "Linux")

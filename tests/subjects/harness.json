@@ -1,7 +1,7 @@
 {"schema": 1,
  "subjects": [
   {"test": "tools.model", "case": null, "level": "L2",
-   "covers": ["rule:R0", "rule:R1", "rule:R2", "rule:R3", "rule:R4", "rule:R5", "rule:R6", "rule:R7",
+   "covers": ["rule:R0", "rule:R1", "rule:R2", "rule:R3", "rule:R4", "rule:R5", "rule:R6", "rule:R7", "rule:R8",
               "tool:check_model"],
    "presets": "all", "reference": null},
   {"test": "tools.check", "case": null, "level": "L2",

@@ -1,0 +1,14 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.seqnum", "case": "rx_first_accepted", "level": "L2", "covers": ["REQ-ACK-002"], "presets": "all", "reference": null},
+  {"test": "unit.seqnum", "case": "rx_classify_table", "level": "L2", "covers": ["REQ-ACK-002"], "presets": "all", "reference": null},
+  {"test": "unit.seqnum", "case": "ack_fields_a2", "level": "L2", "covers": ["REQ-ACK-007"], "presets": "all", "reference": null},
+  {"test": "unit.seqnum", "case": "rx_jump", "level": "L2", "covers": ["REQ-ACK-002"], "presets": "all", "reference": null},
+  {"test": "unit.seqnum", "case": "rx_at_top", "level": "L2", "covers": ["type:kpnp_seq"], "presets": "all", "reference": null},
+  {"test": "unit.seqnum", "case": "tx_nothing_sent", "level": "L2", "covers": ["REQ-ACK-003"], "presets": "all", "reference": null},
+  {"test": "unit.seqnum", "case": "tx_ack_usable", "level": "L2", "covers": ["REQ-ACK-003", "type:kpnp_seq16", "type:kpnp_seq"], "presets": "all", "reference": null},
+  {"test": "unit.seqnum", "case": "tx_ack_sweep", "level": "L2", "covers": ["REQ-ACK-003"], "presets": "all", "reference": null},
+  {"test": "unit.seqnum", "case": "tx_take_counts", "level": "L2", "covers": ["type:kpnp_seq"], "presets": "all", "reference": null},
+  {"test": "unit.seqnum", "case": "tx_at_top", "level": "L2", "covers": ["type:kpnp_seq"], "presets": "all", "reference": null},
+  {"test": "unit.seqnum", "case": "rx_model", "level": "L2", "covers": ["REQ-ACK-002", "REQ-ACK-007"], "presets": "all", "reference": null}
+ ]}

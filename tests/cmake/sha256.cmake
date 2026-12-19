@@ -8,6 +8,7 @@ set_tests_properties(unit.sha256_long PROPERTIES TIMEOUT 600)
 # sha256_cli is not a test on its own; it is built with the default target, so ctest finds it after a build.
 add_executable(sha256_cli tools/sha256_cli.c)
 target_link_libraries(sha256_cli PRIVATE kpnp_internal)
+target_include_directories(sha256_cli PRIVATE "${PROJECT_SOURCE_DIR}/tests/support")
 set_target_properties(sha256_cli PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 kpnp_target_flags(sha256_cli)
 

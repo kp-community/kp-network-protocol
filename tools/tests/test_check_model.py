@@ -2,7 +2,9 @@
 """tools.model: the model check fails for the right rule on each planted breach, and passes on a clean tree.
 
 Each case works on a copy of tools/tests/fixtures/tree made under KPNP_TEST_TMP (the system temp folder when the
-variable is not set). A breach case asserts exit status 1 and that the rules reported are exactly the one named.
+variable is not set). The copy is a git repository, so that the tree-wide checks (SPDX, R8) find its files with
+"git ls-files": every file of it is added before each run. A breach case asserts exit status 1 and that the rules
+reported are exactly the one named.
 """
 
 import contextlib
@@ -11,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -28,18 +31,56 @@ SPDX_GPL = "/* SPDX-License-Identifier: GPL-2.0-or-later */\n"
 BOM = "\ufeff"  # a UTF-8 byte order mark, as some editors write it
 SPDX_MIT = "/* SPDX-License-Identifier: MIT */\n"
 RULE_LINE = re.compile(r"^(R\d|SPDX) ", re.M)
+TEMPLATE = {}  # "root": the fixture tree made a git repository once, which every case copies
+
+
+def temp_base():
+    base = os.environ.get("KPNP_TEST_TMP") or tempfile.gettempdir()
+    os.makedirs(base, exist_ok=True)
+    return base
+
+
+def remove_tree(path):
+    """shutil.rmtree, after making every file writable: git writes its objects read-only, and Windows will not
+    delete a read-only file."""
+    for folder, _dirs, files in os.walk(path):
+        for name in files:
+            os.chmod(os.path.join(folder, name), stat.S_IREAD | stat.S_IWRITE)
+    shutil.rmtree(path, True)
+
+
+def git(root, *args):
+    subprocess.run(["git", "-C", root, "-c", "core.autocrlf=false", *args], capture_output=True, check=True)
+
+
+def fixture_repo():
+    """The fixture tree as a git repository with every file added, made on first use (git starts slowly on some
+    hosts, so it is made once and copied); removed by tearDownModule."""
+    if "root" not in TEMPLATE:
+        root = os.path.join(tempfile.mkdtemp(prefix="model-template-", dir=temp_base()), "tree")
+        shutil.copytree(FIXTURE, root)
+        git(root, "init", "-q", "--template=")
+        git(root, "add", "-A")
+        TEMPLATE["root"] = root
+    return TEMPLATE["root"]
+
+
+def tearDownModule():
+    if "root" in TEMPLATE:
+        remove_tree(os.path.dirname(TEMPLATE.pop("root")))
 
 
 class ModelCheckCase(unittest.TestCase):
     def setUp(self):
-        base = os.environ.get("KPNP_TEST_TMP") or tempfile.gettempdir()
-        os.makedirs(base, exist_ok=True)
-        self.tmp = tempfile.mkdtemp(prefix="model-", dir=base)
-        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.tmp = tempfile.mkdtemp(prefix="model-", dir=temp_base())
+        self.addCleanup(remove_tree, self.tmp)
         self.root = os.path.join(self.tmp, "tree")
-        shutil.copytree(FIXTURE, self.root)
+        shutil.copytree(fixture_repo(), self.root)
 
     # helpers -------------------------------------------------------------------------------------------------------
+    def git(self, *args):
+        git(self.root, *args)
+
     def path(self, rel):
         return os.path.join(self.root, *rel.split("/"))
 
@@ -57,11 +98,12 @@ class ModelCheckCase(unittest.TestCase):
 
     def model_with(self, change):
         """A copy of tools/model.json changed by change(data), written under the case's folder; its path. The copy
-        starts with an empty r7_reviewed: the real list names functions of the real headers, not of the fixture
-        tree."""
+        starts with an empty r7_reviewed and no local_refs exemptions: the real lists name functions and files of
+        the real tree, not of the fixture tree."""
         with open(os.path.join(TOOLS, "model.json"), encoding="utf-8") as f:
             data = json.load(f)
         data["r7_reviewed"] = []
+        data["local_refs"]["exempt"] = []
         change(data)
         path = os.path.join(self.tmp, "model.json")
         with open(path, "w", encoding="utf-8") as f:
@@ -71,6 +113,7 @@ class ModelCheckCase(unittest.TestCase):
     def check(self, *extra):
         if "--model" not in extra:
             extra = (*extra, "--model", self.model_with(lambda data: None))
+        self.git("add", "-A")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = check_model.main([self.root, *extra])
@@ -530,6 +573,221 @@ class Escapes(ModelCheckCase):
         self.assert_clean()
 
 
+class LocalRefs(ModelCheckCase):
+    """R8: an id or term of the private notes in a tracked file is a finding; the near-misses are not. The texts
+    are written whole: the model exempts this file by path."""
+
+    BAD = (
+        ("GAP-12", "gap-register id"),
+        ("gap-7", "gap-register id"),
+        ("Gap-301 again", "gap-register id"),
+        ("see S-9 here", "gap-register id"),
+        ("S-42", "gap-register id"),
+        ("(S-3)", "gap-register id"),
+        ("decision D3 says", "design-decision id"),
+        ("(D8)", "design-decision id"),
+        ("D1.", "design-decision id"),
+        ("D3-related", "design-decision id"),
+        ("D1-D8", "design-decision id"),
+        ("as D2 is", "design-decision id"),
+        ("WP 1.7", "plan reference"),
+        ("WP-1.3", "plan reference"),
+        ("WP1.2", "plan reference"),
+        ("wp0.3b", "plan reference"),
+        ("the work package", "plan reference"),
+        ("work-packages", "plan reference"),
+        ("Work Packages", "plan reference"),
+        ("revision 6", "plan reference"),
+        ("Revision 2 of the draft", "plan reference"),
+        ("revision 4 of the plan", "plan reference"),
+        ("plan revision 3", "plan reference"),
+        ("the plan revision", "plan reference"),
+        ("the plan's revision", "plan reference"),
+        ("a revision of the plan", "plan reference"),
+        ("stage-1", "stage or pass label"),
+        ("stage 1 stubs", "stage or pass label"),
+        ("Stage 0", "stage or pass label"),
+        ("stages 0 and 1", "stage or pass label"),
+        ("blind-1", "stage or pass label"),
+        ("Blind 2", "stage or pass label"),
+        ("gate 1.9", "stage or pass label"),
+        ("gate-2.1", "stage or pass label"),
+    )
+    GOOD = (
+        'const char hex[] = "0xD1D2";',
+        "0xD1",
+        "D1D2",
+        "D9 and D0",
+        "a D1.5 value",
+        "AD1",
+        "D3-4",
+        "A7 C2 D1 5E",
+        "0A D3 FF",
+        "bytes 4f D8 00",
+        "D2 7a",
+        "d1 = d2 + 1;",
+        "S-box",
+        "S-100",
+        "S-1000",
+        "TLS-1",
+        "AES-S-9",
+        "xS-9",
+        "SHA S-1",
+        "aes S-2",
+        "a rate in s-1",
+        "GAP-x",
+        "GAPS-1",
+        "the gap-free path",
+        "WP1",
+        "WP 12",
+        "WPA2.1",
+        "Draft -09",
+        "a revision of this document",
+        "the next revision",
+        "a later revision can append fields",
+        "the plan is small",
+        "the package works",
+        "find_package(Python3)",
+        "at this stage",
+        "a two-stage design",
+        "the stage two handshake",
+        "blind spot",
+        "a gate 1 signal",
+        "logic gate",
+        "Apple M1",
+        "m1 = kpnp_arena_mark_now(&a);",
+    )
+
+    def put(self, text, path="tools/note.py"):
+        self.write(path, "# SPDX-License-Identifier: GPL-2.0-or-later\n" + text + "\n")
+
+    def test_each_pattern_is_a_finding(self):
+        """All the BAD texts in one file, one per line: each line is a finding of its kind (one run of the check;
+        test_patterns_alone proves each text apart)."""
+        self.put("\n".join(text for text, _ in self.BAD))
+        out = self.assert_breach("R8")
+        for number, (text, kind) in enumerate(self.BAD, 2):
+            with self.subTest(text=text):
+                self.assertRegex(out, rf"R8 tools/note\.py:{number} local reference '.+' \({kind}\)")
+
+    def test_near_misses_pass(self):
+        """All the GOOD texts in one file pass."""
+        self.put("\n".join(self.GOOD))
+        self.assert_clean()
+
+    def test_patterns_alone(self):
+        """Each BAD text is matched by the pattern of its kind, and no GOOD text by any pattern."""
+        for text, kind in self.BAD:
+            with self.subTest(text=text):
+                kinds = {k for k, pattern in check_model.LOCAL_REF_RULES if pattern.search(text)}
+                self.assertEqual(kinds, {kind})
+        for text in self.GOOD:
+            with self.subTest(text=text):
+                hits = [m.group(0) for _, pattern in check_model.LOCAL_REF_RULES for m in pattern.finditer(text)]
+                self.assertEqual(hits, [])
+
+    def test_scanned_file_kinds(self):
+        """Every file git tracks is read, whatever its folder or name; an untracked file is not."""
+        paths = (
+            "README.md",
+            "CMakeLists.txt",
+            "notes.txt",
+            "src/base/x.c",
+            "include/kpnp/y.h",
+            "cmake/z.cmake",
+            "tests/d.json",
+            "tests/n.md",
+            "vectors/v.hex",
+            "fuzz/f.txt",
+            "rfcs/a.txt",
+            "any/folder/file.anything",
+        )
+        for path in paths:
+            self.write(path, "SPDX-License-Identifier: GPL-2.0-or-later\nGAP-3\n")
+        out = self.check()[1]
+        for path in paths:
+            self.assertIn(f"R8 {path}:2 local reference 'GAP-3'", out)
+        self.assertEqual(check_model.tracked_files(self.root), sorted(check_model.tracked_files(self.root)))
+        self.assertIn("any/folder/file.anything", check_model.tracked_files(self.root))
+
+    def test_untracked_file_is_ignored(self):
+        self.write(".gitignore", "ignored/\n")
+        self.write("ignored/notes.md", "GAP-3\n")
+        self.assert_clean()
+        self.assertNotIn("ignored/notes.md", check_model.tracked_files(self.root))
+
+    def test_binary_file_is_skipped(self):
+        with open(self.path("blob.bin"), "wb") as f:
+            f.write(b"\0\1GAP-3\n")
+        self.assert_clean()
+
+    def test_not_a_git_tree_stops_the_run(self):
+        remove_tree(self.path(".git"))
+        with self.assertRaises(SystemExit) as caught:
+            check_model.tracked_files(self.root)
+        # outside any repository git fails; inside another one (a build tree under the checkout) the root is not
+        # the top of its tree: both stop the run
+        self.assertRegex(str(caught.exception), r"git rev-parse failed|is not the top of a git tree")
+
+    def test_allowlist_excuses_one_text_in_one_file(self):
+        self.put("GAP-5 and D2")
+        entry = {"file": "tools/note.py", "text": "GAP-5", "reason": "quoted on purpose"}
+        model = self.model_with(lambda d: d["local_refs"]["allowed"].append(entry))
+        out = self.assert_breach("R8", "'D2'", "--model", model)
+        self.assertNotIn("GAP-", out)
+
+    def test_stale_allowed_entry(self):
+        entry = {"file": "tools/note.py", "text": "GAP-5", "reason": "quoted on purpose"}
+        model = self.model_with(lambda d: d["local_refs"]["allowed"].append(entry))
+        self.assert_breach(
+            "R8", "local_refs.allowed entry tools/note.py / GAP-5 matches nothing (stale)", "--model", model
+        )
+
+    def test_exempt_path(self):
+        self.put("GAP-5")
+        entry = {"path": "tools/note.py", "reason": "holds the patterns"}
+        model = self.model_with(lambda d: d["local_refs"]["exempt"].append(entry))
+        self.assert_clean("--model", model)
+
+    def test_exempt_path_is_whole_not_a_prefix(self):
+        self.put("GAP-5")
+        entry = {"path": "tools/note", "reason": "a prefix only"}
+        model = self.model_with(lambda d: d["local_refs"]["exempt"].append(entry))
+        out = self.check("--model", model)[1]
+        self.assertIn("R8 tools/note.py:2 local reference 'GAP-5'", out)
+        self.assertIn("local_refs.exempt names tools/note, which is not a tracked file (stale)", out)
+
+    def test_exempt_path_must_exist(self):
+        entry = {"path": "tools/gone.py", "reason": "was here once"}
+        model = self.model_with(lambda d: d["local_refs"]["exempt"].append(entry))
+        out = self.assert_breach(
+            "R8", "local_refs.exempt names tools/gone.py, which is not a tracked file", "--model", model
+        )
+        self.assertRegex(out, r"R8 \S*model\.json:\d+ ")
+
+    def test_real_model_exempts_the_rule_and_its_tests(self):
+        with open(os.path.join(TOOLS, "model.json"), encoding="utf-8") as f:
+            exempt = {e["path"] for e in json.load(f)["local_refs"]["exempt"]}
+        self.assertEqual(exempt, {"tools/check_model.py", "tools/tests/test_check_model.py"})
+
+    def test_broken_local_refs(self):
+        entry = {"file": "a", "text": "b", "reason": "c"}
+        for change, text in (
+            (lambda d: d.__setitem__("local_refs", []), "local_refs is not an object"),
+            (lambda d: d["local_refs"].__setitem__("folders", ["src"]), "local_refs is not an object"),
+            (lambda d: d["local_refs"]["allowed"].append({"file": "a", "text": "b"}), "lacks a non-empty"),
+            (lambda d: d["local_refs"].__setitem__("allowed", {}), "local_refs.allowed is not a list"),
+            (lambda d: d["local_refs"].__setitem__("allowed", [entry, dict(entry)]), "listed twice"),
+            (lambda d: d["local_refs"]["exempt"].append("tools/x.py"), "local_refs.exempt entry 0 lacks"),
+            (lambda d: d["local_refs"]["exempt"].extend([{"path": "p", "reason": "r"}] * 2), "(p) is listed twice"),
+        ):
+            with self.subTest(text=text):
+                model = self.model_with(change)
+                with self.assertRaises(SystemExit) as caught:
+                    self.check("--model", model)
+                self.assertIn(text, str(caught.exception))
+
+
 class BrokenModel(ModelCheckCase):
     """A broken model stops the check with a message that names the problem."""
 
@@ -676,6 +934,9 @@ class BrokenModel(ModelCheckCase):
 
     def test_missing_key(self):
         self.assert_refused(lambda d: d.pop("spdx_scan"), "spdx_scan")
+
+    def test_spdx_scan_is_a_list_of_name_endings(self):
+        self.assert_refused(lambda d: d.__setitem__("spdx_scan", {"names": [".c"]}), "spdx_scan is not a list")
 
     def test_spdx_without_default(self):
         self.assert_refused(lambda d: d["spdx"].pop(""), "no default licence")

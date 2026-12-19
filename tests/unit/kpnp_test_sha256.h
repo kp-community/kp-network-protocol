@@ -8,18 +8,17 @@
 #include <stdlib.h>
 
 #include "kpnp/types.h"
+#include "kpnp_test_hex.h"
 
-/* The value of one lower-case hex digit (the form the published digests use); a test with any other character in a
-   digest is wrong and stops here. */
+/* The value of one hex digit; a test with any other character in a digest is wrong and stops here. */
 static inline uint8_t kpnp_test_hex_digit(char ch)
 {
-	if (ch >= '0' && ch <= '9') {
-		return (uint8_t)(ch - '0');
+	int v = kpnp_test_hex_value((unsigned char)ch);
+
+	if (v < 0) {
+		abort();
 	}
-	if (ch >= 'a' && ch <= 'f') {
-		return (uint8_t)(ch - 'a' + 10);
-	}
-	abort();
+	return (uint8_t)v;
 }
 
 /* The digest that 64 hex digits spell. */

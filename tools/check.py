@@ -14,7 +14,10 @@ Steps, in order:
   metrics   the function metrics script on the compile_commands.json of the clang preset's build, when the clang
             preset ran and passed in this run
   fuzz      each fuzz_<name> binary of build/clang-fuzz-Linux/bin for --fuzz-seconds (default 30), when the
-            clang-fuzz preset ran and passed in this run
+            clang-fuzz preset ran and passed in this run: its smoke driver t_fuzz_<name>_smoke first writes the
+            seeds of fuzz/corpus/<name>/seeds.txt as a corpus to build/clang-fuzz-Linux/fuzz-corpus/<name>, which
+            libFuzzer then starts from (and adds to), with -max_len=4096 and the dictionary fuzz/dict/<name>.txt
+            when there is one
 --quick runs the model and subjects steps only (the subjects check without a tree); --presets runs the named steps
 only (metrics and fuzzing follow the clang and clang-fuzz steps). Nothing here opens a socket.
 
@@ -37,8 +40,10 @@ Environment variables (the script names no path of its own):
     KPNP_CLANG           the clang to use on Windows; its folder is put on PATH for presets run inside the MSVC
                          environment with a compiler other than cl (the clang preset's toolchain file reads it too)
     KPNP_WSL_DISTRO      the WSL distribution that runs the Linux presets and the fuzz binaries
-    KPNP_METRICS_SCRIPT  the function metrics script; run as "python <script> --tidy --build-dir build/clang-<host>
-                         --exclude <fixtures>" (the fixture trees of tools/tests are test data, not part of a build)
+    KPNP_METRICS_SCRIPT  the function metrics script; run as "python <script> --tidy --exclude <fixtures> --exclude
+                         <other host's files> --build-dir build/clang-<host>" (the fixture trees of tools/tests are
+                         test data, not part of a build; files named <name>_win32.c or <name>_posix.c belong to one
+                         host, and the other host's are not in this host's build)
 """
 
 import argparse
@@ -60,9 +65,14 @@ LINE_LENGTH = ["--line-length", "120"]
 RUFF_CHECK = ["ruff", "check", *LINE_LENGTH, "--select", "E,F,W,I,UP,B,SIM,RUF", "tools"]
 RUFF_FORMAT = ["ruff", "format", "--check", *LINE_LENGTH, "tools"]
 SUBJECTS = os.path.join(TOOLS, "check_subjects.py")
-METRICS_ARGS = ["--tidy", "--exclude", "^tools/tests/fixtures/", "--build-dir"]
+METRICS_ARGS = ["--tidy", "--exclude", "^tools/tests/fixtures/"]
+# Code split by system lives in files named for it (<name>_win32.c, <name>_posix.c); the other host's half is not in
+# this host's compile database, so the metrics step leaves it out.
+OTHER_HOST_FILES = {"Windows": r"_posix\.c$", "Linux": r"_win32\.c$"}
 FUZZ_PREFIX = "fuzz_"
 FUZZ_BIN = "build/clang-fuzz-Linux/bin"
+FUZZ_CORPUS = "build/clang-fuzz-Linux/fuzz-corpus"
+FUZZ_MAX_LEN = 4096
 
 Step = namedtuple("Step", "name status detail seconds", defaults=("", 0.0))
 Preset = namedtuple("Preset", "name host arch compiler")  # host: "Windows", "Linux" or None for both
@@ -300,7 +310,8 @@ def run_metrics(steps, host=None, env=None):
     build_dir = "build/clang-" + (host or HOST)
     if not os.path.isfile(os.path.join(ROOT, build_dir, "compile_commands.json")):
         return Step("metrics", "FAILED", "no compile_commands.json in " + build_dir)
-    return execute([sys.executable, script, *METRICS_ARGS, build_dir], "metrics")
+    other = ["--exclude", OTHER_HOST_FILES[host or HOST]]
+    return execute([sys.executable, script, *METRICS_ARGS, *other, "--build-dir", build_dir], "metrics")
 
 
 def fuzz_binaries(folder):
@@ -319,6 +330,20 @@ def fuzz_registered():
     return os.path.isdir(folder) and any(n.endswith(".cmake") for n in os.listdir(folder))
 
 
+def fuzz_commands(name, seconds, root=None):
+    """The two commands of the fuzz binary `name`, run in the root: its smoke driver writes the seed corpus into the
+    build tree, then libFuzzer runs over that corpus (and the dictionary, when the target has one)."""
+    root = root or ROOT
+    target = name[len(FUZZ_PREFIX) :]
+    corpus = f"{FUZZ_CORPUS}/{target}"
+    write = [f"./{FUZZ_BIN}/t_{name}_smoke", "--write-corpus", corpus, f"fuzz/corpus/{target}/seeds.txt"]
+    run = [f"./{FUZZ_BIN}/{name}", f"-max_total_time={seconds}", f"-max_len={FUZZ_MAX_LEN}"]
+    dictionary = f"fuzz/dict/{target}.txt"
+    if os.path.isfile(os.path.join(root, *dictionary.split("/"))):
+        run.append(f"-dict={dictionary}")
+    return write, [*run, corpus]
+
+
 def run_fuzz(steps, seconds, host=None, env=None):
     env = os.environ if env is None else env
     stop = gate(steps, "clang-fuzz", "fuzz")
@@ -331,10 +356,14 @@ def run_fuzz(steps, seconds, host=None, env=None):
         return [Step("fuzz", "ok", "no fuzz target is registered yet (fuzz/cmake/ is empty)")]
     out = []
     for name in binaries:
-        command = [f"./{FUZZ_BIN}/{name}", f"-max_total_time={seconds}"]
+        os.makedirs(os.path.join(ROOT, *FUZZ_CORPUS.split("/"), name[len(FUZZ_PREFIX) :]), exist_ok=True)
+        commands = fuzz_commands(name, seconds)
         if (host or HOST) == "Windows":
-            command = wsl_argv(env["KPNP_WSL_DISTRO"], command)
-        out.append(execute(command, "fuzz " + name))
+            commands = [wsl_argv(env["KPNP_WSL_DISTRO"], c) for c in commands]
+        step = execute(commands[0], "fuzz " + name)
+        if step.status == "ok":
+            step = execute(commands[1], "fuzz " + name)
+        out.append(step)
     return out
 
 

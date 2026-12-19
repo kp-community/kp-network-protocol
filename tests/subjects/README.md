@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Test subjects
 
-Every test of libkpnp says what it proves. A work package keeps its claims in its own fragment here,
-`tests/subjects/<name>.json`, so that packages built in parallel never edit one file. `tools/check_subjects.py`
+Every test of libkpnp says what it proves. A component keeps its claims in its own fragment here,
+`tests/subjects/<name>.json`, so that components built in parallel never edit one file. `tools/check_subjects.py`
 checks the fragments.
 
 ## The fragment
@@ -72,5 +72,5 @@ tree. The ctest test `tools.subjects` runs the checker against good and bad fixt
 
 ## Adding a fragment
 
-Name the file after the work package or component, list its tests, and run the checker. A test that no fragment
+Name the file after the component, list its tests, and run the checker. A test that no fragment
 mentions is not wrong, but it claims nothing.

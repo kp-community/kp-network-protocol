@@ -9,7 +9,8 @@
     {"id": "names", "level": 0, "codec": false, "r5_definer": true, "files": ["src/base/kpnp_names.h", "src/base/kpnp_names.c"]},
     {"id": "bytes", "level": 0, "codec": false, "r7_exempt": true, "files": ["src/base/kpnp_bytes.h", "src/base/kpnp_bytes.c"]},
     {"id": "sha256", "level": 0, "codec": false, "files": ["src/base/kpnp_sha256.h", "src/base/kpnp_sha256.c"]},
-    {"id": "registry", "level": 0, "codec": false, "files": ["include/kpnp/registry.h", "src/base/kpnp_registry.c"]},
+    {"id": "registry", "level": 0, "codec": false, "files": ["include/kpnp/registry.h", "src/base/kpnp_registry.c", "src/base/kpnp_registry_tables.h"]},
+    {"id": "argcheck", "level": 0, "codec": false, "files": ["src/base/kpnp_argcheck.h"]},
     {"id": "prim", "level": 1, "codec": true, "files": ["src/codec/kpnp_prim.c"]},
     {"id": "layout", "level": 1, "codec": true, "files": ["src/codec/kpnp_layout.c"]},
     {"id": "negotiate", "level": 1, "codec": true, "files": ["src/codec/kpnp_negotiate.c"]},
@@ -38,6 +39,7 @@
     {"id": "server", "level": 4, "codec": false, "files": ["src/endpoint/kpnp_server.c"]},
     {"id": "client", "level": 4, "codec": false, "files": ["src/endpoint/kpnp_client.c"]},
     {"id": "demo", "level": 4, "codec": false, "files": ["src/endpoint/kpnp_demo.c"]},
+    {"id": "endargs", "level": 4, "codec": false, "files": ["src/endpoint/kpnp_endargs.h"]},
     {"id": "api", "level": 5, "codec": false, "files": ["include/kpnp/kpnp.h", "include/kpnp/ports.h", "include/kpnp/codec.h", "include/kpnp/codec/*.h"]}
   ],
   "public_headers": {
@@ -58,13 +60,16 @@
     ["snapenc", "streams"],
     ["snapenc", "input"],
     ["files", "streams"],
-    ["events", "input"]
+    ["events", "input"],
+    ["server", "endargs"],
+    ["client", "endargs"],
+    ["demo", "endargs"]
   ],
   "value_types": [
     "kpnp_conn_id", "kpnp_seq16", "kpnp_seq", "kpnp_stream_id", "kpnp_stream_off", "kpnp_level_serial",
     "kpnp_snap_num", "kpnp_tick", "kpnp_cmd_num", "kpnp_time_us", "kpnp_dur_us", "kpnp_entity", "kpnp_class_id",
     "kpnp_table_id", "kpnp_table_ix", "kpnp_field_ix", "kpnp_entry_ix", "kpnp_file_off", "kpnp_msg_type",
-    "kpnp_close_reason", "kpnp_rate", "kpnp_proto_ver", "kpnp_sha256", "kpnp_span", "kpnp_mspan", "kpnp_name",
+    "kpnp_close_reason", "kpnp_rate", "kpnp_param_id", "kpnp_proto_ver", "kpnp_sha256", "kpnp_span", "kpnp_mspan", "kpnp_name",
     "kpnp_ext_name", "kpnp_gamedir", "kpnp_manifest_path", "kpnp_path", "kpnp_arena_mark", "kpnp_ev_closed",
     "kpnp_ev_diag", "kpnp_ev_hello"
   ],
@@ -72,16 +77,31 @@
   "r7_reviewed": [
     {"function": "kpnp_check_size", "param": "given", "reason": "the size member of a public struct is a uint32_t byte count (R6)"},
     {"function": "kpnp_types_text_eq", "param": "alen", "reason": "byte count of a checked string"},
-    {"function": "kpnp_types_text_eq", "param": "blen", "reason": "byte count of a checked string"}
+    {"function": "kpnp_types_text_eq", "param": "blen", "reason": "byte count of a checked string"},
+    {"function": "kpnp_arg_flag", "param": "f", "reason": "a yes-or-no member of a public struct is a uint32_t 0 or 1"},
+    {"function": "kpnp_args_cap_ok", "param": "v", "reason": "a HELLO limit as kpnp_limits holds it (4.5), compared with its range"},
+    {"function": "kpnp_args_kind", "param": "kind", "reason": "a class kind as the public structs carry it, a varint value (7.2)"},
+    {"function": "kpnp_reg_value_find", "param": "value", "reason": "a number of the value space named by the space argument, as read from the wire (5.6, 7.2, 7.3, 9.3, 13, 16)"},
+    {"function": "kpnp_reg_encoding_find", "param": "form", "reason": "a CLASSDEF field's form varint, the registry key it is looked up by (7.3)"},
+    {"function": "kpnp_reg_encoding_find", "param": "enc", "reason": "a CLASSDEF field's encoding varint, numbered within its form (7.3)"},
+    {"function": "kpnp_reg_type_accepts", "param": "form", "reason": "a CLASSDEF field's form varint (7.3, 7.4)"},
+    {"function": "kpnp_reg_type_accepts", "param": "enc", "reason": "a CLASSDEF field's encoding varint (7.3, 7.4)"},
+    {"function": "kpnp_reg_type_accepts", "param": "param", "reason": "a CLASSDEF field's param varint, whose meaning depends on the encoding (7.3, 7.4)"},
+    {"function": "kpnp_reg_in_range_int", "param": "enc", "reason": "a CLASSDEF field's encoding varint, which decides how the value is read (7.3, 7.4)"},
+    {"function": "kpnp_reg_in_range_int", "param": "value", "reason": "the 64 bits of a form 0 field value, signed or unsigned by the encoding (7.3, 7.4)"},
+    {"function": "kpnp_reg_in_range_int", "param": "divisor", "reason": "a CLASSDEF field's param varint read as a divisor (7.3, 7.4)"}
   ],
   "std_includes": ["stddef.h", "stdint.h", "stdbool.h", "string.h", "limits.h", "math.h", "float.h"],
   "spdx": {"include/kpnp/": "MIT", "": "GPL-2.0-or-later"},
-  "spdx_scan": {
-    "root_files": ["CMakeLists.txt"],
-    "folders": ["src", "include", "tests", "tools", "fuzz", "cmake"],
-    "names": [".c", ".h", ".py", ".cmake", "CMakeLists.txt"]
-  },
+  "spdx_scan": [".c", ".h", ".py", ".cmake", "CMakeLists.txt"],
   "spdx_exempt": ["tests/acutest/acutest.h", "tools/tests/fixtures/"],
   "r7_exempt_headers": ["include/kpnp/codec.h", "include/kpnp/codec/*.h"],
+  "local_refs": {
+    "exempt": [
+      {"path": "tools/check_model.py", "reason": "holds the R8 patterns, written whole"},
+      {"path": "tools/tests/test_check_model.py", "reason": "the R8 tests hold each pattern and its near-misses, written whole"}
+    ],
+    "allowed": []
+  },
   "scan_roots": ["src", "include"]
 }

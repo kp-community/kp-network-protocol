@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Model check for libkpnp: the structure rules R0 to R7 and the licence lines, read from tools/model.json.
+"""Model check for libkpnp: the structure rules R0 to R8 and the licence lines, read from tools/model.json.
 
     python tools/check_model.py ROOT [--json OUT] [--model FILE]
 
@@ -18,7 +18,15 @@ removed):
   R6    a public struct (nested named structs too) whose first member is not "uint32_t size" (value types are
         listed in the model); a value type of the model that a header under src/ declares (value types are
         public). A value type no header declares yet is listed, not a finding
-  SPDX  a file whose first three lines lack the licence the model gives its path
+  SPDX  a tracked file whose name ends in an entry of "spdx_scan" (less the prefixes of "spdx_exempt") and whose
+        first three lines lack the licence the model gives its path
+  R8    an id or term of the private notes in a tracked file (every file "git ls-files" gives under the root,
+        less binary files and the paths of "local_refs.exempt"): the patterns are LOCAL_REF_RULES below. A hit
+        is a finding at its line. An entry of "local_refs.allowed" (file, text, reason) excuses one text in one
+        file; an allowed entry that matches nothing, or an exempt path that is not a tracked file, is an R8
+        finding (stale) at the entry's line in the model. R8 checks ids and terms only: local paths and the
+        names of private note files are the local commit guard's to refuse, so that this file does not list
+        them
 
 Levels: a file's level is its component's, except that a public header's level is the one "public_headers" gives
 it; that level governs what the header may include and who may include it. The level of the component that lists
@@ -41,6 +49,7 @@ import json
 import os
 import posixpath
 import re
+import subprocess
 import sys
 from collections import defaultdict, namedtuple
 
@@ -82,12 +91,29 @@ DEFINE_RE = re.compile(r"^\s*#\s*define\s+[A-Za-z_]\w*(?:\([^)]*\))?(.*)$")
 TOKEN_RE = re.compile(r"\"\"|''|[A-Za-z_]\w*|\d[\w.]*|->|\.\.\.|\S")
 LITERAL_RE = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'")
 SPDX_RE = re.compile(r"SPDX-License-Identifier:\s*([A-Za-z0-9.+-]+)")
+# R8: the ids and terms of the private notes (the commit guard, kept locally, refuses local paths and the names of
+# private note files). Each pattern is written whole; this file and its tests are exempt by path in the model.
+# Lookarounds keep the ids out of longer words, hex strings, versions and spaced hex dumps ("0xD1", "D1D2", "S-box",
+# "S-100", "A7 C2 D1 5E"). S-n and Dn are matched in capitals only: d1 and d2 are common C names, and s-1 is a unit.
+# Milestone names (M0 to M9) are not matched: they collide with product and register names.
+LOCAL_REF_RULES = (
+    ("gap-register id", re.compile(r"\bGAP-\d+\b", re.I)),
+    ("gap-register id", re.compile(r"(?<![\w.-])(?<!(?i:\b(?:sha|aes|des) ))S-\d{1,2}(?![\w-]|\.\d)")),
+    ("design-decision id", re.compile(r"(?<![\w.-])(?<!\b[0-9A-Fa-f]{2} )D[1-8](?!\w|-\d|\.\d| [0-9A-Fa-f]{2}\b)")),
+    ("plan reference", re.compile(r"\bWP[ -]?\d+\.\d+[a-z]?\b", re.I)),
+    ("plan reference", re.compile(r"\bwork[ -]packages?\b", re.I)),
+    ("plan reference", re.compile(r"\brevision\s+\d+\b", re.I)),
+    ("plan reference", re.compile(r"\bplan(?:['\u2019]s)?\s+revision\b|\brevision\s+of\s+the\s+plan\b", re.I)),
+    ("stage or pass label", re.compile(r"\bstages?[- ]\d+\b", re.I)),
+    ("stage or pass label", re.compile(r"\bblind[- ]\d+\b", re.I)),
+    ("stage or pass label", re.compile(r"\bgate[- ]?\d+\.\d+\b", re.I)),
+)
 TAG_WORDS = ("struct", "union", "enum")
 ATTRIBUTES = ("__attribute__", "__declspec", "_Alignas", "alignas")
 FUNC_FOLLOWERS = (None, ";", ",", "{", "{}")
 NOT_RETURN_TYPE = ("static", "inline", "extern", "const", "KPNP_API")
 API_MARK = "KPNP_API"
-RULES = ("R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7")  # the structure rules this check knows
+RULES = ("R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8")  # the structure rules this check knows
 
 
 class Model:
@@ -153,14 +179,17 @@ class Model:
         vt = self.constructors.get(fn.name)
         return vt is not None and fn.ret == (vt,)
 
-    def reviewed_line(self, function, param):
-        """The line of the model's text where the r7_reviewed entry (function, param) begins; 1 when not found."""
-        fn_re = re.compile(r'"function"\s*:\s*' + re.escape(json.dumps(function)))
-        param_re = re.compile(r'"param"\s*:\s*' + re.escape(json.dumps(param)))
-        for match in fn_re.finditer(self.text):
+    def entry_line(self, **fields):
+        """The line of the model's text where the entry (an object) holding every key and value of fields begins
+        (an r7_reviewed function and param; a local_refs file and text, or path); 1 when not found."""
+        first, *rest = (
+            re.compile(re.escape(json.dumps(k)) + r"\s*:\s*" + re.escape(json.dumps(v))) for k, v in fields.items()
+        )
+        for match in first.finditer(self.text):
             start = max(self.text.rfind("{", 0, match.start()), 0)
             end = self.text.find("}", match.end())
-            if param_re.search(self.text, start, end if end >= 0 else len(self.text)):
+            end = end if end >= 0 else len(self.text)
+            if all(other.search(self.text, start, end) for other in rest):
                 return self.text.count("\n", 0, match.start()) + 1
         return 1
 
@@ -180,7 +209,7 @@ def default_stem(value_type):
 
 REQUIRED_KEYS = (
     "levels", "components", "public_headers", "allowed_sideways", "value_types", "value_type_stems", "r7_reviewed",
-    "std_includes", "spdx", "spdx_scan", "spdx_exempt", "scan_roots", "r7_exempt_headers",
+    "std_includes", "spdx", "spdx_scan", "spdx_exempt", "scan_roots", "r7_exempt_headers", "local_refs",
 )  # fmt: skip
 
 
@@ -233,6 +262,41 @@ def validate_stems(stems, value_types):
     return problems
 
 
+def validate_entries(entries, label, keys, unique):
+    """The problems of a list of objects, each with a non-empty string under every key of keys, no two entries
+    alike in the keys of unique."""
+    if not isinstance(entries, list):
+        return [f"{label} is not a list"]
+    problems, seen = [], set()
+    for n, entry in enumerate(entries):
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(k), str) and entry[k].strip() for k in keys):
+            problems.append(f"{label} entry {n} lacks a non-empty {', '.join(keys)}")
+            continue
+        key = tuple(entry[k] for k in unique)
+        if key in seen:
+            problems.append(f"{label} entry {n} ({' / '.join(key)}) is listed twice")
+        seen.add(key)
+    return problems
+
+
+def validate_local_refs(refs):
+    """The problems of local_refs: exempt (a list of {path, reason}) and allowed (a list of {file, text, reason}),
+    each value a non-empty string, no path and no (file, text) listed twice."""
+    if not isinstance(refs, dict) or set(refs) != {"exempt", "allowed"}:
+        return ["local_refs is not an object of exempt and allowed"]
+    return [
+        *validate_entries(refs["exempt"], "local_refs.exempt", ("path", "reason"), ("path",)),
+        *validate_entries(refs["allowed"], "local_refs.allowed", ("file", "text", "reason"), ("file", "text")),
+    ]
+
+
+def validate_spdx_scan(names):
+    """The problems of spdx_scan: a list of name endings (".c", "CMakeLists.txt"), each a non-empty string."""
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names):
+        return ["spdx_scan is not a list of name endings"]
+    return []
+
+
 def validate_model(data):
     """The problems of a model, as sentences; an empty list when it is sound."""
     if not isinstance(data, dict):
@@ -280,6 +344,8 @@ def validate_model(data):
         problems.append(f"public_headers names {path}, which no component lists")
     problems += validate_reviewed(data["r7_reviewed"])
     problems += validate_stems(data["value_type_stems"], data["value_types"])
+    problems += validate_local_refs(data["local_refs"])
+    problems += validate_spdx_scan(data["spdx_scan"])
     if "" not in data["spdx"]:
         problems.append('spdx has no default licence (the "" prefix)')
     return problems
@@ -893,7 +959,7 @@ class Checker:
 
     def check_value_types(self):
         """R6: value types are public, so a value type declared under src/ is a finding; one that no header
-        declares yet is listed (its work package has not landed)."""
+        declares yet is listed (the component that declares it has not landed)."""
         for vt in sorted(self.model.value_types):
             files = self.typedef_files.get(vt)
             if not files:
@@ -945,18 +1011,36 @@ def source_files(root, scan_roots):
     return sorted(found)
 
 
-def spdx_files(root, model):
-    """The files the model's spdx_scan names (root files, and files by name under its folders), less the exempt
-    prefixes of spdx_exempt."""
-    scan = model.data["spdx_scan"]
-    names = tuple(scan["names"])
-    found = [name for name in scan["root_files"] if os.path.isfile(os.path.join(root, name))]
-    for top in scan["folders"]:
-        for folder, dirs, files in os.walk(os.path.join(root, top)):
-            dirs.sort()
-            found += [rel(root, folder, name) for name in files if name.endswith(names)]
+def run_git(root, *args):
+    """The output of a git command in the root, as text; stops the run when git cannot be run or fails."""
+    try:
+        proc = subprocess.run(["git", "-C", root, *args], capture_output=True, check=False)
+    except OSError as err:
+        raise SystemExit(f"check_model: cannot run git: {err}") from None
+    if proc.returncode != 0:
+        reason = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise SystemExit(f"check_model: git {args[0]} failed in {root}: {reason}")
+    return proc.stdout.decode("utf-8", errors="replace")
+
+
+def tracked_files(root):
+    """Every file git tracks under the root ("git ls-files"), as paths relative to it with forward slashes, sorted;
+    a path git lists that is not a file on disk (deleted, or a submodule) is left out. The one list of the files
+    the tree-wide checks (SPDX, R8) read: a tracked file is public. Stops the run when git cannot list them, and
+    when the root is not the top of its own git tree (a folder inside another repository would otherwise be read
+    as that repository)."""
+    top = run_git(root, "rev-parse", "--show-toplevel").strip()
+    if os.path.normcase(os.path.realpath(top)) != os.path.normcase(os.path.realpath(root)):
+        raise SystemExit(f"check_model: {root} is not the top of a git tree (git finds {top})")
+    paths = run_git(root, "ls-files", "-z").split("\0")
+    return sorted(path for path in paths if path and os.path.isfile(os.path.join(root, path)))
+
+
+def spdx_files(tracked, model):
+    """The tracked files whose names end in an entry of spdx_scan, less the prefixes of spdx_exempt."""
+    names = tuple(model.data["spdx_scan"])
     exempt = tuple(model.data["spdx_exempt"])
-    return sorted(path for path in set(found) if not path.startswith(exempt))
+    return [path for path in tracked if path.endswith(names) and not path.startswith(exempt)]
 
 
 def expected_licence(model, path):
@@ -969,8 +1053,8 @@ def read_text(path):
         return f.read()
 
 
-def check_spdx(checker, root):
-    for path in spdx_files(root, checker.model):
+def check_spdx(checker, root, tracked):
+    for path in spdx_files(tracked, checker.model):
         head = "\n".join(read_text(os.path.join(root, path)).split("\n")[:3])
         match = SPDX_RE.search(head)
         want = expected_licence(checker.model, path)
@@ -978,6 +1062,36 @@ def check_spdx(checker, root):
             checker.add("SPDX", path, 1, f"no SPDX-License-Identifier in the first three lines (want {want})")
         elif match.group(1) != want:
             checker.add("SPDX", path, 1, f"licence {match.group(1)}, the model gives {want}")
+
+
+def read_if_text(path):
+    """The file's text, or None when it is binary (a NUL byte in its first 8000 bytes, as git judges)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    return None if b"\0" in data[:8000] else data.decode("utf-8-sig", errors="replace")
+
+
+def check_local_refs(checker, root, tracked, label):
+    """R8 over the tracked text files less the exempt paths; then the stale allowed and exempt entries."""
+    refs = checker.model.data["local_refs"]
+    exempt = {entry["path"] for entry in refs["exempt"]}
+    allowed = {(entry["file"], entry["text"]) for entry in refs["allowed"]}
+    used = set()
+    for path in tracked:
+        text = None if path in exempt else read_if_text(os.path.join(root, path))
+        for number, line in enumerate((text or "").splitlines(), 1):
+            for kind, pattern in LOCAL_REF_RULES:
+                for match in pattern.finditer(line):
+                    if (path, match.group(0)) in allowed:
+                        used.add((path, match.group(0)))
+                    else:
+                        checker.add("R8", path, number, f"local reference '{match.group(0)}' ({kind})")
+    for file, text in sorted(allowed - used):
+        stale = f"local_refs.allowed entry {file} / {text} matches nothing (stale)"
+        checker.add("R8", label, checker.model.entry_line(file=file, text=text), stale)
+    for path in sorted(exempt - set(tracked)):
+        stale = f"local_refs.exempt names {path}, which is not a tracked file (stale)"
+        checker.add("R8", label, checker.model.entry_line(path=path), stale)
 
 
 def model_label(root, path):
@@ -993,12 +1107,14 @@ def run(root, model):
     checker = Checker(model, root)
     for path in source_files(root, model.data["scan_roots"]):
         checker.check_file(path, read_text(os.path.join(root, path)))
-    check_spdx(checker, root)
-    checker.check_value_types()
     label = model_label(root, model.path)
+    tracked = tracked_files(root)
+    check_spdx(checker, root, tracked)
+    check_local_refs(checker, root, tracked, label)
+    checker.check_value_types()
     for function, param in sorted(set(model.reviewed) - checker.r7_reviewed_used):
         stale = f"r7_reviewed entry {function} / {param} matches no bare-integer parameter (stale)"
-        checker.add("R7", label, model.reviewed_line(function, param), stale)
+        checker.add("R7", label, model.entry_line(function=function, param=param), stale)
     checker.findings.sort(key=lambda f: (f.file, f.line, f.rule, f.message))
     return checker
 
@@ -1017,7 +1133,7 @@ def public_declarations(root):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="libkpnp model check (rules R0 to R7, licence lines)")
+    parser = argparse.ArgumentParser(description="libkpnp model check (rules R0 to R8, licence lines)")
     parser.add_argument("root", help="the repository root (or a tree shaped like it)")
     parser.add_argument("--json", metavar="OUT", help="also write the findings and lists as JSON")
     parser.add_argument("--model", metavar="FILE", help="the model file (default: model.json beside this script)")

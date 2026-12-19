@@ -4,11 +4,12 @@
 # Tests that run `cmake --build` build in the top-level tree (CMAKE_BINARY_DIR) and share the RESOURCE_LOCK
 # build_tree, so that two such builds never run in one tree at once.
 
-# kpnp_add_test(NAME <ctest-name> SOURCES <files> LABELS <labels> [INTERNAL])
+# kpnp_add_test(NAME <ctest-name> SOURCES <files> LABELS <labels> [INTERNAL] [LINK <targets>])
 # Builds t_<name with . as _> from the sources and links kpnp, or kpnp_internal with INTERNAL (white-box tests of
-# functions the library does not export). Sources are relative to the calling directory.
+# functions the library does not export), and the LINK targets (test support libraries). Sources are relative to
+# the calling directory. Every test can include the shared test helpers of tests/support.
 function(kpnp_add_test)
-	cmake_parse_arguments(T "INTERNAL" "NAME" "SOURCES;LABELS" ${ARGN})
+	cmake_parse_arguments(T "INTERNAL" "NAME" "SOURCES;LABELS;LINK" ${ARGN})
 	string(REPLACE "." "_" exe "t_${T_NAME}")
 	add_executable(${exe} ${T_SOURCES})
 	if(T_INTERNAL)
@@ -16,6 +17,10 @@ function(kpnp_add_test)
 	else()
 		target_link_libraries(${exe} PRIVATE kpnp)
 	endif()
+	if(T_LINK)
+		target_link_libraries(${exe} PRIVATE ${T_LINK})
+	endif()
+	target_include_directories(${exe} PRIVATE "${PROJECT_SOURCE_DIR}/tests/support")
 	target_include_directories(${exe} SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/tests/acutest")
 	set_target_properties(${exe} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 	kpnp_target_flags(${exe})
@@ -61,10 +66,10 @@ function(kpnp_add_nocompile)
 		PASS_REGULAR_EXPRESSION "${file_regex}[(:]9000")
 endfunction()
 
-# kpnp_add_header_check(HEADER <path under include/>)
+# kpnp_add_header_check(HEADER <path under include/> [LABELS <labels>])
 # ctest header.<name>: a generated translation unit that includes the header twice and nothing else, compiled as C
 # with the library's flags; and, when a C++ compiler is found, header_cxx.<name>: the same unit as C++ (warnings are
-# errors). Public headers are C and C++ at once: no compound literals, no designated initialisers, and _Static_assert
+# errors). Both carry the label api and any LABELS given (the component's label, so -L <component> runs them). Public headers are C and C++ at once: no compound literals, no designated initialisers, and _Static_assert
 # only under #ifndef __cplusplus (or in tests). <name> is the path under kpnp/ with / as _ and without .h.
 # KPNP_NO_CXX_HEADER_CHECK (set by the clang toolchain file when there is no clang++ beside clang) turns the C++
 # half off rather than let CMake pick some other C++ compiler.
@@ -83,7 +88,7 @@ else()
 endif()
 
 function(kpnp_add_header_check)
-	cmake_parse_arguments(T "" "HEADER" "" ${ARGN})
+	cmake_parse_arguments(T "" "HEADER" "LABELS" ${ARGN})
 	string(REGEX REPLACE "\\.h$" "" name "${T_HEADER}")
 	string(REGEX REPLACE "^kpnp/" "" name "${name}")
 	string(REPLACE "/" "_" name "${name}")
@@ -112,7 +117,7 @@ function(kpnp_add_header_check)
 		# a generated unit of two includes: nothing in it for the analysers that read compile_commands.json
 		set_target_properties(${tgt} PROPERTIES COMPILE_WARNING_AS_ERROR ON EXPORT_COMPILE_COMMANDS OFF)
 		add_test(NAME ${test} COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target ${tgt})
-		set_tests_properties(${test} PROPERTIES LABELS api TIMEOUT 120 RESOURCE_LOCK build_tree)
+		set_tests_properties(${test} PROPERTIES LABELS "api;${T_LABELS}" TIMEOUT 120 RESOURCE_LOCK build_tree)
 	endforeach()
 endfunction()
 

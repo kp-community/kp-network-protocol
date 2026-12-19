@@ -35,6 +35,7 @@ _Static_assert(sizeof(kpnp_file_off) == sizeof(uint64_t), "kpnp_file_off is its 
 _Static_assert(sizeof(kpnp_msg_type) == sizeof(uint64_t), "kpnp_msg_type is its member");
 _Static_assert(sizeof(kpnp_close_reason) == sizeof(uint64_t), "kpnp_close_reason is its member");
 _Static_assert(sizeof(kpnp_rate) == sizeof(uint64_t), "kpnp_rate is its member");
+_Static_assert(sizeof(kpnp_param_id) == sizeof(uint64_t), "kpnp_param_id is its member");
 _Static_assert(sizeof(kpnp_proto_ver) == sizeof(uint32_t), "kpnp_proto_ver is its member");
 _Static_assert(sizeof(kpnp_sha256) == 32, "kpnp_sha256 is 32 bytes");
 _Static_assert(sizeof(kpnp_span) == sizeof(const uint8_t *) + sizeof(size_t), "kpnp_span is pointer and length");
@@ -289,6 +290,8 @@ static void domain_helpers(void)
 	TEST_CHECK(!kpnp_msg_type_eq(kpnp_msg_type_of(7u), kpnp_msg_type_of(8u)));
 	TEST_CHECK(kpnp_close_reason_eq(kpnp_close_reason_of(7u), kpnp_close_reason_of(7u)));
 	TEST_CHECK(!kpnp_rate_eq(kpnp_rate_of(7u), kpnp_rate_of(8u)));
+	TEST_CHECK(kpnp_param_id_eq(kpnp_param_id_of(7u), kpnp_param_id_of(7u)));
+	TEST_CHECK(!kpnp_param_id_eq(kpnp_param_id_of(7u), kpnp_param_id_of(8u)));
 	TEST_CHECK(kpnp_proto_ver_eq(kpnp_proto_ver_of(32u), kpnp_proto_ver_of(32u)));
 	TEST_CHECK(kpnp_dur_eq(kpnp_dur_of(7u), kpnp_dur_of(7u)));
 }
@@ -409,7 +412,7 @@ static void checked_paths(void)
 	mq.text[3] = '0';
 	mq.len = 7;
 	TEST_CHECK(!kpnp_manifest_path_eq(&mp, &mq));
-	/* the empty manifest path is a value (gap S-9): it has no bytes and differs from any other */
+	/* the empty manifest path is a value (12.1 gives only an upper bound): it has no bytes and differs from any other */
 	TEST_CHECK(kpnp_manifest_path_eq(&empty, &empty));
 	TEST_CHECK(kpnp_manifest_path_span(&empty).n == 0u);
 	TEST_CHECK(!kpnp_manifest_path_eq(&empty, &mp));
@@ -467,6 +470,7 @@ static void result_names(void)
 		{ KPNP_E_CLOSED, "KPNP_E_CLOSED", false },
 		{ KPNP_E_RANDOM, "KPNP_E_RANDOM", false },
 		{ KPNP_E_NOT_IMPLEMENTED, "KPNP_E_NOT_IMPLEMENTED", false },
+		{ KPNP_E_CANNOT_HOLD, "KPNP_E_CANNOT_HOLD", false },
 	};
 	size_t i;
 
@@ -477,7 +481,7 @@ static void result_names(void)
 	TEST_CHECK(strcmp(kpnp_result_name((kpnp_result)99), "KPNP_UNKNOWN") == 0);
 	TEST_CHECK(strcmp(kpnp_result_name((kpnp_result)-99), "KPNP_UNKNOWN") == 0);
 	TEST_CHECK(strcmp(kpnp_result_name((kpnp_result)5), "KPNP_UNKNOWN") == 0);
-	TEST_CHECK(strcmp(kpnp_result_name((kpnp_result)-15), "KPNP_UNKNOWN") == 0);
+	TEST_CHECK(strcmp(kpnp_result_name((kpnp_result)-16), "KPNP_UNKNOWN") == 0);
 }
 
 TEST_LIST = {

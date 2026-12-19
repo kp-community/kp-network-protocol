@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-08",
- "source_sha256": "8fd2bcbfa98726c6f166cc0886974b3ec34090c7b86bff32bf2a15879b27ed71",
+ "draft": "-09",
+ "source_sha256": "e4c298e33791501f503b92add490f89800f4e45e047bce1403339d8804314ecc",
  "requirements": [
   {
    "id": "REQ-TERM-001",
@@ -14,7 +14,21 @@
    "fingerprint": "d3f79d370d1c2b95805b631c5bb1944725a0d7308c0f690aa1d83a1b74b63125",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-CONNECT-013",
+   "section": "4.1",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "A KPNP client asks for the protocol by appending one word to the connect request of protocol 32, after the user information string and after any other words it sends there, and before any line feed that ends the request.",
+   "fingerprint": "910f15614e8e623938b87b26703a62c73abf452a05dc8bf7cca72f2a0e486d7a",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CONNECT-009",
@@ -26,7 +40,8 @@
    "fingerprint": "d75e6fd28265a93825b72af959248a5c41d995b2b455debe3ee31aa4f6d1f1c0",
    "status": "active",
    "since": "-08",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CONNECT-001",
@@ -38,7 +53,8 @@
    "fingerprint": "b3a4ac8ef0a439a697f343c239dccf21ecfae4d3c57b3d627d1369aabb3cbb2d",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CONNECT-002",
@@ -50,7 +66,8 @@
    "fingerprint": "2b061ccde6af62baa24cff8fa2ea9349894920c579df43f0340f06761aae903d",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CONNECT-003",
@@ -62,19 +79,21 @@
    "fingerprint": "4933c519c28292047b768996e680cfeb0572779678149f7f1edea21d423722d8",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
-   "id": "REQ-CONNECT-010",
+   "id": "REQ-CONNECT-014",
    "section": "4.1",
-   "kind": "MUST",
+   "kind": "RULE",
    "actor": "client",
    "context": null,
-   "text": "The client MUST send the user information string between double quotes, as protocol 32 clients do; the user information string of protocol 32 cannot hold a double quote.",
-   "fingerprint": "b60691fe060b511f6aaa8629d5a4e6feb471c8fcf5bd3e1e70e585bf11d702cc",
+   "text": "The size of a connect request is the number of bytes of its UDP payload, from the first of the four bytes of all ones that begin every connectionless packet of [P32] to the last byte, including any line feed that ends it.",
+   "fingerprint": "4d45e2c6c1d406fb3db59f42eaeb1350d80be1d881b29fc36e34de3e9abc1f8d",
    "status": "active",
-   "since": "-08",
-   "retired_in": null
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CONNECT-004",
@@ -86,7 +105,21 @@
    "fingerprint": "a9bc6d2f5964f6a6db9de67c11662fdb5877356bcc0f900d243b52a6b271ad0c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-CONNECT-015",
+   "section": "4.1",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "A request of 544 bytes with the word is sent; when the word would make it 545 bytes, the client sends the request without it.",
+   "fingerprint": "3ff8efde43a8301cf8c13eebafcb03b43fecdba36b7d1d004322325071c71d95",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CONNECT-005",
@@ -98,19 +131,34 @@
    "fingerprint": "ec8028e35df8e5a5b839bab362b742037772053cbfe9c599396230a6305c21c5",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
-   "id": "REQ-CONNECT-011",
+   "id": "REQ-CONNECT-016",
    "section": "4.1",
-   "kind": "MUST NOT",
-   "actor": "client",
+   "kind": "RULE",
+   "actor": "server",
    "context": null,
-   "text": "Some protocol 32 servers treat them as separators outside double quotes, so a KPNP client MUST NOT send such a byte in a connect request outside the double quotes of the user information string.",
-   "fingerprint": "286c5c402b5efaca9d0b7265473b65847a8881195b477ad5d97f11c110b375b5",
+   "text": "The line of a connect request is the bytes after the four bytes of all ones up to the first line feed, zero byte or byte 0xFF, or to the end of the datagram when it holds none of them.",
+   "fingerprint": "eb696e4e2356933a979cd2c8608f32bdd8d1e468f2ed7733559a6f18dfc5ecf9",
    "status": "active",
-   "since": "-08",
-   "retired_in": null
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-CONNECT-017",
+   "section": "4.1",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "A server looks for the word among the arguments of that line, found by the argument split (Section 4.1.1), from the fifth onward.",
+   "fingerprint": "a4b4fa704073b154fe2645519cf6b0dd850e6969c350100bfb8f88c559d6ecc1",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CONNECT-008",
@@ -122,7 +170,8 @@
    "fingerprint": "98c2568a58884ead4bf040e09c71e4dcde71ad4c9ab2a0e2e4bc3b11821d5e80",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CONNECT-006",
@@ -134,7 +183,8 @@
    "fingerprint": "af341cb15dae6ce75c7f77c930c25d2b5a576b109e5d83c4422ec3c4079c6e95",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CONNECT-007",
@@ -146,7 +196,177 @@
    "fingerprint": "4b6913559fbee2af7ce1ca21bf61de41ec8f2387acd3d958e499330c2b28351b",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-CONNECT-018",
+   "section": "4.1",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "A word after \"//\", or after a line feed, a zero byte or a byte 0xFF, is therefore not found.",
+   "fingerprint": "7bdb025d971940eb1d5eedc24d8eaf2d63e778af36e396a3d9155dffa86f2f8f",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-CONNECT-012",
+   "section": "4.1",
+   "kind": "MUST NOT",
+   "actor": "client",
+   "context": null,
+   "text": "A KPNP client MUST NOT send a byte from 0x80 to 0xFE in a connect request outside the double quotes of the user information string, because not every protocol 32 server reads such a byte as the argument split does.",
+   "fingerprint": "0b91fb380362e8c32ac174f67855130e396f9f5ce6410bd8025a6dc40592cc3f",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-ARGSPLIT-001",
+   "section": "4.1.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "This document defines the argument split; it gives the same arguments as protocol 32 for every request a conforming client sends.",
+   "fingerprint": "d2f9547f9511ccda053d7d0873532baef7a3fc767b5e58c66168755a19be2f61",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-ARGSPLIT-002",
+   "section": "4.1.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "The split cuts a line of bytes into arguments.",
+   "fingerprint": "7659033d8acf039eab45d9e2098ca1fe9feb186791fcaf233b851702424f9a74",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-ARGSPLIT-003",
+   "section": "4.1.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "The bytes 0x01 to 0x20 separate arguments.",
+   "fingerprint": "f9c3cf10b3aa78f99bb43b141b266400db5338c78fcdd5482a99ae36a22289e9",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-ARGSPLIT-004",
+   "section": "4.1.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "Several of them in a row are one separation, and those before the first argument and after the last are not part of any argument.",
+   "fingerprint": "c20106387c3177a477e47d22e041394b8458fb1e1bae087c3d33b6996ba5b023",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-ARGSPLIT-005",
+   "section": "4.1.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "Two slashes (\"//\") where an argument would begin end the line: nothing after them is an argument.",
+   "fingerprint": "dcec956cbfecb2a521261383ffc958b77e515ca0b56a88154c82d936a78db7be",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-ARGSPLIT-006",
+   "section": "4.1.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "An argument that begins with a double quote runs to the next double quote, or to the end of the line when there is none, and does not hold the quotes.",
+   "fingerprint": "5c5b0cf3183760e5b55ae4a9d8818ae2f50c4d5469360c36d7419f3666fb1994",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-ARGSPLIT-007",
+   "section": "4.1.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "The byte after the closing quote begins the next argument even when it is not a separator.",
+   "fingerprint": "e7df763b35c01037cce21a530ac0b4f54478ae013933c205778e6b4f73df5c78",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-ARGSPLIT-008",
+   "section": "4.1.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "Two double quotes in a row are an empty argument.",
+   "fingerprint": "87ec252037d348ff6743bb4cecb94bbebd326e757dd63323116dcd32eabd31ed",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-ARGSPLIT-009",
+   "section": "4.1.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "Any other argument runs to the next separator byte.",
+   "fingerprint": "da22700877b9fe2d8219466c7698ce476376b265075a6bd76c7247ecce31013d",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-ARGSPLIT-010",
+   "section": "4.1.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "A double quote inside it is an ordinary byte of the argument.",
+   "fingerprint": "827092bff46b094257233fa713888f700bb0fea02810cadb9d3c3d954945621e",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-ARGSPLIT-011",
+   "section": "4.1.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "Every other byte, 0x80 to 0xFF included, is an ordinary byte of an argument.",
+   "fingerprint": "c2eac4fe7e08e98560b870050df1500e9d0e4892f7562d4905ca9dcd57f5e71f",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ANSWER-001",
@@ -158,7 +378,8 @@
    "fingerprint": "df921435b1609f2ee0589c5ffff9d68e2711d49621b3e143d49ec6e0c6c35533",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ANSWER-002",
@@ -170,7 +391,8 @@
    "fingerprint": "3b19a5d45c2811286e7f042d0beaa944f805a689473eff0d292acc12c2751891",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ANSWER-003",
@@ -182,7 +404,8 @@
    "fingerprint": "103192af43553c639db55a2de5bb59ac42f0d36aacbab916d73768bab21679cd",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ANSWER-004",
@@ -194,7 +417,8 @@
    "fingerprint": "f605da67c71732e07e5e5db335a63ae1745dd7b021d5f6046b3a7f681a17bc12",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ANSWER-005",
@@ -206,7 +430,8 @@
    "fingerprint": "9756db4315213a8d1139e01aca7c05d5f8ffc866f0d909f88e3ad980cd16d2f0",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ANSWER-006",
@@ -218,7 +443,8 @@
    "fingerprint": "3d9996b19f626cb1caafd50bbaba44c6f0db27cf2fa170158b8119ee31b2c30f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FALLBACK-001",
@@ -230,7 +456,8 @@
    "fingerprint": "4b4457bd80a4c3b245db54c010e9005bc93d05d9e91ef0b8ebed636eb4bc8928",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FALLBACK-002",
@@ -242,7 +469,8 @@
    "fingerprint": "10cc147712286b1c8473ab2c0964f50d8fbe1b1ae65f34cb9824aaba98d4575a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FALLBACK-003",
@@ -254,19 +482,47 @@
    "fingerprint": "ee9daa45dfffb99af55680ce5f1f2211ad864bb191d2e7a13b2fef60782318df",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FALLBACK-011",
+   "section": "4.3",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "When the level is not an open level, a server cannot serve a protocol 32 client.",
+   "fingerprint": "72e07dacdec2fccd27f3ad5b98c53ec7d9cd23bd4f750183a89ee885aaecc4c6",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FALLBACK-004",
    "section": "4.3",
    "kind": "MUST",
    "actor": "server",
-   "context": "\"such a level\": a level that is not an open level; \"the print\": the connectionless \"print\" answer that refuses a connect request",
+   "context": "\"such a level\": a level that is not an open level",
    "text": "A KPNP server on such a level MUST refuse a connect request that carries no well-formed connect word, or one that lists no version the server implements, with the connectionless \"print\" answer of protocol 32 and no \"client_connect\".",
    "fingerprint": "62bf8ae0c9f678f96ea657f89b7a4bff62d8e991828b6206ff6b0d4f4efabc77",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FALLBACK-012",
+   "section": "4.3",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "That answer is four bytes of all ones, the five bytes \"print\", a line feed, and then the text, with no zero byte after it.",
+   "fingerprint": "7f92d0d130a06619a591e01eca5a51d53c15e97aed7189b6f5efb90e556dd8a3",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FALLBACK-005",
@@ -278,19 +534,47 @@
    "fingerprint": "a3971be9f6c76bb410a4cb2357ca2dd94e71e2b493465b35c12ff12a904b8584",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FALLBACK-013",
+   "section": "4.3",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "The space before \"(\" belongs to the refusal-end.",
+   "fingerprint": "4811aa6ed9305c81fe4acf11c54ca15bf5750cd2a9a9a0969e3aacaa9a8b93b3",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FALLBACK-014",
+   "section": "4.3",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "The text for the user holds no byte 0xFF, which ends the line for a protocol 32 reader.",
+   "fingerprint": "0fed5d4fd125dc9a3ad2c5acff0e7d4b16b431c6799850583da35fed78c4330c",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FALLBACK-008",
    "section": "4.3",
    "kind": "SHOULD",
    "actor": "server",
-   "context": null,
+   "context": "\"it\": the text for the user of a refusal",
    "text": "A server SHOULD write it in ASCII, because a protocol 32 client does not decode UTF-8 and would show the bytes of any other character as something else.",
    "fingerprint": "c9f9176c0dea5be38e28436490a5e5bc3aeb2bb309a2bf0f0fc079c28f72f20d",
    "status": "active",
    "since": "-08",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FALLBACK-006",
@@ -302,19 +586,60 @@
    "fingerprint": "a2f8e9a03a0bd7cfa5ab1c6188d4f3238749169b12f83a0a7d8fd29602526e03",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
-   "id": "REQ-FALLBACK-009",
+   "id": "REQ-FALLBACK-015",
    "section": "4.3",
-   "kind": "MUST",
+   "kind": "RULE",
    "actor": "server",
    "context": null,
-   "text": "When the whole text does not fit, the server MUST shorten the text for the user, and remove no more bytes than this rule requires, so that two servers send the same refusal: it keeps the longest start of the text for the user that fits, possibly none of it; then, while the byte that follows what it keeps is a continuation byte of UTF-8 (0x80 to 0xBF), it drops the last byte it keeps, so that no UTF-8 sequence is cut.",
-   "fingerprint": "fc8ed501bb22b3e67dc835b465f8f361d1903dfc8ecf341deccf589534cf658c",
+   "text": "A refusal of the same length as the request is sent.",
+   "fingerprint": "7253c775cc2eb91c88aba0fb1d9fddb0150850c5ce966b9a74a6f1331f969708",
    "status": "active",
-   "since": "-08",
-   "retired_in": null
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FALLBACK-016",
+   "section": "4.3",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "The server shortens the text for the user at least as far as that requires, to nothing if need be, by removing bytes from its end.",
+   "fingerprint": "d1794e288397fc8bf5250ae3b2365406a71305375e6604c3f504d5bc71ee2ef8",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FALLBACK-010",
+   "section": "4.3",
+   "kind": "SHOULD NOT",
+   "actor": "server",
+   "context": "in the text for the user, when the server shortens it to fit the refusal",
+   "text": "A server SHOULD NOT cut a UTF-8 sequence, because a KPNP client would show a damaged character.",
+   "fingerprint": "e4ac27dd88d3b10531e7922d09b9b2aa08a1fec5b920c456165c2e9cd7e37471",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FALLBACK-017",
+   "section": "4.3",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "When even the refusal-end alone would make the refusal longer than the request, the server sends no answer.",
+   "fingerprint": "6f902a98d8a8df801cd2a05fb808efbdf208bd0708fa6b23e04393eef44d13be",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FALLBACK-007",
@@ -326,7 +651,8 @@
    "fingerprint": "f7a8da906890c250fca2a1b58c961d5d299d8610e98db69490ae0317e479e676",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-XLOSS-001",
@@ -338,7 +664,8 @@
    "fingerprint": "e926c2b29273c74773c9daa49a2af2f9d8a866a95c47fd251b4d3d22361406c1",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-XLOSS-002",
@@ -350,7 +677,8 @@
    "fingerprint": "46c048d6b70a2fdcdda50d0748792c97c9364afaa51b9c0fbaa6e0b0e13eea47",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-XLOSS-003",
@@ -362,7 +690,8 @@
    "fingerprint": "a29963403be2242c77e4ae14eb40e00a141c45b2ae1618097413f679245b3d0a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-XLOSS-004",
@@ -374,7 +703,8 @@
    "fingerprint": "c554d9f0cd9efab09e24db16b76e1353963b67220d86e861844d1c06b14c05ce",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-001",
@@ -386,7 +716,8 @@
    "fingerprint": "3106140c945da6b642d4a312191d5ff62e082051b64daa1cdd10458f0225ed23",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-002",
@@ -398,7 +729,8 @@
    "fingerprint": "99dcb9f7c1b3603ab6fe907d3a7d1c1d8c1bffe5d3a8c21f1ddfd94eb8901626",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-003",
@@ -410,7 +742,8 @@
    "fingerprint": "8c0a6b990c4d308786676b14b737d63ca452812d06c26ca08c05c7fc7888db1e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-004",
@@ -422,7 +755,8 @@
    "fingerprint": "7f76ec5d26675554b726f6ea89d6ac35f0742c29acd12f1ff7541c88ea073dbd",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-005",
@@ -434,7 +768,8 @@
    "fingerprint": "12be31c00c61e7befa581b0477f94d55d5693081e2e62f0b96f216b1b4db91b2",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-006",
@@ -446,7 +781,8 @@
    "fingerprint": "f4e8cd062cfa531cc4bad4379f0a1df185cd61a18cf0dbb8dca61d279192f549",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-007",
@@ -458,7 +794,8 @@
    "fingerprint": "5cfa99ab191b47e1ca1ddc5fca7fd98d8dd83229dbb0fcdb4ca4cb53c79715f5",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-015",
@@ -470,7 +807,8 @@
    "fingerprint": "069adeea953bbec1a2e92b3e6f10818a1b7664401208357c8dda8fb91142c700",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-008",
@@ -482,7 +820,8 @@
    "fingerprint": "357a8e7b5b023a1f31bc841f499e3efab7f314cdb6e852985561da0e96f277fd",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-009",
@@ -494,7 +833,8 @@
    "fingerprint": "fe0a719fd690affb5a18aa1983bd2b1f06505b442c8e731f99f297a3e2e53774",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-010",
@@ -506,7 +846,8 @@
    "fingerprint": "5daf831f7b14290b1c612e294c8e600f602f40909f781525e9b993641422682a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-016",
@@ -518,7 +859,8 @@
    "fingerprint": "fda6a4b4b6df227bbd676d21c94c380a7a17e414022eb6650fc8ebece98ed13c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-017",
@@ -530,7 +872,8 @@
    "fingerprint": "01f2b1a501a1c78fe6185c9190a79c72f05bf82c6c902703f89eb24cc4c180f4",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-018",
@@ -542,7 +885,8 @@
    "fingerprint": "522b73a05fad7aa481804d5f4f6dbd0f3074d7b22d9bdebdf69ecc137cf2299a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-019",
@@ -554,7 +898,8 @@
    "fingerprint": "c3ab63ae9a47a6af382ac345c61312a3b11cbfbf463552fcb2e55ca3f782ad1a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-013",
@@ -566,7 +911,8 @@
    "fingerprint": "591956f423b1c27ab05d97636242e6814167e1e97622ba4f0496d0f52e9ef063",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HELLO-014",
@@ -578,7 +924,8 @@
    "fingerprint": "0768ad0fee302eedb68bf5df3ce54dcbf15d36321767cc160bacb712b6ab5bc3",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PARAM-001",
@@ -590,7 +937,8 @@
    "fingerprint": "e5d19619e97c1788a5cb9b684f9c678b6683af9c175833c96d8c02a988fd21b7",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PARAM-002",
@@ -602,7 +950,8 @@
    "fingerprint": "215fd159a754dc8d68a12e7c1f6db92b8fe0139d755a1eb5ba3c4bd41470af6d",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PARAM-003",
@@ -614,7 +963,8 @@
    "fingerprint": "f5371472bcc77d8bacf6095f7272adf1323165f734d276a9ab405f1c5cad794d",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PARAM-005",
@@ -626,7 +976,8 @@
    "fingerprint": "039c0b1c197d64c7684d3129f14bc55814d6284e07b5dbe5f5931d4a01675508",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PARAM-006",
@@ -638,7 +989,8 @@
    "fingerprint": "d942d71fb07c063b12e0de7453b3a52f32891b2b2ece379503331861c25bb363",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PARAM-004",
@@ -650,7 +1002,8 @@
    "fingerprint": "9d6a1b108f65d6cfaae01b521741a904e1e11321dd5e654d5579e410b1cfb4a7",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PARAM-007",
@@ -662,7 +1015,8 @@
    "fingerprint": "3e9871e13972ec98745eb81a87fdfc6265c27c26147593cd42a48edb3c268a32",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EXT-005",
@@ -674,7 +1028,8 @@
    "fingerprint": "d498923b6602872475dbb9ebcf02071e40b4c403f4653e090c98065b81f0d017",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EXT-006",
@@ -686,7 +1041,8 @@
    "fingerprint": "b573944ff975ce50b415ca475be24f26155d965f423c94e264c6c49e25f5efe8",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EXT-007",
@@ -698,7 +1054,8 @@
    "fingerprint": "a8fd37d2104facc9379a5d57e99892605f05b535d61b872bf4462dbdeda26101",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EXT-002",
@@ -710,7 +1067,8 @@
    "fingerprint": "ee474a2814fcfba63dc7ccc678b149f330e44a5274d4086a057b4725057ec780",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EXT-008",
@@ -722,7 +1080,8 @@
    "fingerprint": "efdaeb44051db00a6cd959ccab499df944d958d1bb0cbe5859e4ce78d40377c3",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EXT-009",
@@ -734,7 +1093,8 @@
    "fingerprint": "74fa228cd8d328f336d37e3180c2750bd8a5b2ff748088317fca40e3629bd4fd",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EXT-004",
@@ -746,7 +1106,8 @@
    "fingerprint": "8d20ca328fa470aec99b29d9c4cad358f993fc9bcbb3c1a90a73c0be618df1cc",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LOCAL-001",
@@ -758,7 +1119,8 @@
    "fingerprint": "4fddc22a0d8330a7980deaba431e9ad585ecd67bd4536d2bbf0df63f2e150464",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HDR-011",
@@ -770,7 +1132,8 @@
    "fingerprint": "a9d5c36d1beefc3f8904b492a56e3cea5a98272da50527dbd5bf103dc96313f4",
    "status": "active",
    "since": "-08",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HDR-001",
@@ -782,7 +1145,8 @@
    "fingerprint": "c43550dcc0d39205e252a3cd33939b9d89e99ffb5bcb56715e4cf5a076010be9",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HDR-002",
@@ -794,7 +1158,8 @@
    "fingerprint": "ccdacd851f10ac5954207b8a60ac3e3f499c27efcedbb5019a1549b26d0b3aec",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HDR-003",
@@ -806,7 +1171,8 @@
    "fingerprint": "83d4446ed514a65ff072e1b14058e277adced985f0fd0025fcfe4427ca7b8ca0",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HDR-005",
@@ -818,7 +1184,8 @@
    "fingerprint": "5f7d8f09a76eb0dc657f71809449f6803ecdb16e2bef922936a5b8cda83ccd2b",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HDR-006",
@@ -830,7 +1197,8 @@
    "fingerprint": "71d849e82c5651dfcd6b3d1a04567985d1c7158f0692e17fa08ada84b87a35d9",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HDR-007",
@@ -842,7 +1210,8 @@
    "fingerprint": "ae202ce1fa2ffce57208ac842403351a7076970025ca8ed8378cdd4416c2d837",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HDR-008",
@@ -854,7 +1223,8 @@
    "fingerprint": "91a2c3ad3c3410efff16e6f6cedbe2f73a68af7a4a88ccc33128e15bbb64c20f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HDR-009",
@@ -866,7 +1236,8 @@
    "fingerprint": "b9c99d6cf09ad5e4e6462096a5f431ddb49fd100019ad8e782e8ee220d9991aa",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HDR-010",
@@ -878,7 +1249,8 @@
    "fingerprint": "6bd06130376834b60990ba62e15256d0eaa52ba34918a023340eee39616cf076",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-DEMUX-001",
@@ -890,7 +1262,8 @@
    "fingerprint": "79f89e383d110e3e75cb086e6659389ccbcd578277559592ae8d6599ffb28542",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-DEMUX-002",
@@ -902,7 +1275,8 @@
    "fingerprint": "20516f878b72bfe6057615ae7f7cd87a1ffbc033d6fa24a4f978090f7b9b61c9",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-DEMUX-003",
@@ -914,7 +1288,8 @@
    "fingerprint": "f0ba6d63b3b5fd6f6c88631d057e72cee1bd6ceae6a3cd828d82d338ac7fa657",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-DEMUX-004",
@@ -926,7 +1301,8 @@
    "fingerprint": "ff68033f8b59dce5f8002f16072419d08ab3362d98687f82fb4cfa4ada4d44b2",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-DEMUX-005",
@@ -938,7 +1314,8 @@
    "fingerprint": "92e9851c46b4ba18778e33ae020c62dd7ed3915cc74d89497b10454fca474208",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ACK-001",
@@ -950,7 +1327,8 @@
    "fingerprint": "436d6927c643f451b4a16af0057c4147820524c7f3e1249ed81df7633565581e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ACK-002",
@@ -962,7 +1340,8 @@
    "fingerprint": "e3eac45f2c8f9a767c3fdb81916e494611aa770bb5df7a1cff3330130968381f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ACK-003",
@@ -974,7 +1353,8 @@
    "fingerprint": "f613f49898707e5e6562a5040b69845340daddd6a7a0392eda93f800b48b4cea",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ACK-004",
@@ -986,7 +1366,8 @@
    "fingerprint": "cde970a36f833b05add82022849b208519d7bdac950f7bfcfbcacfa29b17e5e1",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ACK-007",
@@ -998,7 +1379,8 @@
    "fingerprint": "116f7b123678c827f0463bca43abb1727cce4ae65118d0dc532e6a9a54c14ede",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ACK-005",
@@ -1010,7 +1392,8 @@
    "fingerprint": "e0eceb20e8c1e08f4adab3c7bd48a037bc086a9916fb31c15f25761d8941dc40",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-ACK-006",
@@ -1022,7 +1405,8 @@
    "fingerprint": "4c2b8bc6b0860f6e87051281c24ddee2e6131ed5277a7e236df5bf1cfb964aed",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LOSS-001",
@@ -1034,7 +1418,8 @@
    "fingerprint": "d402f7835b1f5cab0a06cc9e74d5632bdff1ff463d9f148a2be729bef000d29b",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LOSS-002",
@@ -1046,7 +1431,8 @@
    "fingerprint": "2a7799b8cbf1f09c9d52dbd104ee7ec104d0490f30177e8f38dd8011d3525237",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RATE-001",
@@ -1058,7 +1444,8 @@
    "fingerprint": "8cff206f75d227277bd0dfac54b86834ccbb64aa9bb48dd377c8f94502ffcebb",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RATE-002",
@@ -1070,7 +1457,8 @@
    "fingerprint": "cebe391a7f643ce6bb289b160ad94af498f17874fe543e75997da95445d6e70e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RATE-003",
@@ -1082,7 +1470,8 @@
    "fingerprint": "df6eb3297784cc5e142e46278fb43036e8d33a0ed409793feaec60dc491ca55c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RATE-007",
@@ -1094,7 +1483,8 @@
    "fingerprint": "5a6b87ba83e2ae2ab27db9e6930d35bf0457ed475988bb8a01931da4cb0091db",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RATE-004",
@@ -1106,7 +1496,8 @@
    "fingerprint": "e04fb93883df395d4d5b4afeb385f81514c285cb09af09656899d5c3a79ce90e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RATE-005",
@@ -1118,7 +1509,8 @@
    "fingerprint": "68cde2b306f9d73488ef11ad3c897f85389ea5f3c84cc50a81729f79a71d081c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RATE-006",
@@ -1130,7 +1522,8 @@
    "fingerprint": "b53ea7b59e32e215887015706298fc195153269b2a200eae443503ffd867316b",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLOSE-001",
@@ -1142,7 +1535,8 @@
    "fingerprint": "08515d9ed04add9eecc8e37f2495a82f2b73aa9d3297bd4c44429cb4951e296f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLOSE-002",
@@ -1154,7 +1548,8 @@
    "fingerprint": "ec8d27c9e09ce396c60f31d6d1b25ed129b4ffda7b97c417c39ba0f6c615b486",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLOSE-003",
@@ -1166,7 +1561,8 @@
    "fingerprint": "151e3a0ccb8ad3db5c9c23203b004815dcbf1da00aef49d664c655a18db4dc9d",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLOSE-004",
@@ -1178,7 +1574,8 @@
    "fingerprint": "d1c23b84bbc906911df2f2ec987b1c787eec64d0be80175afcf0eaae580d5f46",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLOSE-005",
@@ -1190,7 +1587,8 @@
    "fingerprint": "e039cfcb839b23f6a47c9fd93b651ba554f65312c85ed581f484a252b76737d9",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLOSE-009",
@@ -1202,7 +1600,8 @@
    "fingerprint": "41acfa7ad310953ac7217ccadbfc313aa10857a7a31b69e6f494f58bae6f3a41",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLOSE-006",
@@ -1214,7 +1613,8 @@
    "fingerprint": "c2261aa443c07087c6c7c51e4b41dbda2245658f49f013e003af1b91332a13e6",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLOSE-007",
@@ -1226,7 +1626,8 @@
    "fingerprint": "694535022fc9ff09dea58b3a95db8d5ec4526ef075541f007729b8bea401233d",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLOSE-008",
@@ -1238,7 +1639,8 @@
    "fingerprint": "35405cc97040c15acf0ff2c7c5ddd373b689374b8cfe455b24760b11e72b689e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INT-001",
@@ -1250,7 +1652,8 @@
    "fingerprint": "93c84a9fcb30c8b9a892496131f306c5765ce4810df53729cf7a74320ff7165f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INT-002",
@@ -1262,7 +1665,8 @@
    "fingerprint": "8484bf740ac19b24424c10f7740bb16e330c0d7a4eff9bfe179d2bf962b981a1",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INT-003",
@@ -1274,7 +1678,8 @@
    "fingerprint": "5d0fe2d045b45829297b475b7db35c387f2dfee3a64d074f3b83e837aea1dbf5",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INT-004",
@@ -1286,7 +1691,8 @@
    "fingerprint": "706adbc9b971fab12894a15bb3293d70bf61977ee222d4e5c5428885b87130a5",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INT-005",
@@ -1298,7 +1704,8 @@
    "fingerprint": "e432dc3698c1167d96cbfd1b125550b864bf742641cdbf538f290e2288f2e3b9",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FRAME-001",
@@ -1310,7 +1717,8 @@
    "fingerprint": "715f042986be95f54f26d28083e1470baddc38b846fad8aba4b4c747fb3ed4da",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FRAME-002",
@@ -1322,7 +1730,8 @@
    "fingerprint": "042ceb8efe2b3e8b2132d940b318f0c9f3c3976853ef7ced90611c3c2456ab7a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FRAME-003",
@@ -1334,7 +1743,8 @@
    "fingerprint": "1c2eabeabacb0b5d69be1ec6dce4a463ef806cd82cb9cf5f05304a216e9d6be4",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FRAME-004",
@@ -1346,7 +1756,8 @@
    "fingerprint": "7e10c4078c5afbcd5c61583eced49931f3bad3c421a440b0394d8d08a2534570",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FRAME-005",
@@ -1358,7 +1769,8 @@
    "fingerprint": "d8c18ab1c3cf53f279081b3932b10c9c6c3bbd65d87d10f552417e0f6c4d516c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FRAME-006",
@@ -1370,43 +1782,164 @@
    "fingerprint": "5cd4ae56745f03d8194f4e0f53fe1e8d5ffd996882472e65f5e4b899d3a4fa3f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
-   "id": "REQ-FRAME-009",
+   "id": "REQ-FRAME-014",
+   "section": "6.2",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "What a receiver does with bytes that remain after the fields it knows depends on the kind of body.",
+   "fingerprint": "cba9290d4227d48d83357fa4c7fb67fa26ee937475e210e0180c16513c6111eb",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FRAME-015",
+   "section": "6.2",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "The table of Section 6.5 gives the kind of each core message type, and a message type that an extension defines says which kind its body is:",
+   "fingerprint": "0f1ab5c7d444ad25c1f9f0a048f91c967d479d8abf5a90e79222f74babb0bac7",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FRAME-016",
+   "section": "6.2",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "fixed, counted: A body of fixed fields, or one that ends in a counted list of items.",
+   "fingerprint": "92c21a889dabcaa4aa7036813d051eafe8ba658799171149686fc1b568b88d0b",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FRAME-007",
    "section": "6.2",
    "kind": "MUST",
    "actor": "receiver",
    "context": null,
-   "text": "A body of fixed fields (LEVEL, TABLEDEF, READY, ENTER, FILEREQ) or one that ends in a counted list of items (CLASSDEF, MANIFEST): a receiver MUST ignore the bytes after the last field it knows, or after the last counted item, so that a later revision can append fields to the message.",
-   "fingerprint": "4cc9b72941d203ebec9d8970b8124965b0412c184d4e1bca182de905a13cfa5b",
+   "text": "fixed, counted: A receiver MUST ignore the bytes after the last field it knows, or after the last counted item, so that a later revision can append fields to the message.",
+   "fingerprint": "c57fc125938d206e82c193bd61a48c1d437d0dd92e7a2b90076d105e3d1338d6",
    "status": "active",
-   "since": "-08",
-   "retired_in": null
+   "since": "-07",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FRAME-017",
+   "section": "6.2",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "rest: A body whose last field is the rest of the body.",
+   "fingerprint": "5662cd0ba2283b7b2ca68a44eef74c66e4798f4b0acf888a80b70aee7bd24ca8",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FRAME-018",
+   "section": "6.2",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "rest: Every byte belongs to that field, and none remains.",
+   "fingerprint": "a672b3877b81b481e807c56d720995bfaf9970dfa0bf0e4760091fa01dee955e",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FRAME-019",
+   "section": "6.2",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "params: A list of parameters.",
+   "fingerprint": "a1585bc95ea8a27303436ba8395f8127edcefef9a24535ac693bb1b1025f81bd",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FRAME-010",
    "section": "6.2",
    "kind": "PROTOCOL_ERROR",
-   "actor": "either",
+   "actor": "receiver",
    "context": null,
-   "text": "A list of parameters (HELLO, PARAM): the body is read to its end, parameter by parameter (Section 4.5), and bytes that do not make a whole parameter are a protocol error.",
-   "fingerprint": "7ea8309b331e9096d5b78e993d62d7edd26d27ab83fc28115b7b74d425d30e51",
+   "text": "params: The body is read to its end, parameter by parameter (Section 4.5), and bytes that do not make a whole parameter are a protocol error.",
+   "fingerprint": "da3e620ebb39d11896acfff4b2dc3797ec29c6429134fc083958194665745b4b",
    "status": "active",
    "since": "-08",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
-   "id": "REQ-FRAME-011",
+   "id": "REQ-FRAME-020",
+   "section": "6.2",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "run: A body that is or ends in records or other messages.",
+   "fingerprint": "4953958b9f55831c760c102773fe75852565bdf699e2c26ef74e59917fb45e08",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FRAME-008",
    "section": "6.2",
    "kind": "PROTOCOL_ERROR",
-   "actor": "either",
+   "actor": "receiver",
    "context": null,
-   "text": "A body that is or ends in records or other messages (BASELINE, SNAP, EVENT, INPUT, CEVENT, LEGACY, GAMEDATA): the body is read to its end, and bytes that remain after the last whole record or message are a protocol error.",
-   "fingerprint": "b9a67d6cacd794ea8fd6ab80cb3c510751f65a6dc4519f6b829e46949b2052f3",
+   "text": "run: The body is read to its end, and bytes that remain after the last whole record or message are a protocol error.",
+   "fingerprint": "4f886ddcfdde73bc21cfae9a48750b5c898278349b8494943e0eeb2a8dbe2780",
    "status": "active",
-   "since": "-08",
-   "retired_in": null
+   "since": "-07",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FRAME-021",
+   "section": "6.2",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "run: A record is extended by declaring fields (Section 7.2), not by bytes after it.",
+   "fingerprint": "edba707c4c17ccb0a4c9e52b449e2a848d217b855d477dad55b9ae7e58cc14fd",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FRAME-022",
+   "section": "6.2",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "none: The body has no meaning and is ignored whole.",
+   "fingerprint": "e042f09757034939057589d41011cf5b637d9268bd450e9e47b22f2777973eec",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-UNKNOWN-001",
@@ -1418,7 +1951,8 @@
    "fingerprint": "c8b5b3605c7b203fcb2d6062f679b846fb753f5db43c2c2e8ae7606b17762797",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-UNKNOWN-002",
@@ -1430,7 +1964,8 @@
    "fingerprint": "88fa86691e57f2605300e8f768f7113f619b64c0692df4c821598c242f51a9a4",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-UNKNOWN-003",
@@ -1442,7 +1977,8 @@
    "fingerprint": "f01412c5010f6e4eff004d9873364352ab3ee97114ab56caac9b956e8b553e72",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-UNKNOWN-004",
@@ -1454,7 +1990,8 @@
    "fingerprint": "9cb032168662bd18f9b1461592bbfa529faac25aa2de5881c235a8688f67798f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-UNKNOWN-005",
@@ -1466,7 +2003,8 @@
    "fingerprint": "6054646fa8d8f863ba61b4853cf3a98ccba3158a6a26c88a584ef22adee0ad0c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-UNKNOWN-006",
@@ -1478,7 +2016,21 @@
    "fingerprint": "a85f2ee4039bdaf5fff51383a487079937f82447b2e6148d6b9b62a4036e9b36",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STREAM-011",
+   "section": "6.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "Each side sends stream 0; the server also sends stream 1.",
+   "fingerprint": "4ba1af8d516b75900265ca9b411c760bc938137c9e8c4b53704681f549719aed",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STREAM-010",
@@ -1490,7 +2042,8 @@
    "fingerprint": "d88a8742dfbc902bc84b79e4a07dad0fd358e516319126343d2bd19333ea55d1",
    "status": "active",
    "since": "-08",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STREAM-002",
@@ -1502,7 +2055,8 @@
    "fingerprint": "a59f8a2ff1130e0b59a875dc6d48b0c9db697479d01faed80fb28f8407730cf1",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STREAM-003",
@@ -1514,7 +2068,8 @@
    "fingerprint": "b58ac9a416f0ae1820c38cc3657d5be8179cb19214e7e4fe6096d9db9ea5d1d2",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STREAM-004",
@@ -1526,7 +2081,8 @@
    "fingerprint": "10bfe91e9ea6c35ae03702af93d40e8300f6ab6487aaf68970fd4130b604f491",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STREAM-008",
@@ -1538,7 +2094,8 @@
    "fingerprint": "1bf3685133a7493f1be94310fc425fea14c06c268ea2dd6a78f81e0bf7e708f3",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STREAM-009",
@@ -1550,7 +2107,8 @@
    "fingerprint": "bb3680afcb7766e237625f0669bcd4556bccaa639654a325af495748bba84e94",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STREAM-006",
@@ -1562,7 +2120,8 @@
    "fingerprint": "f6d6d70535680ab76ed9557b5904a504d095c16a86775b7151c46d751f0bf110",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STREAM-007",
@@ -1574,7 +2133,8 @@
    "fingerprint": "b3b41518b0efab54b20376c7c6eb7042ed7621111855c3eeea2a103e8161048f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-MSG-003",
@@ -1586,7 +2146,8 @@
    "fingerprint": "5f4ea9450e7c6ef6fea3be97503472f0b5fd587e11d659b38ce08bb7db475fe3",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-MSG-004",
@@ -1598,7 +2159,8 @@
    "fingerprint": "fc57e7d6a684c943a0eed203b7829d347badaa776ec1e6af18dfa5d64a258435",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-MSG-005",
@@ -1610,7 +2172,8 @@
    "fingerprint": "67fc8bd559fe254d53034d87d7b24e7e3e1e4a85d5014cc5dc10d55dfe150ae8",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-MSG-002",
@@ -1622,7 +2185,8 @@
    "fingerprint": "1237be2377775e2e1e897361b725243f80d94a05e102c64593928c436015378e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEVEL-001",
@@ -1634,7 +2198,8 @@
    "fingerprint": "b144001b6d55fdc27cd173ddb3cdc055a80be131f4897285c9b06b9601b5b465",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEVEL-007",
@@ -1646,7 +2211,8 @@
    "fingerprint": "e1688ba636e2db6d6f9639f84c12a2ce91b4077a3ce06bdfcb313f62d2c8d387",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEVEL-008",
@@ -1658,7 +2224,8 @@
    "fingerprint": "5934ff1bb9d33f1d624d7ccd286cf3ce29f48bbaeb7d7927bfae3b640f8778a7",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEVEL-009",
@@ -1670,7 +2237,8 @@
    "fingerprint": "7c3c7cd3c3fd7435841a006b7e5a97784e30eddc6014c817eae7ba53bbc5b8ba",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEVEL-010",
@@ -1682,7 +2250,8 @@
    "fingerprint": "26908ce82731b8a310054f03275ff712201aba4b7f620a2890aec4bb1c67155f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEVEL-011",
@@ -1694,7 +2263,8 @@
    "fingerprint": "4445e28959e1511f8c73cba22b9c7befc47f3582f01ae33f818638924451c3b3",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEVEL-012",
@@ -1706,7 +2276,8 @@
    "fingerprint": "0383a1c8d68d7d6068d01a5b9ce7cebf59d9f64f4e444a6504fccc0df903b809",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEVEL-013",
@@ -1718,7 +2289,8 @@
    "fingerprint": "d4437610dedef085b7bfa386b745b7440982e977d6ff2347826332b11fa7fd92",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEVEL-004",
@@ -1730,7 +2302,8 @@
    "fingerprint": "ac62e1b3897dddfa2fbcc6703aebeebc14daf907246bd8973210c16f1122fccc",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEVEL-005",
@@ -1742,7 +2315,8 @@
    "fingerprint": "c6322cdee011468ab4cc12c8ba81a60868dce8d79dcf228efea0e231637ed6cf",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEVEL-006",
@@ -1754,7 +2328,8 @@
    "fingerprint": "df1f5481bceab656867f111d542c1b5ba6cf518e445b138d7973f2d96c0dc3f8",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-001",
@@ -1766,7 +2341,8 @@
    "fingerprint": "2e92bba00c6afc78788119c2e77c3b24d66e43167cb4b9c1228c4f541d6f7a79",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-002",
@@ -1778,7 +2354,8 @@
    "fingerprint": "43901fa4a0ed33ce8b5d833580a03a1bb711644b1deec27d0bf2d0e7356b3bfb",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-003",
@@ -1790,7 +2367,8 @@
    "fingerprint": "e3ec414070d9a888f1ec2b910a85bcedc2172933dcd959ae568cbdca098a0ab3",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-014",
@@ -1802,7 +2380,8 @@
    "fingerprint": "33f093a2c230178f1d95d86d78665a3fb6eb73e07fd5b02123dbd6b5ebe3a7c5",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-004",
@@ -1814,7 +2393,8 @@
    "fingerprint": "aee2fb049c2749a4b83575facd373b1c1b8edfb76ffff151bca70b81ee3e777e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-015",
@@ -1826,7 +2406,8 @@
    "fingerprint": "5699255b110e0f8fd822a496b38ab1d714523b1f46acd8162aa608184c0ac277",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-016",
@@ -1838,7 +2419,8 @@
    "fingerprint": "268c59e5fc071dc955e4038b959b33f3f240cf18d440f4645e92e052af9ecd1f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-006",
@@ -1850,7 +2432,8 @@
    "fingerprint": "567d4217d4b07342132f735c327ee61220105bd4ff414d05c94ae0d77528d3c0",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-007",
@@ -1862,7 +2445,8 @@
    "fingerprint": "5c2a00e3545f10946c195fe15f7aad0a7d4ce050eea735c1060fededb284311d",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-008",
@@ -1874,7 +2458,8 @@
    "fingerprint": "f5dc744d8bf5ae8206e3c5a50f84381072fb6916ea3e587ca6970c3781d3485e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-009",
@@ -1886,7 +2471,8 @@
    "fingerprint": "81120f4ec232c7bcd937cebc2b9d534a176f444b7002428c31f0ff306d6413fa",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-010",
@@ -1898,7 +2484,8 @@
    "fingerprint": "2245d539e720f2a5a9beb7da1874d38a77328452bc2022ddbe843dc53a13bb49",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-011",
@@ -1910,7 +2497,8 @@
    "fingerprint": "2495226fddfd8ce5123b66c20ddf0ee3e3118241ae7f7a3ba2669b6d94802012",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-017",
@@ -1922,7 +2510,8 @@
    "fingerprint": "d3ba35d81868cf5ef5510f153edf96323a27292037498a3aebd280c4bfdc9464",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-018",
@@ -1934,7 +2523,8 @@
    "fingerprint": "2a57c6947bf059cd737cedc79f1847f49213a90f8a78a0004cec6ab1406ed071",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-013",
@@ -1946,7 +2536,8 @@
    "fingerprint": "5a07092c67ccdc59305b393e73ce9fa61c2d5864e9c3ef3953b4ade05a22143f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CLASS-019",
@@ -1958,7 +2549,8 @@
    "fingerprint": "8a1856888a48d326a1e4d118bb524316b80c8bb060b19aa9d43bccc9a263953b",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FORM-007",
@@ -1970,7 +2562,8 @@
    "fingerprint": "2fd8a17c1c150868151856683f86d64b1bdf3642b470052bf61047c630b66afe",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FORM-001",
@@ -1982,7 +2575,8 @@
    "fingerprint": "e3ec1f111207c21bbf0ab290b860627ab6b843bf8c9b11db017706b5db699c7c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FORM-002",
@@ -1994,7 +2588,8 @@
    "fingerprint": "bff415fd8829b739b11038f1760134cb8e2699ae516ac92d1338394479a58f4e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FORM-008",
@@ -2006,7 +2601,8 @@
    "fingerprint": "6563e3a2c9193b70fc07755ff9a3f7eb681cf0c627bd4af9da8433d420ba9436",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FORM-009",
@@ -2018,19 +2614,21 @@
    "fingerprint": "be6955f8d583ddcaca0c7504c3a84cf2a87f26d5dfbcdd45453bb8d05e7409b1",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
-   "id": "REQ-FORM-011",
+   "id": "REQ-FORM-012",
    "section": "7.3",
    "kind": "RULE",
    "actor": "receiver",
    "context": null,
-   "text": "A receiver that does not know an encoding of a form treats the field as one it does not know and steps over the value by its form, a form 2 value by its length; a client does not keep a form 2 value of such an encoding, so what it holds for a snapshot history is bounded by the declarations it knows.",
-   "fingerprint": "80f027ff8e7bd46bb19aa5685b34281da71d2279f0e70bb97882c6fe7f8eba4e",
+   "text": "A receiver that does not know an encoding of a form treats the field as one it does not know and steps over the value by its form, a form 2 value by its length.",
+   "fingerprint": "c89948a061994f655efa1d409670012437872d45d438f26068db49840ce01242",
    "status": "active",
-   "since": "-08",
-   "retired_in": null
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FORM-003",
@@ -2042,7 +2640,8 @@
    "fingerprint": "73ec3124669ef2e192d6eb13962e80b604563efafe2f34a6183e2a57eb5355ab",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FORM-004",
@@ -2054,7 +2653,8 @@
    "fingerprint": "05e545778655c75c23298f56f5f6c9d2acdbc28638cb08293a3fe38b4cbde743",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FORM-005",
@@ -2066,7 +2666,8 @@
    "fingerprint": "89956dabf88fe6849ab49deb738061cf56cb47e10690396bf92beb535144c330",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FORM-006",
@@ -2078,7 +2679,86 @@
    "fingerprint": "e59db836ebc556e0991aac2053f87331680d8282e9da76e4f6a269bc3e87a569",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FORM-013",
+   "section": "7.3",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "An extension numbers its encodings from its base (Section 4.7), and its definition says to which of the three forms each belongs and what its param means.",
+   "fingerprint": "7f4674c58e6170622e341aea097b6e40f46ff7af4f6b70f2515931fbc583434a",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FORM-014",
+   "section": "7.3",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "A receiver that does not know an encoding gives its param no meaning and checks nothing about the field's values beyond the framing of the form, so that an extension can give the param of a form 2 encoding a meaning other than a greatest length.",
+   "fingerprint": "a382a7137190ef7bbe80a7a860948e2925bec913508aa68164ba5fe63c050399",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FNAME-015",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "A class name, field name, table name or movement name that begins with a lower-case letter is defined by the registry of Section 16.",
+   "fingerprint": "ae8b36984c56fb9034619871876ec978f54efb863bc32965c21415bbb30029ed",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FNAME-016",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "Any other party's names begin with that party's extension prefix (Section 4.7) and an underscore, as in \"MONKEY_boost\".",
+   "fingerprint": "c9507ebf57087205a9976f3f8df432d96ab14694eb2d35da35fae10e2c974876",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FNAME-017",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "A receiver does not test who owns a name: a name it does not know is unknown, whatever its shape.",
+   "fingerprint": "746b6b62bd4b74183fbc8a77f81dec4c14852565f9b5d66dc2f9eeb88d9a5229",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FNAME-018",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "A field name is registered for one kind of class, and has its registered meaning and type in every class of that kind, not only in the class beside which the registry lists it; in a class of another kind it is a name the registry does not define, and a client treats it as unknown.",
+   "fingerprint": "da18d1f9ea883dcc3aa2c899e24fbd2530325208bf25d10bc05874a7ec1f0fc2",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-001",
@@ -2090,7 +2770,8 @@
    "fingerprint": "533976d8bbbd05e88ab89ba6d15638669979b620c81c23bc3f68e125ee4d55cf",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-002",
@@ -2102,7 +2783,8 @@
    "fingerprint": "ad5ded3169efc68039137798e4fab340b39333c6aeda0ea94fa7bd1c72015031",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-003",
@@ -2114,7 +2796,8 @@
    "fingerprint": "2b2c6bd9aa3218faf26816bb6605f12afe69b8718c8eeac8a964a881cc53ae6a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-004",
@@ -2126,7 +2809,8 @@
    "fingerprint": "05f9fb1e7bebf713833ea54ded31face14fa82c324b90393b3988f4aaa457428",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-005",
@@ -2138,7 +2822,8 @@
    "fingerprint": "5de3a79ef9a0363617756450798859398528cb5e10e7aef58f19574a0dfe1ba7",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-006",
@@ -2150,7 +2835,8 @@
    "fingerprint": "1aa1475aef66d7f8b56939e498d1203bb6f2ddddce83fe9ae49b3f41a628f70a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-007",
@@ -2162,7 +2848,8 @@
    "fingerprint": "fe74a1e203664a88db9fdcf7df3bbb3adc272f55ec22cb882748c4a8ed249e18",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-012",
@@ -2174,7 +2861,8 @@
    "fingerprint": "91fcf294e5939074b55c547cd4d234bd47ea0144b81a94458729978497091ed2",
    "status": "active",
    "since": "-08",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-013",
@@ -2186,7 +2874,8 @@
    "fingerprint": "a43daf4b2e1a0124aa85c72d2a06541233cdafe8fc101a970868e587e7538e1f",
    "status": "active",
    "since": "-08",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-011",
@@ -2198,7 +2887,60 @@
    "fingerprint": "c88aa29def507e6496a36ddb4ec1b4f4044eed3f4c7bab9e3c6b1e31e45ffbdc",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FNAME-019",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "The registry gives some fields of event classes a default other than zero.",
+   "fingerprint": "8a8a35b93b7b35b1dd4cdd87685ec4d777e88e5e8a5041b386aff1723de95861",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FNAME-020",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "The value of such a field is its default plus the value sent, so the field has its default when it is absent.",
+   "fingerprint": "b5d2554dd0d032f25fef79f255b68c9f4b24578d9b01ee48b51da20d9e20ac25",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FNAME-021",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "Registered defaults, and the ends of registered ranges, are whole numbers.",
+   "fingerprint": "414164217048f90583bc187114ed52d42b66915ab9ac597316bf833fa453ec9f",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FNAME-022",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "For a field of form 0, let d be its divisor, or 1 when the divisor is zero.",
+   "fingerprint": "8d5c932cf53b27c9bd67cb944394bd3dca436ff02244d4d8f2626ca937488195",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-014",
@@ -2210,7 +2952,60 @@
    "fingerprint": "95b009e762c55623a786842ddd025f2cdd598fcb0e1a8db7156068888559326f",
    "status": "active",
    "since": "-08",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FNAME-023",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "For a field of form 1, the default is added in IEEE 754 binary32 arithmetic [IEEE754], rounding to nearest with ties to even, after a value that is not a finite number has been read as zero.",
+   "fingerprint": "559201331eedcfd1757e05d17600e98ad6a1b73d9706af0c86ce90d674090408",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FNAME-024",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "A range includes both its ends.",
+   "fingerprint": "e47eda55667d30386d4a5c4051d7b613290daf1d8bebc84b173b661741a83a06",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FNAME-025",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "A field of form 0 whose registry entry states the range min to max is in range when its integer I, the default added, satisfies min * d <= I <= max * d, compared as exact integers.",
+   "fingerprint": "48eeb99e52fc0ecd8895a602f474c35ade5ad215f7b1e1bc1915d5bea08d45d2",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FNAME-026",
+   "section": "7.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "A field of form 1 is in range when its binary32 value, the default added, lies from min to max.",
+   "fingerprint": "8e7327ee53b8e62db0309ad22df42e784709c594558e60c6ab045d2224ae4313",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-009",
@@ -2222,7 +3017,8 @@
    "fingerprint": "551573b4378c55a6756e87ef8ccdcef0772573f049b58470564f9f539211ded7",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FNAME-010",
@@ -2234,7 +3030,8 @@
    "fingerprint": "d74304b3686d4a0540c491e293b899df355735f7d6b0f9eb0d90442e3c15319b",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-TABLE-001",
@@ -2246,7 +3043,8 @@
    "fingerprint": "b440abc26b70bd57307db22e69c3290b2ac6be067f44fdc13fca0dcee7ee9428",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-TABLE-007",
@@ -2258,7 +3056,8 @@
    "fingerprint": "4d7760c6c54f63f295ceaa8ca0cf250d08a120431e001c0bc67d2cd9df2dc9ed",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-TABLE-008",
@@ -2270,7 +3069,8 @@
    "fingerprint": "f0fc6e7341b32d76fb24643c6ee02125dddcad9ed8463816aed68c1aee25f2fd",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-TABLE-009",
@@ -2282,7 +3082,8 @@
    "fingerprint": "315c2f6809c031aa166aded2c5ef7fcbb5651d476bda61dfb201f691a3bac948",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-TABLE-003",
@@ -2294,7 +3095,8 @@
    "fingerprint": "cfa4471920f4d9c936ee85307075ae486a2ab3ef1e11a3b372d9be2a0131642f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-TABLE-004",
@@ -2306,7 +3108,8 @@
    "fingerprint": "19c12c89efa7e5c797ead46c5011d54dcd7123a210158cbfd1fc183c7329c53a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-TABLE-005",
@@ -2318,7 +3121,8 @@
    "fingerprint": "7dbffe526668fd1ea654ef0ac3c5353b59a10c9222739c9397e729c007f5f2f3",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-TABLE-006",
@@ -2330,7 +3134,8 @@
    "fingerprint": "f71d939c4868822d129e182964de9a9ff4aee9078166df2a7960e548c0aaaa20",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LIMIT-001",
@@ -2342,7 +3147,8 @@
    "fingerprint": "aadfe2217f300ed65a301fa8aa8ea85a55871d81add934e642901263e3ec5059",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LIMIT-002",
@@ -2354,7 +3160,8 @@
    "fingerprint": "388e2bf636a98de43780b515aba37ec69438684aaac32281bcba156a55b20d49",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LIMIT-003",
@@ -2366,7 +3173,8 @@
    "fingerprint": "cfc0c7a450711233c562c9b25f0b627a61592a6a6426d6f35043a07e370bf08c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LIMIT-004",
@@ -2378,7 +3186,8 @@
    "fingerprint": "2d9a19ead4ced0e4497969a3c508e6ba5ddf53bfa981b50f65d17d07ac6b04b9",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LIMIT-006",
@@ -2390,7 +3199,8 @@
    "fingerprint": "b095c4d97d07dec5771fd987e445fc01a6a9a47c4d38ab46fd682950dcc52f8a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LIMIT-007",
@@ -2402,7 +3212,8 @@
    "fingerprint": "780c9aef56affb2239310b810b44f355ee233d4e8ca1944a1d2af689ab8638b6",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RECORD-001",
@@ -2414,7 +3225,8 @@
    "fingerprint": "7fe3129e45e5544512ff41e54003b202026494a3cc942dde3bdae91be8fe25d0",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RECORD-002",
@@ -2426,7 +3238,8 @@
    "fingerprint": "2b2868df6fe568135a7861149687cfa3a411965f1c421163990a9b7e4031a794",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RECORD-003",
@@ -2438,7 +3251,8 @@
    "fingerprint": "937ebf4e0d23a687e10a9ce4a6b0bddfd177f0633c71aad2b08168d4b565b846",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RECORD-004",
@@ -2450,7 +3264,8 @@
    "fingerprint": "3373d1ee88f1e54d417887fb0533f5e086fdb17939b05e5781e06c32759bd7cd",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RECORD-005",
@@ -2462,7 +3277,8 @@
    "fingerprint": "dae3ce7b5561bd0967e619cbaf2b805f09fbfb4cabadb4e2522e253c623059aa",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RECORD-006",
@@ -2474,7 +3290,8 @@
    "fingerprint": "67705441838525310a2cfb2df134c90dce9c43a6e7f2bbae2135c47c6a10526f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RECORD-007",
@@ -2486,7 +3303,8 @@
    "fingerprint": "ff0f9495c4bd059ce9360d6263a09b53eaaf49d53d9a14c9cde351a3bd1b5938",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RECORD-008",
@@ -2498,7 +3316,8 @@
    "fingerprint": "085f94b2af2460d71ea7fe1a0b278fea4d1dac5abc6a70b58a247ea79b5623e5",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-RECORD-009",
@@ -2510,7 +3329,8 @@
    "fingerprint": "c6801097dfa93da8d12e3f1bf369c442291dda382afa8e4e716e0e0deb85107d",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-BASE-001",
@@ -2522,7 +3342,8 @@
    "fingerprint": "3c998f0da86a8101a64ee738b0115ff46e9ba1aa59e6426568687156263bfe74",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-BASE-002",
@@ -2534,7 +3355,8 @@
    "fingerprint": "2ed248b3b6e935a4f0b3db9c9b58a2e1cfef3df11574f23e714943c48cc109c7",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-BASE-003",
@@ -2546,7 +3368,8 @@
    "fingerprint": "b29e045504b9a35ec8ccfc167c278b37921f13618ed250b73a9fc9ea944523c8",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-BASE-004",
@@ -2558,7 +3381,8 @@
    "fingerprint": "5d2da8f88a9b96e8b44451739b8140023a13fc83eeae42239419154189a355dc",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-BASE-005",
@@ -2570,7 +3394,8 @@
    "fingerprint": "a5c44432631ead3d1eddae2387bc367fb5f833eec9cccfde7e63b3251a3819a1",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PART-001",
@@ -2582,7 +3407,8 @@
    "fingerprint": "18898b0d8d78549578b01d37597c7f568d5d86e1a503cb362566cef3a3063798",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PART-002",
@@ -2594,7 +3420,8 @@
    "fingerprint": "65029b34312ec9128615026cac614b7924ee93bede9af15ac52af7ec6e278325",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PART-003",
@@ -2606,7 +3433,8 @@
    "fingerprint": "6ccac0d8b358c19a7d52b4edca6e13f7aefcf8ffab6838113a1aa81cc3e57f1e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PART-004",
@@ -2618,7 +3446,8 @@
    "fingerprint": "3265adb86e23ca8eefd709002143b55ee341799659bcdcee1d69bbdf43d09ee1",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PART-010",
@@ -2630,7 +3459,8 @@
    "fingerprint": "03839148d0fa040dc08868c49af16b5a68c2c7baf7f203a1c0dd9e6bb9cdd2e1",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PART-011",
@@ -2642,7 +3472,8 @@
    "fingerprint": "b26f0888cd4e4bfcc4f0d5f87b6bb35c354fd5eebb20856a0a4f2db0d76438d8",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PART-012",
@@ -2654,7 +3485,8 @@
    "fingerprint": "b72bed49108569da83d22f3ad7de93c9a018530bf92127f6e0435737ef8f2221",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PART-013",
@@ -2666,7 +3498,8 @@
    "fingerprint": "477f979c419eafb817dcbf7167e5f0a9401211b64b658ae021d2e41b12abcf34",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PART-006",
@@ -2678,7 +3511,8 @@
    "fingerprint": "656967f97b372b613f6b2aad828cb0fd83e11f8495244149a179568fdb0b626e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PART-007",
@@ -2690,7 +3524,8 @@
    "fingerprint": "33018c7af14ee359b5b9550c21d4622ddd31219fc749a4127a8eacb25f3fb5b9",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PART-008",
@@ -2702,7 +3537,8 @@
    "fingerprint": "9f46e5f51bd1c2fcc5aa6cb3bf464459f2518c6a83b2538070880d33b76239a6",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-PART-009",
@@ -2714,7 +3550,8 @@
    "fingerprint": "70ecb1209a22b84aadbd73fc492f088b698fcf9bc53e414c09ec064119d85fcb",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-BASELINE-004",
@@ -2726,7 +3563,8 @@
    "fingerprint": "d9aded8ab9ff74226cd639ecd3721c5493a3651ed7718e4fb04f4fb10fd32781",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-BASELINE-005",
@@ -2738,7 +3576,8 @@
    "fingerprint": "a86b775d83ee859a8c98047752d16fc5f6cc8ace729cf3f38dc7cffa4eb981c1",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-BASELINE-006",
@@ -2750,7 +3589,8 @@
    "fingerprint": "baf7312fc230751c81b32a0f94be0663d9b705cf4962d05f8e8daa864c7474d9",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-BASELINE-007",
@@ -2762,7 +3602,8 @@
    "fingerprint": "07aeb353479f4997f1b837001e306e9f12e3e9c51402e37271e1077a9b4f78b7",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-BASELINE-002",
@@ -2774,7 +3615,8 @@
    "fingerprint": "0af921dfc647c8b681aa36baf966108da013b24ebbacd2e3be0a9958b6101102",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-BASELINE-003",
@@ -2786,7 +3628,8 @@
    "fingerprint": "657b26ae00c42e17d59c3bd72a61f5dc6de1efe2b4d0f53d9ca83c5c417a88ba",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EVENT-004",
@@ -2798,7 +3641,8 @@
    "fingerprint": "c9415c08bc1148358544abdb3151955ed9707502b375c96a414b69f765899974",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EVENT-005",
@@ -2810,7 +3654,8 @@
    "fingerprint": "20e682ba5b77f2b22ca53823fd502302e74027dda3f4685896e9dc7d5809d0d5",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EVENT-006",
@@ -2822,7 +3667,8 @@
    "fingerprint": "c188b7f21e520c4b19ae20e47672c69faae5de4668d035d45b3a4df9cd3cc0cc",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EVENT-007",
@@ -2834,7 +3680,8 @@
    "fingerprint": "76ea9fbfb7b982e365fb44eef56d22a6c748b17d26840cc1374e53d182ea949a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EVENT-002",
@@ -2846,7 +3693,8 @@
    "fingerprint": "27eaf48bc593b2b6b7b2fae8fdef0ac2c8e69326559b7b1d0b15945b10534ffe",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EVENT-008",
@@ -2858,7 +3706,8 @@
    "fingerprint": "644e2cf19d799697b14b765c86db495d8b8e87df26a77ed14fd10cd4010b6176",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-EVENT-003",
@@ -2870,7 +3719,34 @@
    "fingerprint": "c27ba7aa892cac9c3a254f2d09409fe36fc50b9195d63e12d690c7a35cda5d65",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-EVENT-009",
+   "section": "9.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "The greatest size of a record follows from its class: three bytes of the class number, 37 of head, ten of \"cmd\", ten for each field of form 0, four for each of form 1, and for each of form 2 of encoding 0 or 1 its greatest length and the varint of that length.",
+   "fingerprint": "cb57846263456069002a769bb3389d8be0fea70c8a0116800a7c049bf88c521d",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-EVENT-010",
+   "section": "9.1",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "A receiver therefore knows how large a record of each class can be before one arrives, unless the class has a form 2 field of an encoding the receiver does not know (Section 7.3).",
+   "fingerprint": "1035acf7013b6bc56a5d5889fb4897c0a47fe648a9b3137568850721c35dba17",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEGACY-007",
@@ -2882,7 +3758,8 @@
    "fingerprint": "c788be39a1b5c31ba787e236a19fc8659b18c053982689aed184f34686e7d5ea",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEGACY-001",
@@ -2894,7 +3771,8 @@
    "fingerprint": "d886802b87539e24c9c014785ac69a695c8b6ca0e2fadd46e220ba60f29928c7",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEGACY-002",
@@ -2906,7 +3784,8 @@
    "fingerprint": "c56ec2ff7b26f7a3bac245e7935872de92a73c2c305802c78e610abb72e84da1",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEGACY-003",
@@ -2918,7 +3797,8 @@
    "fingerprint": "3e0e35f82bd2a29b7a8074c2d292b8c2ff1c8bfab1cd69bcfe13fa56ac8340ec",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEGACY-004",
@@ -2930,7 +3810,8 @@
    "fingerprint": "3f46c1a8b510ca1c84720ec1540f492fc94dabca34e29ac321a79e13e648e2a7",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEGACY-005",
@@ -2942,7 +3823,8 @@
    "fingerprint": "76b1fe2fc6764a738fb28735fa81a02d0f678df1dfd7fbf504956144dc9806d8",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LEGACY-006",
@@ -2954,7 +3836,8 @@
    "fingerprint": "0cff801e15a722c69c093ebac71a9ca7c541a1f3b043b611ee0d7ea058cb6879",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-GAMEDATA-001",
@@ -2966,7 +3849,8 @@
    "fingerprint": "2d2dab4e401b6de53c6b219806cc797eb469e04a06cb6434f1470728777cbe55",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-GAMEDATA-005",
@@ -2978,7 +3862,8 @@
    "fingerprint": "1fec6b8b085416e90ca48f7360c83b2857d6ef3d6012485e10bca34eeae11a30",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-GAMEDATA-006",
@@ -2990,7 +3875,8 @@
    "fingerprint": "3d03a824dfba1047ae4eaa02a5eb3b241210572eaa3269a205ea78a70706944b",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-GAMEDATA-007",
@@ -3002,7 +3888,8 @@
    "fingerprint": "bfe7971f4e9388edf84bb124e4f807cc6a4b38d9a4ce34e64a52e23cc4aca841",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-GAMEDATA-003",
@@ -3014,7 +3901,8 @@
    "fingerprint": "ff547f70cf1d2210ec7672e34c51f2f355e17283fbd24e30a0c2423ae1496a8c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-GAMEDATA-004",
@@ -3026,7 +3914,8 @@
    "fingerprint": "d4b9360cdf952559cd0bd192a266f15c01ace06efee4db6dd6415785af5d7117",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STUFF-001",
@@ -3038,7 +3927,177 @@
    "fingerprint": "8020b4ed5ca89504e1268321ceaf4255cec6191c013a62a4ba526613a4252d90",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-006",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "item 1",
+   "text": "It takes the text of each message 13 on its own.",
+   "fingerprint": "5e87e4fde41693855eb4350898ce2f5cb606b05a86edfd5383a4a0fdfab162f5",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-007",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "item 1: It takes the text of each message 13 on its own.",
+   "text": "A command never continues from one message into the next: the end of a message's text ends its last command.",
+   "fingerprint": "17dfe25ce5bd4d85685099a69a20ffa96a94d13be6408fccf9b2834df2c6b10b",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-008",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "server",
+   "context": "item 1: It takes the text of each message 13 on its own.",
+   "text": "A server that wants a command acted on sends it whole in one message.",
+   "fingerprint": "0596d507907b55408c0a5a95e4f1be4029c4979af493902e80dfb91a80656296",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-009",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "item 2",
+   "text": "It cuts the text into commands.",
+   "fingerprint": "99fa8c520f3e6ae0981e2eea4ed632a950dc5185a16c1cf1c254160217a4f534",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-010",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "item 2: It cuts the text into commands.",
+   "text": "A command ends at a line feed, at a semicolon that is outside double quotes, and at the end of the text.",
+   "fingerprint": "6f26c59c8d28f3e5a2b63999142f11f06688b1ec625ecbd50cabdca1c6e33e66",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-011",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "item 2: It cuts the text into commands.",
+   "text": "A semicolon is outside double quotes when the bytes of its command before it hold an even number of double quotes, whatever their place in a word.",
+   "fingerprint": "bc8a729c22b9f91643869fabc40f767ddbdbbe9cd9002b2a32e13018e04fb997",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-012",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "item 2: It cuts the text into commands.",
+   "text": "A double quote that is never closed therefore keeps every later semicolon of the line in its command.",
+   "fingerprint": "641a2fa2d0c8d8552ce237583c87540f3b78a0bb5b130e27ddd2fb9803a300b8",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-013",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "item 2: It cuts the text into commands.",
+   "text": "A carriage return does not end a command.",
+   "fingerprint": "d51c7bd3dbeedaf056decbc62d3ac93277be3e78b9b4b7eacf3b59fcc204d7bb",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-014",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "item 3",
+   "text": "It cuts each command into words by the argument split of Section 4.1.1, with the command as the line.",
+   "fingerprint": "e409370d809359b7842e0b720686a0ca089cbfe9b0f1023db4121195eb4da851",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-015",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "item 3: It cuts each command into words by the argument split of Section 4.1.1, with the command as the line.",
+   "text": "A carriage return, like every byte from 0x01 to 0x20, separates words.",
+   "fingerprint": "f7269968d53b7197bde361824ad0a8b0f6c2d77ea26f7fd8947bc3a8726a6bd7",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-016",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "item 3: It cuts each command into words by the argument split of Section 4.1.1, with the command as the line.",
+   "text": "The client expands nothing: a \"$\" or any other byte is an ordinary byte of a word.",
+   "fingerprint": "4fc5d1ace5e8c0c9c5c3ab308f7f94dd2aa0b216ce4b2673b2e87ea6afddbbd5",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-017",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "item 4",
+   "text": "It drops a command that has no word, without notice; such a command is not a discarded command.",
+   "fingerprint": "bf5b097b639c0729578fd7b126d95e5a0ad45727043b6b7253b2a6870ed7e931",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STUFF-018",
+   "section": "9.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "item 5",
+   "text": "It compares the first word of each other command, without regard to the case of ASCII letters, with the words in the registry of Section 16, each of which has one fixed action and the words it takes there.",
+   "fingerprint": "f0b7c03999377583c6a795d0c4afbc751311b4d371329dc8be25fd04765272a1",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STUFF-005",
@@ -3050,7 +4109,8 @@
    "fingerprint": "028b13eb37249665523b40fb6043386675c4a7c2570ffcf85b1b3698fec32ba2",
    "status": "active",
    "since": "-08",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STUFF-002",
@@ -3062,7 +4122,8 @@
    "fingerprint": "73d1556e6cbb8221cc9e9388250661606d04077129e98a626601bde043777ba4",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STUFF-003",
@@ -3074,7 +4135,8 @@
    "fingerprint": "ab67776236a9aff86f5be46e5f1062def01ac9aceb46b50364c98e7654383067",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STUFF-004",
@@ -3086,7 +4148,8 @@
    "fingerprint": "d6a3129251edc920ca0225c66ec87e82f06e833f9fb233a8f35527e2d62d864a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CEVENT-005",
@@ -3098,7 +4161,8 @@
    "fingerprint": "f10b78dc4d119c514649067f3f24ccd17b910d189cc166d0c00128d7b8472cf3",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CEVENT-006",
@@ -3110,7 +4174,8 @@
    "fingerprint": "2b2778fb43034a9dc868ef03a8f8695ef21cfb123c60eb10c1f3dedfb108dc7c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CEVENT-007",
@@ -3122,7 +4187,8 @@
    "fingerprint": "b01f8a770c6836a6578e2198bc0d03ea57e08c9787c1d3dadf92a441e20d9079",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CEVENT-002",
@@ -3134,7 +4200,8 @@
    "fingerprint": "c35f72d1ebf13ab367d969b42617db970961561e8922a82d2d9755ef8d04036d",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CEVENT-003",
@@ -3146,7 +4213,8 @@
    "fingerprint": "a28163070be50b3aba114e912187578a3991d94cfda35e4dbb7fa1f0633d96ec",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CEVENT-008",
@@ -3158,7 +4226,8 @@
    "fingerprint": "e9c44a3eee2c5feeab9a63bc9fc5281d06d964116a18626cc54a95b84efc5515",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CEVENT-009",
@@ -3170,7 +4239,21 @@
    "fingerprint": "0779bb9151fb8caf21119043f07f5811bfc16cf31877d1234f34744fbb0545b0",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-CEVENT-010",
+   "section": "9.5",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "The greatest size of a record follows from its class, as Section 9.1 says for events except that a client event record has no \"cmd\" (three bytes of class number and 37 of head, then the fields), so the server that declares a class also decides how large a client's record of it can be.",
+   "fingerprint": "c21e3d54d1fa7cfeebbe9005c7d5e329bb07fa34b1706dfe694fa09682e1dd61",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INPUT-009",
@@ -3182,7 +4265,8 @@
    "fingerprint": "41842b965b32566200f1b587b0a871f5022479ae1522aa394c1b0a9e31af6115",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INPUT-010",
@@ -3194,7 +4278,8 @@
    "fingerprint": "45f611ac8339bfbf8cd0726fac96e4ed872ff121d7e0711abb9e3079793aa9ad",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INPUT-011",
@@ -3206,7 +4291,8 @@
    "fingerprint": "0fa705138f044ffdb47f9df4bf80bb3dc5c27b876f4dda9f1e5b70954659e26d",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INPUT-012",
@@ -3218,7 +4304,8 @@
    "fingerprint": "6066c9b5a7b8579a437c8eafba4abe170a25d934c22ce5d00cf90ed6dc9b2a1c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INPUT-002",
@@ -3230,7 +4317,8 @@
    "fingerprint": "21ae929da447be96b6f5cdb78f7ec2272606324c38d1851122d41bcf0162f0fe",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INPUT-003",
@@ -3242,19 +4330,34 @@
    "fingerprint": "bde63785d87919544f13dbc23ea96a5b5d323f2f089d6d7746c80342e801363b",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
-   "id": "REQ-INPUT-013",
+   "id": "REQ-INPUT-014",
+   "section": "10",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "\"such INPUT messages\": INPUT messages with a count of zero",
+   "text": "Before it has sent ENTER for a level (Section 11.1) a client sends only such INPUT messages for it.",
+   "fingerprint": "c95f0418a40c6a33f80aa6bcf02cdcbf844e3c634576492cf8b1dadc9008e14d",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-INPUT-015",
    "section": "10",
    "kind": "RULE",
    "actor": "server",
-   "context": "\"such INPUT messages\": INPUT messages with a count of zero",
-   "text": "Before it has sent ENTER for a level (Section 11.1) a client sends only such INPUT messages for it, and a server ignores the commands of an INPUT that arrives before the ENTER.",
-   "fingerprint": "57aafbd9a641d846811a17f288f6afc6c4c7a6c95c969794517a16da3a498e35",
+   "context": null,
+   "text": "A server ignores the commands of an INPUT that arrives before the ENTER.",
+   "fingerprint": "908ddbf6d91df5d005a45a403461ce92e8d6ab7e7c12bc1bde96beb4f10853c8",
    "status": "active",
-   "since": "-07",
-   "retired_in": null
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INPUT-004",
@@ -3266,7 +4369,8 @@
    "fingerprint": "fb144666f70eeada5a8244b643f9dc8c91da6d5772f8d0cb60c388e679d182c7",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INPUT-005",
@@ -3278,7 +4382,8 @@
    "fingerprint": "3c8feb5b1486666eb9136f7eff87b3ecf132ba6b50333b8820ef319bb8f34d8c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INPUT-006",
@@ -3290,7 +4395,8 @@
    "fingerprint": "b75928af721e83a43c4001a272e3cc260500432c19e261ce636b290d75556ce4",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INPUT-007",
@@ -3302,7 +4408,8 @@
    "fingerprint": "8a88a1e5eb373fddd185f7c66b5f1ffa414da0cdb1fcd71fcc428b84c41e12d7",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-INPUT-008",
@@ -3314,7 +4421,8 @@
    "fingerprint": "3e43df810f58203bbc0a23b172efcb9b1a87c0997907d5a872a7643e45e5c9e0",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-SIGNON-001",
@@ -3326,7 +4434,8 @@
    "fingerprint": "48bd90e6007d3d65d5f2b8c0aa3e699c5d22266a51003c70eb9a03925fe7994d",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-SIGNON-002",
@@ -3338,7 +4447,8 @@
    "fingerprint": "77315d991335f7344c2a2d40983026a3a5313d3802fe54f0f283a97f96c61fc6",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-SIGNON-003",
@@ -3350,7 +4460,8 @@
    "fingerprint": "2500649126d7c38b125c28fbbb5954d59ac5342ba107415e6a4ef29e56cd1815",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-SIGNON-006",
@@ -3362,7 +4473,8 @@
    "fingerprint": "751458f2aceaf183ca1b2e845d67bd26265b9f93d974d3e91fecf623d38a9d19",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-SIGNON-007",
@@ -3374,7 +4486,8 @@
    "fingerprint": "e0b0424b5afdbfcd41ff48b7e5456b7924e880d306bff1d0e6ec313f73a78bef",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-SIGNON-005",
@@ -3386,7 +4499,8 @@
    "fingerprint": "daebd741147334f3b3060b9788f8ca413072395b50713951a36d4853f5021fc6",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-LCHANGE-001",
@@ -3398,7 +4512,8 @@
    "fingerprint": "f718f44cfc7d769ec988f8bf4d5aa08f47b82168216d3ce3fbdb78db70bf7267",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-MANIFEST-001",
@@ -3410,7 +4525,8 @@
    "fingerprint": "b144001b6d55fdc27cd173ddb3cdc055a80be131f4897285c9b06b9601b5b465",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-MANIFEST-002",
@@ -3422,7 +4538,8 @@
    "fingerprint": "072b42c3dde89a538ab769038f06be641c08e45898f0f847f0f5eff3c7c71ff4",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-MANIFEST-003",
@@ -3434,7 +4551,8 @@
    "fingerprint": "50c0ecceac8e43fdcf41e847099b0ebeb4c15f91fcb067fd685a9ddeaf555e05",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-MANIFEST-004",
@@ -3446,7 +4564,8 @@
    "fingerprint": "40dbc27e3dad63c60cf1f1ff2922c2cc6ed9a1815e877f0cde278e420f1d2508",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-MANIFEST-006",
@@ -3458,7 +4577,8 @@
    "fingerprint": "23cb8828c49c79b8b2fae5be482db72167f63ad256f38615770d5e744b4afe43",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-MANIFEST-007",
@@ -3470,7 +4590,8 @@
    "fingerprint": "1d5ce6796adcf42e7c158133d0f87030855e79ff1d0cdca01eabb77dc4ca1854",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-MANIFEST-008",
@@ -3482,7 +4603,8 @@
    "fingerprint": "28849d06aed578cb1e3c5639e9d91c77b5ff1c3e8a0f45e928b00ab6c34e9447",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-MANIFEST-009",
@@ -3494,7 +4616,8 @@
    "fingerprint": "b372fc35f01308e4ff87924a5b91b905c48e3a70bcc4a69b8abf1305de9ed373",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STORE-001",
@@ -3506,7 +4629,8 @@
    "fingerprint": "8c11ffd37d2f0151731cf7c1abe0587653cfea74a88475f696ee3005f29be119",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STORE-002",
@@ -3518,7 +4642,8 @@
    "fingerprint": "8c5b4c852e2073d94dbd102b5f5d2e4b1d9242cf4d437eac6ffec374dfa93073",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-STORE-003",
@@ -3530,7 +4655,8 @@
    "fingerprint": "7135fffc797ffd6e5f134cada4403b1b85c3f90250bb7bb6839bdbe5195cfd52",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FETCH-004",
@@ -3542,7 +4668,8 @@
    "fingerprint": "8383ecee00a50a9584dbde5310a5effce3fb8779e051ca54f2917252cf990cab",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FETCH-005",
@@ -3554,7 +4681,8 @@
    "fingerprint": "80fe6769b0bfb3b3d3bba8f5e19def0345944e1510cf2f1583012ebac0b5215f",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FETCH-001",
@@ -3566,7 +4694,8 @@
    "fingerprint": "ebc5e3e534b198541bc4c9bb9b6f63790da8b98e7d60f89cebda3c5c399b4b44",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FETCH-002",
@@ -3578,7 +4707,8 @@
    "fingerprint": "4b463b2ddd6d38c0b1535786b4349d1e2acd9bc865a809fec9acdaf5dcc3282d",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FETCH-006",
@@ -3590,7 +4720,8 @@
    "fingerprint": "4d85d367a0ece68a4a02b174406883f67bd80f16e423d4b562967e8b01fb3095",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-FETCH-007",
@@ -3602,7 +4733,8 @@
    "fingerprint": "1000c31ac2dc53f1bca52b1f0457c9cf751ef8de73dca3379a480f91ba766c7e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HTTP-001",
@@ -3614,7 +4746,8 @@
    "fingerprint": "17dec3debe7ee5ba992b638ab3429c8fc016bab6dad5f20205ed3696ee8554ce",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HTTP-002",
@@ -3626,7 +4759,8 @@
    "fingerprint": "704fdd7777db1c3fec60a76fcead1301ea1c975c0642ea5bab480eb333dd0666",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HTTP-003",
@@ -3638,7 +4772,8 @@
    "fingerprint": "c31c1df4df4b5452a1074af54ec6c10a1ed8aa65ab485d444e1f8c7a1d721e97",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HTTP-004",
@@ -3650,7 +4785,8 @@
    "fingerprint": "ba9d4fc0a3f05c276120ee981a439afe3a625178b9f21b58344bb734b60c8250",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HTTP-005",
@@ -3662,7 +4798,8 @@
    "fingerprint": "257efb5f014df3478bde4903549e5b51c98ad9991b18f51fa87e0d23ea96221e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HTTP-006",
@@ -3674,7 +4811,8 @@
    "fingerprint": "2daeff3e9cd90e24a84ab497c5b1816ede37eafe689dedcf34e008b8edbf80ed",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HTTP-007",
@@ -3686,7 +4824,8 @@
    "fingerprint": "d00921bbabc7b2e90cb457d88d2e242e1784cdac327af48f0312af32ba57a84a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-HTTP-008",
@@ -3698,7 +4837,8 @@
    "fingerprint": "fb5df9462024f5c8e70cc3325d9ac0ffa9aa977e7e1871c1f9d4459d5e701d57",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CHECK-001",
@@ -3710,7 +4850,8 @@
    "fingerprint": "e6c523b06434fe0ba3f7076909e61833f067ad53151838a6d745ffa3e3c0a1fb",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CHECK-002",
@@ -3722,7 +4863,8 @@
    "fingerprint": "a7269cdc24a137fd4f3ec6822d581ebf97f81f9eeaee2e49f08aa8041d4ce849",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CHECK-003",
@@ -3734,7 +4876,8 @@
    "fingerprint": "ea40f4e365e646c79626b46d1a83c491b51fbe04e0adf93a812f1dd4be9453c4",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CHECK-004",
@@ -3746,7 +4889,8 @@
    "fingerprint": "182626c6172f8a31adcfddc5cc85aa127379e647539e2b3d43b9a4de3ee33e56",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CHECK-005",
@@ -3758,7 +4902,8 @@
    "fingerprint": "76d20e74de26811a6c21014f93deda06f94e6decd6036f1ff1b4c607cd2afe5a",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CHECK-006",
@@ -3770,7 +4915,8 @@
    "fingerprint": "22f360eba56952e1cb1fac1fc688d5032c86217469fde2ab41390693b3787cf7",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CHECK-007",
@@ -3782,7 +4928,8 @@
    "fingerprint": "1ab6c9a33ebf664eb2a81710a05b70fef3a1d505da2ccc9ad77291a0009f7efb",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CHECK-008",
@@ -3794,7 +4941,8 @@
    "fingerprint": "baf97f21c11719b833995f1e56913977274a8f5ccd32b32f5b33f704f1ac877e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-CHECK-009",
@@ -3806,7 +4954,8 @@
    "fingerprint": "db86c2be726111587f95ca0c187da3f69e62bbb683131e0a24425fe3007a9e18",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-DEMO-001",
@@ -3818,7 +4967,8 @@
    "fingerprint": "edd74fa896d3cd8861a707aab277fb188af1cb694a194d6340ddb6ce6036d072",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-DEMO-003",
@@ -3830,7 +4980,21 @@
    "fingerprint": "e894db2f458aa27b4da397e2967273eb24011b30ab92769ee38f405a85ce8c21",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-DEMO-004",
+   "section": "13",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "Playing a demo predicts nothing, so a demo plays without the movement code its LEVEL names, and without any code of a mod: the reader shows what the records hold and steps over the rest.",
+   "fingerprint": "87091ea8d21eb75545cd47b03688d7677338122f975628081ec0e2905776fb4d",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-DEMO-002",
@@ -3842,7 +5006,8 @@
    "fingerprint": "3467eb4271967f6ba77f9b54a5638c4ae41853f2a5f12e9a0871e06a8f3e2feb",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-001",
@@ -3854,7 +5019,8 @@
    "fingerprint": "daa04a1c09a61142ec1454cb6d3e4a68d77060319f92aefe8180c2c41288d3d9",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-002",
@@ -3866,7 +5032,8 @@
    "fingerprint": "01ba1383a0851fb02b8f023aebc5d2d042514f3a9401692bdf696285e62df292",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-003",
@@ -3878,7 +5045,8 @@
    "fingerprint": "857bf1c25de50fdb4c1865773e7f8c46e88f396bf2102837f2a1ded21e722080",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-004",
@@ -3890,7 +5058,8 @@
    "fingerprint": "f81a7488625774fa6e6fb145379fd8e15438c1514be6b5deb516ebb4f04fac87",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-005",
@@ -3902,7 +5071,8 @@
    "fingerprint": "5a36966d3cadf3a4101a69823f61bdc6b1e6c091f871a9e3ef7e1c2a20637e79",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-017",
@@ -3914,7 +5084,8 @@
    "fingerprint": "d5472b1051be2f4c7cc802c6a32149f18c727015f95c837ad722b6909990bd32",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-006",
@@ -3926,7 +5097,8 @@
    "fingerprint": "b0e525123caabd2c7dd1fc6adcff5bc83d1dc36a0d216f49478fc6cfada28192",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-007",
@@ -3938,7 +5110,8 @@
    "fingerprint": "623b60faf3e6b8d4db0b02fa28ea2f86b78cbf6ee44617ea181a63e2c8eddc86",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-008",
@@ -3950,7 +5123,8 @@
    "fingerprint": "0a71e0f20a9ac42540c202f14005160fb9e1ff8b1021d68c540f1c1803293229",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-009",
@@ -3962,7 +5136,21 @@
    "fingerprint": "968b693d3ab5eeecbb91a6530065a1c7f9789d6b6033719a2cdcfdaf19829b4b",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-COMPAT-018",
+   "section": "14.3",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "The steps are: divisor 8 for the origins of entities; angles of 8 bits for the angles of entities and of 16 bits for the view angles; divisor 4 for the x and y of the view offset, the kick angles, the gun angles and the gun offset; divisor 8192 for the z of the view offset (protocol 32 sends it as a 16-bit angle, unlike x and y), which holds protocol 32's step of 360/65536 exactly, as 45; divisor 255 for the blend; divisor 1 for the field of view.",
+   "fingerprint": "2eabc1d6a7c9e625e18d2d3004956b13dad7a4c675036151cee9e8ea40cd0877",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-010",
@@ -3974,7 +5162,8 @@
    "fingerprint": "cf40a651b9d6004413e3862f5323e262d9fa0ff5b78a56fa4ad4dfaba87eefc5",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-011",
@@ -3986,7 +5175,8 @@
    "fingerprint": "a9a44f169d5716d25ea1f2fb8de8d5e7da068ccf96dbf81e6b31f5029c50e529",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-012",
@@ -3998,7 +5188,8 @@
    "fingerprint": "16e2ce5c7c258eb490aad45d0a71aac55c7e17ab174a720db389f8f47a3aa60c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-013",
@@ -4010,7 +5201,8 @@
    "fingerprint": "a182bf908f67a7b9249dc26ff9bcd6e34c761e00bd1bd8c249440012d0d3a03c",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-014",
@@ -4022,7 +5214,8 @@
    "fingerprint": "8a32ecc40028cf9884a088758af24db7a558a832ff24e6581d5385dff41dd877",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-015",
@@ -4034,7 +5227,8 @@
    "fingerprint": "d1af3b25ef0cce65e3f5629edef6c03f6ae5fedd6bfb724076cfc872d597aa03",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-COMPAT-016",
@@ -4046,7 +5240,8 @@
    "fingerprint": "8037edede806dab3829c733a9100e25831dc55f04b564483ef75133008062ca3",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-SEC-001",
@@ -4058,7 +5253,8 @@
    "fingerprint": "2de4dd027191be70c2f7379e033ab0e197bfa2db1fccb4baae690e00055efb58",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-REG-001",
@@ -4070,7 +5266,8 @@
    "fingerprint": "6bf921bc75fcb92e15720668f0e55acb5575b4a99af70bd4f4f42f37bdd3757e",
    "status": "active",
    "since": "-07",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-REG-002",
@@ -4082,7 +5279,125 @@
    "fingerprint": "8338590fa3456a198c38b21b282385c74e054e81ed320b731091af1be171d99b",
    "status": "active",
    "since": "-08",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-004",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "These names are registered for every class of kind 3, with the same type, range and default in each; an event class that a later entry registers, or a mod declares, uses them with that meaning or not at all.",
+   "fingerprint": "16318829ae6cb68db21e2fb01265b5ddf2be225844bab6b567e62ae7334ad80d",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-005",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "play: \"play\" and any number of further words, each a sound name.",
+   "fingerprint": "86ad50cb042b91a49f88578574e835d3941931cf1fb8244c0ede303f03bfede8",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-006",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "play: For each word in order, the client adds \".wav\" to a name that holds no \".\", and plays that sound once if the name then passes the path checks of Section 12.5; a name that fails them is not played and the others still are.",
+   "fingerprint": "d71ae994189ac9623ba0e3b0bb1f2b0dd8e32ccfcdaa5476b836cb11847f5121",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-007",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "play: A \"play\" with no further word plays nothing.",
+   "fingerprint": "725df6083171685a483c2ea8bc7b272050171199b32a1651b3fb4b8dbb9d173a",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-008",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "cmd: \"cmd\" and a text.",
+   "fingerprint": "e0697a28f6a7a42052165f7f17cf74a8fceecfac9cfef38c052957ce9ec880fb",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-009",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "cmd: A \"cmd\" with no further word by the argument split (Section 4.1.1) sends nothing.",
+   "fingerprint": "04d3a06701a6fc1aa9070360db5061a72f1f68241d20ff8d610d973bae9a76ff",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-010",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "cmd: Otherwise the text is the bytes of the command after the first word, without the separator bytes that precede and follow it; double quotes and every other byte are kept as they are, and nothing is expanded.",
+   "fingerprint": "d32b00901332406df660ba8156b8e13f7c68e2aa88096a5ad202c42b4ed02298",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-011",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "cmd: The client sends the text to the server as a COMMAND (Section 10).",
+   "fingerprint": "b0513156c2ec7885329d90c3fab19307425b8b3abe826c38c539d4602b9d52c6",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-012",
+   "section": "16",
+   "kind": "DISCARD",
+   "actor": "client",
+   "context": null,
+   "text": "cmd: A text longer than the 1023 bytes that COMMAND can carry makes the command a discarded one (Section 9.4), and nothing is sent.",
+   "fingerprint": "08a3138af717adf93b194c4394af534faa196c163a80c1ce1b75e3c81d7f6b62",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
   },
   {
    "id": "REQ-REG-003",
@@ -4094,31 +5409,157 @@
    "fingerprint": "d4077ae12695250383ae5e6b06cce3ac503d314caf1f57f8bf80bcd15dd9472d",
    "status": "active",
    "since": "-08",
-   "retired_in": null
+   "retired_in": null,
+   "successor": []
   },
   {
-   "id": "REQ-FRAME-007",
+   "id": "REQ-REG-013",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "disconnect: The client closes the connection with reason 0.",
+   "fingerprint": "ed208cdaa1877d3111731de71c59678a6489e6d8385db8b98e3ae7192f65efce",
+   "status": "active",
+   "since": "-09",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FRAME-012",
    "section": "6.2",
    "kind": "MUST",
    "actor": "receiver",
    "context": null,
-   "text": "A receiver MUST ignore bytes that remain in a body after the fields it knows, so that a later revision can append fields to a message.",
-   "fingerprint": "3c44c699527629fbba273bfca8b314ba57f4e40b4d38b71d801e940373f37f05",
+   "text": "fixed, counted: A receiver MUST ignore the bytes after the last field it knows, or after the last counted item, so that a later revision can append fields to the message.",
+   "fingerprint": "c57fc125938d206e82c193bd61a48c1d437d0dd92e7a2b90076d105e3d1338d6",
    "status": "retired",
-   "since": "-07",
-   "retired_in": "-08"
+   "since": "-09",
+   "retired_in": "-09",
+   "successor": [
+    "REQ-FRAME-007"
+   ]
   },
   {
-   "id": "REQ-FRAME-008",
+   "id": "REQ-FRAME-013",
    "section": "6.2",
    "kind": "PROTOCOL_ERROR",
    "actor": "either",
    "context": null,
-   "text": "The bodies that end in a run of records or of other messages (SNAP, EVENT, INPUT, CEVENT, LEGACY, GAMEDATA) are read to their end and cannot be extended in this way: bytes that remain after the last whole record or message are a protocol error.",
-   "fingerprint": "f407404c2b29199b500c8a7b9137c53c4fc763abe8d438121781e6e966fbc2f3",
+   "text": "run: The body is read to its end, and bytes that remain after the last whole record or message are a protocol error.",
+   "fingerprint": "4f886ddcfdde73bc21cfae9a48750b5c898278349b8494943e0eeb2a8dbe2780",
+   "status": "retired",
+   "since": "-09",
+   "retired_in": "-09",
+   "successor": [
+    "REQ-FRAME-008"
+   ]
+  },
+  {
+   "id": "REQ-INPUT-013",
+   "section": "10",
+   "kind": "RULE",
+   "actor": "server",
+   "context": "\"such INPUT messages\": INPUT messages with a count of zero",
+   "text": "Before it has sent ENTER for a level (Section 11.1) a client sends only such INPUT messages for it, and a server ignores the commands of an INPUT that arrives before the ENTER.",
+   "fingerprint": "57aafbd9a641d846811a17f288f6afc6c4c7a6c95c969794517a16da3a498e35",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-08"
+   "retired_in": "-09",
+   "successor": [
+    "REQ-INPUT-014",
+    "REQ-INPUT-015"
+   ]
+  },
+  {
+   "id": "REQ-CONNECT-010",
+   "section": "4.1",
+   "kind": "MUST",
+   "actor": "client",
+   "context": null,
+   "text": "The client MUST send the user information string between double quotes, as protocol 32 clients do; the user information string of protocol 32 cannot hold a double quote.",
+   "fingerprint": "b60691fe060b511f6aaa8629d5a4e6feb471c8fcf5bd3e1e70e585bf11d702cc",
+   "status": "retired",
+   "since": "-08",
+   "retired_in": "-09",
+   "successor": [
+    "REQ-CONNECT-002"
+   ]
+  },
+  {
+   "id": "REQ-CONNECT-011",
+   "section": "4.1",
+   "kind": "MUST NOT",
+   "actor": "client",
+   "context": null,
+   "text": "Some protocol 32 servers treat them as separators outside double quotes, so a KPNP client MUST NOT send such a byte in a connect request outside the double quotes of the user information string.",
+   "fingerprint": "286c5c402b5efaca9d0b7265473b65847a8881195b477ad5d97f11c110b375b5",
+   "status": "retired",
+   "since": "-08",
+   "retired_in": "-09",
+   "successor": [
+    "REQ-CONNECT-012"
+   ]
+  },
+  {
+   "id": "REQ-FALLBACK-009",
+   "section": "4.3",
+   "kind": "MUST",
+   "actor": "server",
+   "context": null,
+   "text": "When the whole text does not fit, the server MUST shorten the text for the user, and remove no more bytes than this rule requires, so that two servers send the same refusal: it keeps the longest start of the text for the user that fits, possibly none of it; then, while the byte that follows what it keeps is a continuation byte of UTF-8 (0x80 to 0xBF), it drops the last byte it keeps, so that no UTF-8 sequence is cut.",
+   "fingerprint": "fc8ed501bb22b3e67dc835b465f8f361d1903dfc8ecf341deccf589534cf658c",
+   "status": "retired",
+   "since": "-08",
+   "retired_in": "-09",
+   "successor": [
+    "REQ-FALLBACK-016"
+   ]
+  },
+  {
+   "id": "REQ-FRAME-009",
+   "section": "6.2",
+   "kind": "MUST",
+   "actor": "receiver",
+   "context": null,
+   "text": "A body of fixed fields (LEVEL, TABLEDEF, READY, ENTER, FILEREQ) or one that ends in a counted list of items (CLASSDEF, MANIFEST): a receiver MUST ignore the bytes after the last field it knows, or after the last counted item, so that a later revision can append fields to the message.",
+   "fingerprint": "4cc9b72941d203ebec9d8970b8124965b0412c184d4e1bca182de905a13cfa5b",
+   "status": "retired",
+   "since": "-08",
+   "retired_in": "-09",
+   "successor": [
+    "REQ-FRAME-007"
+   ]
+  },
+  {
+   "id": "REQ-FRAME-011",
+   "section": "6.2",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "either",
+   "context": null,
+   "text": "A body that is or ends in records or other messages (BASELINE, SNAP, EVENT, INPUT, CEVENT, LEGACY, GAMEDATA): the body is read to its end, and bytes that remain after the last whole record or message are a protocol error.",
+   "fingerprint": "b9a67d6cacd794ea8fd6ab80cb3c510751f65a6dc4519f6b829e46949b2052f3",
+   "status": "retired",
+   "since": "-08",
+   "retired_in": "-09",
+   "successor": [
+    "REQ-FRAME-008"
+   ]
+  },
+  {
+   "id": "REQ-FORM-011",
+   "section": "7.3",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "A receiver that does not know an encoding of a form treats the field as one it does not know and steps over the value by its form, a form 2 value by its length; a client does not keep a form 2 value of such an encoding, so what it holds for a snapshot history is bounded by the declarations it knows.",
+   "fingerprint": "80f027ff8e7bd46bb19aa5685b34281da71d2279f0e70bb97882c6fe7f8eba4e",
+   "status": "retired",
+   "since": "-08",
+   "retired_in": "-09",
+   "successor": [
+    "REQ-FORM-012"
+   ]
   },
   {
    "id": "REQ-STREAM-001",
@@ -4130,7 +5571,10 @@
    "fingerprint": "df4cac5e6592bd22a43336dae3e9d748f42231d02276460688e7bea5214967b3",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-08"
+   "retired_in": "-08",
+   "successor": [
+    "REQ-STREAM-010"
+   ]
   },
   {
    "id": "REQ-FORM-010",
@@ -4142,7 +5586,10 @@
    "fingerprint": "b0238e060263e2c2c05d219dfe45aeee59d54f586cafadfd488d5d556ca5fe02",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-08"
+   "retired_in": "-08",
+   "successor": [
+    "REQ-FORM-012"
+   ]
   },
   {
    "id": "REQ-FNAME-008",
@@ -4154,7 +5601,11 @@
    "fingerprint": "dd0d9d7143b4f2aa540568accafc10837a42c549a8e9600f687335c6e9e4b258",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-08"
+   "retired_in": "-08",
+   "successor": [
+    "REQ-FNAME-012",
+    "REQ-FNAME-013"
+   ]
   },
   {
    "id": "REQ-HELLO-011",
@@ -4166,7 +5617,11 @@
    "fingerprint": "fea7af31dc4a23c484fbb3fc12db23831efb20d4be8091b65d46e7812bfb03af",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-HELLO-016",
+    "REQ-HELLO-017"
+   ]
   },
   {
    "id": "REQ-HELLO-012",
@@ -4178,7 +5633,11 @@
    "fingerprint": "11bafaeb9f5db46c758b2ac0b13a550009ec3089df7403a9560fe9e226b2fc9a",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-HELLO-018",
+    "REQ-HELLO-019"
+   ]
   },
   {
    "id": "REQ-EXT-001",
@@ -4190,7 +5649,12 @@
    "fingerprint": "0b7e339c854f0d95519416346e77d782c7de938336d8aeae73fd77a39b4e2539",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-EXT-005",
+    "REQ-EXT-006",
+    "REQ-EXT-007"
+   ]
   },
   {
    "id": "REQ-EXT-003",
@@ -4202,7 +5666,11 @@
    "fingerprint": "cd7587d32697539354673d4f5027271d56e323c1058566c85715e458ade6d205",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-EXT-008",
+    "REQ-EXT-009"
+   ]
   },
   {
    "id": "REQ-HDR-004",
@@ -4214,7 +5682,15 @@
    "fingerprint": "d4aaf6463f74ebdfbb1d9c71f52b97f3720a86863b8964eaf48be2e5431f6c77",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-HDR-005",
+    "REQ-HDR-006",
+    "REQ-HDR-007",
+    "REQ-HDR-008",
+    "REQ-HDR-009",
+    "REQ-HDR-010"
+   ]
   },
   {
    "id": "REQ-STREAM-005",
@@ -4226,7 +5702,11 @@
    "fingerprint": "8a8b849b45a94c203d75afb13ea4155ac9c65ab439d5f8097d015d1552916400",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-STREAM-008",
+    "REQ-STREAM-009"
+   ]
   },
   {
    "id": "REQ-MSG-001",
@@ -4238,7 +5718,11 @@
    "fingerprint": "555193d21e8092f2df3293ffb8623c693043b3709e01f10a250f418175b84c47",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-MSG-004",
+    "REQ-MSG-005"
+   ]
   },
   {
    "id": "REQ-LEVEL-002",
@@ -4250,7 +5734,12 @@
    "fingerprint": "2e7fddbf5d257daabecc720dc3a0a6cc0142006bc3a7f4518f409bac9b6369b4",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-LEVEL-007",
+    "REQ-LEVEL-008",
+    "REQ-LEVEL-009"
+   ]
   },
   {
    "id": "REQ-LEVEL-003",
@@ -4262,7 +5751,13 @@
    "fingerprint": "32686c96fa88b62e7cb972e3a14162077095f7f2aad87cedb75fe67de0de827f",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-LEVEL-010",
+    "REQ-LEVEL-011",
+    "REQ-LEVEL-012",
+    "REQ-LEVEL-013"
+   ]
   },
   {
    "id": "REQ-CLASS-005",
@@ -4274,7 +5769,11 @@
    "fingerprint": "ef1466101615b83f027fa1fde50197b618a53d21abbd15b2eda8914c9802b93d",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-CLASS-015",
+    "REQ-CLASS-016"
+   ]
   },
   {
    "id": "REQ-CLASS-012",
@@ -4286,7 +5785,11 @@
    "fingerprint": "0c5c75420eedb74db1a221d24415841e62c6591c2035f096e01d715f8301ca30",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-CLASS-017",
+    "REQ-CLASS-018"
+   ]
   },
   {
    "id": "REQ-TABLE-002",
@@ -4298,7 +5801,11 @@
    "fingerprint": "f8ab00edf664420e4c5ee1e12a13d8f7ad64bc90d236fcf61841815ed4fb5afb",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-TABLE-008",
+    "REQ-TABLE-009"
+   ]
   },
   {
    "id": "REQ-LIMIT-005",
@@ -4310,7 +5817,11 @@
    "fingerprint": "76c9bdcd4bd42c0b35e5d34bc0fe9fcec9047c8fe1e60d53166b334fc11d2873",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-LIMIT-006",
+    "REQ-LIMIT-007"
+   ]
   },
   {
    "id": "REQ-PART-005",
@@ -4322,7 +5833,13 @@
    "fingerprint": "d2e09ba75623ba65bbea97de318c19a99123c847508e66b808df912374b00d22",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-PART-010",
+    "REQ-PART-011",
+    "REQ-PART-012",
+    "REQ-PART-013"
+   ]
   },
   {
    "id": "REQ-BASELINE-001",
@@ -4334,7 +5851,13 @@
    "fingerprint": "2288ddacddc71cbd2e9b693bd33f689c9897b8ffc29aaf450c00af81c5b9fa0e",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-BASELINE-004",
+    "REQ-BASELINE-005",
+    "REQ-BASELINE-006",
+    "REQ-BASELINE-007"
+   ]
   },
   {
    "id": "REQ-EVENT-001",
@@ -4346,7 +5869,13 @@
    "fingerprint": "0c4aa806617fd5336e31166ff6be5f33aa8e45c8f687eea3c9890fdea4189da3",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-EVENT-004",
+    "REQ-EVENT-005",
+    "REQ-EVENT-006",
+    "REQ-EVENT-007"
+   ]
   },
   {
    "id": "REQ-GAMEDATA-002",
@@ -4358,7 +5887,12 @@
    "fingerprint": "e64e837b106ec2160890092f8916530701f32134a0c81a454040063f294aa429",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-GAMEDATA-005",
+    "REQ-GAMEDATA-006",
+    "REQ-GAMEDATA-007"
+   ]
   },
   {
    "id": "REQ-CEVENT-001",
@@ -4370,7 +5904,12 @@
    "fingerprint": "b1443754bc1d9bef74f5a85b1a1e2acc1072af52bde81a11047cf854229f6c49",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-CEVENT-005",
+    "REQ-CEVENT-006",
+    "REQ-CEVENT-007"
+   ]
   },
   {
    "id": "REQ-CEVENT-004",
@@ -4382,7 +5921,11 @@
    "fingerprint": "ebc244e2dc6b1a63b70ec99475404f2634dae5e36550a23ff78a5533628a127d",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-CEVENT-008",
+    "REQ-CEVENT-009"
+   ]
   },
   {
    "id": "REQ-INPUT-001",
@@ -4394,7 +5937,13 @@
    "fingerprint": "66b3e0af2d2e635f4ee65b9d33973c6c76c23b1bcac6960e94443b32d943f470",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-INPUT-009",
+    "REQ-INPUT-010",
+    "REQ-INPUT-011",
+    "REQ-INPUT-012"
+   ]
   },
   {
    "id": "REQ-SIGNON-004",
@@ -4406,7 +5955,11 @@
    "fingerprint": "0bd7c8a5c9e9593630fd8bba09bc31d521d30be01bb7843a9427ee027ddfbf19",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-SIGNON-006",
+    "REQ-SIGNON-007"
+   ]
   },
   {
    "id": "REQ-MANIFEST-005",
@@ -4418,7 +5971,13 @@
    "fingerprint": "670dd3eb27791d89e19743e325f61858a0ee4a50e0e2952ac3f2c6cfef760f6e",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-MANIFEST-006",
+    "REQ-MANIFEST-007",
+    "REQ-MANIFEST-008",
+    "REQ-MANIFEST-009"
+   ]
   },
   {
    "id": "REQ-FETCH-003",
@@ -4430,7 +5989,11 @@
    "fingerprint": "cec9097421e542547174b17e687557bbf9c64e3bf58c09091e90debff00000a8",
    "status": "retired",
    "since": "-07",
-   "retired_in": "-07"
+   "retired_in": "-07",
+   "successor": [
+    "REQ-FETCH-006",
+    "REQ-FETCH-007"
+   ]
   }
  ]
 }

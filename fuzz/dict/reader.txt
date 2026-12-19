@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_reader (tools/check.py passes it with -dict): the bytes the reader's rules turn on.
+continuation="\x80"
+all_ones="\xFF"
+zero="\x00"
+group_max="\x7F"
+varint_max="\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01"
+varint_eleven="\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01"
+length_128="\x80\x01"

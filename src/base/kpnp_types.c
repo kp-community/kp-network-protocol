@@ -46,6 +46,8 @@ const char *kpnp_result_name(kpnp_result r)
 		return "KPNP_E_RANDOM";
 	case KPNP_E_NOT_IMPLEMENTED:
 		return "KPNP_E_NOT_IMPLEMENTED";
+	case KPNP_E_CANNOT_HOLD:
+		return "KPNP_E_CANNOT_HOLD";
 	}
 	return "KPNP_UNKNOWN";
 }

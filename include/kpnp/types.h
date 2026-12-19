@@ -62,7 +62,8 @@ typedef enum kpnp_result {
 	KPNP_E_PROTOCOL = -11,   /* a protocol error: the connection closes with reason 1 (5.6) */
 	KPNP_E_CLOSED = -12,     /* the connection is closed */
 	KPNP_E_RANDOM = -13,     /* the caller's random source failed */
-	KPNP_E_NOT_IMPLEMENTED = -14
+	KPNP_E_NOT_IMPLEMENTED = -14,
+	KPNP_E_CANNOT_HOLD = -15 /* a declaration the caller's binding cannot hold (kpnp/kpnp.h, kpnp_field_bind) */
 } kpnp_result;
 
 /* Not an error: zero and every positive code. */
@@ -125,6 +126,43 @@ KPNP_API const char *kpnp_result_name(kpnp_result r);
 #define KPNP_EXT_BLOCK 32u                  /* 4.7 */
 #define KPNP_EXT_BASE_MIN 64u               /* 4.7 */
 #define KPNP_CORE_SPACE 64u                 /* 4.7 */
+#define KPNP_WORD_MAX 36u                   /* 4.1: "kpnp=", eight versions of three digits and seven commas */
+#define KPNP_ANSWER_TEXT_MAX 1399u          /* 4.3, 4.5: an answer is one datagram under the 1400 bytes at which
+                                               protocol 32 engines refuse one */
+#define KPNP_MTU_MIN 576u                   /* 4.5 */
+#define KPNP_MTU_MAX 1392u                  /* 4.5 */
+#define KPNP_WINDOW_MIN 4096u               /* 4.5 */
+#define KPNP_MAX_MESSAGE_MIN 4096u          /* 4.5 */
+#define KPNP_CLIENT_LIMIT_MAX 4294967295u   /* 4.5: max_entities to max_manifest are 1 to this */
+#define KPNP_SNAP_USEC_MAX 1000000u         /* 4.5 */
+#define KPNP_HISTORY_MIN 16u                /* 4.5 */
+#define KPNP_HISTORY_MAX 1024u              /* 4.5 */
+#define KPNP_MAX_PARTS_MAX 255u             /* 4.5 */
+#define KPNP_ACK_DELAY_PARAM_MAX 100u       /* 4.5: the "ack_delay" parameter, in milliseconds */
+#define KPNP_TICK_USEC_MIN 1000u            /* 7.1 */
+#define KPNP_TICK_USEC_MAX 1000000u         /* 7.1 */
+
+/* 5.6: the close reasons (kpnp_close_reason_of(KPNP_CLOSE_PROTOCOL)). A client reads one it does not know as
+   KPNP_CLOSE_PROTOCOL; a sender sends only these. */
+#define KPNP_CLOSE_FINISHED 0u              /* the user left, or the server is going down */
+#define KPNP_CLOSE_PROTOCOL 1u              /* protocol error */
+#define KPNP_CLOSE_LIMITS 2u                /* the level needs more than the client's limits */
+#define KPNP_CLOSE_EXTENSION 3u             /* a needed extension is not active */
+#define KPNP_CLOSE_REMOVED 4u               /* removed by the server (kicked or banned) */
+#define KPNP_CLOSE_FILE 5u                  /* a file could not be supplied or verified */
+#define KPNP_CLOSE_RESTART 6u               /* the server is restarting: connect again */
+#define KPNP_CLOSE_LAST KPNP_CLOSE_RESTART
+
+/* 7.2: the class kinds. KPNP_KIND_NONE is no kind: what kpnp_reg_class_kind (kpnp/registry.h) gives for a name
+   the registry does not hold; a CLASSDEF never carries it. */
+typedef enum kpnp_class_kind {
+	KPNP_KIND_NONE = 0,
+	KPNP_KIND_ENTITY = 1,
+	KPNP_KIND_PLAYER = 2,
+	KPNP_KIND_EVENT = 3,
+	KPNP_KIND_INPUT = 4,
+	KPNP_KIND_CLIENT_EVENT = 5
+} kpnp_class_kind;
 
 /* ---- domain types: one member each ---- */
 
@@ -164,7 +202,10 @@ typedef struct kpnp_close_reason { uint64_t v; } kpnp_close_reason;
 /* 4.5, 5.5: bytes per second */
 typedef struct kpnp_rate { uint64_t v; } kpnp_rate;
 
-/* D1: a duration in microseconds */
+/* 4.5, 4.6: the identifier of a HELLO or PARAM parameter */
+typedef struct kpnp_param_id { uint64_t v; } kpnp_param_id;
+
+/* a duration in microseconds */
 typedef struct kpnp_dur_us { uint64_t v; } kpnp_dur_us;
 
 /* 5.1, 5.3: the sequence number as the header carries it; it wraps */
@@ -188,7 +229,7 @@ typedef struct kpnp_tick { uint64_t v; } kpnp_tick;
 /* 10: a movement command number */
 typedef struct kpnp_cmd_num { uint64_t v; } kpnp_cmd_num;
 
-/* D1: a point in time, in microseconds from a clock the caller owns */
+/* a point in time, in microseconds from a clock the caller owns (the library reads no clock) */
 typedef struct kpnp_time_us { uint64_t v; } kpnp_time_us;
 
 /* 12.3: a byte offset in a file */
@@ -349,6 +390,18 @@ static inline bool kpnp_close_reason_eq(kpnp_close_reason a, kpnp_close_reason b
 	return a.v == b.v;
 }
 
+static inline kpnp_param_id kpnp_param_id_of(uint64_t v)
+{
+	kpnp_param_id r;
+	r.v = v;
+	return r;
+}
+
+static inline bool kpnp_param_id_eq(kpnp_param_id a, kpnp_param_id b)
+{
+	return a.v == b.v;
+}
+
 static inline kpnp_rate kpnp_rate_of(uint64_t v)
 {
 	kpnp_rate r;
@@ -419,7 +472,7 @@ static inline bool kpnp_seq16_newer(kpnp_seq16 s, kpnp_seq16 h)
 }
 
 /* The counter set: every ordered 64-bit counter has _of, _eq, _lt, _dist and a checked _next. Offsets have _add
-   instead of _next, because they advance by lengths; a point in time has neither (D1). Nothing here wraps: an
+   instead of _next, because they advance by lengths; a point in time has neither: two times are never added. Nothing here wraps: an
    addition that would pass 2^64-1 returns false and leaves *out unchanged. */
 
 static inline kpnp_seq kpnp_seq_of(uint64_t v)
@@ -655,7 +708,7 @@ static inline bool kpnp_time_lt(kpnp_time_us a, kpnp_time_us b)
 	return a.v < b.v;
 }
 
-/* D1: t + d; false, with *out unchanged, when the sum passes 2^64-1. There is no time + time. */
+/* t + d; false, with *out unchanged, when the sum passes 2^64-1. There is no time + time. */
 static inline bool kpnp_time_add(kpnp_time_us t, kpnp_dur_us d, kpnp_time_us *out)
 {
 	if (d.v > UINT64_MAX - t.v) {
@@ -665,7 +718,7 @@ static inline bool kpnp_time_add(kpnp_time_us t, kpnp_dur_us d, kpnp_time_us *ou
 	return true;
 }
 
-/* D1: the duration from then to now; zero when then is later than now. */
+/* The duration from then to now; zero when then is later than now. */
 static inline kpnp_dur_us kpnp_time_since(kpnp_time_us now, kpnp_time_us then)
 {
 	return kpnp_dur_of(now.v >= then.v ? now.v - then.v : 0u);
@@ -782,6 +835,18 @@ static inline kpnp_mspan kpnp_mspan_of(void *p, size_t n)
 	m.p = (uint8_t *)p;
 	m.n = n;
 	return m;
+}
+
+/* A span the library can read: a pointer, or NULL with no bytes. */
+static inline bool kpnp_span_valid(kpnp_span s)
+{
+	return s.p != NULL || s.n == 0u;
+}
+
+/* A span the library can write: a pointer, or NULL with no room. */
+static inline bool kpnp_mspan_valid(kpnp_mspan m)
+{
+	return m.p != NULL || m.n == 0u;
 }
 
 /* The same bytes, read-only. */

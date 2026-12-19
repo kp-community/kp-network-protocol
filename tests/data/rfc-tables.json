@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-08",
- "source_sha256": "8fd2bcbfa98726c6f166cc0886974b3ec34090c7b86bff32bf2a15879b27ed71",
+ "draft": "-09",
+ "source_sha256": "e4c298e33791501f503b92add490f89800f4e45e047bce1403339d8804314ecc",
  "messages": [
   {
    "type": 0,
@@ -11,6 +11,7 @@
    "in": [
     "D"
    ],
+   "body": "none",
    "section": "6.5",
    "level_prefixed": false
   },
@@ -21,6 +22,7 @@
    "in": [
     "D"
    ],
+   "body": "rest",
    "section": "6.4",
    "level_prefixed": false
   },
@@ -32,6 +34,7 @@
     "D",
     "S0"
    ],
+   "body": "run",
    "section": "9.1",
    "level_prefixed": true
   },
@@ -42,6 +45,7 @@
    "in": [
     "D"
    ],
+   "body": "run",
    "section": "8.1",
    "level_prefixed": true
   },
@@ -52,6 +56,7 @@
    "in": [
     "D"
    ],
+   "body": "run",
    "section": "10",
    "level_prefixed": true
   },
@@ -62,6 +67,7 @@
    "in": [
     "D"
    ],
+   "body": "rest",
    "section": "5.6",
    "level_prefixed": false
   },
@@ -72,6 +78,7 @@
    "in": [
     "S0"
    ],
+   "body": "params",
    "section": "4.5",
    "level_prefixed": false
   },
@@ -82,6 +89,7 @@
    "in": [
     "S0"
    ],
+   "body": "fixed",
    "section": "7.1",
    "level_prefixed": false
   },
@@ -92,6 +100,7 @@
    "in": [
     "S0"
    ],
+   "body": "counted",
    "section": "7.2",
    "level_prefixed": false
   },
@@ -102,6 +111,7 @@
    "in": [
     "S0"
    ],
+   "body": "fixed",
    "section": "7.5",
    "level_prefixed": false
   },
@@ -112,6 +122,7 @@
    "in": [
     "S0"
    ],
+   "body": "rest",
    "section": "7.5",
    "level_prefixed": false
   },
@@ -122,6 +133,7 @@
    "in": [
     "S0"
    ],
+   "body": "run",
    "section": "8.5",
    "level_prefixed": false
   },
@@ -132,6 +144,7 @@
    "in": [
     "S0"
    ],
+   "body": "counted",
    "section": "12.1",
    "level_prefixed": false
   },
@@ -142,6 +155,7 @@
    "in": [
     "S0"
    ],
+   "body": "fixed",
    "section": "11.1",
    "level_prefixed": false
   },
@@ -152,6 +166,7 @@
    "in": [
     "S0"
    ],
+   "body": "fixed",
    "section": "11.1",
    "level_prefixed": false
   },
@@ -163,6 +178,7 @@
     "D",
     "S0"
    ],
+   "body": "run",
    "section": "9.2",
    "level_prefixed": true
   },
@@ -173,6 +189,7 @@
    "in": [
     "S0"
    ],
+   "body": "rest",
    "section": "10",
    "level_prefixed": false
   },
@@ -183,6 +200,7 @@
    "in": [
     "S0"
    ],
+   "body": "rest",
    "section": "10",
    "level_prefixed": false
   },
@@ -193,6 +211,7 @@
    "in": [
     "S0"
    ],
+   "body": "fixed",
    "section": "12.3",
    "level_prefixed": false
   },
@@ -203,6 +222,7 @@
    "in": [
     "S1"
    ],
+   "body": "rest",
    "section": "12.3",
    "level_prefixed": false
   },
@@ -213,6 +233,7 @@
    "in": [
     "S0"
    ],
+   "body": "params",
    "section": "4.6",
    "level_prefixed": false
   },
@@ -224,6 +245,7 @@
     "D",
     "S0"
    ],
+   "body": "run",
    "section": "9.3",
    "level_prefixed": true
   },
@@ -235,6 +257,7 @@
     "D",
     "S0"
    ],
+   "body": "run",
    "section": "9.5",
    "level_prefixed": true
   }
@@ -985,6 +1008,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -997,6 +1022,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1009,6 +1036,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1021,6 +1050,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1033,6 +1064,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1045,6 +1078,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1057,6 +1092,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1069,6 +1106,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1081,6 +1120,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1093,6 +1134,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1105,6 +1148,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1117,6 +1162,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1129,6 +1176,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1141,6 +1190,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "not state: the start value is zero in every record; a value means the event happens once",
     "section": "16"
@@ -1153,6 +1204,8 @@
     "flags": true,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1165,6 +1218,8 @@
     "flags": true,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1177,6 +1232,8 @@
     "flags": true,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1189,6 +1246,8 @@
     "flags": false,
     "table": "kp.models",
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1201,6 +1260,8 @@
     "flags": false,
     "table": "kp.sounds",
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1213,8 +1274,10 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
-    "meaning": "the bytes that protocol 32 sends for the same data; layout not yet written out in the registry",
+    "meaning": "the run of bytes that protocol 32 sends for the same data in an entity or player update; the registry of this draft does not write out its layout",
     "section": "16"
    },
    {
@@ -1225,8 +1288,10 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
-    "meaning": "the bytes that protocol 32 sends for the same data; layout not yet written out in the registry",
+    "meaning": "the run of bytes that protocol 32 sends for the same data in an entity or player update; the registry of this draft does not write out its layout",
     "section": "16"
    },
    {
@@ -1237,6 +1302,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1249,6 +1316,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1261,6 +1330,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1273,6 +1344,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1285,6 +1358,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1297,6 +1372,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1309,6 +1386,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1321,6 +1400,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1333,6 +1414,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1345,6 +1428,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1357,6 +1442,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1369,6 +1456,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1381,6 +1470,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1393,6 +1484,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1405,6 +1498,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1417,6 +1512,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1429,6 +1526,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1441,6 +1540,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1453,6 +1554,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1465,6 +1568,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1477,6 +1582,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1489,6 +1596,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1501,6 +1610,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1513,6 +1624,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1525,6 +1638,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1537,6 +1652,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1549,6 +1666,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1561,6 +1680,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1573,6 +1694,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1585,6 +1708,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1597,6 +1722,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1609,6 +1736,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1621,6 +1750,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1633,6 +1764,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1645,6 +1778,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1657,6 +1792,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1669,6 +1806,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1681,6 +1820,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1693,6 +1834,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1705,6 +1848,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1717,6 +1862,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1729,6 +1876,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1741,6 +1890,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1753,6 +1904,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1765,6 +1918,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1777,6 +1932,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1789,6 +1946,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1801,6 +1960,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1813,6 +1974,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1825,6 +1988,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1837,6 +2002,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1849,6 +2016,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1861,6 +2030,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1873,6 +2044,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1885,6 +2058,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1897,6 +2072,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1909,6 +2086,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1921,6 +2100,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1933,6 +2114,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1945,6 +2128,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1957,6 +2142,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1969,6 +2156,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1981,6 +2170,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -1993,6 +2184,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -2005,6 +2198,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -2017,6 +2212,8 @@
     "flags": true,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -2029,6 +2226,8 @@
     "flags": true,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -2041,6 +2240,8 @@
     "flags": false,
     "table": "kp.models",
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the player state of [GAMEAPI] it is named after",
     "section": "16"
@@ -2053,8 +2254,10 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
-    "meaning": "the bytes that protocol 32 sends for the same data; layout not yet written out in the registry",
+    "meaning": "the run of bytes that protocol 32 sends for the same data in an entity or player update; the registry of this draft does not write out its layout",
     "section": "16"
    },
    {
@@ -2065,6 +2268,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the user command of [GAMEAPI] it is named after",
     "section": "16"
@@ -2077,6 +2282,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the user command of [GAMEAPI] it is named after",
     "section": "16"
@@ -2089,6 +2296,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "degrees",
     "meaning": "as the member of the user command of [GAMEAPI] it is named after",
     "section": "16"
@@ -2101,6 +2310,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the user command of [GAMEAPI] it is named after",
     "section": "16"
@@ -2113,6 +2324,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the user command of [GAMEAPI] it is named after",
     "section": "16"
@@ -2125,6 +2338,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the user command of [GAMEAPI] it is named after",
     "section": "16"
@@ -2137,6 +2352,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the user command of [GAMEAPI] it is named after",
     "section": "16"
@@ -2149,6 +2366,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the user command of [GAMEAPI] it is named after",
     "section": "16"
@@ -2161,6 +2380,8 @@
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the user command of [GAMEAPI] it is named after",
     "section": "16"
@@ -2173,97 +2394,113 @@
     "flags": true,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "as the member of the user command of [GAMEAPI] it is named after",
     "section": "16"
    },
    {
     "kind": 3,
-    "class": "kp.sound",
+    "class": null,
     "name": "index",
     "type": "index",
     "flags": false,
     "table": "kp.sounds",
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "the index of the sound in kp.sounds",
     "section": "16"
    },
    {
     "kind": 3,
-    "class": "kp.sound",
+    "class": null,
     "name": "entity",
     "type": "entity",
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "the entity number that the sound message names; zero when it names none",
     "section": "16"
    },
    {
     "kind": 3,
-    "class": "kp.sound",
+    "class": null,
     "name": "channel",
     "type": "integer",
     "flags": false,
     "table": null,
     "default": null,
+    "min": 0,
+    "max": 7,
     "unit": null,
     "meaning": "the channel, 0 to 7",
     "section": "16"
    },
    {
     "kind": 3,
-    "class": "kp.sound",
+    "class": null,
     "name": "flags",
     "type": "integer",
     "flags": true,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "bit 0: the message carries a position",
     "section": "16"
    },
    {
     "kind": 3,
-    "class": "kp.sound",
+    "class": null,
     "name": "origin.x",
     "type": "real",
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "the position, when flags bit 0 is set; zero when absent",
     "section": "16"
    },
    {
     "kind": 3,
-    "class": "kp.sound",
+    "class": null,
     "name": "origin.y",
     "type": "real",
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "the position, when flags bit 0 is set; zero when absent",
     "section": "16"
    },
    {
     "kind": 3,
-    "class": "kp.sound",
+    "class": null,
     "name": "origin.z",
     "type": "real",
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "game units",
     "meaning": "the position, when flags bit 0 is set; zero when absent",
     "section": "16"
    },
    {
     "kind": 3,
-    "class": "kp.sound",
+    "class": null,
     "name": "volume",
     "type": "real",
     "flags": false,
@@ -2272,13 +2509,15 @@
      "num": 1,
      "den": 1
     },
+    "min": 0,
+    "max": 1,
     "unit": null,
-    "meaning": "0 to 1",
+    "meaning": "the volume of the sound",
     "section": "16"
    },
    {
     "kind": 3,
-    "class": "kp.sound",
+    "class": null,
     "name": "attenuation",
     "type": "real",
     "flags": false,
@@ -2287,18 +2526,22 @@
      "num": 1,
      "den": 1
     },
+    "min": null,
+    "max": null,
     "unit": null,
     "meaning": "attenuation; the default is what protocol 32 means when it leaves it out",
     "section": "16"
    },
    {
     "kind": 3,
-    "class": "kp.sound",
+    "class": null,
     "name": "offset",
     "type": "real",
     "flags": false,
     "table": null,
     "default": null,
+    "min": null,
+    "max": null,
     "unit": "seconds",
     "meaning": "the delay of the sound in seconds",
     "section": "16"
@@ -2314,16 +2557,19 @@
   "stuffed_words": [
    {
     "name": "play",
-    "action": "\"play\" and any number of further words, each a sound name, as protocol 32 has it. For each word in order, the client adds \".wav\" to a name that holds no \".\", as protocol 32 does, and plays that sound once if the name then passes the path checks of Section 12.5; a name that fails them is not played and the others still are. A \"play\" with no further word plays nothing.",
+    "takes": "any number of further words, each a sound name",
+    "action": "\"play\" and any number of further words, each a sound name. For each word in order, the client adds \".wav\" to a name that holds no \".\", and plays that sound once if the name then passes the path checks of Section 12.5; a name that fails them is not played and the others still are. A \"play\" with no further word plays nothing.",
     "section": "16"
    },
    {
     "name": "cmd",
-    "action": "\"cmd\" and a text. A \"cmd\" with no further word by the argument split (Section 4.1) sends nothing, so \"cmd //x\" sends nothing and \"cmd \"\"\" sends the two bytes \"\". Otherwise the text is the bytes of the command after the first word, without the separator bytes that precede and follow it; double quotes and every other byte are kept as they are, and nothing is expanded. The client sends the text to the server as a COMMAND (Section 10). A text longer than the 1023 bytes that COMMAND can carry makes the command a discarded one (Section 9.4), and nothing is sent.",
+    "takes": "a text",
+    "action": "\"cmd\" and a text. A \"cmd\" with no further word by the argument split (Section 4.1.1) sends nothing. Otherwise the text is the bytes of the command after the first word, without the separator bytes that precede and follow it; double quotes and every other byte are kept as they are, and nothing is expanded. The client sends the text to the server as a COMMAND (Section 10). A text longer than the 1023 bytes that COMMAND can carry makes the command a discarded one (Section 9.4), and nothing is sent. Appendix A.2 has examples.",
     "section": "16"
    },
    {
     "name": "disconnect",
+    "takes": "any further words, which the client ignores",
     "action": "\"disconnect\", and any further words, which the client ignores. The client closes the connection with reason 0.",
     "section": "16"
    }

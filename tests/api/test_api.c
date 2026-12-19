@@ -1,0 +1,1008 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* unit.api: the public headers kpnp/kpnp.h, kpnp/ports.h and kpnp/codec.h, against the stubs: the layout
+   of every public struct (layout_asserts.h, written by tools/gen_layout_asserts.py), the argument checks (NULL,
+   range, size members, pads, arrays of versioned structs) and the event kinds. Every function whose arguments
+   pass its checks answers API_PASSED (api_test.h). */
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "acutest.h"
+#include "api_test.h"
+#include "kpnp/codec.h"
+#include "kpnp/kpnp.h"
+#include "layout_asserts.h"
+
+#define SZ(x) ((uint32_t)sizeof(x))
+#define INVALID(call) EXPECT(call, KPNP_E_INVALID)
+
+/* With the size of obj set to 0 and to one more than it is, the call refuses it; restored, the call passes. */
+#define BAD_SIZE(obj, call) \
+	do { \
+		uint32_t keep_ = (obj).size; \
+		(obj).size = 0u; \
+		TEST_CHECK_((call) == KPNP_E_STRUCT_SIZE, "size 0 of %s: %s", #obj, #call); \
+		(obj).size = keep_ + 1u; \
+		TEST_CHECK_((call) == KPNP_E_STRUCT_SIZE, "size + 1 of %s: %s", #obj, #call); \
+		(obj).size = keep_; \
+		TEST_CHECK_((call) == API_PASSED, "restored size of %s: %s", #obj, #call); \
+	} while (0)
+
+/* With member m of obj set to v the call is KPNP_E_INVALID; restored, it passes. */
+#define BAD_VALUE(obj, m, v, call) \
+	do { \
+		(obj).m = (v); \
+		TEST_CHECK_((call) == KPNP_E_INVALID, "%s.%s = %s: %s", #obj, #m, #v, #call); \
+		init_all(fx); \
+		TEST_CHECK_((call) == API_PASSED, "restored %s.%s: %s", #obj, #m, #call); \
+	} while (0)
+
+/* ---- fixture: one valid object of every kind, with its size member set ---- */
+
+typedef struct fixture {
+	kpnp_limits slim, clim, dlim;
+	kpnp_server_config scfg;
+	kpnp_client_config ccfg;
+	kpnp_demo_player_config dcfg;
+	kpnp_ext_offer ext[2];
+	kpnp_proto_ver ver;
+	kpnp_addr addr;
+	const char *argv[2];
+	kpnp_connect_req req;
+	kpnp_connect_ans ans;
+	kpnp_field_bind fbind[2];
+	kpnp_field_desc fdesc[2];
+	kpnp_class_desc cdesc[2];
+	kpnp_class_bind cbind[2];
+	kpnp_table_desc tdesc[2];
+	kpnp_manifest_entry mentry[2];
+	kpnp_level_desc level;
+	kpnp_class_id cls_of[1];
+	uint8_t row[16];
+	kpnp_rows rows;
+	kpnp_entity visible[1];
+	kpnp_view view;
+	kpnp_event_out evout;
+	kpnp_cevent_out ceout;
+	kpnp_game_bytes gb;
+	kpnp_param_change param;
+	kpnp_file_ref fref;
+	kpnp_file_chunk chunk;
+	kpnp_outgoing outgoing;
+	kpnp_addr to;
+	kpnp_server_event sev;
+	kpnp_client_event cev;
+	kpnp_word word;
+	kpnp_answer_in ain;
+	kpnp_answer_out aout;
+	kpnp_entity ents[1];
+	kpnp_rows_out rout;
+	uint8_t bytes[8];
+	kpnp_header header;
+	kpnp_msg_view msg;
+	kpnp_frame_iter fit;
+	kpnp_stuffed_iter sit;
+	kpnp_stuffed_cmd scmd;
+} fixture;
+
+static fixture *fx;
+
+static void *alloc_nothing(void *ctx, size_t bytes, size_t align)
+{
+	(void)ctx;
+	(void)bytes;
+	(void)align;
+	return NULL;
+}
+
+static void release_nothing(void *ctx, void *p, size_t bytes)
+{
+	(void)ctx;
+	(void)p;
+	(void)bytes;
+}
+
+static kpnp_result fill_nothing(void *ctx, kpnp_mspan out)
+{
+	(void)ctx;
+	(void)out;
+	return KPNP_OK;
+}
+
+/* 4.5: the defaults of the table, which lie in the ranges; a server states the members both sides send and its
+   own caps, a demo player only what it can hold. */
+static void init_limits(fixture *v)
+{
+	kpnp_limits *c = &v->clim;
+
+	c->size = SZ(*c);
+	c->mtu = 1200u;
+	c->rate = kpnp_rate_of(25000u);
+	c->window = 65536u;
+	c->max_message = 65536u;
+	c->max_table_bytes = 4194304u;
+	c->max_manifest = 1048576u;
+	c->max_entities = 2048u;
+	c->max_classes = 256u;
+	c->max_tables = 64u;
+	c->max_table_entries = 65536u;
+	c->ack_delay_ms = 25u;
+	c->history = 32u;
+	c->max_parts = 32u;
+	v->slim = *c;
+	v->slim.max_entities = v->slim.max_classes = v->slim.max_tables = v->slim.max_table_entries = 0u;
+	v->slim.history = v->slim.max_parts = 0u;
+	v->dlim = *c;
+	v->dlim.mtu = v->dlim.ack_delay_ms = 0u;
+	v->dlim.rate = kpnp_rate_of(0u);
+	v->dlim.window = v->dlim.max_message = 0u;
+}
+
+static void init_ports(kpnp_allocator *a, kpnp_random *r)
+{
+	a->size = SZ(*a);
+	a->allocate = alloc_nothing;
+	a->release = release_nothing;
+	if (r != NULL) {
+		r->size = SZ(*r);
+		r->fill = fill_nothing;
+	}
+}
+
+static void init_configs(fixture *v)
+{
+	size_t budget = (size_t)(v->clim.max_table_bytes + v->clim.max_manifest);
+
+	v->scfg.size = SZ(v->scfg);
+	v->scfg.limits = &v->slim;
+	init_ports(&v->scfg.alloc, &v->scfg.random);
+	v->scfg.max_connections = 8u;
+	v->scfg.level_arena_budget = budget;
+	v->scfg.software = "test 1.0";
+	v->ccfg.size = SZ(v->ccfg);
+	v->ccfg.limits = &v->clim;
+	init_ports(&v->ccfg.alloc, &v->ccfg.random);
+	v->ccfg.level_arena_budget = budget;
+	v->ext[0].size = v->ext[1].size = SZ(v->ext[0]);
+	v->ext[0].name = "KP_TEST_1";
+	v->ext[1].name = "KP_TEST_2";
+	v->ccfg.ext = v->ext;
+	v->ccfg.ext_count = 2u;
+	v->ver = kpnp_proto_ver_of(1u);
+	v->ccfg.versions = &v->ver;
+	v->ccfg.version_count = 1u;
+	v->dcfg.size = SZ(v->dcfg);
+	v->dcfg.limits = &v->dlim;
+	init_ports(&v->dcfg.alloc, NULL);
+	v->dcfg.level_arena_budget = budget;
+}
+
+static void init_connect(fixture *v)
+{
+	v->addr.size = SZ(v->addr);
+	v->addr.family = KPNP_AF_IPV4;
+	v->req.size = SZ(v->req);
+	v->req.from = v->addr;
+	v->argv[0] = "32";
+	v->argv[1] = "kpnp=1";
+	v->req.argv = v->argv;
+	v->req.argc = 2u;
+	v->ans.size = SZ(v->ans);
+	v->word.size = SZ(v->word);
+	v->ain.size = SZ(v->ain);
+	v->ain.kind = KPNP_AIN_PRINT;
+	v->ain.line = "client_connect";
+	v->aout.size = SZ(v->aout);
+}
+
+static void init_classes(fixture *v)
+{
+	size_t i;
+
+	for (i = 0u; i < 2u; i++) {
+		v->fbind[i].size = SZ(v->fbind[i]);
+		v->fbind[i].ctype = KPNP_CT_U32;
+		v->fbind[i].name = i == 0u ? "health" : "armor";
+		v->fbind[i].count = 1u;
+		v->fbind[i].offset = i * sizeof(uint32_t); /* the two members side by side, apart */
+		v->fdesc[i].size = SZ(v->fdesc[i]);
+		v->fdesc[i].bind = v->fbind[i];
+		v->cdesc[i].size = SZ(v->cdesc[i]);
+		v->cdesc[i].name = i == 0u ? "kp.player" : "kp.usercmd";
+		v->cdesc[i].id = kpnp_class_id_of((uint32_t)(i + 1u));
+		v->cdesc[i].kind = i == 0u ? KPNP_KIND_PLAYER : KPNP_KIND_INPUT;
+		v->cdesc[i].row_size = sizeof v->row;
+		v->cdesc[i].fields = v->fdesc;
+		v->cdesc[i].field_count = 2u;
+		v->cbind[i].size = SZ(v->cbind[i]);
+		v->cbind[i].kind = i == 0u ? KPNP_KIND_PLAYER : KPNP_KIND_INPUT;
+		v->cbind[i].row_size = sizeof v->row;
+		v->cbind[i].fields = v->fbind;
+		v->cbind[i].field_count = 2u;
+		v->tdesc[i].size = SZ(v->tdesc[i]);
+		v->tdesc[i].id = kpnp_table_id_of((uint32_t)(i + 1u));
+		v->tdesc[i].name = i == 0u ? "kp.models" : "kp.sounds";
+		v->mentry[i].size = SZ(v->mentry[i]);
+		v->mentry[i].path = i == 0u ? "maps/test.bsp" : "pics/test.tga";
+	}
+}
+
+static void init_world(fixture *v)
+{
+	v->level.size = SZ(v->level);
+	v->level.tick = kpnp_dur_of(100000u);
+	v->level.game = "main";
+	v->level.map = "test";
+	v->level.title = "Test";
+	v->level.movement = "kp.pmove";
+	v->cls_of[0] = kpnp_class_id_of(1u);
+	v->rows.size = SZ(v->rows);
+	v->rows.count = 1u;
+	v->rows.base = v->row;
+	v->rows.stride = sizeof v->row;
+	v->rows.class_of = v->cls_of;
+	v->visible[0] = kpnp_entity_of(1u);
+	v->view.size = SZ(v->view);
+	v->view.player_class = kpnp_class_id_of(1u);
+	v->view.player_row = v->row;
+	v->view.visible = v->visible;
+	v->view.visible_count = 1u;
+	v->evout.size = SZ(v->evout);
+	v->evout.cls = kpnp_class_id_of(3u);
+	v->evout.row = v->row;
+	v->ceout.size = SZ(v->ceout);
+	v->ceout.cls = kpnp_class_id_of(5u);
+	v->ceout.row = v->row;
+	v->gb.size = SZ(v->gb);
+	v->gb.kind = KPNP_GB_LEGACY;
+	v->gb.unit = kpnp_span_of(v->bytes, 2u);
+	v->param.size = SZ(v->param);
+	v->param.has_rate = 1u;
+	v->param.rate = kpnp_rate_of(25000u);
+}
+
+static void init_outputs(fixture *v)
+{
+	v->fref.size = SZ(v->fref);
+	v->fref.serial = kpnp_level_serial_of(1u);
+	v->chunk.size = SZ(v->chunk);
+	v->chunk.serial = kpnp_level_serial_of(1u);
+	v->chunk.data = kpnp_span_of(v->bytes, 4u);
+	v->outgoing.size = SZ(v->outgoing);
+	v->outgoing.buf = kpnp_mspan_of(v->bytes, sizeof v->bytes);
+	v->to.size = SZ(v->to);
+	v->sev.size = SZ(v->sev);
+	v->cev.size = SZ(v->cev);
+	v->rout.size = SZ(v->rout);
+	v->rout.entities = v->ents;
+	v->rout.class_of = v->cls_of;
+	v->rout.rows = v->row;
+	v->rout.row_stride = sizeof v->row;
+	v->rout.capacity = 1u;
+	v->header.size = SZ(v->header);
+	v->msg.size = SZ(v->msg);
+	v->fit.size = SZ(v->fit);
+	v->sit.size = SZ(v->sit);
+	v->scmd.size = SZ(v->scmd);
+}
+
+static void init_all(fixture *v)
+{
+	memset(v, 0, sizeof *v);
+	init_limits(v);
+	init_configs(v);
+	init_connect(v);
+	init_classes(v);
+	init_world(v);
+	init_outputs(v);
+}
+
+static fixture *fresh(void)
+{
+	static fixture storage;
+
+	fx = &storage;
+	init_all(fx);
+	return fx;
+}
+
+static kpnp_span good_bytes(const fixture *v)
+{
+	return kpnp_span_of(v->bytes, 2u);
+}
+
+static kpnp_span null_bytes(void)
+{
+	return kpnp_span_of(NULL, 1u);
+}
+
+static const kpnp_conn_id C1 = {1u};
+static const kpnp_conn_id C0 = {0u};
+static const kpnp_time_us T0 = {0u};
+
+/* ---- layout_asserts ---- */
+
+/* The proof is the _Static_asserts of layout_asserts.h, made where this file compiles: on every preset, so on
+   32-bit and 64-bit targets. A test checks that the file is what the script writes from today's headers. */
+static void layout_asserts(void)
+{
+	TEST_CHECK(KPNP_LAYOUT_STRUCTS > 0u);
+}
+
+/* ---- null_args_invalid ---- */
+
+static void null_server_setup(fixture *v)
+{
+	kpnp_server *s = api_server();
+	kpnp_server *out = s;
+
+	INVALID(kpnp_server_create(NULL, &out));
+	TEST_CHECK(out == NULL);
+	INVALID(kpnp_server_create(&v->scfg, NULL));
+	INVALID(kpnp_server_connect(NULL, &v->req, T0, &v->ans));
+	INVALID(kpnp_server_connect(s, NULL, T0, &v->ans));
+	INVALID(kpnp_server_connect(s, &v->req, T0, NULL));
+	INVALID(kpnp_server_cancel(NULL, C1));
+	INVALID(kpnp_server_datagram(NULL, &v->addr, good_bytes(v), T0));
+	INVALID(kpnp_server_datagram(s, NULL, good_bytes(v), T0));
+	INVALID(kpnp_server_datagram(s, &v->addr, null_bytes(), T0));
+	INVALID(kpnp_server_level_begin(NULL, &v->level));
+	INVALID(kpnp_server_level_begin(s, NULL));
+	INVALID(kpnp_server_classes(NULL, v->cdesc, 2u));
+	INVALID(kpnp_server_classes(s, NULL, 1u));
+	INVALID(kpnp_server_tables(NULL, v->tdesc, 2u));
+	INVALID(kpnp_server_tables(s, NULL, 1u));
+	INVALID(kpnp_server_table_set(NULL, v->tdesc[0].id, kpnp_table_ix_of(0u), good_bytes(v)));
+	INVALID(kpnp_server_table_set(s, v->tdesc[0].id, kpnp_table_ix_of(0u), null_bytes()));
+	INVALID(kpnp_server_baseline(NULL, kpnp_entity_of(1u), v->cdesc[0].id, v->row));
+	INVALID(kpnp_server_manifest(NULL, v->mentry, 2u));
+	INVALID(kpnp_server_manifest(s, NULL, 1u));
+	INVALID(kpnp_server_level(NULL, C1, kpnp_entity_of(1u)));
+}
+
+static void null_server_play(fixture *v)
+{
+	kpnp_server *s = api_server();
+
+	INVALID(kpnp_server_tick(NULL, kpnp_tick_of(1u), &v->rows));
+	INVALID(kpnp_server_tick(s, kpnp_tick_of(1u), NULL));
+	INVALID(kpnp_server_snapshot(NULL, C1, &v->view));
+	INVALID(kpnp_server_snapshot(s, C1, NULL));
+	INVALID(kpnp_server_send_event(NULL, C1, &v->evout));
+	INVALID(kpnp_server_send_event(s, C1, NULL));
+	INVALID(kpnp_server_game_bytes(NULL, C1, &v->gb));
+	INVALID(kpnp_server_game_bytes(s, C1, NULL));
+	INVALID(kpnp_server_param(NULL, C1, &v->param));
+	INVALID(kpnp_server_param(s, C1, NULL));
+	INVALID(kpnp_server_file_bytes(NULL, C1, &v->chunk));
+	INVALID(kpnp_server_file_bytes(s, C1, NULL));
+	INVALID(kpnp_server_file_fail(NULL, C1, &v->fref));
+	INVALID(kpnp_server_file_fail(s, C1, NULL));
+	INVALID(kpnp_server_close(NULL, C1, kpnp_close_reason_of(KPNP_CLOSE_FINISHED), ""));
+	INVALID(kpnp_server_close(s, C1, kpnp_close_reason_of(KPNP_CLOSE_FINISHED), NULL));
+	INVALID(kpnp_server_poll(NULL, C1, T0, &v->outgoing, &v->to));
+	INVALID(kpnp_server_poll(s, C1, T0, NULL, &v->to));
+	INVALID(kpnp_server_poll(s, C1, T0, &v->outgoing, NULL));
+	INVALID(kpnp_server_next_event(NULL, &v->sev));
+	INVALID(kpnp_server_next_event(s, NULL));
+}
+
+static void null_client_setup(fixture *v)
+{
+	kpnp_client *c = api_client();
+	kpnp_client *out = c;
+	kpnp_cmd_num num;
+
+	INVALID(kpnp_client_create(NULL, &out));
+	TEST_CHECK(out == NULL);
+	INVALID(kpnp_client_create(&v->ccfg, NULL));
+	INVALID(kpnp_client_bind(NULL, v->cbind, 2u));
+	INVALID(kpnp_client_bind(c, NULL, 1u));
+	INVALID(kpnp_client_connect_word(NULL, 100u, &v->word));
+	INVALID(kpnp_client_connect_word(c, 100u, NULL));
+	INVALID(kpnp_client_answer(NULL, &v->ain, T0, &v->aout));
+	INVALID(kpnp_client_answer(c, NULL, T0, &v->aout));
+	INVALID(kpnp_client_answer(c, &v->ain, T0, NULL));
+	INVALID(kpnp_client_datagram(NULL, good_bytes(v), T0));
+	INVALID(kpnp_client_datagram(c, null_bytes(), T0));
+	INVALID(kpnp_client_enter(NULL, kpnp_level_serial_of(1u)));
+	INVALID(kpnp_client_command(NULL, v->row, T0, &num));
+	INVALID(kpnp_client_command(c, v->row, T0, NULL));
+	INVALID(kpnp_client_console(NULL, "say hi"));
+	INVALID(kpnp_client_console(c, NULL));
+	INVALID(kpnp_client_userinfo(NULL, "\\name\\x"));
+	INVALID(kpnp_client_userinfo(c, NULL));
+	INVALID(kpnp_client_cevent(NULL, &v->ceout));
+	INVALID(kpnp_client_cevent(c, NULL));
+	INVALID(kpnp_client_param(NULL, &v->param));
+	INVALID(kpnp_client_param(c, NULL));
+}
+
+static void null_client_play(fixture *v)
+{
+	kpnp_client *c = api_client();
+	size_t len;
+
+	INVALID(kpnp_client_file_have(NULL, &v->fref, true));
+	INVALID(kpnp_client_file_have(c, NULL, true));
+	INVALID(kpnp_client_file_bytes(NULL, &v->chunk));
+	INVALID(kpnp_client_file_bytes(c, NULL));
+	INVALID(kpnp_client_file_done(NULL, &v->fref));
+	INVALID(kpnp_client_file_done(c, NULL));
+	INVALID(kpnp_client_file_fail(NULL, &v->fref));
+	INVALID(kpnp_client_file_fail(c, NULL));
+	INVALID(kpnp_client_close(NULL, kpnp_close_reason_of(KPNP_CLOSE_FINISHED), ""));
+	INVALID(kpnp_client_close(c, kpnp_close_reason_of(KPNP_CLOSE_FINISHED), NULL));
+	INVALID(kpnp_client_snapshot_read(NULL, kpnp_snap_num_of(1u), &v->rout));
+	INVALID(kpnp_client_snapshot_read(c, kpnp_snap_num_of(1u), NULL));
+	INVALID(kpnp_client_poll(NULL, T0, &v->outgoing));
+	INVALID(kpnp_client_poll(c, T0, NULL));
+	INVALID(kpnp_client_next_event(NULL, &v->cev));
+	INVALID(kpnp_client_next_event(c, NULL));
+	INVALID(kpnp_client_demo_start(NULL));
+	INVALID(kpnp_client_demo_take(NULL, kpnp_mspan_of(v->bytes, 1u), &len));
+	INVALID(kpnp_client_demo_take(c, kpnp_mspan_of(NULL, 1u), &len));
+	INVALID(kpnp_client_demo_take(c, kpnp_mspan_of(v->bytes, 1u), NULL));
+	INVALID(kpnp_client_demo_stop(NULL));
+}
+
+static void null_demo(fixture *v)
+{
+	kpnp_demo_player *p = api_demo();
+	kpnp_demo_player *out = p;
+
+	INVALID(kpnp_demo_player_create(NULL, &out));
+	TEST_CHECK(out == NULL);
+	INVALID(kpnp_demo_player_create(&v->dcfg, NULL));
+	INVALID(kpnp_demo_player_bind(NULL, v->cbind, 2u));
+	INVALID(kpnp_demo_player_bind(p, NULL, 1u));
+	INVALID(kpnp_demo_player_feed(NULL, good_bytes(v)));
+	INVALID(kpnp_demo_player_feed(p, null_bytes()));
+	INVALID(kpnp_demo_player_finish(NULL));
+	INVALID(kpnp_demo_player_next_event(NULL, &v->cev));
+	INVALID(kpnp_demo_player_next_event(p, NULL));
+	INVALID(kpnp_demo_player_snapshot_read(NULL, kpnp_snap_num_of(1u), &v->rout));
+	INVALID(kpnp_demo_player_snapshot_read(p, kpnp_snap_num_of(1u), NULL));
+}
+
+static void null_codec(fixture *v)
+{
+	uint64_t u;
+	int64_t i;
+	size_t n;
+	kpnp_mspan out = kpnp_mspan_of(v->bytes, sizeof v->bytes);
+	kpnp_mspan null_out = kpnp_mspan_of(NULL, 1u);
+
+	INVALID(kpnp_varint_decode(good_bytes(v), NULL, &n));
+	INVALID(kpnp_varint_decode(good_bytes(v), &u, NULL));
+	INVALID(kpnp_varint_decode(null_bytes(), &u, &n));
+	INVALID(kpnp_varint_encode(1u, out, NULL));
+	INVALID(kpnp_varint_encode(1u, null_out, &n));
+	INVALID(kpnp_zigzag_decode(good_bytes(v), NULL, &n));
+	INVALID(kpnp_zigzag_decode(null_bytes(), &i, &n));
+	INVALID(kpnp_zigzag_encode(-1, out, NULL));
+	INVALID(kpnp_zigzag_encode(-1, null_out, &n));
+	INVALID(kpnp_header_decode(good_bytes(v), false, NULL, &n));
+	INVALID(kpnp_header_decode(good_bytes(v), false, &v->header, NULL));
+	INVALID(kpnp_header_decode(null_bytes(), false, &v->header, &n));
+	INVALID(kpnp_header_encode(NULL, out, &n));
+	INVALID(kpnp_header_encode(&v->header, out, NULL));
+	INVALID(kpnp_header_encode(&v->header, null_out, &n));
+	INVALID(kpnp_frame_check(good_bytes(v), NULL));
+	INVALID(kpnp_frame_check(null_bytes(), &n));
+	INVALID(kpnp_frame_begin(NULL, good_bytes(v)));
+	INVALID(kpnp_frame_begin(&v->fit, null_bytes()));
+	INVALID(kpnp_frame_next(NULL, &v->msg));
+	INVALID(kpnp_frame_next(&v->fit, NULL));
+	INVALID(kpnp_frame_write(kpnp_msg_type_of(1u), good_bytes(v), out, NULL));
+	INVALID(kpnp_frame_write(kpnp_msg_type_of(1u), null_bytes(), out, &n));
+	INVALID(kpnp_frame_write(kpnp_msg_type_of(1u), good_bytes(v), null_out, &n));
+	INVALID(kpnp_stuffed_begin(NULL, good_bytes(v)));
+	INVALID(kpnp_stuffed_begin(&v->sit, null_bytes()));
+	INVALID(kpnp_stuffed_next(NULL, &v->scmd));
+	INVALID(kpnp_stuffed_next(&v->sit, NULL));
+}
+
+static void null_args_invalid(void)
+{
+	null_server_setup(fresh());
+	null_server_play(fresh());
+	null_client_setup(fresh());
+	null_client_play(fresh());
+	null_demo(fresh());
+	null_codec(fresh());
+}
+
+/* ---- range_args_invalid ---- */
+
+static void range_connections(fixture *v)
+{
+	kpnp_server *s = api_server();
+
+	INVALID(kpnp_server_cancel(s, C0));
+	INVALID(kpnp_server_level(s, C0, kpnp_entity_of(1u)));
+	INVALID(kpnp_server_snapshot(s, C0, &v->view));
+	INVALID(kpnp_server_send_event(s, C0, &v->evout));
+	INVALID(kpnp_server_game_bytes(s, C0, &v->gb));
+	INVALID(kpnp_server_param(s, C0, &v->param));
+	INVALID(kpnp_server_file_bytes(s, C0, &v->chunk));
+	INVALID(kpnp_server_file_fail(s, C0, &v->fref));
+	INVALID(kpnp_server_close(s, C0, kpnp_close_reason_of(KPNP_CLOSE_FINISHED), ""));
+	INVALID(kpnp_server_poll(s, C0, T0, &v->outgoing, &v->to));
+	INVALID(kpnp_server_table_set(s, kpnp_table_id_of(0u), kpnp_table_ix_of(0u), good_bytes(v)));
+	INVALID(kpnp_server_table_set(s, kpnp_table_id_of(KPNP_TABLE_NUM_MAX + 1u), kpnp_table_ix_of(0u),
+	                              good_bytes(v)));
+	INVALID(kpnp_server_baseline(s, kpnp_entity_of(1u), kpnp_class_id_of(0u), v->row));
+	INVALID(kpnp_client_enter(api_client(), kpnp_level_serial_of(0u)));
+	INVALID(kpnp_client_snapshot_read(api_client(), kpnp_snap_num_of(0u), &v->rout));
+	INVALID(kpnp_demo_player_snapshot_read(api_demo(), kpnp_snap_num_of(0u), &v->rout));
+}
+
+/* 5.6: reasons 0 to 6 and a text of at most KPNP_CLOSE_TEXT_MAX bytes. */
+static void range_close(void)
+{
+	static char longest[KPNP_CLOSE_TEXT_MAX + 2u];
+	kpnp_close_reason last = kpnp_close_reason_of(KPNP_CLOSE_LAST);
+	kpnp_close_reason beyond = kpnp_close_reason_of(KPNP_CLOSE_LAST + 1u);
+
+	memset(longest, 'x', sizeof longest);
+	longest[KPNP_CLOSE_TEXT_MAX] = '\0';
+	PASSES(kpnp_server_close(api_server(), C1, last, longest));
+	PASSES(kpnp_client_close(api_client(), kpnp_close_reason_of(KPNP_CLOSE_PROTOCOL), longest));
+	INVALID(kpnp_server_close(api_server(), C1, beyond, ""));
+	INVALID(kpnp_client_close(api_client(), beyond, ""));
+	longest[KPNP_CLOSE_TEXT_MAX] = 'x';
+	longest[KPNP_CLOSE_TEXT_MAX + 1u] = '\0';
+	INVALID(kpnp_server_close(api_server(), C1, last, longest));
+	INVALID(kpnp_client_close(api_client(), last, longest));
+}
+
+/* 10: COMMAND at most 1023 bytes, USERINFO at most 511. */
+static void range_text(void)
+{
+	static char text[KPNP_COMMAND_TEXT_MAX + 2u];
+
+	memset(text, 'x', sizeof text);
+	text[KPNP_COMMAND_TEXT_MAX] = '\0';
+	PASSES(kpnp_client_console(api_client(), text));
+	text[KPNP_COMMAND_TEXT_MAX] = 'x';
+	text[KPNP_COMMAND_TEXT_MAX + 1u] = '\0';
+	INVALID(kpnp_client_console(api_client(), text));
+	text[KPNP_USERINFO_MAX] = '\0';
+	PASSES(kpnp_client_userinfo(api_client(), text));
+	text[KPNP_USERINFO_MAX] = 'x';
+	text[KPNP_USERINFO_MAX + 1u] = '\0';
+	INVALID(kpnp_client_userinfo(api_client(), text));
+}
+
+static void range_server_structs(fixture *v)
+{
+	kpnp_server *s = api_server();
+
+	BAD_VALUE(v->addr, family, 5u, kpnp_server_datagram(s, &v->addr, good_bytes(v), T0));
+	BAD_VALUE(v->req.from, family, 0u, kpnp_server_connect(s, &v->req, T0, &v->ans));
+	BAD_VALUE(v->req, level_open, 2u, kpnp_server_connect(s, &v->req, T0, &v->ans));
+	BAD_VALUE(v->req, argv, NULL, kpnp_server_connect(s, &v->req, T0, &v->ans));
+	BAD_VALUE(v->cdesc[1], id, kpnp_class_id_of(0u), kpnp_server_classes(s, v->cdesc, 2u));
+	BAD_VALUE(v->cdesc[1], kind, 6u, kpnp_server_classes(s, v->cdesc, 2u));
+	BAD_VALUE(v->cdesc[1], rate, 1u, kpnp_server_classes(s, v->cdesc, 2u));
+	BAD_VALUE(v->cdesc[1], name, NULL, kpnp_server_classes(s, v->cdesc, 2u));
+	BAD_VALUE(v->cdesc[1], field_count, KPNP_CLASS_MAX_FIELDS + 1u, kpnp_server_classes(s, v->cdesc, 2u));
+	BAD_VALUE(v->fdesc[1].bind, ctype, KPNP_CT_BYTES + 1u, kpnp_server_classes(s, v->cdesc, 2u));
+	BAD_VALUE(v->tdesc[1], id, kpnp_table_id_of(0u), kpnp_server_tables(s, v->tdesc, 2u));
+	BAD_VALUE(v->mentry[1], path, NULL, kpnp_server_manifest(s, v->mentry, 2u));
+	BAD_VALUE(v->level, tick, kpnp_dur_of(KPNP_TICK_USEC_MIN - 1u), kpnp_server_level_begin(s, &v->level));
+	BAD_VALUE(v->level, tick, kpnp_dur_of(KPNP_TICK_USEC_MAX + 1u), kpnp_server_level_begin(s, &v->level));
+	BAD_VALUE(v->level, game, "", kpnp_server_level_begin(s, &v->level));
+	BAD_VALUE(v->level, movement, NULL, kpnp_server_level_begin(s, &v->level));
+	BAD_VALUE(v->level, move_id, kpnp_span_of(v->bytes, KPNP_MOVE_ID_MAX + 1u), kpnp_server_level_begin(s, &v->level));
+	BAD_VALUE(v->view, player_class, kpnp_class_id_of(0u), kpnp_server_snapshot(s, C1, &v->view));
+	BAD_VALUE(v->evout, reliable, 2u, kpnp_server_send_event(s, C1, &v->evout));
+	BAD_VALUE(v->gb, kind, KPNP_GB_GAMEDATA + 1u, kpnp_server_game_bytes(s, C1, &v->gb));
+	BAD_VALUE(v->gb, reliable, 2u, kpnp_server_game_bytes(s, C1, &v->gb));
+	BAD_VALUE(v->chunk, serial, kpnp_level_serial_of(0u), kpnp_server_file_bytes(s, C1, &v->chunk));
+	BAD_VALUE(v->fref, serial, kpnp_level_serial_of(0u), kpnp_server_file_fail(s, C1, &v->fref));
+}
+
+/* 4.6: a PARAM changes something; a server's interval is not zero and nobody's passes 1000000. */
+static void range_param(fixture *v)
+{
+	kpnp_server *s = api_server();
+	kpnp_client *c = api_client();
+
+	BAD_VALUE(v->param, has_rate, 0u, kpnp_client_param(c, &v->param));
+	BAD_VALUE(v->param, has_rate, 2u, kpnp_server_param(s, C1, &v->param));
+	v->param.has_snap_usec = 1u;
+	v->param.snap_usec = 0u;
+	PASSES(kpnp_client_param(c, &v->param));
+	INVALID(kpnp_server_param(s, C1, &v->param));
+	v->param.snap_usec = KPNP_SNAP_USEC_MAX + 1u;
+	INVALID(kpnp_client_param(c, &v->param));
+	init_all(v);
+}
+
+static void range_client_structs(fixture *v)
+{
+	kpnp_client *c = api_client();
+	kpnp_mspan buf = kpnp_mspan_of(v->bytes, sizeof v->bytes);
+	size_t n;
+
+	BAD_VALUE(v->ain, kind, KPNP_AIN_PRINT + 1u, kpnp_client_answer(c, &v->ain, T0, &v->aout));
+	BAD_VALUE(v->ain, line, NULL, kpnp_client_answer(c, &v->ain, T0, &v->aout));
+	BAD_VALUE(v->cbind[1], kind, 0u, kpnp_client_bind(c, v->cbind, 2u));
+	BAD_VALUE(v->cbind[1], class_name, "", kpnp_demo_player_bind(api_demo(), v->cbind, 2u));
+	BAD_VALUE(v->fbind[1], count, 0u, kpnp_client_bind(c, v->cbind, 2u));
+	BAD_VALUE(v->fbind[1], ctype, 0u, kpnp_demo_player_bind(api_demo(), v->cbind, 2u));
+	BAD_VALUE(v->ceout, cls, kpnp_class_id_of(0u), kpnp_client_cevent(c, &v->ceout));
+	BAD_VALUE(v->ceout, reliable, 2u, kpnp_client_cevent(c, &v->ceout));
+	BAD_VALUE(v->rout, entities, NULL, kpnp_client_snapshot_read(c, kpnp_snap_num_of(1u), &v->rout));
+	BAD_VALUE(v->fref, serial, kpnp_level_serial_of(0u), kpnp_client_file_done(c, &v->fref));
+	BAD_VALUE(v->header, ack_delay_ms, KPNP_ACK_DELAY_MAX + 1u, kpnp_header_encode(&v->header, buf, &n));
+	BAD_VALUE(v->header, has_ack, 1u, kpnp_header_encode(&v->header, buf, &n));
+	BAD_VALUE(v->header, flags, 0x100u, kpnp_header_encode(&v->header, buf, &n));
+}
+
+static void range_args_invalid(void)
+{
+	range_connections(fresh());
+	range_close();
+	range_text();
+	range_server_structs(fresh());
+	range_param(fresh());
+	range_client_structs(fresh());
+}
+
+/* ---- limits_by_side ---- */
+
+/* 4.5: a server states the members both sides send and its own caps, leaving the other client members zero; a
+   client states all of them; a demo player only what it can hold. The level arena holds the caps. */
+static void limits_by_side(void)
+{
+	fixture *v = fresh();
+	kpnp_server *s = NULL;
+	kpnp_client *c = NULL;
+	kpnp_demo_player *p = NULL;
+
+	BAD_VALUE(v->slim, max_entities, 2048u, kpnp_server_create(&v->scfg, &s));
+	BAD_VALUE(v->slim, history, 32u, kpnp_server_create(&v->scfg, &s));
+	BAD_VALUE(v->slim, max_manifest, 0u, kpnp_server_create(&v->scfg, &s));
+	BAD_VALUE(v->slim, mtu, KPNP_MTU_MIN - 1u, kpnp_server_create(&v->scfg, &s));
+	BAD_VALUE(v->scfg, level_arena_budget, 1u, kpnp_server_create(&v->scfg, &s));
+	BAD_VALUE(v->scfg, limits, NULL, kpnp_server_create(&v->scfg, &s));
+	BAD_VALUE(v->clim, mtu, KPNP_MTU_MAX + 1u, kpnp_client_create(&v->ccfg, &c));
+	BAD_VALUE(v->clim, window, KPNP_WINDOW_MIN - 1u, kpnp_client_create(&v->ccfg, &c));
+	BAD_VALUE(v->clim, ack_delay_ms, KPNP_ACK_DELAY_PARAM_MAX + 1u, kpnp_client_create(&v->ccfg, &c));
+	BAD_VALUE(v->clim, max_table_bytes, (uint64_t)KPNP_CLIENT_LIMIT_MAX + 1u, kpnp_client_create(&v->ccfg, &c));
+	BAD_VALUE(v->clim, history, KPNP_HISTORY_MIN - 1u, kpnp_client_create(&v->ccfg, &c));
+	BAD_VALUE(v->clim, max_parts, KPNP_MAX_PARTS_MAX + 1u, kpnp_client_create(&v->ccfg, &c));
+	BAD_VALUE(v->clim, snap_usec, KPNP_SNAP_USEC_MAX + 1u, kpnp_client_create(&v->ccfg, &c));
+	BAD_VALUE(v->ccfg, level_arena_budget, 1u, kpnp_client_create(&v->ccfg, &c));
+	BAD_VALUE(v->ccfg, version_count, 0u, kpnp_client_create(&v->ccfg, &c));
+	BAD_VALUE(v->ver, v, KPNP_PROTO_VER_MAX + 1u, kpnp_client_create(&v->ccfg, &c));
+	BAD_VALUE(v->ext[1], name, "", kpnp_client_create(&v->ccfg, &c));
+	BAD_VALUE(v->dlim, mtu, 1200u, kpnp_demo_player_create(&v->dcfg, &p));
+	BAD_VALUE(v->dlim, max_entities, 0u, kpnp_demo_player_create(&v->dcfg, &p));
+	BAD_VALUE(v->dcfg, level_arena_budget, 1u, kpnp_demo_player_create(&v->dcfg, &p));
+	BAD_VALUE(v->scfg.alloc, release, NULL, kpnp_server_create(&v->scfg, &s));
+	BAD_VALUE(v->ccfg.random, fill, NULL, kpnp_client_create(&v->ccfg, &c));
+}
+
+/* ---- bad_size ---- */
+
+static void bad_size_server(fixture *v)
+{
+	kpnp_server *s = api_server();
+	kpnp_server *out;
+
+	BAD_SIZE(v->scfg, kpnp_server_create(&v->scfg, &out));
+	BAD_SIZE(v->slim, kpnp_server_create(&v->scfg, &out));
+	BAD_SIZE(v->scfg.alloc, kpnp_server_create(&v->scfg, &out));
+	BAD_SIZE(v->scfg.random, kpnp_server_create(&v->scfg, &out));
+	BAD_SIZE(v->req, kpnp_server_connect(s, &v->req, T0, &v->ans));
+	BAD_SIZE(v->req.from, kpnp_server_connect(s, &v->req, T0, &v->ans));
+	BAD_SIZE(v->ans, kpnp_server_connect(s, &v->req, T0, &v->ans));
+	BAD_SIZE(v->addr, kpnp_server_datagram(s, &v->addr, good_bytes(v), T0));
+	BAD_SIZE(v->level, kpnp_server_level_begin(s, &v->level));
+	BAD_SIZE(v->fdesc[1].bind, kpnp_server_classes(s, v->cdesc, 2u));
+	BAD_SIZE(v->rows, kpnp_server_tick(s, kpnp_tick_of(1u), &v->rows));
+	BAD_SIZE(v->view, kpnp_server_snapshot(s, C1, &v->view));
+	BAD_SIZE(v->evout, kpnp_server_send_event(s, C1, &v->evout));
+	BAD_SIZE(v->gb, kpnp_server_game_bytes(s, C1, &v->gb));
+	BAD_SIZE(v->param, kpnp_server_param(s, C1, &v->param));
+	BAD_SIZE(v->chunk, kpnp_server_file_bytes(s, C1, &v->chunk));
+	BAD_SIZE(v->fref, kpnp_server_file_fail(s, C1, &v->fref));
+	BAD_SIZE(v->outgoing, kpnp_server_poll(s, C1, T0, &v->outgoing, &v->to));
+	BAD_SIZE(v->to, kpnp_server_poll(s, C1, T0, &v->outgoing, &v->to));
+	BAD_SIZE(v->sev, kpnp_server_next_event(s, &v->sev));
+}
+
+static void bad_size_client(fixture *v)
+{
+	kpnp_client *c = api_client();
+	kpnp_client *out;
+	kpnp_demo_player *p;
+
+	BAD_SIZE(v->ccfg, kpnp_client_create(&v->ccfg, &out));
+	BAD_SIZE(v->clim, kpnp_client_create(&v->ccfg, &out));
+	BAD_SIZE(v->ccfg.alloc, kpnp_client_create(&v->ccfg, &out));
+	BAD_SIZE(v->ccfg.random, kpnp_client_create(&v->ccfg, &out));
+	BAD_SIZE(v->word, kpnp_client_connect_word(c, 100u, &v->word));
+	BAD_SIZE(v->ain, kpnp_client_answer(c, &v->ain, T0, &v->aout));
+	BAD_SIZE(v->aout, kpnp_client_answer(c, &v->ain, T0, &v->aout));
+	BAD_SIZE(v->ceout, kpnp_client_cevent(c, &v->ceout));
+	BAD_SIZE(v->param, kpnp_client_param(c, &v->param));
+	BAD_SIZE(v->fref, kpnp_client_file_have(c, &v->fref, true));
+	BAD_SIZE(v->chunk, kpnp_client_file_bytes(c, &v->chunk));
+	BAD_SIZE(v->rout, kpnp_client_snapshot_read(c, kpnp_snap_num_of(1u), &v->rout));
+	BAD_SIZE(v->outgoing, kpnp_client_poll(c, T0, &v->outgoing));
+	BAD_SIZE(v->cev, kpnp_client_next_event(c, &v->cev));
+	BAD_SIZE(v->dcfg, kpnp_demo_player_create(&v->dcfg, &p));
+	BAD_SIZE(v->dlim, kpnp_demo_player_create(&v->dcfg, &p));
+	BAD_SIZE(v->dcfg.alloc, kpnp_demo_player_create(&v->dcfg, &p));
+	BAD_SIZE(v->cev, kpnp_demo_player_next_event(api_demo(), &v->cev));
+	BAD_SIZE(v->rout, kpnp_demo_player_snapshot_read(api_demo(), kpnp_snap_num_of(1u), &v->rout));
+}
+
+static void bad_size_codec(fixture *v)
+{
+	size_t n;
+	kpnp_mspan out = kpnp_mspan_of(v->bytes, sizeof v->bytes);
+
+	BAD_SIZE(v->header, kpnp_header_decode(good_bytes(v), false, &v->header, &n));
+	BAD_SIZE(v->header, kpnp_header_encode(&v->header, out, &n));
+	BAD_SIZE(v->msg, kpnp_frame_next(&v->fit, &v->msg));
+	BAD_SIZE(v->fit, kpnp_frame_next(&v->fit, &v->msg));
+	BAD_SIZE(v->scmd, kpnp_stuffed_next(&v->sit, &v->scmd));
+	BAD_SIZE(v->sit, kpnp_stuffed_next(&v->sit, &v->scmd));
+}
+
+static void bad_size(void)
+{
+	bad_size_server(fresh());
+	bad_size_client(fresh());
+	bad_size_codec(fresh());
+}
+
+/* ---- pads_must_be_zero ---- */
+
+static void pads_must_be_zero(void)
+{
+	fixture *v = fresh();
+	kpnp_server *s = api_server();
+	kpnp_server *so;
+	kpnp_client *co;
+	kpnp_demo_player *po;
+
+	BAD_VALUE(v->scfg, pad, 1u, kpnp_server_create(&v->scfg, &so));
+	BAD_VALUE(v->scfg.alloc, pad, 1u, kpnp_server_create(&v->scfg, &so));
+	BAD_VALUE(v->scfg.random, pad, 1u, kpnp_server_create(&v->scfg, &so));
+	BAD_VALUE(v->ccfg, pad, 1u, kpnp_client_create(&v->ccfg, &co));
+	BAD_VALUE(v->ext[1], pad, 1u, kpnp_client_create(&v->ccfg, &co));
+	BAD_VALUE(v->dcfg, pad, 1u, kpnp_demo_player_create(&v->dcfg, &po));
+	BAD_VALUE(v->fdesc[1], pad, 1u, kpnp_server_classes(s, v->cdesc, 2u));
+	BAD_VALUE(v->cbind[1], pad, 1u, kpnp_client_bind(api_client(), v->cbind, 2u));
+	BAD_VALUE(v->mentry[1], pad, 1u, kpnp_server_manifest(s, v->mentry, 2u));
+	BAD_VALUE(v->level, pad, 1u, kpnp_server_level_begin(s, &v->level));
+	BAD_VALUE(v->rows, pad, 1u, kpnp_server_tick(s, kpnp_tick_of(1u), &v->rows));
+	BAD_VALUE(v->outgoing, pad, 1u, kpnp_server_poll(s, C1, T0, &v->outgoing, &v->to));
+	BAD_VALUE(v->outgoing, pad, 1u, kpnp_client_poll(api_client(), T0, &v->outgoing));
+	BAD_VALUE(v->fit, pad, 1u, kpnp_frame_next(&v->fit, &v->msg));
+	BAD_VALUE(v->sit, pad, 1u, kpnp_stuffed_next(&v->sit, &v->scmd));
+}
+
+/* ---- strided_arrays ---- */
+
+/* A caller built against a newer header: one member more than the library's struct. */
+typedef struct newer_class_desc {
+	kpnp_class_desc d;
+	uint64_t later;
+} newer_class_desc;
+
+/* Arrays of versioned structs are strided by their first element's size: a caller struct larger than the
+   library's is refused (the library cannot honour members it does not know), as is a smaller one while every
+   version is the first, and an array whose elements disagree. */
+static void strided_arrays(void)
+{
+	fixture *v = fresh();
+	kpnp_server *s = api_server();
+	newer_class_desc newer[2];
+	kpnp_client *co;
+	size_t i;
+
+	memset(newer, 0, sizeof newer);
+	for (i = 0u; i < 2u; i++) {
+		newer[i].d = v->cdesc[i];
+		newer[i].d.size = SZ(newer[i]);
+	}
+	EXPECT(kpnp_server_classes(s, &newer[0].d, 2u), KPNP_E_STRUCT_SIZE);
+	v->cdesc[0].size = v->cdesc[1].size = SZ(v->cdesc[0]) - 4u;
+	EXPECT(kpnp_server_classes(s, v->cdesc, 2u), KPNP_E_STRUCT_SIZE);
+	init_all(v);
+	v->cdesc[1].size = SZ(v->cdesc[1]) + 8u;
+	EXPECT(kpnp_server_classes(s, v->cdesc, 2u), KPNP_E_STRUCT_SIZE);
+	init_all(v);
+	BAD_SIZE(v->fdesc[1], kpnp_server_classes(s, v->cdesc, 2u));
+	BAD_SIZE(v->tdesc[1], kpnp_server_tables(s, v->tdesc, 2u));
+	BAD_SIZE(v->mentry[1], kpnp_server_manifest(s, v->mentry, 2u));
+	BAD_SIZE(v->cbind[1], kpnp_client_bind(api_client(), v->cbind, 2u));
+	BAD_SIZE(v->fbind[1], kpnp_demo_player_bind(api_demo(), v->cbind, 2u));
+	BAD_SIZE(v->ext[1], kpnp_client_create(&v->ccfg, &co));
+}
+
+/* ---- stubs_not_implemented ---- */
+
+static void stubs_server(fixture *v)
+{
+	kpnp_server *s = api_server();
+	kpnp_server *out = s;
+
+	PASSES(kpnp_server_create(&v->scfg, &out));
+	TEST_CHECK(out == NULL);
+	PASSES(kpnp_server_connect(s, &v->req, T0, &v->ans));
+	PASSES(kpnp_server_cancel(s, C1));
+	PASSES(kpnp_server_datagram(s, &v->addr, good_bytes(v), T0));
+	PASSES(kpnp_server_level_begin(s, &v->level));
+	PASSES(kpnp_server_classes(s, v->cdesc, 2u));
+	PASSES(kpnp_server_classes(s, NULL, 0u));
+	PASSES(kpnp_server_tables(s, v->tdesc, 2u));
+	PASSES(kpnp_server_table_set(s, v->tdesc[0].id, kpnp_table_ix_of(0u), good_bytes(v)));
+	PASSES(kpnp_server_baseline(s, kpnp_entity_of(1u), v->cdesc[0].id, v->row));
+	PASSES(kpnp_server_baseline(s, kpnp_entity_of(1u), v->cdesc[0].id, NULL)); /* a class of row size 0 */
+	PASSES(kpnp_server_manifest(s, v->mentry, 2u));
+	PASSES(kpnp_server_level(s, C1, kpnp_entity_of(1u)));
+	PASSES(kpnp_server_tick(s, kpnp_tick_of(1u), &v->rows));
+	PASSES(kpnp_server_snapshot(s, C1, &v->view));
+	PASSES(kpnp_server_send_event(s, C1, &v->evout));
+	v->evout.row = NULL; /* a class of row size 0 */
+	PASSES(kpnp_server_send_event(s, C1, &v->evout));
+	PASSES(kpnp_server_game_bytes(s, C1, &v->gb));
+	PASSES(kpnp_server_param(s, C1, &v->param));
+	PASSES(kpnp_server_file_bytes(s, C1, &v->chunk));
+	PASSES(kpnp_server_file_fail(s, C1, &v->fref));
+	PASSES(kpnp_server_close(s, C1, kpnp_close_reason_of(KPNP_CLOSE_RESTART), "back soon"));
+	PASSES(kpnp_server_poll(s, C1, T0, &v->outgoing, &v->to));
+	PASSES(kpnp_server_next_event(s, &v->sev));
+	TEST_CHECK(kpnp_time_eq(kpnp_server_wake(s), kpnp_time_of(KPNP_TIME_NEVER)));
+}
+
+static void stubs_client(fixture *v)
+{
+	kpnp_client *c = api_client();
+	kpnp_client *out = c;
+	kpnp_cmd_num num;
+	size_t len;
+
+	PASSES(kpnp_client_create(&v->ccfg, &out));
+	TEST_CHECK(out == NULL);
+	PASSES(kpnp_client_bind(c, v->cbind, 2u));
+	PASSES(kpnp_client_connect_word(c, 100u, &v->word));
+	PASSES(kpnp_client_answer(c, &v->ain, T0, &v->aout));
+	PASSES(kpnp_client_datagram(c, good_bytes(v), T0));
+	PASSES(kpnp_client_enter(c, kpnp_level_serial_of(1u)));
+	PASSES(kpnp_client_command(c, v->row, T0, &num));
+	PASSES(kpnp_client_command(c, NULL, T0, &num)); /* an input class of row size 0 */
+	PASSES(kpnp_client_console(c, "say hi"));
+	PASSES(kpnp_client_userinfo(c, "\\name\\x"));
+	PASSES(kpnp_client_cevent(c, &v->ceout));
+	PASSES(kpnp_client_param(c, &v->param));
+	PASSES(kpnp_client_file_have(c, &v->fref, false));
+	PASSES(kpnp_client_file_bytes(c, &v->chunk));
+	PASSES(kpnp_client_file_done(c, &v->fref));
+	PASSES(kpnp_client_file_fail(c, &v->fref));
+	PASSES(kpnp_client_close(c, kpnp_close_reason_of(KPNP_CLOSE_PROTOCOL), "bad legacy unit"));
+	PASSES(kpnp_client_snapshot_read(c, kpnp_snap_num_of(1u), &v->rout));
+	PASSES(kpnp_client_poll(c, T0, &v->outgoing));
+	PASSES(kpnp_client_next_event(c, &v->cev));
+	TEST_CHECK(kpnp_time_eq(kpnp_client_wake(c), kpnp_time_of(KPNP_TIME_NEVER)));
+	PASSES(kpnp_client_demo_start(c));
+	PASSES(kpnp_client_demo_take(c, kpnp_mspan_of(v->bytes, sizeof v->bytes), &len));
+	PASSES(kpnp_client_demo_stop(c));
+}
+
+static void stubs_demo_and_codec(fixture *v)
+{
+	kpnp_demo_player *p = api_demo();
+	kpnp_demo_player *out = p;
+	uint64_t u;
+	int64_t i;
+	size_t n;
+	kpnp_mspan buf = kpnp_mspan_of(v->bytes, sizeof v->bytes);
+
+	PASSES(kpnp_demo_player_create(&v->dcfg, &out));
+	TEST_CHECK(out == NULL);
+	PASSES(kpnp_demo_player_bind(p, v->cbind, 2u));
+	PASSES(kpnp_demo_player_feed(p, good_bytes(v)));
+	PASSES(kpnp_demo_player_finish(p));
+	PASSES(kpnp_demo_player_next_event(p, &v->cev));
+	PASSES(kpnp_demo_player_snapshot_read(p, kpnp_snap_num_of(1u), &v->rout));
+	PASSES(kpnp_varint_decode(good_bytes(v), &u, &n));
+	PASSES(kpnp_varint_encode(1u, buf, &n));
+	PASSES(kpnp_zigzag_decode(good_bytes(v), &i, &n));
+	PASSES(kpnp_zigzag_encode(-1, buf, &n));
+	PASSES(kpnp_header_decode(good_bytes(v), false, &v->header, &n));
+	PASSES(kpnp_header_encode(&v->header, buf, &n));
+	PASSES(kpnp_frame_check(good_bytes(v), &n));
+	PASSES(kpnp_frame_next(&v->fit, &v->msg));
+	PASSES(kpnp_frame_write(kpnp_msg_type_of(1u), good_bytes(v), buf, &n));
+	PASSES(kpnp_stuffed_next(&v->sit, &v->scmd));
+}
+
+static void stubs_not_implemented(void)
+{
+	stubs_server(fresh());
+	stubs_client(fresh());
+	stubs_demo_and_codec(fresh());
+}
+
+/* ---- destroy_null ---- */
+
+static void destroy_null(void)
+{
+	kpnp_server_destroy(NULL);
+	kpnp_client_destroy(NULL);
+	kpnp_demo_player_destroy(NULL);
+	TEST_CHECK(1);
+}
+
+/* ---- begin_checks_the_iterators ---- */
+
+/* begin checks the size and pad the caller set, never writes a size, and sets the rest to walk. */
+static void begin_checks_the_iterators(void)
+{
+	fixture *v = fresh();
+	kpnp_span text = kpnp_span_of(v->bytes, 3u);
+
+	EXPECT(kpnp_frame_begin(&v->fit, text), KPNP_OK);
+	TEST_CHECK(v->fit.rest.p == v->bytes && v->fit.rest.n == 3u);
+	EXPECT(kpnp_stuffed_begin(&v->sit, text), KPNP_OK);
+	TEST_CHECK(v->sit.rest.p == v->bytes && v->sit.rest.n == 3u);
+	v->fit.size = 0u;
+	v->sit.size = SZ(v->sit) + 1u;
+	EXPECT(kpnp_frame_begin(&v->fit, text), KPNP_E_STRUCT_SIZE);
+	EXPECT(kpnp_stuffed_begin(&v->sit, text), KPNP_E_STRUCT_SIZE);
+	TEST_CHECK(v->fit.size == 0u && v->sit.size == SZ(v->sit) + 1u);
+	init_all(v);
+	v->fit.pad = 1u;
+	v->sit.pad = 1u;
+	EXPECT(kpnp_frame_begin(&v->fit, text), KPNP_E_INVALID);
+	EXPECT(kpnp_stuffed_begin(&v->sit, text), KPNP_E_INVALID);
+}
+
+/* ---- event_kinds_distinct ---- */
+
+/* The kinds as the generated list has them (every KPNP_SEV_* and KPNP_CEV_* of kpnp.h): 1, 2, ... in order, and
+   the _LAST marker is the highest. */
+static void kinds_dense(const int *kinds, size_t n, int last, const char *side)
+{
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		TEST_CHECK_(kinds[i] == (int)(i + 1u), "%s kind %u is %d", side, (unsigned)(i + 1u), kinds[i]);
+	}
+	TEST_CHECK_(n > 0u && kinds[n - 1u] == last, "%s: the _LAST marker is the highest kind", side);
+}
+
+static void event_kinds_distinct(void)
+{
+	static const int sev[] = KPNP_LAYOUT_SEV_KINDS;
+	static const int cev[] = KPNP_LAYOUT_CEV_KINDS;
+
+	kinds_dense(sev, sizeof sev / sizeof sev[0], KPNP_SEV_LAST, "server");
+	kinds_dense(cev, sizeof cev / sizeof cev[0], KPNP_CEV_LAST, "client");
+}
+
+TEST_LIST = {
+	{"layout_asserts", layout_asserts},
+	{"null_args_invalid", null_args_invalid},
+	{"range_args_invalid", range_args_invalid},
+	{"limits_by_side", limits_by_side},
+	{"bad_size", bad_size},
+	{"pads_must_be_zero", pads_must_be_zero},
+	{"strided_arrays", strided_arrays},
+	{"stubs_not_implemented", stubs_not_implemented},
+	{"destroy_null", destroy_null},
+	{"begin_checks_the_iterators", begin_checks_the_iterators},
+	{"event_kinds_distinct", event_kinds_distinct},
+	{NULL, NULL}
+};

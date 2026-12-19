@@ -123,7 +123,7 @@ class Axes(unittest.TestCase):
         self.assertIn("input", axes["record"])
         self.assertNotIn("command", axes["record"])
         self.assertIn("text", axes["primitive"])
-        self.assertEqual(list(axes["rule"]), [f"R{n}" for n in range(8)])
+        self.assertEqual(list(axes["rule"]), [f"R{n}" for n in range(9)])
         self.assertIn("check_subjects", axes["tool"])
 
     def test_types_come_from_the_headers_only(self):
@@ -131,7 +131,6 @@ class Axes(unittest.TestCase):
         functions, types = check_model.public_declarations(ROOT)
         self.assertEqual(set(axes["type"]), types)
         self.assertEqual(set(axes["api"]), functions)
-        self.assertNotIn("kpnp_arena_mark", axes["type"])  # a value type of the model no header declares yet
 
     def test_a_broken_model_is_status_2(self):
         root = scratch(self)

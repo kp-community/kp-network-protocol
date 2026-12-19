@@ -1,0 +1,6 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "fuzz.reader.smoke", "case": null, "level": "L1",
+   "covers": ["primitive:varint", "primitive:zigzag", "primitive:bits", "primitive:string", "primitive:run"],
+   "presets": "all", "reference": null}
+ ]}
