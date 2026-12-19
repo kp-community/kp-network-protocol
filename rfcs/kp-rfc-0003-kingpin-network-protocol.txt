@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -07
+Category: Standards Track                                      Draft -08
 Updates: none                                              December 2026
 
 
@@ -243,6 +243,10 @@ Table of Contents
    Connect word:  The word a KPNP client adds to its protocol 32
       connect request (Section 4.1).
 
+   Argument split:  The rules by which protocol 32 cuts a line of text
+      into arguments, used for the connect request and for stuffed
+      text (Section 4.1).
+
    Connection:  The association between one client and one server from
       the server's answer (Section 4.2) until it is closed.
 
@@ -253,8 +257,9 @@ Table of Contents
 
    Message:  A type, a length and a body (Section 6.2).
 
-   Stream:  One of the two reliable, ordered byte sequences each side
-      sends on a connection (Section 6.4).
+   Stream:  A reliable, ordered byte sequence that one side sends on
+      a connection: stream 0 of either side, or the server's stream 1
+      (Section 6.4).
 
    Delivered:  Of a stream byte: received, together with every byte
       of the same stream that has a lower offset.  Delivery does not
@@ -353,9 +358,11 @@ Table of Contents
 
    A KPNP client asks for the protocol by appending one word to the
    connect request of protocol 32, after the user information string
-   and after any other words it sends there.  In ABNF [RFC5234], with
-   the prefix "%s" marking a string that is matched in the case
-   written [RFC7405]:
+   and after any other words it sends there, and before any line feed
+   that ends the request.  The client MUST send the word unquoted, in
+   ASCII, separated from what precedes it by one space (0x20).  In
+   ABNF [RFC5234], with the prefix "%s" marking a string that is
+   matched in the case written [RFC7405]:
 
      connect-word  = %s"kpnp=" version *7("," version)
      version       = %x31-39 *2DIGIT        ; 1 to 999, no leading zero
@@ -370,21 +377,65 @@ Table of Contents
    and MUST send the challenge request and every other part of the
    connect request, the port value included, exactly as [P32] defines
    them.  The client MUST NOT shorten or change the user information
-   string to make room for the word.  The client MUST NOT send the
-   word when the connect request with it, counted from its first byte
-   to its last, would be longer than 544 bytes, because at least one
-   deployed protocol 32 server discards a longer connectionless
-   datagram without an answer and the client could then not connect at
-   all.  The client MUST NOT send any KPNP datagram before it has
-   received the server's answer with the tokens of Section 4.2.
+   string to make room for the word.  The client MUST send the user
+   information string between double quotes, as protocol 32 clients
+   do; the user information string of protocol 32 cannot hold a
+   double quote.
+
+   The size of a connect request is the number of bytes of its UDP
+   payload, from the first of the four bytes of all ones that begin
+   every connectionless packet of [P32] to the last byte, including
+   any line feed that ends it.  The client MUST NOT send the word
+   when the connect request with it would be longer than 544 bytes,
+   because at least one deployed protocol 32 server discards a longer
+   connectionless datagram without an answer and the client could
+   then not connect at all.  A request of 544 bytes with the word is
+   sent; when the word would make it 545 bytes, the client sends the
+   request without it.  The client MUST NOT send any KPNP datagram
+   before it has received the server's answer with the tokens of
+   Section 4.2.
+
+   Protocol 32 cuts the text of a connectionless packet into
+   arguments.  This document calls the following rules the argument
+   split; Section 9.4 uses them as well.
+
+   o  The text is the bytes after the four bytes of all ones up to the
+      first line feed, zero byte or byte 0xFF, or to the end of the
+      datagram when it holds none of them.  Protocol 32 servers stop
+      reading the line at each of the three, so a server that is also
+      a protocol 32 server reads one datagram one way.
+
+   o  The bytes 0x01 to 0x20 separate arguments.  Several of them in a
+      row are one separation, and those before the first argument and
+      after the last are not part of any argument.
+
+   o  Two slashes ("//") where an argument would begin end the text:
+      nothing after them is an argument.
+
+   o  An argument that begins with a double quote runs to the next
+      double quote, or to the end of the text when there is none, and
+      does not hold the quotes.  The byte after the closing quote
+      begins the next argument even when it is not a separator.  Two
+      double quotes in a row are an empty argument.
+
+   o  Any other argument runs to the next separator byte.  A double
+      quote inside it is an ordinary byte of the argument.
+
+   The bytes 0x80 to 0xFE are ordinary bytes of an argument in the
+   argument split.  Some protocol 32 servers treat them as separators
+   outside double quotes, so a KPNP client MUST NOT send such a byte
+   in a connect request outside the double quotes of the user
+   information string.
 
    A server looks for the word among the arguments of the connect
-   request from the fifth onward.  The protocol number is the first
-   argument and the user information string the fourth; the command
-   name "connect" is not counted.  The first argument that begins with
-   "kpnp=" is the word; the server MUST ignore any later one.  A server
-   MUST treat a word that does not match the grammar as if it were
-   absent: the client is then a protocol 32 client.
+   request, found by the argument split, from the fifth onward.  The
+   protocol number is the first argument and the user information
+   string the fourth; the command name "connect" is not counted.  The
+   first argument that begins with "kpnp=" is the word; the server
+   MUST ignore any later one.  A server MUST treat a word that does
+   not match the grammar as if it were absent: the client is then a
+   protocol 32 client.  A word after "//", or after a line feed, a
+   zero byte or a byte 0xFF, is therefore not found.
 
 4.2.  The Server's Answer
 
@@ -456,19 +507,37 @@ Table of Contents
    connect request that carries no well-formed connect word, or one
    that lists no version the server implements, with the
    connectionless "print" answer of protocol 32 and no
-   "client_connect".  The text of the print is for the user, and it
-   MUST end with the versions the server implements in the form of the
-   connect word, in parentheses, and a line feed:
+   "client_connect".  That answer is four bytes of all ones, the
+   five bytes "print", a line feed, and then the text, with no zero
+   byte after it.  The server MUST send as the text a text for the
+   user followed by the refusal-end, which gives the versions the
+   server implements in the form of the connect word, in parentheses,
+   and a line feed:
 
-     refusal-end   = "(" connect-word ")" LF
+     refusal       = text-for-user refusal-end
+     text-for-user = *%x01-FE                 ; UTF-8 [RFC3629]
+     refusal-end   = SP "(" connect-word ")" LF
 
-   Example: "This server needs a newer Kingpin client (kpnp=1)".  The
-   server MUST NOT send a refusal that is longer than the connect
-   request it answers, so that the refusal cannot be used to enlarge
-   traffic aimed at a forged address.  It shortens the text for the
-   user as far as that requires, to nothing if need be; when even the
-   refusal-end alone would be longer than the request, the server
-   sends no answer.
+   Example: "This server needs a newer Kingpin client (kpnp=1)" and
+   a line feed.  The space before "(" belongs to the refusal-end.  The
+   text for the user holds no byte 0xFF, which ends the line for a
+   protocol 32 reader (Section 4.1).  A server SHOULD write it in
+   ASCII, because a protocol 32 client does not decode UTF-8 and would
+   show the bytes of any other character as something else.
+
+   The server MUST NOT send a refusal whose UDP payload is longer than
+   that of the connect request it answers, both counted as Section 4.1
+   counts a connect request, so that the refusal cannot be used to
+   enlarge traffic aimed at a forged address.  A refusal of the same
+   length as the request is sent.  When the whole text does not fit,
+   the server MUST shorten the text for the user, and remove no more
+   bytes than this rule requires, so that two servers send the same
+   refusal: it keeps the longest start of the text for the user that
+   fits, possibly none of it; then, while the byte that follows what
+   it keeps is a continuation byte of UTF-8 (0x80 to 0xBF), it drops
+   the last byte it keeps, so that no UTF-8 sequence is cut.  When
+   even the refusal-end alone would make the refusal longer than the
+   request, the server sends no answer.
 
    A protocol 32 client shows the text and, as [P32] has it, asks
    again after a few seconds; the server answers each request in the
@@ -1096,12 +1165,34 @@ Table of Contents
 
    A receiver MUST take each field of a body from the bytes of that
    body only.  A body that ends before a field the receiver needs is a
-   protocol error.  A receiver MUST ignore bytes that remain in a body
-   after the fields it knows, so that a later revision can append
-   fields to a message.  The bodies that end in a run of records or of
-   other messages (SNAP, EVENT, INPUT, CEVENT, LEGACY, GAMEDATA) are
-   read to their end and cannot be extended in this way: bytes that
-   remain after the last whole record or message are a protocol error.
+   protocol error.  What a receiver does with bytes that remain after
+   the fields it knows depends on the kind of body, and every core
+   message type is of one kind:
+
+   o  A body of fixed fields (LEVEL, TABLEDEF, READY, ENTER, FILEREQ)
+      or one that ends in a counted list of items (CLASSDEF, MANIFEST):
+      a receiver MUST ignore the bytes after the last field it knows,
+      or after the last counted item, so that a later revision can
+      append fields to the message.
+
+   o  A body whose last field is the rest of the body (STREAM, CLOSE,
+      TABLESET, COMMAND, USERINFO, FILEDATA): every byte belongs to
+      that field, and none remains.
+
+   o  A list of parameters (HELLO, PARAM): the body is read to its
+      end, parameter by parameter (Section 4.5), and bytes that do
+      not make a whole parameter are a protocol error.
+
+   o  A body that is or ends in records or other messages (BASELINE,
+      SNAP, EVENT, INPUT, CEVENT, LEGACY, GAMEDATA): the body is read
+      to its end, and bytes that remain after the last whole record or
+      message are a protocol error.  A record is extended by declaring
+      fields (Section 7.2), not by bytes after it.
+
+   o  PAD: the body has no meaning and is ignored whole.
+
+   A message type that an extension defines says which kind its body
+   is.
 
 6.3.  Types a Receiver Does Not Know
 
@@ -1126,14 +1217,13 @@ Table of Contents
 
 6.4.  Reliable Streams
 
-   Each side sends two streams on a connection, numbered 0 and 1.  A
-   stream is a sequence of bytes that the peer receives complete and
-   in order.  Stream 0 carries every message that Section 6.5 marks
-   "S0".  The server's stream 1 carries file data (Section 12.3), so
-   that a file in transit does not hold up the game's messages.  The
-   client sends nothing on its stream 1.  A STREAM message for a
-   stream other than these three is a protocol error unless an active
-   extension defines it.
+   A stream is a sequence of bytes that the peer receives complete and
+   in order.  Each side sends stream 0; the server also sends stream 1.
+   Stream 0 carries every message that Section 6.5 marks "S0".  The
+   server's stream 1 carries file data (Section 12.3), so that a file
+   in transit does not hold up the game's messages.  A STREAM message
+   for any other stream, the client's stream 1 included, is a
+   protocol error unless an active extension defines that stream.
 
    Stream bytes travel in the STREAM message, sent directly in a
    datagram.  Its body is the stream number (varint), the offset of
@@ -1433,14 +1523,22 @@ Table of Contents
    Encodings are numbered separately in each form: encoding 0 of form
    0 and encoding 0 of form 2 are different things.  A receiver that
    does not know an encoding of a form treats the field as one it
-   does not know and steps over the value by its form.  The following
-   are protocol errors: a form other than 0, 1 or 2, because the rest
-   of the record could not be read; a "bits" outside 8 to 32; a table
-   number that has not been declared; a form 2 value longer than its
-   param.
+   does not know and steps over the value by its form, a form 2 value
+   by its length; a client does not keep a form 2 value of such an
+   encoding, so what it holds for a snapshot history is bounded by
+   the declarations it knows.  The following are protocol errors: a
+   form other than 0, 1 or 2, because the rest of the record could
+   not be read; a "bits" outside 8 to 32; a table number that has not
+   been declared; a form 2 value of encoding 0 or 1 that is longer
+   than its param.
 
    An extension numbers its encodings from its base (Section 4.7), and
-   its definition says to which of the three forms each belongs.
+   its definition says to which of the three forms each belongs and
+   what its param means.  A receiver that does not know an encoding
+   gives its param no meaning and checks nothing about the field's
+   values beyond the framing of the form, so that an extension can
+   give the param of a form 2 encoding a meaning other than a
+   greatest length.
 
 7.4.  Field Names
 
@@ -1456,8 +1554,10 @@ Table of Contents
    (Section 4.7) and an underscore, as in "MONKEY_boost".  A receiver
    does not test who owns a name: a name it does not know is unknown,
    whatever its shape.  A field name is registered for one kind of
-   class; in a class of another kind it is a name the registry does
-   not define, and a client treats it as unknown.
+   class, and has its registered meaning and type in every class of
+   that kind, not only in the class beside which the registry lists
+   it; in a class of another kind it is a name the registry does not
+   define, and a client treats it as unknown.
 
    The registry gives each field name a meaning, a unit and a type.
    The type decides which declarations a client accepts for the name:
@@ -1478,14 +1578,36 @@ Table of Contents
    A field with a registered name that is declared in a form and
    encoding this document defines, but not one its type allows, is a
    protocol error; so is an index field whose table has another name.
-   A value that the registered meaning cannot hold (an entity number
-   beyond the limit, a negative count) is a protocol error.  A client
-   ignores bits it does not know in a field the registry describes as
-   a set of flags.
+
+   The values of a field that are protocol errors are closed by this
+   document and the registry: an index at or beyond the table's
+   "entries" and an entity number at or above "max_entities"
+   (Section 7.3), and a value outside the range that the registry
+   entry of a field name states, where it states one, checked as
+   below.  A receiver MUST NOT treat any other value of a field as a
+   protocol error on account of its meaning.  A client ignores bits it
+   does not know in a field the registry describes as a set of flags.
 
    The registry gives some fields of event classes a default other
    than zero.  The value of such a field is its default plus the
    value sent, so the field has its default when it is absent.
+   Registered defaults, and the ends of registered ranges, are whole
+   numbers.  For a field of form 0, let d be its divisor, or 1 when
+   the divisor is zero.  The default is added to the integer of the
+   field as default * d, modulo 2^64 as Section 6.1 takes sums, and
+   the result is read as Section 7.3 reads a form 0 value of the
+   field's encoding.  For a field of form 1, the value is first read
+   as Section 7.3 says, one that is not a finite number as zero, and
+   the default is added in IEEE 754 binary32 arithmetic [IEEE754],
+   rounding to nearest with ties to even.
+
+   A range includes both its ends.  A field of form 0 whose registry
+   entry states the range min to max is in range when its integer I,
+   the default added, satisfies min * d <= I <= max * d, compared as
+   exact integers.  A field of form 1 is in range when its binary32
+   value v, the default added, satisfies min <= v <= max.  So
+   "volume", declared with encoding 1 and divisor 255 and sent as
+   -102, has the integer 255 - 102 = 153, which lies from 0 to 255.
 
    Fields that take part in movement prediction are exact.  Every
    field of an input class is exact, and so is every field of a
@@ -1821,11 +1943,13 @@ Table of Contents
    MUST NOT play it again when the record arrives.  Any other client
    applies the record as it applies an event without "cmd".
 
-   The greatest size of a record follows from its class: 37 bytes of
-   head, ten of "cmd", ten for each field of form 0, four for each of
-   form 1, and for each of form 2 its greatest length and the varint
-   of that length.  A receiver therefore knows how large a record of
-   each class can be before one arrives.
+   The greatest size of a record follows from its class: three bytes
+   of the class number, 37 of head, ten of "cmd", ten for each field
+   of form 0, four for each of form 1, and for each of form 2 of
+   encoding 0 or 1 its greatest length and the varint of that length.
+   A receiver therefore knows how large a record of each class can be
+   before one arrives, unless the class has a form 2 field of an
+   encoding the receiver does not know (Section 7.3).
 
    A mod that sends bytes of its own making declares an event class
    under its prefix with a field of form 2 and encoding 0.  The
@@ -1952,17 +2076,42 @@ Table of Contents
 
    Message 13 of protocol 32 hands a client text to run as console
    commands.  A KPNP client MUST NOT run that text as console text.  It
-   splits the text into commands at line feeds, and at semicolons that
-   are not between double quotes.  It splits each command into words at
-   spaces and tabs; the bytes between two double quotes are one word,
-   without the quotes.  It takes the first word of each command,
-   compares it without regard to the case of ASCII letters with the
-   words in the registry of Section 16, and acts only on those, each of
-   which has one fixed action there.  It MUST discard any other command
-   without running any part of it.  A client SHOULD tell the user once
-   in each level that a command was discarded and which, because a mod
-   that relies on it will not behave as its author meant and the user
-   would otherwise have no way to see why.
+   reads the text in the following steps.
+
+   1.  It takes the text of each message 13 on its own.  A command
+       never continues from one message into the next: the end of a
+       message's text ends its last command.  A server that wants a
+       command acted on sends it whole in one message.
+
+   2.  It cuts the text into commands.  A command ends at a line feed,
+       at a semicolon that is outside double quotes, and at the end of
+       the text.  A semicolon is outside double quotes when the bytes
+       of its command before it hold an even number of double quotes,
+       whatever their place in a word.  A double quote that is never
+       closed therefore keeps every later semicolon of the line in its
+       command.  A carriage return does not end a command.
+
+   3.  It cuts each command into words by the argument split of
+       Section 4.1, with the command in place of the text of a
+       connectionless packet.  A carriage return, like every byte from
+       0x01 to 0x20, separates words.  The client expands nothing: a
+       "$" or any other byte is an ordinary byte of a word.
+
+   4.  It drops a command that has no word, without notice; such a
+       command is not a discarded command.
+
+   5.  It compares the first word of each other command, without
+       regard to the case of ASCII letters, with the words in the
+       registry of Section 16, each of which has one fixed action and
+       the words it takes there.
+
+   The client MUST act only on a command whose first word is in the
+   registry and whose further words are those its entry takes.  It
+   MUST discard any other command without running any part of it.  A
+   client SHOULD tell the user once in each level that a command was
+   discarded and which, because a mod that relies on it will not
+   behave as its author meant and the user would otherwise have no
+   way to see why.
 
    A KPNP server MUST NOT send, on a KPNP connection, the stuffed text
    that a protocol 32 server uses for its own sign-on and level change
@@ -2005,10 +2154,11 @@ Table of Contents
    of the class.  A server discards the records beyond that rate, and
    MAY close the connection of a client that keeps sending them.  The
    greatest size of a record follows from its class, as Section 9.1
-   says for events, so the server that declares a class also decides
-   how large a client's record of it can be.  The server acts on a
-   CEVENT in step with the client's commands, as Section 10 says for
-   COMMAND.
+   says for events except that a client event record has no "cmd"
+   (three bytes of class number and 37 of head, then the fields), so
+   the server that declares a class also decides how large a client's
+   record of it can be.  The server acts on a CEVENT in step with the
+   client's commands, as Section 10 says for COMMAND.
 
    A client without the mod's code sends no client events, since
    nothing in the client knows what to put in them.  A server cannot
@@ -2509,8 +2659,9 @@ Table of Contents
    of 8 bits for the angles of entities and of 16 bits for the view
    angles; divisor 4 for the x and y of the view offset, the kick
    angles, the gun angles and the gun offset; divisor 8192 for the z
-   of the view offset, which holds protocol 32's step of 360/65536
-   exactly, as 45; divisor 255 for the blend; divisor 1 for the field
+   of the view offset (protocol 32 sends it as a 16-bit angle, unlike
+   x and y), which holds protocol 32's step of 360/65536 exactly, as
+   45; divisor 255 for the blend; divisor 1 for the field
    of view.
 
    A classic module has the ranges of protocol 32 built into it: its
@@ -2591,16 +2742,18 @@ Table of Contents
    limits and applies them (Sections 7.6, 8.3 and 12.1), every count
    and length is taken from inside its own message body
    (Section 6.2), varints and bit strings have a greatest length and
-   one accepted form (Section 6.1), form 2 values have a declared
-   greatest length (Section 7.3), and a client holds at most one
-   incomplete snapshot (Section 8.4).  A LEGACY body is read by the
-   protocol 32 reader within the body's length, and a GAMEDATA body
-   by the same reader with typed items; the checks that reader applies
-   to a protocol 32 server apply unchanged.  The classes, fields, tables
-   and events of a mod are data to a client: a client that lacks the
-   mod's code steps over them by form and length, and one that has it
-   hands that code values that the checks of Sections 7 to 9 have
-   already bounded.
+   one accepted form (Section 6.1), form 2 values of encodings 0 and
+   1 have a declared greatest length while a value of an encoding the
+   client does not know is bounded by its message body and stepped
+   over without being stored (Section 7.3), and a client holds at
+   most one incomplete snapshot (Section 8.4).  A LEGACY body is read
+   by the protocol 32 reader within the body's length, and a GAMEDATA
+   body by the same reader with typed items; the checks that reader
+   applies to a protocol 32 server apply unchanged.  The classes,
+   fields, tables and events of a mod are data to a client: a client
+   that lacks the mod's code steps over them by form and length, and
+   one that has it hands that code values that the checks of
+   Sections 7 to 9 have already bounded.
 
    A protocol 32 server can make a client run console commands of the
    server's choosing.  A KPNP client does not run such text: it acts
@@ -2697,7 +2850,9 @@ Table of Contents
    of [KPRFC2], not here.
 
    An entry for a field name gives its type (Section 7.4), its unit
-   and its meaning.  An entry for a stuffed-text word gives the one
+   and its meaning, and it can give the range of values the field
+   holds; a value outside a stated range is a protocol error
+   (Section 7.4).  An entry for a stuffed-text word gives the one
    action a client takes for it.  A word is added only when its action
    cannot change a setting, a key binding or a file on the client, or
    make the client contact another host.
@@ -2788,11 +2943,15 @@ Table of Contents
    other bits below 8 are as the Kingpin 1.21 client sets them.  Bits
    from 8 upward are assigned only by an entry in this registry.
 
-   Field names of the "kp.sound" event.
+   Field names of an event class (kind 3), as the class "kp.sound"
+   uses them.  These names are registered for every class of kind 3,
+   with the same type, range and default in each; an event class that
+   a later entry registers, or a mod declares, uses them with that
+   meaning or not at all.
 
       index:    index ("kp.sounds")
       entity:   entity
-      integer:  channel, and the set of flags flags
+      integer:  channel (0 to 7), and the set of flags flags
       real:     origin.x, origin.y, origin.z, volume (0 to 1; default
                 1), attenuation (default 1), offset (seconds)
 
@@ -2852,13 +3011,26 @@ Table of Contents
 
    Stuffed-text words:
 
-   play:  "play" and a sound name.  The client plays that sound once,
-      if the name passes the path checks of Section 12.5.
+   play:  "play" and any number of further words, each a sound name,
+      as protocol 32 has it.  For each word in order, the client adds
+      ".wav" to a name that holds no ".", as protocol 32 does, and
+      plays that sound once if the name then passes the path checks
+      of Section 12.5; a name that fails them is not played and the
+      others still are.  A "play" with no further word plays nothing.
 
-   cmd:  "cmd" and a text.  The client sends the text to the server as
-      a COMMAND (Section 10).
+   cmd:  "cmd" and a text.  A "cmd" with no further word by the
+      argument split (Section 4.1) sends nothing, so "cmd //x" sends
+      nothing and "cmd """ sends the two bytes "".  Otherwise the text
+      is the bytes of the command after the first word, without the
+      separator bytes that precede and follow it; double quotes and
+      every other byte are kept as they are, and nothing is expanded.
+      The client sends the text to the server as a COMMAND
+      (Section 10).  A text longer than the 1023 bytes that COMMAND
+      can carry makes the command a discarded one (Section 9.4), and
+      nothing is sent.
 
-   disconnect:  The client closes the connection with reason 0.
+   disconnect:  "disconnect", and any further words, which the client
+      ignores.  The client closes the connection with reason 0.
 
 17.  References
 
@@ -3027,6 +3199,29 @@ A.2.  Test Vectors
    protocol version it holds 1, whose varint is 01.  Positions and
    angles in the descriptions are the integers on the wire: eighths of
    a unit, and 65536ths of a turn.
+
+   A connect request with the connect word is the four bytes FF FF FF
+   FF, the text below, and a line feed, 58 bytes in all:
+
+     connect 32 27901 1804289383 "\name\Joe Bloggs" kpnp=1
+
+   By the argument split its arguments are "32", "27901",
+   "1804289383", the user information string "\name\Joe Bloggs",
+   which holds a space, and "kpnp=1", the fifth, which is the word.
+   With "//" or a zero byte in place of the space before the word,
+   the request has no word.
+
+   A refusal answering a connect request of 30 bytes, with the text
+   for the user "This server needs a newer Kingpin client", is the
+   four bytes FF FF FF FF, "print", a line feed, and then the text cut
+   to its first ten bytes and the refusal-end, 30 bytes in all:
+
+     This serve (kpnp=1)
+
+   followed by a line feed.  To a request of 19 bytes the server sends
+   no answer, since the four bytes, "print", its line feed and the
+   refusal-end are 20.  These two vectors were worked out by hand from
+   the text and not yet read back by a decoder.
 
    Varints:
 
@@ -3225,7 +3420,8 @@ A.2.  Test Vectors
      01  0C 02 68 69 0A 00
 
    A GAMEDATA body: level 1; a byte 4; a byte 10; the position 30000,
-   -1, 12 units; a direction with code 5:
+   -1 and 12 units, sent as 240000, -8 and 96 eighths; a direction
+   with code 5:
 
      01  01 08  01 14  06 80 A6 1D 0F C0 01  07 05
 
@@ -3408,7 +3604,10 @@ Appendix B.  Open Issues
          that this draft adds or changes (LEVEL, CLASSDEF, EVENT,
          COMMAND, CEVENT) were made and read back with that codec,
          changed as this text requires; no second hand has yet
-         implemented them.  Not yet done: vectors for loss and
+         implemented them.  The two vectors that Draft -08 adds, a
+         connect request and a refusal, were worked out by hand from
+         the text and have not been read back by a decoder.  Not yet
+         done: vectors for loss and
          retransmission, and a conformance statement for the server.
          Recommendation: before publication, repeat the "code from
          the text alone" exercise on what changed since Draft -01,
@@ -3441,11 +3640,11 @@ Appendix B.  Open Issues
 
    B.13. The server information key.  Draft -00 added a key "kpnp" to
          the server information and also said that queries are
-         answered exactly as with KPNP turned off; both cannot hold,
+         answered exactly as with KPNP turned off; both could not hold,
          because the key shows in the "status" answer, the heartbeat
-         and the query port.  The owner has not yet answered.  The
-         body of this draft has no key (Section 14.6), since a key
-         reaches browsers and clients that did not opt in.
+         and the query port.  Until the owner answered, the body of
+         Drafts -01 to -04 had no key, since a key reaches browsers
+         and clients that did not opt in.
          Recommendation: add the key "kpnp", with the versions as in
          the connect word, only while the server's KPNP setting is
          turned on.  It is the only thing a browser can see, and the
@@ -3549,7 +3748,14 @@ Appendix B.  Open Issues
          reference to [GAMEAPI]; event classes for the common effects,
          which travel as LEGACY today.  The order was measured with
          one client on the server; the order of the statistics fields
-         in particular depends on the game being played.
+         in particular depends on the game being played.  Draft -08
+         closes the list of field values that are protocol errors
+         (Section 7.4): those of encodings 4 and 5, and a value
+         outside a range that a registry entry states, so that a
+         decoder decides from the registry alone; the only ranges
+         stated so far are those of "volume" and "channel".  It also
+         registers the field names of the sound event for every event
+         class.
          Recommendation: complete the registry before publication;
          keep order a server choice; measure the order again on the
          recording of a busy server (B.30) and replace the list in
@@ -3742,7 +3948,44 @@ Appendix B.  Open Issues
          "lighting" bytes, and should not have to read source for
          them.  The second codec (B.9) could not write the checks of
          Sections 9.2 and 9.3 from the text for that reason; these
-         were two of its three blockers.
+         were two of its three blockers.  Draft -08 states in this
+         document the two pieces of protocol 32 that the exchange of
+         Section 4 and the stuffed text of Section 9.4 cannot do
+         without: the argument split (Section 4.1) and the layout of
+         the connectionless "print" answer (Section 4.3).  The
+         description of protocol 32 would hold, each cited from the
+         section that uses it:
+
+         o  the layouts of the messages that LEGACY can hold, by
+            number (Section 9.2), with the width protocol 32 gives
+            each field, so that a reader can tell where each ends;
+
+         o  how GAMEDATA items stand in for those fields
+            (Section 9.3), and the one-byte codes of a direction and
+            of an angle;
+
+         o  the meaning of the area bits (Section 8.1);
+
+         o  the bytes of the "parts" and "lighting" fields
+            (Section 16), or a statement that they are opaque and
+            read only by protocol 32's own reader;
+
+         o  the first index and the count of each range of
+            configuration strings that a registered table stands for
+            (Section 16);
+
+         o  the sound message, its flags, and the delay that Kingpin
+            adds, so that the mapping onto the sound event
+            (Section 16) can be followed;
+
+         o  the argument split and the "print" answer again, as
+            protocol 32 behaviour, with the bytes 0x80 to 0xFE on
+            which protocol 32 servers differ.  Protocol 32 also keeps
+            at most 80 arguments of a line and caps the length of an
+            argument; a word beyond those limits is found only by
+            the argument split of Section 4.1, which has neither
+            limit.
+
          Recommendation: write protocol 32's server messages down as
          an Informational KP-RFC before this document is published,
          and make that the reference.
@@ -3798,12 +4041,51 @@ Appendix B.  Open Issues
          draft before publication, a draft range can be
          reintroduced.
 
+   B.32. Rulings of Draft -08.  Draft -08 settles points on which two
+         readers of Draft -07 could write different bytes.  Most
+         follow from the text or from what protocol 32 already does;
+         these are choices the owner might want to see.
+
+         o  Each message 13 is read on its own (Section 9.4): a
+            command never continues into the next message, where a
+            protocol 32 client can join two texts that arrive in one
+            packet.  Recommendation: keep it, because the result then
+            does not depend on how messages fall into packets, and a
+            server sends a command whole.
+
+         o  A STREAM message on the client's stream 1 is a protocol
+            error (Section 6.4).  Recommendation: keep it, because a
+            receiver can relax a strict rule later but not tighten a
+            loose one.
+
+         o  The field names of the sound event are registered for
+            every event class (Sections 7.4 and 16), so a mod's event
+            class that uses "index" or "volume" uses them with their
+            registered type, range and default.  Recommendation: keep
+            it, because the registry already reserves names that
+            begin with a lower-case letter, so no conforming mod is
+            rejected, and the other reading leaves those names
+            undefined outside "kp.sound".
+
+         o  Bytes 0x80 to 0xFE are ordinary bytes of an argument in the
+            argument split (Section 4.1), and a client sends none
+            outside the quotes of a connect request.  Recommendation:
+            keep it, because protocol 32 servers differ on those bytes
+            and a client that never sends them is read the same way by
+            all of them.
+
+         o  "play" plays each further word, with ".wav" added to a
+            name without ".", as protocol 32 does (Section 16).
+            Recommendation: keep it, because it matches what mods
+            already expect of a protocol 32 client and each name still
+            passes the path checks of Section 12.5.
+
 Appendix C.  Change Log
 
    Draft -00 (2026-12-15): first draft for owner review.
 
    Draft -01 (2026-12-16): revised after the independent review, the
-   second research pass and the owner's answers of 2026-12-16.
+   second pass of study and the owner's answers of 2026-12-16.
 
    o  Section 1: the reasons for the design are given in the text; the
       two local references are gone.  Section 1.2: movement code,
@@ -3887,7 +4169,7 @@ Appendix C.  Change Log
 
    Draft -02 (2026-12-16): revised after a second codec was written
    from the text of Draft -01, after the encoding of Draft -01 was
-   measured, after the research on mod movement, client code and mod
+   measured, after the studies of mod movement, client code and mod
    messages, and on the owner's direction that the document say no
    more about other engines' protocols than a KPN peer needs.
 
@@ -4012,7 +4294,7 @@ Appendix C.  Change Log
    test vector changes.
 
    Draft -07 (2026-12-19): prepared for the protocol's own repository.
-   Appendix B no longer cites unpublished research notes by name:
+   Appendix B no longer cites unpublished notes by name:
    each citation is replaced by a description of the evidence
    (a measurement, a benchmark, a survey) or dropped, and the
    introduction of Appendix B no longer names a folder.  The closing
@@ -4020,3 +4302,110 @@ Appendix C.  Change Log
    way.  No open issue is resolved or changed in substance.  Nothing
    normative changes: the header aside, Sections 1 to 17 and
    Appendix A are unchanged, and no test vector changes.
+
+   Draft -08 (2026-12-19): rulings on the points that two careful
+   readers of Draft -07 could implement in different bytes, and on
+   the places where it said two things.  The test vectors of Draft
+   -07 are unchanged; two are added and one description is corrected.
+
+   o  Section 2: "stream" names the three streams that exist: stream
+      0 of either side and the server's stream 1.  "Argument split"
+      added.
+
+   o  Section 4.1: the client sends the word after one space,
+      unquoted, in ASCII, and before any line feed that ends the
+      request; the user information string is sent between double
+      quotes.  The 544-byte limit counts the whole UDP payload, the
+      four bytes of all ones and the line feed included, with the
+      numbers 544 and 545 as an example.  The argument split of
+      protocol 32 is written out (the line ends at a line feed, a zero
+      byte or a byte 0xFF; separator bytes; "//"; double quotes), with
+      the bytes 0x80 to 0xFE ordinary bytes of an argument and not
+      sent by a client outside the quotes; the server finds the word
+      by it.
+
+   o  Section 4.3: the layout of the connectionless "print" answer is
+      stated; the space before "(" belongs to the refusal-end; the
+      refusal and the request are compared as whole UDP payloads, and
+      one of equal length is sent; the server shortens the text for
+      the user by a stated rule that removes the fewest bytes and
+      leaves no part of a UTF-8 sequence, so that two servers send
+      the same refusal.  The text for the user holds no byte 0xFF and
+      is best written in ASCII.
+
+   o  Section 6.2: every core message type is placed in one kind of
+      body, and the kind decides what happens to bytes after the
+      fields a receiver knows: ignored after fixed fields (LEVEL,
+      TABLEDEF, READY, ENTER, FILEREQ) and after the last counted item
+      (CLASSDEF, MANIFEST); none in a body whose last field is the
+      rest of the body; a protocol error in the parameter lists of
+      HELLO and PARAM and after the last record or message (BASELINE,
+      SNAP, EVENT, INPUT, CEVENT, LEGACY, GAMEDATA).  BASELINE is
+      named for the first time.
+
+   o  Section 6.4: each side sends stream 0 and the server also
+      stream 1; a STREAM message for any other stream, the client's
+      stream 1 included, is a protocol error.  The count of "these
+      three" streams is gone.
+
+   o  Section 7.3: the length check on form 2 values applies to
+      encodings 0 and 1 only; for an encoding a receiver does not
+      know, the param has no meaning to it and the value is stepped
+      over by its length, and a client does not keep it.  An
+      extension's definition says what the param of each of its
+      encodings means.  Section 15 says the same.
+
+   o  Section 7.4: a field name registered for a kind of class has its
+      meaning and type in every class of that kind.  The values of a
+      field that are protocol errors are a closed list: those of
+      encodings 4 and 5, and a value outside a range the registry
+      states; "a negative count" is gone.  How a default is added and
+      a range is checked is stated exactly: whole-number defaults and
+      bounds, the default added as default times the divisor to a form
+      0 integer and the range compared on integers, both ends
+      included; for form 1 the default added in binary32 arithmetic.
+
+   o  Section 9.1: the greatest size of a record counts the three
+      bytes of the class number, and leaves out a form 2 field of an
+      encoding the receiver does not know.  Section 9.5: a client
+      event record has no "cmd" in that sum.
+
+   o  Section 9.4: stuffed text is read in numbered steps: each
+      message 13 on its own; commands end at a line feed, at a
+      semicolon outside double quotes counted from the start of the
+      command, and at the end of the text, so an unclosed quote runs
+      to the end of the line; words by the argument split of
+      Section 4.1, a carriage return among the separators; nothing is
+      expanded; a command with no word is dropped without notice; a
+      registered word acts only with the words its entry takes.
+
+   o  Section 14.3: the step of the z of the view offset is explained
+      (protocol 32 sends it as a 16-bit angle).
+
+   o  Section 16: a field-name entry can state a range; the field
+      names of the sound event are registered for every event class,
+      and "channel" has the range 0 to 7.  "play" plays each further
+      word, with ".wav" added to a name that holds no ".", as protocol
+      32 does.  The text of "cmd" is the rest of the command as
+      written, quotes kept, outer separators dropped, nothing
+      expanded; a "cmd" with no further word sends nothing, and one
+      whose text is longer than 1023 bytes is discarded.
+      "disconnect" ignores any further words.
+
+   o  Appendix A.2: vectors for a connect request whose user
+      information string holds a space, and for a shortened refusal;
+      the GAMEDATA position is described in units and in the eighths
+      that are sent.
+
+   o  Appendix B: B.13 no longer says in the present tense that the
+      body has no server information key; B.19 records the closed
+      list of value errors; B.28 lists what the description of
+      protocol 32 would hold and notes the two pieces stated here;
+      B.9 says the two new vectors were worked out by hand; B.32
+      lists the rulings of this draft that the owner might want to see.
+
+   o  Section 15: form 2 values of an encoding a client does not know
+      are described as bounded by their message body and not stored.
+
+   o  Appendix C: a word in each of the entries for Drafts -01, -02
+      and -07 is replaced; their meaning is unchanged.
