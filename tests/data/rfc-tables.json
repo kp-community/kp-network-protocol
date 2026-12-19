@@ -1,0 +1,2280 @@
+{
+ "schema": 1,
+ "rfc": "KP-RFC 0003",
+ "draft": "-07",
+ "source_sha256": "172f300e6b68090f609e2ccbc95515fb50a1a7d325beaee7d787dacae03b51d9",
+ "messages": [
+  {
+   "type": 0,
+   "name": "PAD",
+   "from": "either",
+   "in": [
+    "D"
+   ],
+   "section": "6.5",
+   "level_prefixed": false
+  },
+  {
+   "type": 1,
+   "name": "STREAM",
+   "from": "either",
+   "in": [
+    "D"
+   ],
+   "section": "6.4",
+   "level_prefixed": false
+  },
+  {
+   "type": 2,
+   "name": "EVENT",
+   "from": "server",
+   "in": [
+    "D",
+    "S0"
+   ],
+   "section": "9.1",
+   "level_prefixed": true
+  },
+  {
+   "type": 3,
+   "name": "SNAP",
+   "from": "server",
+   "in": [
+    "D"
+   ],
+   "section": "8.1",
+   "level_prefixed": true
+  },
+  {
+   "type": 5,
+   "name": "INPUT",
+   "from": "client",
+   "in": [
+    "D"
+   ],
+   "section": "10",
+   "level_prefixed": true
+  },
+  {
+   "type": 7,
+   "name": "CLOSE",
+   "from": "either",
+   "in": [
+    "D"
+   ],
+   "section": "5.6",
+   "level_prefixed": false
+  },
+  {
+   "type": 9,
+   "name": "HELLO",
+   "from": "either",
+   "in": [
+    "S0"
+   ],
+   "section": "4.5",
+   "level_prefixed": false
+  },
+  {
+   "type": 11,
+   "name": "LEVEL",
+   "from": "server",
+   "in": [
+    "S0"
+   ],
+   "section": "7.1",
+   "level_prefixed": false
+  },
+  {
+   "type": 13,
+   "name": "CLASSDEF",
+   "from": "server",
+   "in": [
+    "S0"
+   ],
+   "section": "7.2",
+   "level_prefixed": false
+  },
+  {
+   "type": 15,
+   "name": "TABLEDEF",
+   "from": "server",
+   "in": [
+    "S0"
+   ],
+   "section": "7.5",
+   "level_prefixed": false
+  },
+  {
+   "type": 17,
+   "name": "TABLESET",
+   "from": "server",
+   "in": [
+    "S0"
+   ],
+   "section": "7.5",
+   "level_prefixed": false
+  },
+  {
+   "type": 19,
+   "name": "BASELINE",
+   "from": "server",
+   "in": [
+    "S0"
+   ],
+   "section": "8.5",
+   "level_prefixed": false
+  },
+  {
+   "type": 21,
+   "name": "MANIFEST",
+   "from": "server",
+   "in": [
+    "S0"
+   ],
+   "section": "12.1",
+   "level_prefixed": false
+  },
+  {
+   "type": 23,
+   "name": "READY",
+   "from": "server",
+   "in": [
+    "S0"
+   ],
+   "section": "11.1",
+   "level_prefixed": false
+  },
+  {
+   "type": 25,
+   "name": "ENTER",
+   "from": "client",
+   "in": [
+    "S0"
+   ],
+   "section": "11.1",
+   "level_prefixed": false
+  },
+  {
+   "type": 27,
+   "name": "LEGACY",
+   "from": "server",
+   "in": [
+    "D",
+    "S0"
+   ],
+   "section": "9.2",
+   "level_prefixed": true
+  },
+  {
+   "type": 29,
+   "name": "COMMAND",
+   "from": "client",
+   "in": [
+    "S0"
+   ],
+   "section": "10",
+   "level_prefixed": false
+  },
+  {
+   "type": 31,
+   "name": "USERINFO",
+   "from": "client",
+   "in": [
+    "S0"
+   ],
+   "section": "10",
+   "level_prefixed": false
+  },
+  {
+   "type": 33,
+   "name": "FILEREQ",
+   "from": "client",
+   "in": [
+    "S0"
+   ],
+   "section": "12.3",
+   "level_prefixed": false
+  },
+  {
+   "type": 35,
+   "name": "FILEDATA",
+   "from": "server",
+   "in": [
+    "S1"
+   ],
+   "section": "12.3",
+   "level_prefixed": false
+  },
+  {
+   "type": 37,
+   "name": "PARAM",
+   "from": "either",
+   "in": [
+    "S0"
+   ],
+   "section": "4.6",
+   "level_prefixed": false
+  },
+  {
+   "type": 39,
+   "name": "GAMEDATA",
+   "from": "server",
+   "in": [
+    "D",
+    "S0"
+   ],
+   "section": "9.3",
+   "level_prefixed": true
+  },
+  {
+   "type": 41,
+   "name": "CEVENT",
+   "from": "client",
+   "in": [
+    "D",
+    "S0"
+   ],
+   "section": "9.5",
+   "level_prefixed": true
+  }
+ ],
+ "reserved_message_types": {
+  "from": 48,
+  "to": 62,
+  "lowest_bit": 0,
+  "section": "6.3"
+ },
+ "hello_params": [
+  {
+   "id": 1,
+   "name": "offered",
+   "from": "either",
+   "value": "varints",
+   "unit": null,
+   "default": null,
+   "min": null,
+   "max": null,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 2,
+   "name": "mtu",
+   "from": "either",
+   "value": "varint",
+   "unit": "bytes",
+   "default": 1200,
+   "min": 576,
+   "max": 1392,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 3,
+   "name": "rate",
+   "from": "either",
+   "value": "varint",
+   "unit": "bytes/s",
+   "default": 25000,
+   "min": null,
+   "max": null,
+   "read_floor": 2500,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 4,
+   "name": "window",
+   "from": "either",
+   "value": "varint",
+   "unit": "bytes",
+   "default": 65536,
+   "min": 4096,
+   "max": null,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 5,
+   "name": "max_message",
+   "from": "either",
+   "value": "varint",
+   "unit": "bytes",
+   "default": 65536,
+   "min": 4096,
+   "max": null,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 6,
+   "name": "max_entities",
+   "from": "client",
+   "value": "varint",
+   "unit": null,
+   "default": 2048,
+   "min": 1,
+   "max": 4294967295,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 7,
+   "name": "max_classes",
+   "from": "client",
+   "value": "varint",
+   "unit": null,
+   "default": 256,
+   "min": 1,
+   "max": 4294967295,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 8,
+   "name": "max_table_bytes",
+   "from": "client",
+   "value": "varint",
+   "unit": "bytes",
+   "default": 4194304,
+   "min": 1,
+   "max": 4294967295,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 9,
+   "name": "max_table_entries",
+   "from": "client",
+   "value": "varint",
+   "unit": null,
+   "default": 65536,
+   "min": 1,
+   "max": 4294967295,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 10,
+   "name": "ext",
+   "from": "either",
+   "value": "ext",
+   "unit": null,
+   "default": null,
+   "min": null,
+   "max": null,
+   "read_floor": null,
+   "repeatable": true,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 12,
+   "name": "snap_usec",
+   "from": "client",
+   "value": "varint",
+   "unit": "usec",
+   "default": 0,
+   "min": 0,
+   "max": 1000000,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 13,
+   "name": "software",
+   "from": "either",
+   "value": "text",
+   "unit": null,
+   "default": null,
+   "min": null,
+   "max": null,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": 64,
+   "section": "4.5"
+  },
+  {
+   "id": 14,
+   "name": "max_tables",
+   "from": "client",
+   "value": "varint",
+   "unit": null,
+   "default": 64,
+   "min": 1,
+   "max": 4294967295,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 15,
+   "name": "history",
+   "from": "client",
+   "value": "varint",
+   "unit": null,
+   "default": 32,
+   "min": 16,
+   "max": 1024,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 16,
+   "name": "max_parts",
+   "from": "client",
+   "value": "varint",
+   "unit": null,
+   "default": 32,
+   "min": 1,
+   "max": 255,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 17,
+   "name": "max_manifest",
+   "from": "client",
+   "value": "varint",
+   "unit": "bytes",
+   "default": 1048576,
+   "min": 1,
+   "max": 4294967295,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  },
+  {
+   "id": 18,
+   "name": "ack_delay",
+   "from": "either",
+   "value": "varint",
+   "unit": "msec",
+   "default": 25,
+   "min": 0,
+   "max": 100,
+   "read_floor": null,
+   "repeatable": false,
+   "max_bytes": null,
+   "section": "4.5"
+  }
+ ],
+ "retired_params": [
+  11
+ ],
+ "reserved_params": {
+  "multiplier": 31,
+  "offset": 27,
+  "section": "4.5"
+ },
+ "pre_hello": {
+  "mtu": 576,
+  "stream_offset": 4096,
+  "rate": 25000,
+  "section": "4.5"
+ },
+ "close_reasons": [
+  {
+   "value": 0,
+   "name": null,
+   "meaning": "finished: the user left, or the server is going down",
+   "section": "5.6"
+  },
+  {
+   "value": 1,
+   "name": null,
+   "meaning": "protocol error",
+   "section": "5.6"
+  },
+  {
+   "value": 2,
+   "name": null,
+   "meaning": "the level needs more than the client's limits",
+   "section": "5.6"
+  },
+  {
+   "value": 3,
+   "name": null,
+   "meaning": "a needed extension is not active",
+   "section": "5.6"
+  },
+  {
+   "value": 4,
+   "name": null,
+   "meaning": "removed by the server (kicked or banned)",
+   "section": "5.6"
+  },
+  {
+   "value": 5,
+   "name": null,
+   "meaning": "a file could not be supplied or verified",
+   "section": "5.6"
+  },
+  {
+   "value": 6,
+   "name": null,
+   "meaning": "the server is restarting: connect again",
+   "section": "5.6"
+  }
+ ],
+ "forms": [
+  {
+   "value": 0,
+   "name": null,
+   "meaning": "one varint",
+   "section": "7.3"
+  },
+  {
+   "value": 1,
+   "name": null,
+   "meaning": "four bytes",
+   "section": "7.3"
+  },
+  {
+   "value": 2,
+   "name": null,
+   "meaning": "a varint length, then that many bytes",
+   "section": "7.3"
+  }
+ ],
+ "encodings": [
+  {
+   "form": 0,
+   "enc": 0,
+   "meaning": "unsigned integer",
+   "param": "divisor",
+   "param_text": "divisor, or 0",
+   "section": "7.3"
+  },
+  {
+   "form": 0,
+   "enc": 1,
+   "meaning": "signed integer, zigzag",
+   "param": "divisor",
+   "param_text": "divisor, or 0",
+   "section": "7.3"
+  },
+  {
+   "form": 0,
+   "enc": 2,
+   "meaning": "signed integer, sent as the zigzag difference from the start value",
+   "param": "divisor",
+   "param_text": "divisor, or 0",
+   "section": "7.3"
+  },
+  {
+   "form": 0,
+   "enc": 3,
+   "meaning": "angle, sent as the zigzag difference from the start value",
+   "param": "bits",
+   "param_text": "bits, 8 to 32",
+   "section": "7.3"
+  },
+  {
+   "form": 0,
+   "enc": 4,
+   "meaning": "index into a resource table",
+   "param": "table",
+   "param_text": "table number",
+   "section": "7.3"
+  },
+  {
+   "form": 0,
+   "enc": 5,
+   "meaning": "entity number",
+   "param": "zero",
+   "param_text": "0",
+   "section": "7.3"
+  },
+  {
+   "form": 1,
+   "enc": 0,
+   "meaning": "IEEE 754 binary32 [IEEE754], little-endian",
+   "param": "zero",
+   "param_text": "0",
+   "section": "7.3"
+  },
+  {
+   "form": 2,
+   "enc": 0,
+   "meaning": "bytes",
+   "param": "length",
+   "param_text": "greatest length",
+   "section": "7.3"
+  },
+  {
+   "form": 2,
+   "enc": 1,
+   "meaning": "text",
+   "param": "length",
+   "param_text": "greatest length",
+   "section": "7.3"
+  }
+ ],
+ "class_kinds": [
+  {
+   "value": 1,
+   "name": "entity",
+   "meaning": "entity",
+   "section": "7.2"
+  },
+  {
+   "value": 2,
+   "name": "player",
+   "meaning": "player",
+   "section": "7.2"
+  },
+  {
+   "value": 3,
+   "name": "event",
+   "meaning": "event",
+   "section": "7.2"
+  },
+  {
+   "value": 4,
+   "name": "input",
+   "meaning": "input",
+   "section": "7.2"
+  },
+  {
+   "value": 5,
+   "name": "client event",
+   "meaning": "client event",
+   "section": "7.2"
+  }
+ ],
+ "field_flags": [
+  {
+   "value": 0,
+   "name": "exact",
+   "meaning": "the field is exact",
+   "section": "7.2"
+  }
+ ],
+ "demo_kinds": [
+  {
+   "value": 1,
+   "name": null,
+   "meaning": "the body of the client's HELLO",
+   "section": "13"
+  },
+  {
+   "value": 2,
+   "name": null,
+   "meaning": "the body of the server's HELLO",
+   "section": "13"
+  },
+  {
+   "value": 3,
+   "name": null,
+   "meaning": "one or more whole messages the client received inside stream 0",
+   "section": "13"
+  },
+  {
+   "value": 4,
+   "name": null,
+   "meaning": "the whole messages of one datagram the client received, without STREAM and PAD messages",
+   "section": "13"
+  },
+  {
+   "value": 5,
+   "name": null,
+   "meaning": "empty; the recording ended in order",
+   "section": "13"
+  }
+ ],
+ "gamedata_items": [
+  {
+   "value": 1,
+   "name": null,
+   "meaning": "zigzag varint of the integer passed",
+   "write_call": "char, byte",
+   "section": "9.3"
+  },
+  {
+   "value": 2,
+   "name": null,
+   "meaning": "zigzag varint of the integer passed",
+   "write_call": "short",
+   "section": "9.3"
+  },
+  {
+   "value": 3,
+   "name": null,
+   "meaning": "zigzag varint of the integer passed",
+   "write_call": "long",
+   "section": "9.3"
+  },
+  {
+   "value": 4,
+   "name": null,
+   "meaning": "four bytes, IEEE 754 binary32, little-endian",
+   "write_call": "float",
+   "section": "9.3"
+  },
+  {
+   "value": 5,
+   "name": null,
+   "meaning": "the bytes, then a zero byte",
+   "write_call": "string",
+   "section": "9.3"
+  },
+  {
+   "value": 6,
+   "name": null,
+   "meaning": "three zigzag varints: each coordinate times eight, cut toward zero to an integer",
+   "write_call": "position",
+   "section": "9.3"
+  },
+  {
+   "value": 7,
+   "name": null,
+   "meaning": "one byte, as [P32] codes a direction",
+   "write_call": "direction",
+   "section": "9.3"
+  },
+  {
+   "value": 8,
+   "name": null,
+   "meaning": "one byte, as [P32] codes an angle",
+   "write_call": "angle",
+   "section": "9.3"
+  }
+ ],
+ "protocol_versions": [
+  1
+ ],
+ "buttons": [
+  {
+   "value": 0,
+   "name": "attack",
+   "meaning": "attack",
+   "section": "16"
+  },
+  {
+   "value": 1,
+   "name": "use",
+   "meaning": "use",
+   "section": "16"
+  },
+  {
+   "value": 7,
+   "name": "any key",
+   "meaning": "any key",
+   "section": "16"
+  }
+ ],
+ "names": {
+  "section": "16",
+  "classes": [
+   {
+    "name": "kp.entity",
+    "kind": 1,
+    "section": "16"
+   },
+   {
+    "name": "kp.player",
+    "kind": 2,
+    "section": "16"
+   },
+   {
+    "name": "kp.sound",
+    "kind": 3,
+    "section": "16"
+   },
+   {
+    "name": "kp.usercmd",
+    "kind": 4,
+    "section": "16"
+   }
+  ],
+  "tables": [
+   "kp.level",
+   "kp.models",
+   "kp.sounds",
+   "kp.images",
+   "kp.modelskins",
+   "kp.lightstyles",
+   "kp.items",
+   "kp.playerskins",
+   "kp.lightflares",
+   "kp.juniors",
+   "kp.general"
+  ],
+  "fields": [
+   {
+    "kind": 1,
+    "class": null,
+    "name": "origin.x",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "origin.y",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "origin.z",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "old_origin.x",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "old_origin.y",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "old_origin.z",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "scale",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "angles.x",
+    "type": "angle",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "angles.y",
+    "type": "angle",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "angles.z",
+    "type": "angle",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "frame",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "skinnum",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "solid",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "event",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "not state: the start value is zero in every record; a value means the event happens once",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "effects",
+    "type": "integer",
+    "flags": true,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "renderfx",
+    "type": "integer",
+    "flags": true,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "renderfx2",
+    "type": "integer",
+    "flags": true,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "modelindex",
+    "type": "index",
+    "flags": false,
+    "table": "kp.models",
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "sound",
+    "type": "index",
+    "flags": false,
+    "table": "kp.sounds",
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the entity state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "parts",
+    "type": "bytes",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "the bytes that protocol 32 sends for the same data; layout not yet written out in the registry",
+    "section": "16"
+   },
+   {
+    "kind": 1,
+    "class": null,
+    "name": "lighting",
+    "type": "bytes",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "the bytes that protocol 32 sends for the same data; layout not yet written out in the registry",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.origin.x",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.origin.y",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.origin.z",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.velocity.x",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.velocity.y",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.velocity.z",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "viewoffset.x",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "viewoffset.y",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "viewoffset.z",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "kick_angles.x",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "kick_angles.y",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "kick_angles.z",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "gunangles.x",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "gunangles.y",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "gunangles.z",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "gunoffset.x",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "gunoffset.y",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "gunoffset.z",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "blend.r",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "blend.g",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "blend.b",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "blend.a",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "fov",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.delta_angles.x",
+    "type": "angle",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.delta_angles.y",
+    "type": "angle",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.delta_angles.z",
+    "type": "angle",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "viewangles.x",
+    "type": "angle",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "viewangles.y",
+    "type": "angle",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "viewangles.z",
+    "type": "angle",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.type",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.time",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.gravity",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "gunframe",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.0",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.1",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.2",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.3",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.4",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.5",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.6",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.7",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.8",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.9",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.10",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.11",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.12",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.13",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.14",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.15",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.16",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.17",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.18",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.19",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.20",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.21",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.22",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.23",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.24",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.25",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.26",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.27",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.28",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.29",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.30",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "stats.31",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "pm.flags",
+    "type": "integer",
+    "flags": true,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "rdflags",
+    "type": "integer",
+    "flags": true,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "gunindex",
+    "type": "index",
+    "flags": false,
+    "table": "kp.models",
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the player state of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 2,
+    "class": null,
+    "name": "parts",
+    "type": "bytes",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "the bytes that protocol 32 sends for the same data; layout not yet written out in the registry",
+    "section": "16"
+   },
+   {
+    "kind": 4,
+    "class": null,
+    "name": "angles.x",
+    "type": "angle",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the user command of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 4,
+    "class": null,
+    "name": "angles.y",
+    "type": "angle",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the user command of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 4,
+    "class": null,
+    "name": "angles.z",
+    "type": "angle",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "degrees",
+    "meaning": "as the member of the user command of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 4,
+    "class": null,
+    "name": "msec",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the user command of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 4,
+    "class": null,
+    "name": "forwardmove",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the user command of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 4,
+    "class": null,
+    "name": "sidemove",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the user command of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 4,
+    "class": null,
+    "name": "upmove",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the user command of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 4,
+    "class": null,
+    "name": "impulse",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the user command of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 4,
+    "class": null,
+    "name": "lightlevel",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the user command of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 4,
+    "class": null,
+    "name": "buttons",
+    "type": "integer",
+    "flags": true,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "as the member of the user command of [GAMEAPI] it is named after",
+    "section": "16"
+   },
+   {
+    "kind": 3,
+    "class": "kp.sound",
+    "name": "index",
+    "type": "index",
+    "flags": false,
+    "table": "kp.sounds",
+    "default": null,
+    "unit": null,
+    "meaning": "the index of the sound in kp.sounds",
+    "section": "16"
+   },
+   {
+    "kind": 3,
+    "class": "kp.sound",
+    "name": "entity",
+    "type": "entity",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "the entity number that the sound message names; zero when it names none",
+    "section": "16"
+   },
+   {
+    "kind": 3,
+    "class": "kp.sound",
+    "name": "channel",
+    "type": "integer",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "the channel, 0 to 7",
+    "section": "16"
+   },
+   {
+    "kind": 3,
+    "class": "kp.sound",
+    "name": "flags",
+    "type": "integer",
+    "flags": true,
+    "table": null,
+    "default": null,
+    "unit": null,
+    "meaning": "bit 0: the message carries a position",
+    "section": "16"
+   },
+   {
+    "kind": 3,
+    "class": "kp.sound",
+    "name": "origin.x",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "the position, when flags bit 0 is set; zero when absent",
+    "section": "16"
+   },
+   {
+    "kind": 3,
+    "class": "kp.sound",
+    "name": "origin.y",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "the position, when flags bit 0 is set; zero when absent",
+    "section": "16"
+   },
+   {
+    "kind": 3,
+    "class": "kp.sound",
+    "name": "origin.z",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "game units",
+    "meaning": "the position, when flags bit 0 is set; zero when absent",
+    "section": "16"
+   },
+   {
+    "kind": 3,
+    "class": "kp.sound",
+    "name": "volume",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": {
+     "num": 1,
+     "den": 1
+    },
+    "unit": null,
+    "meaning": "0 to 1",
+    "section": "16"
+   },
+   {
+    "kind": 3,
+    "class": "kp.sound",
+    "name": "attenuation",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": {
+     "num": 1,
+     "den": 1
+    },
+    "unit": null,
+    "meaning": "attenuation; the default is what protocol 32 means when it leaves it out",
+    "section": "16"
+   },
+   {
+    "kind": 3,
+    "class": "kp.sound",
+    "name": "offset",
+    "type": "real",
+    "flags": false,
+    "table": null,
+    "default": null,
+    "unit": "seconds",
+    "meaning": "the delay of the sound in seconds",
+    "section": "16"
+   }
+  ],
+  "movement": [
+   {
+    "name": "kp.pmove",
+    "meaning": "the player movement of Kingpin 1.21 as [GAMEAPI] gives it to a game module, with no identity bytes",
+    "section": "16"
+   }
+  ],
+  "stuffed_words": [
+   {
+    "name": "play",
+    "action": "\"play\" and a sound name. The client plays that sound once, if the name passes the path checks of Section 12.5.",
+    "section": "16"
+   },
+   {
+    "name": "cmd",
+    "action": "\"cmd\" and a text. The client sends the text to the server as a COMMAND (Section 10).",
+    "section": "16"
+   },
+   {
+    "name": "disconnect",
+    "action": "The client closes the connection with reason 0.",
+    "section": "16"
+   }
+  ]
+ },
+ "recommended_order": {
+  "kp.entity": [
+   "frame",
+   "angles.y",
+   "origin.y",
+   "origin.x",
+   "effects",
+   "origin.z",
+   "renderfx2",
+   "old_origin.x",
+   "old_origin.y",
+   "old_origin.z",
+   "angles.z",
+   "lighting",
+   "angles.x",
+   "event",
+   "modelindex",
+   "parts",
+   "solid",
+   "renderfx",
+   "skinnum",
+   "sound",
+   "scale"
+  ],
+  "kp.player": [
+   "gunframe",
+   "viewangles.y",
+   "viewoffset.z",
+   "pm.origin.x",
+   "pm.velocity.x",
+   "pm.velocity.y",
+   "pm.origin.y",
+   "viewangles.x",
+   "pm.velocity.z",
+   "kick_angles.x",
+   "kick_angles.z",
+   "blend.a",
+   "stats.18",
+   "viewoffset.x",
+   "stats.3",
+   "stats.23",
+   "kick_angles.y",
+   "viewoffset.y",
+   "blend.r",
+   "pm.origin.z",
+   "parts",
+   "blend.g",
+   "blend.b",
+   "stats.11",
+   "pm.flags",
+   "rdflags",
+   "stats.17",
+   "gunindex",
+   "stats.2",
+   "stats.1",
+   "stats.12",
+   "fov",
+   "pm.gravity",
+   "pm.delta_angles.y",
+   "stats.21",
+   "stats.4",
+   "stats.15",
+   "stats.7",
+   "stats.8",
+   "stats.31",
+   "pm.type",
+   "stats.0",
+   "stats.16",
+   "stats.30",
+   "viewangles.z",
+   "*"
+  ],
+  "kp.sound": [
+   "entity",
+   "index",
+   "channel",
+   "flags",
+   "origin.x",
+   "origin.y",
+   "origin.z",
+   "volume",
+   "attenuation",
+   "offset"
+  ],
+  "kp.usercmd": [
+   "msec",
+   "angles.y",
+   "angles.x",
+   "forwardmove",
+   "sidemove",
+   "buttons",
+   "upmove",
+   "angles.z",
+   "impulse",
+   "lightlevel"
+  ]
+ }
+}

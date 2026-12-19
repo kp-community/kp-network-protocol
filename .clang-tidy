@@ -1,0 +1,47 @@
+# clang-tidy (LLVM) for libkpnp: portable C11 that builds with MSVC, GCC and Clang.
+# Run it on each changed .c file with the build tree's compile_commands.json (the clang preset exports one):
+#   clang-tidy -p build/clang-Windows FILE
+# A change adds no finding on the lines it adds or changes.
+# The list follows kp-kingpin's, minus the checks that cannot apply to this C-only library.
+# Disabled: checks that duplicate the compiler's own warnings or that the project's rules answer differently
+# (parameters of the same type are common in byte code, bit operations on bytes are the job of a codec, the
+# string-conversion family does not apply to code that never calls those functions), and checks that only restate
+# a choice of style.
+# DeprecatedOrUnsafeBufferHandling flags every memcpy and memset and asks for memset_s, which C11 makes optional.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  cert-*,
+  misc-*,
+  performance-*,
+  portability-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-reserved-identifier,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-signed-bitwise,
+  -bugprone-unchecked-string-to-number-conversion,
+  -bugprone-switch-missing-default-case,
+  -bugprone-macro-parentheses,
+  -bugprone-suspicious-string-compare,
+  -bugprone-branch-clone,
+  -bugprone-unhandled-code-paths,
+  -cert-dcl37-c,
+  -cert-err33-c,
+  -cert-err34-c,
+  -cert-msc30-c,
+  -misc-include-cleaner,
+  -misc-no-recursion,
+  -misc-use-internal-linkage,
+  -misc-unused-parameters,
+  -misc-predictable-rand,
+  -performance-type-promotion-in-math-fn,
+  -performance-no-int-to-ptr,
+  -clang-analyzer-deadcode.DeadStores,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+# this repository's own sources only
+HeaderFilterRegex: '.*(src|include|tests|fuzz)[/\].*'

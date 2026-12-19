@@ -1,0 +1,25 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {"name": "base", "hidden": true, "generator": "Ninja"},
+    {"name": "windows-base", "hidden": true, "inherits": "base",
+     "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}},
+    {"name": "linux-base", "hidden": true, "inherits": "base",
+     "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"}},
+    {"name": "win32", "inherits": "windows-base", "architecture": {"value": "x86", "strategy": "external"},
+     "cacheVariables": {"CMAKE_C_COMPILER": "cl"}},
+    {"name": "win64", "inherits": "windows-base", "architecture": {"value": "x64", "strategy": "external"},
+     "cacheVariables": {"CMAKE_C_COMPILER": "cl"}},
+    {"name": "win64-dll", "inherits": "win64", "cacheVariables": {"KPNP_SHARED": "ON"}},
+    {"name": "cc", "inherits": "base", "toolchainFile": "${sourceDir}/cmake/toolchain.cmake"},
+    {"name": "gnu", "inherits": "base", "cacheVariables": {"CMAKE_C_COMPILER": "gcc"}},
+    {"name": "sanitise", "inherits": ["linux-base"], "cacheVariables": {"CMAKE_C_COMPILER": "clang"}}
+  ],
+  "workflowPresets": [
+    {"name": "win32", "steps": [{"type": "configure", "name": "win32"}, {"type": "build", "name": "win32"}]},
+    {"name": "win64-dll", "steps": [{"type": "configure", "name": "win64-dll"}]},
+    {"name": "cc", "steps": [{"type": "configure", "name": "cc"}, {"type": "test", "name": "cc"}]},
+    {"name": "gnu", "steps": [{"type": "configure", "name": "gnu"}]},
+    {"name": "sanitise", "steps": [{"type": "configure", "name": "sanitise"}]}
+  ]
+}

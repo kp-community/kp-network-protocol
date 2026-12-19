@@ -1,0 +1,121 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "description": "Ninja, RelWithDebInfo, warnings are errors. A build tree per preset and host, so a Windows and a WSL build never share one.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}-${hostSystemName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_COMPILE_WARNING_AS_ERROR": "ON"
+      }
+    },
+    {
+      "name": "windows-base",
+      "hidden": true,
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "linux-base",
+      "hidden": true,
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+    },
+    {
+      "name": "msvc-x86",
+      "displayName": "Windows x86, MSVC, static library",
+      "description": "Run inside the MSVC environment script (x86), which puts cl, Ninja and CMake on PATH. Configuring fails when cl targets x64.",
+      "inherits": "windows-base",
+      "architecture": { "value": "x86", "strategy": "external" },
+      "cacheVariables": { "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl", "KPNP_EXPECT_POINTER_SIZE": "4" }
+    },
+    {
+      "name": "msvc-x64",
+      "displayName": "Windows x64, MSVC, static library",
+      "description": "Run inside the MSVC environment script with x64. Configuring fails when cl targets x86.",
+      "inherits": "windows-base",
+      "architecture": { "value": "x64", "strategy": "external" },
+      "cacheVariables": { "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl", "KPNP_EXPECT_POINTER_SIZE": "8" }
+    },
+    {
+      "name": "msvc-x64-dll",
+      "displayName": "Windows x64, MSVC, shared library",
+      "description": "As msvc-x64, with the library built as a DLL; the tests run against it.",
+      "inherits": "msvc-x64",
+      "architecture": { "value": "x64", "strategy": "external" },
+      "cacheVariables": { "KPNP_SHARED": "ON", "KPNP_EXPECT_POINTER_SIZE": "8" }
+    },
+    {
+      "name": "clang",
+      "displayName": "clang (Windows against the MSVC headers, or Linux)",
+      "description": "On Windows run inside the MSVC environment (x64) with LLVM's folder on PATH. The compiler is KPNP_CLANG when that is set, else clang (cmake/kpnp_clang_toolchain.cmake). Exports compile_commands.json.",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/kpnp_clang_toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "gcc",
+      "displayName": "gcc (Windows with WinLibs, or Linux)",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_C_COMPILER": "gcc", "CMAKE_CXX_COMPILER": "g++" }
+    },
+    {
+      "name": "clang-asan",
+      "displayName": "Linux, clang with AddressSanitizer and UBSan",
+      "inherits": "linux-base",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
+    },
+    {
+      "name": "clang-fuzz",
+      "displayName": "Linux, clang with libFuzzer",
+      "inherits": "linux-base",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "KPNP_FUZZ": "ON",
+        "CMAKE_C_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "msvc-x86", "configurePreset": "msvc-x86" },
+    { "name": "msvc-x64", "configurePreset": "msvc-x64" },
+    { "name": "msvc-x64-dll", "configurePreset": "msvc-x64-dll" },
+    { "name": "clang", "configurePreset": "clang" },
+    { "name": "gcc", "configurePreset": "gcc" },
+    { "name": "clang-asan", "configurePreset": "clang-asan" },
+    { "name": "clang-fuzz", "configurePreset": "clang-fuzz" }
+  ],
+  "testPresets": [
+    { "name": "msvc-x86", "configurePreset": "msvc-x86", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
+    { "name": "msvc-x64", "configurePreset": "msvc-x64", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
+    { "name": "msvc-x64-dll", "configurePreset": "msvc-x64-dll", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
+    { "name": "clang", "configurePreset": "clang", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
+    { "name": "gcc", "configurePreset": "gcc", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
+    { "name": "clang-asan", "configurePreset": "clang-asan", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
+    { "name": "clang-fuzz", "configurePreset": "clang-fuzz", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } }
+  ],
+  "workflowPresets": [
+    { "name": "msvc-x86", "steps": [ { "type": "configure", "name": "msvc-x86" }, { "type": "build", "name": "msvc-x86" }, { "type": "test", "name": "msvc-x86" } ] },
+    { "name": "msvc-x64", "steps": [ { "type": "configure", "name": "msvc-x64" }, { "type": "build", "name": "msvc-x64" }, { "type": "test", "name": "msvc-x64" } ] },
+    { "name": "msvc-x64-dll", "steps": [ { "type": "configure", "name": "msvc-x64-dll" }, { "type": "build", "name": "msvc-x64-dll" }, { "type": "test", "name": "msvc-x64-dll" } ] },
+    { "name": "clang", "steps": [ { "type": "configure", "name": "clang" }, { "type": "build", "name": "clang" }, { "type": "test", "name": "clang" } ] },
+    { "name": "gcc", "steps": [ { "type": "configure", "name": "gcc" }, { "type": "build", "name": "gcc" }, { "type": "test", "name": "gcc" } ] },
+    { "name": "clang-asan", "steps": [ { "type": "configure", "name": "clang-asan" }, { "type": "build", "name": "clang-asan" }, { "type": "test", "name": "clang-asan" } ] },
+    { "name": "clang-fuzz", "steps": [ { "type": "configure", "name": "clang-fuzz" }, { "type": "build", "name": "clang-fuzz" }, { "type": "test", "name": "clang-fuzz" } ] }
+  ]
+}

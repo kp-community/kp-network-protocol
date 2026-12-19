@@ -25,6 +25,18 @@ wants to talk to them.
 |---|---|
 | `rfcs/` | The specification: KP-RFC 0003, "Kingpin Network Protocol, Version 1", in RFC form (plain text). |
 | `vectors/` | Test vectors for implementers: encoded messages with their decoded meaning (to come). |
+| `include/kpnp/` | libkpnp's interface headers (MIT). |
+| `src/` | libkpnp's implementation (GPL-2.0-or-later). |
+| `tests/` | libkpnp's tests: unit tests, header checks and the subjects each test covers. |
+| `cmake/` | The build's CMake modules: compiler flags, source and test registration. |
+| `fuzz/` | Fuzz targets for libkpnp's decoders (to come). |
+
+## Implementation
+
+libkpnp, the protocol's library, lives here, written in C11. The implementation is under GPL-2.0-or-later. The
+interface headers in `include/kpnp/` are under the MIT licence, so that any engine or tool can use them. The library
+is built with CMake presets (`CMakePresets.json`): for example `cmake --workflow --preset gcc` configures, builds
+and tests.
 
 ## Status
 
