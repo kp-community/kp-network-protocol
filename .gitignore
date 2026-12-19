@@ -1,0 +1,17 @@
+# Build and tool output
+/build/
+/out/
+__pycache__/
+*.pyc
+.venv/
+.ruff_cache/
+.mypy_cache/
+node_modules/
+
+# Editors and systems
+.vs/
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
