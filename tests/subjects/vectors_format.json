@@ -1,0 +1,7 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "vectors.format", "case": null, "level": "L2",
+   "covers": ["tool:kpnp_vecfmt"], "presets": "all", "reference": null},
+  {"test": "vectors.json", "case": null, "level": "L2",
+   "covers": ["tool:kpnp_vecfmt"], "presets": "all", "reference": null}
+ ]}

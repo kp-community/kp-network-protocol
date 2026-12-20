@@ -24,7 +24,7 @@ longest first (by the history's medians), and the table shows their steps in thi
             findings, to build/model-check.json
   subjects  tools/check_subjects.py on tests/subjects; again after each preset step that passed, with --build on
             that step's tree, as the step "subjects <step>"
-  ruff      "ruff check" and "ruff format --check" on tools/, with the rule set below
+  ruff      "ruff check" and "ruff format --check" on tools/ and tests/, with the rule set below
   tools     the tests of tools/tests (python -m unittest) once with the host's Python, with KPNP_TEST_TMP a fresh
             folder in the system temp; on Windows again with WSL's python3 as the step wsl-tools (in a linked
             worktree the real-tree cases get KPNP_GIT_DIR and KPNP_GIT_WORK_TREE, which check_model.py passes to
@@ -105,6 +105,7 @@ Environment variables (the script names no path of its own):
 """
 
 import argparse
+import contextlib
 import datetime
 import json
 import ntpath
@@ -112,6 +113,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -130,8 +132,8 @@ ROOT = os.path.dirname(TOOLS)
 HOST = "Windows" if os.name == "nt" else "Linux"
 MODEL_JSON = os.path.join("build", "model-check.json")
 LINE_LENGTH = ["--line-length", "120"]
-RUFF_CHECK = ["ruff", "check", *LINE_LENGTH, "--select", "E,F,W,I,UP,B,SIM,RUF", "tools"]
-RUFF_FORMAT = ["ruff", "format", "--check", *LINE_LENGTH, "tools"]
+RUFF_CHECK = ["ruff", "check", *LINE_LENGTH, "--select", "E,F,W,I,UP,B,SIM,RUF", "tools", "tests"]
+RUFF_FORMAT = ["ruff", "format", "--check", *LINE_LENGTH, "tools", "tests"]
 SUBJECTS = os.path.join(TOOLS, "check_subjects.py")
 METRICS_ARGS = ["--tidy", "--exclude", "^tools/tests/fixtures/"]
 # Code split by system lives in files named for it (<name>_win32.c, <name>_posix.c); the other host's half is not in
@@ -679,6 +681,31 @@ def fuzz_registered():
     return os.path.isdir(folder) and any(n.endswith(".cmake") for n in os.listdir(folder))
 
 
+FUZZ_CALL_RE = re.compile(r"\bkpnp_add_fuzz\s*\(([^)]*)\)")
+FUZZ_NAME_RE = re.compile(r"""(?<![\w-])NAME\s+(?:"([\w-]+)"|'([\w-]+)'|([\w-]+))""")
+
+
+def fuzz_targets():
+    """The fuzz_<name> targets the tree being checked registers: the NAME of each kpnp_add_fuzz call in fuzz/cmake
+    (quoted or not, after any other keyword; comments left out). Raises ValueError when a call has no NAME."""
+    folder = os.path.join(ROOT, "fuzz", "cmake")
+    if not os.path.isdir(folder):
+        return set()
+    names = set()
+    for n in sorted(os.listdir(folder)):
+        if not n.endswith(".cmake"):
+            continue
+        with open(os.path.join(folder, n), encoding="utf-8") as f:
+            text = re.sub(r"#\[(=*)\[.*?\]\1\]", "", f.read(), flags=re.DOTALL)  # block comments
+        text = re.sub(r"#.*", "", text)  # line comments
+        calls = FUZZ_CALL_RE.findall(text)
+        found = [next(g for g in m.groups() if g) for m in map(FUZZ_NAME_RE.search, calls) if m]
+        if len(found) != len(calls):
+            raise ValueError(f"fuzz/cmake/{n}: {len(calls)} kpnp_add_fuzz call(s) but {len(found)} NAME(s)")
+        names.update(FUZZ_PREFIX + name for name in found)
+    return names
+
+
 def fuzz_lines(name, seconds, tree, root=None, prefix=()):
     """The bash script that fuzzes the binary `name` of the build tree TREE (a bash expression), run in the root:
     its smoke driver writes the seed corpus into the tree, then libFuzzer runs over that corpus (and the
@@ -701,14 +728,23 @@ def fuzz_lines(name, seconds, tree, root=None, prefix=()):
 
 
 def run_fuzz(steps, seconds, host=None, env=None, binaries=None, tree=FUZZ_TREE):
-    """The fuzz step of every fuzz_<name> binary of the clang-fuzz tree TREE. BINARIES names them when the step ran
-    in WSL (the step's script listed them); on a Linux host they are read from the tree."""
+    """The fuzz step of every registered fuzz_<name> binary of the clang-fuzz tree TREE. BINARIES names them when the
+    step ran in WSL (the step's script listed them); on a Linux host they are read from the tree. A binary the tree
+    does not register (one left by another commit) is not run; a registered target with no binary fails the step."""
     env = os.environ if env is None else env
     stop = gate(steps, "clang-fuzz", "fuzz")
     if stop:
         return [stop]
     if binaries is None:
         binaries = fuzz_binaries(os.path.join(ROOT, *FUZZ_BIN.split("/")))
+    try:
+        targets = fuzz_targets()
+    except ValueError as err:
+        return [Step("fuzz", "FAILED", str(err))]
+    missing = sorted(targets - set(binaries))
+    if missing:
+        return [Step("fuzz", "FAILED", f"registered fuzz target(s) with no binary in {tree}: {', '.join(missing)}")]
+    binaries = [b for b in binaries if b in targets]
     if not binaries:
         if fuzz_registered():
             return [Step("fuzz", "FAILED", f"fuzz targets are registered but the tree has no fuzz_* binary ({tree})")]
@@ -1010,27 +1046,50 @@ def run_lane_safely(r, opts, report=None):
     return steps
 
 
+@contextlib.contextmanager
+def interrupt_flag():
+    """While inside, a Ctrl-C (SIGINT) sets the flag this yields instead of raising KeyboardInterrupt wherever the
+    main thread is. Outside the main thread no KeyboardInterrupt arrives, and the flag stays unset."""
+    flag = threading.Event()
+    try:
+        old = signal.signal(signal.SIGINT, lambda signum, frame: flag.set())
+    except ValueError:  # not the main thread
+        yield flag
+        return
+    try:
+        yield flag
+    finally:
+        signal.signal(signal.SIGINT, old)
+
+
 def run_all(runs, opts=None, report=None):
     """The lanes, at most opts.jobs at a time (the longest first); their steps, in the order of RUNS. REPORT is
-    called as each lane ends, with the step name, its steps and its seconds. When it is interrupted, the commands
-    are killed and every lane thread has ended before it raises."""
+    called as each lane ends, with the step name, its steps and its seconds. A Ctrl-C while it runs only sets a flag
+    (interrupt_flag); it then kills the commands, waits until every lane thread has ended and raises
+    KeyboardInterrupt."""
     opts = opts or Options()
     order = sorted(
         range(len(runs)), key=lambda i: -opts.expected.get(runs[i].step, DEFAULT_SECONDS.get(runs[i].step, 0))
     )
     workers = max(1, min(opts.jobs or len(runs), len(runs)))
-    pool = ThreadPoolExecutor(max_workers=workers)
-    try:
-        futures = {i: pool.submit(run_lane_safely, runs[i], opts, report) for i in order}
-        pending = set(futures.values())
-        while pending:  # in turns, so that a Ctrl-C is seen: on Windows a wait without a time limit is not interrupted
-            _, pending = wait(pending, timeout=0.5)
-        results = {i: future.result() for i, future in futures.items()}
-    except BaseException:
-        check_proc.kill_all()
-        pool.shutdown(wait=True, cancel_futures=True)
-        raise
-    pool.shutdown()
+    with interrupt_flag() as interrupted:
+        pool = ThreadPoolExecutor(max_workers=workers)
+        try:
+            futures = {i: pool.submit(run_lane_safely, runs[i], opts, report) for i in order}
+            pending = set(futures.values())
+            # in turns: a Ctrl-C only sets the flag, and on Windows it does not end a wait without a time limit
+            while pending and not interrupted.is_set():
+                _, pending = wait(pending, timeout=0.5)
+            if interrupted.is_set():
+                raise KeyboardInterrupt
+            results = {i: future.result() for i, future in futures.items()}
+        except BaseException:
+            check_proc.kill_all()
+            pool.shutdown(wait=True, cancel_futures=True)  # every lane that started has ended, the queued never start
+            raise
+        pool.shutdown()
+    if interrupted.is_set():  # a Ctrl-C after the last lane ended is not lost
+        raise KeyboardInterrupt
     return [step for i in range(len(runs)) for step in results[i]]
 
 

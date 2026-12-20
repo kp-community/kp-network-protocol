@@ -306,20 +306,6 @@ typedef struct kpnp_outgoing {
    scales differ, that does not fit the member is the same outcome, a KPNP_CEV_DIAGNOSTIC with KPNP_E_CANNOT_HOLD,
    and the snapshot or event that holds it is not delivered. It is not a protocol error, and the value is never
    truncated. */
-enum {
-	KPNP_CT_I8 = 1,
-	KPNP_CT_U8 = 2,
-	KPNP_CT_I16 = 3,
-	KPNP_CT_U16 = 4,
-	KPNP_CT_I32 = 5,
-	KPNP_CT_U32 = 6,
-	KPNP_CT_I64 = 7,
-	KPNP_CT_U64 = 8,
-	KPNP_CT_F32 = 9,
-	KPNP_CT_F32_DEG = 10, /* an angle in degrees */
-	KPNP_CT_BYTES = 11
-};
-
 typedef struct kpnp_field_bind {
 	uint32_t size;
 	uint32_t ctype;

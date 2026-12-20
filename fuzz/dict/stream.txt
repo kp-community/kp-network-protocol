@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_stream (tools/check.py passes it with -dict): the varints a message's type and
+# length turn on, and the first byte that chooses max_message.
+limit_none="\x0F"
+length_128="\x80\x01"
+not_shortest="\x80\x00"
+varint_max="\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01"
+hello_head="\x09\x2D"
+# message types (6.2, 6.3) and the first byte's limits
+type_stream="\x01"
+type_close="\x07"
+type_hello="\x09"
+type_level="\x0B"
+type_classdef="\x0D"
+type_manifest="\x15"
+type_gamedata="\x27"
+type_cevent="\x29"
+type_reserved="\x30"
+type_skipped_even="\x42"
+limit_4096="\x0E"
+limit_zero="\x00"

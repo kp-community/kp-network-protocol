@@ -10,3 +10,4 @@ kpnp_add_py_test(NAME py.registry_generated SCRIPT unit/registry_generated.py
 kpnp_add_py_test(NAME py.registry_rfc SCRIPT unit/registry_rfc.py
 	ARGS "${PROJECT_SOURCE_DIR}/rfcs/kp-rfc-0003-kingpin-network-protocol.txt"
 	"${PROJECT_SOURCE_DIR}/tests/data/rfc-tables.json" LABELS "registry")
+target_include_directories(t_unit_registry PRIVATE "${PROJECT_SOURCE_DIR}/src")

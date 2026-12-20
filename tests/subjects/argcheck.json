@@ -7,5 +7,6 @@
   {"test": "unit.argcheck", "case": "empty_and_null_arrays", "level": "L2", "covers": ["tb:TB7"], "presets": "all", "reference": null},
   {"test": "unit.argcheck", "case": "load_never_reads_past_the_library_size", "level": "L2", "covers": ["tb:TB7"], "presets": "all", "reference": null},
   {"test": "unit.argcheck", "case": "flags_and_text", "level": "L2", "covers": ["tb:TB7"], "presets": "all", "reference": null},
-  {"test": "unit.argcheck", "case": "numbers_in_range", "level": "L2", "covers": ["tb:TB7"], "presets": "all", "reference": null}
+  {"test": "unit.argcheck", "case": "numbers_in_range", "level": "L2", "covers": ["tb:TB7"], "presets": "all", "reference": null},
+  {"test": "unit.argcheck", "case": "pads_and_given_structs", "level": "L2", "covers": ["tb:TB7"], "presets": "all", "reference": null}
  ]}

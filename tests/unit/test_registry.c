@@ -8,9 +8,9 @@
 #include <string.h>
 
 #include "acutest.h"
+#include "base/kpnp_count.h"
 #include "kpnp/registry.h"
 
-#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
 static bool same_text(const char *a, const char *b)
 {
@@ -67,7 +67,7 @@ static const msg_row core_types[] = {
 static void msg_count_23(void)
 {
 	TEST_CHECK(kpnp_reg_msg_count() == 23);
-	TEST_CHECK(COUNT(core_types) == 23);
+	TEST_CHECK(COUNT_OF(core_types) == 23);
 	TEST_CHECK(kpnp_reg_msg_at(22) != NULL);
 	TEST_CHECK(kpnp_reg_msg_at(23) == NULL);
 	TEST_CHECK(KPNP_FROM_EITHER == (KPNP_FROM_CLIENT | KPNP_FROM_SERVER));   /* a mask */
@@ -75,7 +75,7 @@ static void msg_count_23(void)
 
 static void find_each_core_type(void)
 {
-	for (size_t i = 0; i < COUNT(core_types); i++) {
+	for (size_t i = 0; i < COUNT_OF(core_types); i++) {
 		const msg_row *r = &core_types[i];
 		const kpnp_reg_msg *m = kpnp_reg_msg_find(kpnp_msg_type_of(r->type));
 
@@ -99,7 +99,7 @@ static void unknown_core_types(void)
 {
 	static const uint64_t unknown[] = { 4, 6, 8, 43, 47, 63, 64, 1000, UINT64_MAX };
 
-	for (size_t i = 0; i < COUNT(unknown); i++) {
+	for (size_t i = 0; i < COUNT_OF(unknown); i++) {
 		TEST_CHECK_(kpnp_reg_msg_find(kpnp_msg_type_of(unknown[i])) == NULL, "type %u", (unsigned)unknown[i]);
 	}
 }
@@ -131,7 +131,7 @@ static void core_space(void)
 	for (size_t i = 0; i < kpnp_reg_encoding_count(); i++) {
 		TEST_CHECK(kpnp_reg_encoding_at(i)->enc < KPNP_CORE_SPACE);
 	}
-	for (size_t s = 0; s < COUNT(shared); s++) {
+	for (size_t s = 0; s < COUNT_OF(shared); s++) {
 		for (size_t i = 0; i < kpnp_reg_value_count(shared[s]); i++) {
 			TEST_CHECK(kpnp_reg_value_at(shared[s], i)->value < KPNP_CORE_SPACE);
 		}
@@ -209,8 +209,8 @@ static void check_param(const param_row *r, const kpnp_reg_param *p)
 
 static void params(void)
 {
-	TEST_CHECK(kpnp_reg_param_count() == COUNT(param_rows));
-	for (size_t i = 0; i < COUNT(param_rows); i++) {
+	TEST_CHECK(kpnp_reg_param_count() == COUNT_OF(param_rows));
+	for (size_t i = 0; i < COUNT_OF(param_rows); i++) {
 		const kpnp_reg_param *p = kpnp_reg_param_find(kpnp_param_id_of(param_rows[i].id));
 
 		TEST_CHECK_(p != NULL, "id %u", (unsigned)param_rows[i].id);
@@ -221,7 +221,7 @@ static void params(void)
 		TEST_CHECK(kpnp_param_id_eq(p->id, kpnp_param_id_of(param_rows[i].id)));
 		TEST_CHECK(kpnp_reg_param_at(i) == p);   /* the table's order */
 	}
-	TEST_CHECK(kpnp_reg_param_at(COUNT(param_rows)) == NULL);
+	TEST_CHECK(kpnp_reg_param_at(COUNT_OF(param_rows)) == NULL);
 }
 
 static void param_ids(void)
@@ -326,17 +326,17 @@ static const kpnp_reg_space all_spaces[] = {
 
 static void value_spaces(void)
 {
-	size_t seen[COUNT(all_spaces)] = { 0 };
+	size_t seen[COUNT_OF(all_spaces)] = { 0 };
 
-	for (size_t i = 0; i < COUNT(value_rows); i++) {
+	for (size_t i = 0; i < COUNT_OF(value_rows); i++) {
 		const value_row *r = &value_rows[i];
 		const kpnp_reg_value *v = kpnp_reg_value_find(r->space, r->value);
 		size_t s = 0;
 
-		while (s < COUNT(all_spaces) && all_spaces[s] != r->space) {
+		while (s < COUNT_OF(all_spaces) && all_spaces[s] != r->space) {
 			s++;
 		}
-		if (s == COUNT(all_spaces)) {
+		if (s == COUNT_OF(all_spaces)) {
 			TEST_CHECK_(false, "space %d is not listed", (int)r->space);
 			return;
 		}
@@ -349,7 +349,7 @@ static void value_spaces(void)
 		TEST_CHECK(kpnp_reg_value_at(r->space, seen[s]) == v);   /* the specification's order */
 		seen[s]++;
 	}
-	for (size_t s = 0; s < COUNT(all_spaces); s++) {
+	for (size_t s = 0; s < COUNT_OF(all_spaces); s++) {
 		TEST_CHECK_(kpnp_reg_value_count(all_spaces[s]) == seen[s], "space %d: count", (int)all_spaces[s]);
 		TEST_CHECK(kpnp_reg_value_at(all_spaces[s], seen[s]) == NULL);
 	}
@@ -390,8 +390,8 @@ static const enc_row enc_table[] = {
 
 static void encodings_9(void)
 {
-	TEST_CHECK(kpnp_reg_encoding_count() == COUNT(enc_table));
-	for (size_t i = 0; i < COUNT(enc_table); i++) {
+	TEST_CHECK(kpnp_reg_encoding_count() == COUNT_OF(enc_table));
+	for (size_t i = 0; i < COUNT_OF(enc_table); i++) {
 		const enc_row *r = &enc_table[i];
 		const kpnp_reg_encoding *e = kpnp_reg_encoding_find(r->form, r->enc);
 
@@ -409,7 +409,7 @@ static void encodings_9(void)
 	TEST_CHECK(kpnp_reg_encoding_find(1, 1) == NULL && kpnp_reg_encoding_find(0, 6) == NULL);
 	TEST_CHECK(kpnp_reg_encoding_find(2, 2) == NULL && kpnp_reg_encoding_find(3, 0) == NULL);
 	TEST_CHECK(kpnp_reg_encoding_find(UINT64_C(1) << 32, 0) == NULL);
-	TEST_CHECK(kpnp_reg_encoding_at(COUNT(enc_table)) == NULL);
+	TEST_CHECK(kpnp_reg_encoding_at(COUNT_OF(enc_table)) == NULL);
 }
 
 /* ---- 7.4: the declarations each type accepts ---- */
@@ -444,7 +444,7 @@ static const accept_row accept_rows[] = {
 
 static void type_accepts(void)
 {
-	for (size_t i = 0; i < COUNT(accept_rows); i++) {
+	for (size_t i = 0; i < COUNT_OF(accept_rows); i++) {
 		const accept_row *r = &accept_rows[i];
 
 		TEST_CHECK_(kpnp_reg_type_accepts(r->type, r->form, r->enc, r->param) == r->accepted,
@@ -565,7 +565,7 @@ static void field_types(void)
 {
 	size_t fields = 0;
 
-	for (size_t i = 0; i < COUNT(field_rows); i++) {
+	for (size_t i = 0; i < COUNT_OF(field_rows); i++) {
 		const field_row *r = &field_rows[i];
 		const kpnp_reg_name *n = kpnp_reg_name_find(KPNP_NAME_FIELD, r->kind, r->of_class, r->name);
 
@@ -578,7 +578,7 @@ static void field_types(void)
 		fields += kpnp_reg_name_at(i)->what == (uint32_t)KPNP_NAME_FIELD ? 1u : 0u;
 	}
 	/* 16 lists 110 field names: those above and stats.0 to stats.31 */
-	TEST_CHECK(COUNT(field_rows) + STATS_COUNT == 110);
+	TEST_CHECK(COUNT_OF(field_rows) + STATS_COUNT == 110);
 	TEST_CHECK_(fields == 110, "%u field names", (unsigned)fields);
 }
 
@@ -688,11 +688,11 @@ static void event_fields_every_class(void)
 		"index", "entity", "channel", "flags", "origin.x", "origin.y", "origin.z", "volume", "attenuation", "offset",
 	};
 
-	for (size_t f = 0; f < COUNT(sound_fields); f++) {
+	for (size_t f = 0; f < COUNT_OF(sound_fields); f++) {
 		const kpnp_reg_name *n = kpnp_reg_name_find(KPNP_NAME_FIELD, KPNP_KIND_EVENT, NULL, sound_fields[f]);
 
 		TEST_CHECK_(n != NULL && n->of_class == NULL, "%s: for every class of kind 3", sound_fields[f]);
-		for (size_t c = 0; c < COUNT(event_classes); c++) {
+		for (size_t c = 0; c < COUNT_OF(event_classes); c++) {
 			TEST_CHECK_(kpnp_reg_name_find(KPNP_NAME_FIELD, KPNP_KIND_EVENT, event_classes[c], sound_fields[f]) == n,
 			            "%s in %s", sound_fields[f], event_classes[c] != NULL ? event_classes[c] : "no class");
 		}
@@ -719,7 +719,7 @@ static void field_ranges(void)
 {
 	size_t ranged = 0;
 
-	for (size_t i = 0; i < COUNT(ranges); i++) {
+	for (size_t i = 0; i < COUNT_OF(ranges); i++) {
 		const kpnp_reg_name *n = kpnp_reg_name_find(KPNP_NAME_FIELD, ranges[i].kind, NULL, ranges[i].name);
 
 		TEST_CHECK_(n != NULL, "%s", ranges[i].name);
@@ -735,7 +735,7 @@ static void field_ranges(void)
 		TEST_CHECK_((n->has_min != 0u) == (n->has_max != 0u), "%s: a range has both ends", n->name);
 		TEST_CHECK_(n->what == (uint32_t)KPNP_NAME_FIELD || (!n->has_min && !n->has_max), "%s", n->name);
 	}
-	TEST_CHECK_(ranged == COUNT(ranges), "%u names with a range", (unsigned)ranged);
+	TEST_CHECK_(ranged == COUNT_OF(ranges), "%u names with a range", (unsigned)ranged);
 }
 
 static const kpnp_reg_name *event_field(const char *name)
@@ -829,7 +829,7 @@ static void names_counts(void)
 	for (size_t i = 0; i < kpnp_reg_name_count(); i++) {
 		uint32_t what = kpnp_reg_name_at(i)->what;
 
-		if (what < COUNT(counts)) {
+		if (what < COUNT_OF(counts)) {
 			counts[what]++;
 		} else {
 			other++;
@@ -850,12 +850,12 @@ static void stuff_words(void)
 	static const char *const not_found[] = { "pla", "plays", "quit", "", "kp.pmove", "cmd ", "dis connect" };
 	static const uint8_t high[] = { 0xD0, 'l', 'a', 'y' };   /* 'P' with the top bit set is not 'p' */
 
-	for (size_t i = 0; i < COUNT(found); i++) {
+	for (size_t i = 0; i < COUNT_OF(found); i++) {
 		const kpnp_reg_name *w = kpnp_reg_stuff_word_find(kpnp_span_of(found[i], strlen(found[i])));
 
 		TEST_CHECK_(w != NULL && w->what == (uint32_t)KPNP_NAME_STUFF_WORD, "%s", found[i]);
 	}
-	for (size_t i = 0; i < COUNT(not_found); i++) {
+	for (size_t i = 0; i < COUNT_OF(not_found); i++) {
 		TEST_CHECK_(kpnp_reg_stuff_word_find(kpnp_span_of(not_found[i], strlen(not_found[i]))) == NULL, "'%s'",
 		            not_found[i]);
 	}
@@ -878,7 +878,7 @@ static const word_row words[] = {
 
 static void stuff_word_takes(void)
 {
-	for (size_t i = 0; i < COUNT(words); i++) {
+	for (size_t i = 0; i < COUNT_OF(words); i++) {
 		const kpnp_reg_name *w = kpnp_reg_stuff_word_find(kpnp_span_of(words[i].word, strlen(words[i].word)));
 
 		TEST_CHECK_(w != NULL && w->takes == (uint32_t)words[i].takes, "%s", words[i].word);
@@ -977,14 +977,14 @@ static void recommended_orders(void)
 	size_t count = 99;
 	bool rest = true;
 
-	check_order("kp.entity", order_entity, COUNT(order_entity), false);
-	check_order("kp.player", order_player, COUNT(order_player), true);
-	check_order("kp.sound", order_sound, COUNT(order_sound), false);
-	check_order("kp.usercmd", order_usercmd, COUNT(order_usercmd), false);
+	check_order("kp.entity", order_entity, COUNT_OF(order_entity), false);
+	check_order("kp.player", order_player, COUNT_OF(order_player), true);
+	check_order("kp.sound", order_sound, COUNT_OF(order_sound), false);
+	check_order("kp.usercmd", order_usercmd, COUNT_OF(order_usercmd), false);
 	check_order_complete("kp.entity");
 	check_order_complete("kp.sound");
 	check_order_complete("kp.usercmd");
-	TEST_CHECK(!name_in(order_player, COUNT(order_player), "*"));
+	TEST_CHECK(!name_in(order_player, COUNT_OF(order_player), "*"));
 	TEST_CHECK(kpnp_reg_order("kp.nothing", &count, &rest) == NULL && count == 0 && !rest);
 	count = 99;
 	rest = true;
@@ -1008,7 +1008,7 @@ static void struct_size_members(void)
 	for (size_t i = 0; i < kpnp_reg_name_count(); i++) {
 		TEST_CHECK(kpnp_reg_name_at(i)->size == sizeof(kpnp_reg_name));
 	}
-	for (size_t s = 0; s < COUNT(all_spaces); s++) {
+	for (size_t s = 0; s < COUNT_OF(all_spaces); s++) {
 		for (size_t i = 0; i < kpnp_reg_value_count(all_spaces[s]); i++) {
 			TEST_CHECK(kpnp_reg_value_at(all_spaces[s], i)->size == sizeof(kpnp_reg_value));
 		}

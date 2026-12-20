@@ -1,0 +1,316 @@
+# The messages that carry records (Sections 8, 9.1, 9.5 and 10): the snapshots, EVENT, INPUT and CEVENT bodies of
+# Appendix A.2. All use the context a2. In a record's paths: head is the set of head bits, ref and class say how it
+# starts, row/<field> holds the value of each field that differs from the record's start, and sent/<field> what the
+# wire carried for each field whose head bit is set.
+
+vector: snap-1
+section: 8.1,8.2
+kind: body
+type: SNAP
+from: server
+uses: a2
+bytes: 01 01 00 64 01 00 7E 04 C0 0C 50 C0 01 80 80 02 5A 02 03 00 05 86 01 03
+  08 1F 04 CE 02 02 80 19 A0 01 02 00 00 C0 3F
+encode: exact
+outcome: accept
+origin: a2
+why: snapshot 1, level 1, no base, tick 100, one part, input 0; the player record from zero, entity 5 from its baseline, entity 9 from zero
+layout:
+  01 01 00 64 01 00  level 1, number 1, base 0, tick 100, pf 1, input 0
+  7E 04  player record: head 7E (ref and fields 0 to 4), ref 04 (class 2, from zero)
+  C0 0C 50 C0 01  pm.origin.x +800, pm.origin.y +40, pm.origin.z +96
+  80 80 02  viewangles.y +16384, a quarter turn
+  5A  fov 90
+  02 03 00  vis: the area bits 03 00
+  05 86 01 03  entity 5: step 5, head 86 01 (ref, fields 0 and 5), ref 03 (class 1, from its baseline)
+  08 1F  origin.x +4 from the baseline (804), frame 31
+  04 CE 02 02  entity 9: step 4, head CE 02 (ref, fields 0, 1, 4 and 6), ref 02 (class 1, from zero)
+  80 19 A0 01 02 00 00 C0 3F  origin.x +1600, origin.y +80, modelindex 2, scale 1.5
+value:
+  level = 1
+  number = 1
+  base = 0
+  tick = 100
+  pf = 1
+  input = 0
+  player/head = {1,2,3,4,5,6}
+  player/ref = 4
+  player/class = 2
+  player/row/pm.origin.x = +800
+  player/row/pm.origin.y = +40
+  player/row/pm.origin.z = +96
+  player/row/viewangles.y = +16384
+  player/row/fov = 90
+  player/start = zero
+  player/sent/pm.origin.x = +800
+  player/sent/pm.origin.y = +40
+  player/sent/pm.origin.z = +96
+  player/sent/viewangles.y = +16384
+  player/sent/fov = 90
+  vis = x"03 00"
+  entities/0/step = 5
+  entities/0/head = {1,2,7}
+  entities/0/ref = 3
+  entities/0/class = 1
+  entities/0/row/origin.x = +804
+  entities/0/row/frame = 31
+  entities/0/entity = 5
+  entities/0/start = baseline
+  entities/0/sent/origin.x = +4
+  entities/0/sent/frame = 31
+  entities/1/step = 4
+  entities/1/head = {1,2,3,6,8}
+  entities/1/ref = 2
+  entities/1/class = 1
+  entities/1/row/origin.x = +1600
+  entities/1/row/origin.y = +80
+  entities/1/row/modelindex = 2
+  entities/1/row/scale = f32:3FC00000
+  entities/1/entity = 9
+  entities/1/start = zero
+  entities/1/sent/origin.x = +1600
+  entities/1/sent/origin.y = +80
+  entities/1/sent/modelindex = 2
+  entities/1/sent/scale = f32:3FC00000
+
+vector: snap-2
+section: 8.1,8.2,8.3
+kind: body
+type: SNAP
+from: server
+uses: a2
+base: snap-1
+bytes: 01 02 01 69 01 01 04 10 00 05 01 07 C6 01 02 30 03 01
+encode: exact
+outcome: accept
+origin: a2
+why: snapshot 2 against snapshot 1 (base 1), tick 105, input 1: the player's origin.x is 808, the area bits are the base's (vis empty), entity 5 is removed, entity 12 is created from zero
+layout:
+  01 02 01 69 01 01  level 1, number 2, base 1, tick 105, pf 1, input 1
+  04 10  player record: head 04 (field 0), no ref; pm.origin.x +8, 808 in all
+  00  vis empty: the base's area bits
+  05 01  entity 5 removed: step 5, head 01
+  07 C6 01 02  entity 12: step 7, head C6 01 (ref, fields 0, 4 and 5), ref 02 (class 1, from zero)
+  30 03 01  origin.x +24, modelindex 3, frame 1
+value:
+  level = 1
+  number = 2
+  base = 1
+  tick = 105
+  pf = 1
+  input = 1
+  player/head = {2}
+  player/class = 2
+  player/row/pm.origin.x = +808
+  player/start = base
+  player/sent/pm.origin.x = +8
+  vis = x""
+  entities/0/step = 5
+  entities/0/head = {0}
+  entities/0/entity = 5
+  entities/1/step = 7
+  entities/1/head = {1,2,6,7}
+  entities/1/ref = 2
+  entities/1/class = 1
+  entities/1/row/origin.x = +24
+  entities/1/row/modelindex = 3
+  entities/1/row/frame = 1
+  entities/1/entity = 12
+  entities/1/start = zero
+  entities/1/sent/origin.x = +24
+  entities/1/sent/modelindex = 3
+  entities/1/sent/frame = 1
+
+vector: snap-3-part-0
+section: 8.1,8.4
+kind: body
+type: SNAP
+from: server
+uses: a2
+base: snap-2
+bytes: 01 03 01 6E 00 02 00 00 09 20 80 01
+encode: exact
+outcome: accept
+origin: a2
+why: part 0 of snapshot 3 (pf 0), against snapshot 2 (base 1), tick 110: input 2, a player record with nothing changed, entity 9 with angles.y turned by 64
+layout:
+  01 03 01 6E 00 02  level 1, number 3, base 1, tick 110, pf 0, input 2
+  00  player record: head 00, nothing changed
+  00  vis empty: the base's area bits
+  09 20 80 01  entity 9: step 9, head 20 (field 3), angles.y +64
+value:
+  level = 1
+  number = 3
+  base = 1
+  tick = 110
+  pf = 0
+  input = 2
+  player/head = {}
+  player/class = 2
+  player/start = base
+  vis = x""
+  entities/0/step = 9
+  entities/0/head = {5}
+  entities/0/class = 1
+  entities/0/row/angles.y = +64
+  entities/0/entity = 9
+  entities/0/start = base
+  entities/0/sent/angles.y = +64
+
+vector: snap-3-part-1
+section: 8.1,8.4
+kind: body
+type: SNAP
+from: server
+uses: a2
+base: snap-2
+bytes: 01 03 01 6E 03 14 46 02 10 01
+encode: exact
+outcome: accept
+origin: a2
+why: part 1, the last, of snapshot 3 (pf 3): entity 20 is created from zero with origin.x 8 and modelindex 1; a part after part 0 has no input, player record or vis
+layout:
+  01 03 01 6E 03  level 1, number 3, base 1, tick 110, pf 3
+  14 46 02  entity 20: step 20, head 46 (ref, fields 0 and 4), ref 02 (class 1, from zero)
+  10 01  origin.x +8, modelindex 1
+value:
+  level = 1
+  number = 3
+  base = 1
+  tick = 110
+  pf = 3
+  entities/0/step = 20
+  entities/0/head = {1,2,6}
+  entities/0/ref = 2
+  entities/0/class = 1
+  entities/0/row/origin.x = +8
+  entities/0/row/modelindex = 1
+  entities/0/entity = 20
+  entities/0/start = zero
+  entities/0/sent/origin.x = +8
+  entities/0/sent/modelindex = 1
+
+vector: event-two-sounds
+section: 9.1,16
+kind: body
+type: EVENT
+from: server
+uses: a2
+bytes: 01 6E 03 1C 01 05 02 03 3E 0C 02 01 01 CB 01
+encode: exact
+outcome: accept
+origin: a2
+why: level 1, tick 110, two "kp.sound" records; the second has "cmd" (the client's command 12) and volume 0.6 sent as -102 at divisor 255 on the default 255, which is 153
+layout:
+  01 6E  level 1, tick 110
+  03 1C 01 05 02  class 3, head 1C (fields 0, 1, 2): index 1, entity 5, channel 2; volume and attenuation are the defaults
+  03 3E 0C 02 01 01 CB 01  class 3, head 3E (cmd, fields 0 to 3): cmd 12, index 2, entity 1, channel 1, volume -102
+value:
+  level = 1
+  tick = 110
+  records/0/class = 3
+  records/0/head = {2,3,4}
+  records/0/row/index = 1
+  records/0/row/entity = 5
+  records/0/row/channel = 2
+  records/0/start = default
+  records/0/sent/index = 1
+  records/0/sent/entity = 5
+  records/0/sent/channel = 2
+  records/1/class = 3
+  records/1/head = {1,2,3,4,5}
+  records/1/cmd = 12
+  records/1/row/index = 2
+  records/1/row/entity = 1
+  records/1/row/channel = 1
+  records/1/row/volume = +153
+  records/1/start = default
+  records/1/sent/index = 2
+  records/1/sent/entity = 1
+  records/1/sent/channel = 1
+  records/1/sent/volume = -102
+
+vector: input-three-commands
+section: 10
+kind: body
+type: INPUT
+from: client
+uses: a2
+bytes: 01 03 0C 03 2C 32 01 C8 01 10 80 01 18 00 80 01
+encode: exact
+outcome: accept
+origin: a2
+why: level 1, snap 3, newest 12, three commands (numbers 10, 11 and 12): the first has msec 50, buttons 1, forwardmove 100; the second turns angles.y by 64; the third releases the button and turns by 64 again
+layout:
+  01 03 0C 03  level 1, snap 3, newest 12, count 3
+  2C 32 01 C8 01  command 10: head 2C (fields 0, 1, 3): msec 50, buttons 1, forwardmove +100
+  10 80 01  command 11: head 10 (field 2): angles.y +64
+  18 00 80 01  command 12: head 18 (fields 1 and 2): buttons 0, angles.y +64
+value:
+  level = 1
+  snap = 3
+  newest = 12
+  count = 3
+  commands/0/head = {2,3,5}
+  commands/0/class = 4
+  commands/0/row/msec = 50
+  commands/0/row/buttons = 1
+  commands/0/row/forwardmove = +100
+  commands/0/start = zero
+  commands/0/sent/msec = 50
+  commands/0/sent/buttons = 1
+  commands/0/sent/forwardmove = +100
+  commands/1/head = {4}
+  commands/1/class = 4
+  commands/1/row/angles.y = +64
+  commands/1/start = previous
+  commands/1/sent/angles.y = +64
+  commands/2/head = {3,4}
+  commands/2/class = 4
+  commands/2/row/buttons = 0
+  commands/2/row/angles.y = +128
+  commands/2/start = previous
+  commands/2/sent/buttons = 0
+  commands/2/sent/angles.y = +64
+
+vector: input-acknowledge-only
+section: 10
+kind: body
+type: INPUT
+from: client
+uses: a2
+bytes: 01 03 0C 00
+encode: exact
+outcome: accept
+origin: a2
+why: an INPUT body that only acknowledges snapshot 3: no command
+value:
+  level = 1
+  snap = 3
+  newest = 12
+  count = 0
+
+vector: cevent-hello
+section: 9.5
+kind: body
+type: CEVENT
+from: client
+uses: a2
+bytes: 01 00 05 0C 03 02 6F 6B
+encode: exact
+outcome: accept
+origin: a2
+why: level 1, after 0, one record of class 5 with MYMOD_version 3 and MYMOD_data "ok"
+layout:
+  01 00  level 1, after 0
+  05 0C 03 02 6F 6B  class 5, head 0C (fields 0 and 1): MYMOD_version 3, MYMOD_data of 2 bytes "ok"
+value:
+  level = 1
+  after = 0
+  records/0/class = 5
+  records/0/head = {2,3}
+  records/0/row/MYMOD_version = 3
+  records/0/row/MYMOD_data = x"6F 6B"
+  records/0/start = zero
+  records/0/sent/MYMOD_version = 3
+  records/0/sent/MYMOD_data = x"6F 6B"

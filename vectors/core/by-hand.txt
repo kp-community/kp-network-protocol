@@ -1,0 +1,3579 @@
+# The by-hand set: an independent derivation of vectors from the text of the RFC alone, for a person to check byte
+# by byte. Each vector has a layout block that shows its bytes one field at a time. Where a vector repeats a rule that
+# an area file tests, it is a second derivation on purpose.
+#
+# Contents: the context the vectors are read in (a table, eighteen classes and a baseline), one record for each field
+# encoding and each shape of record, whole bodies of the messages, and the byte strings a receiver refuses, waits for,
+# skips or steps over.
+#
+# The classes and the table use the extension prefix TST in their names, so that none is a registered name. A few
+# vectors use registered names ("modelindex", "channel", "volume") on purpose.
+#
+# Datagram vectors use the connection identifier 5e01c2a7, whose bytes in a header are A7 C2 01 5E.
+
+# ---------------------------------------------------------------------------------------------------------------
+# The context: one table, eighteen classes and one baseline, applied in this order.
+
+setup: by-hand
+section: 7.2,7.3,7.5,8.5
+apply: bh-ctx-table-1 bh-ctx-class-1 bh-ctx-class-2 bh-ctx-class-3 bh-ctx-class-4 bh-ctx-class-5 bh-ctx-class-6
+  bh-ctx-class-7 bh-ctx-class-8 bh-ctx-class-9 bh-ctx-class-10 bh-ctx-class-11 bh-ctx-class-12 bh-ctx-class-13
+  bh-ctx-class-14 bh-ctx-class-15 bh-ctx-class-16 bh-ctx-class-17 bh-ctx-class-18 bh-ctx-baseline-6
+
+setup: by-hand-table
+section: 7.5
+apply: bh-ctx-table-1
+
+setup: by-hand-table-empty
+section: 7.5
+apply: bh-table-empty
+
+setup: by-hand-class-14
+section: 7.2
+apply: bh-ctx-class-14
+
+vector: bh-ctx-table-1
+section: 7.5
+kind: body
+type: TABLEDEF
+from: server
+bytes: 01 07 54 53 54 5F 74 61 62 04 08
+encode: exact
+outcome: accept
+origin: hand
+value:
+  table = 1
+  name = "TST_tab"
+  entries = 4
+  length = 8
+layout:
+  01                        table number 1
+  07 54 53 54 5F 74 61 62   name "TST_tab"
+  04                        entries: 4, the indices 0 to 3
+  08                        length: the longest value is 8 bytes
+
+# Classes 1 to 9: kind 1 (entity), one field "TST_val" each, one class for each field encoding of Section 7.3.
+
+vector: bh-ctx-class-1
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+bytes: 01 01 08 54 53 54 5F 75 69 6E 74 00 01 07 54 53 54 5F 76 61 6C 00 00 00 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 1
+  kind = 1
+  name = "TST_uint"
+  rate = 0
+  fields/0/name = "TST_val"
+  fields/0/form = 0
+  fields/0/enc = 0
+  fields/0/param = 0
+  fields/0/flags = 0
+layout:
+  01                        class number 1
+  01                        kind 1
+  08 54 53 54 5F 75 69 6E 74  name "TST_uint"
+  00                        rate 0
+  01                        1 field
+  07 54 53 54 5F 76 61 6C   field 0 name "TST_val"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+
+vector: bh-ctx-class-2
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+bytes: 02 01 08 54 53 54 5F 73 69 6E 74 00 01 07 54 53 54 5F 76 61 6C 00 01 00 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 2
+  kind = 1
+  name = "TST_sint"
+  rate = 0
+  fields/0/name = "TST_val"
+  fields/0/form = 0
+  fields/0/enc = 1
+  fields/0/param = 0
+  fields/0/flags = 0
+layout:
+  02                        class number 2
+  01                        kind 1
+  08 54 53 54 5F 73 69 6E 74  name "TST_sint"
+  00                        rate 0
+  01                        1 field
+  07 54 53 54 5F 76 61 6C   field 0 name "TST_val"
+  00 01 00 00               form 0, encoding 1 (signed zigzag), param 0, flags 0
+
+vector: bh-ctx-class-3
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+bytes: 03 01 08 54 53 54 5F 64 69 66 66 00 01 07 54 53 54 5F 76 61 6C 00 02 00 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 3
+  kind = 1
+  name = "TST_diff"
+  rate = 0
+  fields/0/name = "TST_val"
+  fields/0/form = 0
+  fields/0/enc = 2
+  fields/0/param = 0
+  fields/0/flags = 0
+layout:
+  03                        class number 3
+  01                        kind 1
+  08 54 53 54 5F 64 69 66 66  name "TST_diff"
+  00                        rate 0
+  01                        1 field
+  07 54 53 54 5F 76 61 6C   field 0 name "TST_val"
+  00 02 00 00               form 0, encoding 2 (difference), param 0, flags 0
+
+vector: bh-ctx-class-4
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+bytes: 04 01 09 54 53 54 5F 61 6E 67 6C 65 00 01 07 54 53 54 5F 76 61 6C 00 03 10 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 4
+  kind = 1
+  name = "TST_angle"
+  rate = 0
+  fields/0/name = "TST_val"
+  fields/0/form = 0
+  fields/0/enc = 3
+  fields/0/param = 16
+  fields/0/flags = 0
+layout:
+  04                        class number 4
+  01                        kind 1
+  09 54 53 54 5F 61 6E 67 6C 65  name "TST_angle"
+  00                        rate 0
+  01                        1 field
+  07 54 53 54 5F 76 61 6C   field 0 name "TST_val"
+  00 03 10 00               form 0, encoding 3 (angle), param 16, flags 0
+
+vector: bh-ctx-class-5
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+uses: by-hand-table
+bytes: 05 01 09 54 53 54 5F 69 6E 64 65 78 00 01 07 54 53 54 5F 76 61 6C 00 04 01 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 5
+  kind = 1
+  name = "TST_index"
+  rate = 0
+  fields/0/name = "TST_val"
+  fields/0/form = 0
+  fields/0/enc = 4
+  fields/0/param = 1
+  fields/0/flags = 0
+layout:
+  05                        class number 5
+  01                        kind 1
+  09 54 53 54 5F 69 6E 64 65 78  name "TST_index"
+  00                        rate 0
+  01                        1 field
+  07 54 53 54 5F 76 61 6C   field 0 name "TST_val"
+  00 04 01 00               form 0, encoding 4 (table index), param 1, flags 0
+
+vector: bh-ctx-class-6
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+bytes: 06 01 0A 54 53 54 5F 65 6E 74 69 74 79 00 01 07 54 53 54 5F 76 61 6C 00 05 00 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 6
+  kind = 1
+  name = "TST_entity"
+  rate = 0
+  fields/0/name = "TST_val"
+  fields/0/form = 0
+  fields/0/enc = 5
+  fields/0/param = 0
+  fields/0/flags = 0
+layout:
+  06                        class number 6
+  01                        kind 1
+  0A 54 53 54 5F 65 6E 74 69 74 79  name "TST_entity"
+  00                        rate 0
+  01                        1 field
+  07 54 53 54 5F 76 61 6C   field 0 name "TST_val"
+  00 05 00 00               form 0, encoding 5 (entity), param 0, flags 0
+
+vector: bh-ctx-class-7
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+bytes: 07 01 08 54 53 54 5F 72 65 61 6C 00 01 07 54 53 54 5F 76 61 6C 01 00 00 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 7
+  kind = 1
+  name = "TST_real"
+  rate = 0
+  fields/0/name = "TST_val"
+  fields/0/form = 1
+  fields/0/enc = 0
+  fields/0/param = 0
+  fields/0/flags = 0
+layout:
+  07                        class number 7
+  01                        kind 1
+  08 54 53 54 5F 72 65 61 6C  name "TST_real"
+  00                        rate 0
+  01                        1 field
+  07 54 53 54 5F 76 61 6C   field 0 name "TST_val"
+  01 00 00 00               form 1, encoding 0 (binary32), param 0, flags 0
+
+vector: bh-ctx-class-8
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+bytes: 08 01 09 54 53 54 5F 62 79 74 65 73 00 01 07 54 53 54 5F 76 61 6C 02 00 08 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 8
+  kind = 1
+  name = "TST_bytes"
+  rate = 0
+  fields/0/name = "TST_val"
+  fields/0/form = 2
+  fields/0/enc = 0
+  fields/0/param = 8
+  fields/0/flags = 0
+layout:
+  08                        class number 8
+  01                        kind 1
+  09 54 53 54 5F 62 79 74 65 73  name "TST_bytes"
+  00                        rate 0
+  01                        1 field
+  07 54 53 54 5F 76 61 6C   field 0 name "TST_val"
+  02 00 08 00               form 2, encoding 0 (bytes), param 8, flags 0
+
+vector: bh-ctx-class-9
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+bytes: 09 01 08 54 53 54 5F 74 65 78 74 00 01 07 54 53 54 5F 76 61 6C 02 01 08 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 9
+  kind = 1
+  name = "TST_text"
+  rate = 0
+  fields/0/name = "TST_val"
+  fields/0/form = 2
+  fields/0/enc = 1
+  fields/0/param = 8
+  fields/0/flags = 0
+layout:
+  09                        class number 9
+  01                        kind 1
+  08 54 53 54 5F 74 65 78 74  name "TST_text"
+  00                        rate 0
+  01                        1 field
+  07 54 53 54 5F 76 61 6C   field 0 name "TST_val"
+  02 01 08 00               form 2, encoding 1 (text), param 8, flags 0
+
+# Class 10, a player class (field 0 is exact); 11, an event class (greatest record 3 + 37 + 10 + 10 + 10);
+# 12, the input class; 13, a client event class (greatest record 3 + 37 + 10 + 4 + 1); 14, an entity class.
+
+vector: bh-ctx-class-10
+section: 7.2,7.3,7.4
+kind: body
+type: CLASSDEF
+from: server
+bytes: 0A 02 0A 54 53 54 5F 70 6C 61 79 65 72 00 02 05 54 53 54 5F 61 00 02 00 01 05 54 53 54 5F 62 00 00 00 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 10
+  kind = 2
+  name = "TST_player"
+  rate = 0
+  fields/0/name = "TST_a"
+  fields/0/form = 0
+  fields/0/enc = 2
+  fields/0/param = 0
+  fields/0/flags = 1
+  fields/1/name = "TST_b"
+  fields/1/form = 0
+  fields/1/enc = 0
+  fields/1/param = 0
+  fields/1/flags = 0
+layout:
+  0A                        class number 10
+  02                        kind 2
+  0A 54 53 54 5F 70 6C 61 79 65 72  name "TST_player"
+  00                        rate 0
+  02                        2 fields
+  05 54 53 54 5F 61         field 0 name "TST_a"
+  00 02 00 01               form 0, encoding 2 (difference), param 0, flags 1
+  05 54 53 54 5F 62         field 1 name "TST_b"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+
+vector: bh-ctx-class-11
+section: 7.2,7.3,9.1
+kind: body
+type: CLASSDEF
+from: server
+bytes: 0B 03 09 54 53 54 5F 65 76 65 6E 74 00 02 05 54 53 54 5F 78 00 00 00 00 05 54 53 54 5F 79 00 01 00 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 11
+  kind = 3
+  name = "TST_event"
+  rate = 0
+  fields/0/name = "TST_x"
+  fields/0/form = 0
+  fields/0/enc = 0
+  fields/0/param = 0
+  fields/0/flags = 0
+  fields/1/name = "TST_y"
+  fields/1/form = 0
+  fields/1/enc = 1
+  fields/1/param = 0
+  fields/1/flags = 0
+  max_record = 70
+layout:
+  0B                        class number 11
+  03                        kind 3
+  09 54 53 54 5F 65 76 65 6E 74  name "TST_event"
+  00                        rate 0
+  02                        2 fields
+  05 54 53 54 5F 78         field 0 name "TST_x"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 79         field 1 name "TST_y"
+  00 01 00 00               form 0, encoding 1 (signed zigzag), param 0, flags 0
+
+vector: bh-ctx-class-12
+section: 7.2,7.3,10
+kind: body
+type: CLASSDEF
+from: server
+bytes: 0C 04 09 54 53 54 5F 69 6E 70 75 74 00 02 05 54 53 54 5F 6D 00 00 00 00 05 54 53 54 5F 64 00 02 00 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 12
+  kind = 4
+  name = "TST_input"
+  rate = 0
+  fields/0/name = "TST_m"
+  fields/0/form = 0
+  fields/0/enc = 0
+  fields/0/param = 0
+  fields/0/flags = 0
+  fields/1/name = "TST_d"
+  fields/1/form = 0
+  fields/1/enc = 2
+  fields/1/param = 0
+  fields/1/flags = 0
+layout:
+  0C                        class number 12
+  04                        kind 4
+  09 54 53 54 5F 69 6E 70 75 74  name "TST_input"
+  00                        rate 0
+  02                        2 fields
+  05 54 53 54 5F 6D         field 0 name "TST_m"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 64         field 1 name "TST_d"
+  00 02 00 00               form 0, encoding 2 (difference), param 0, flags 0
+
+vector: bh-ctx-class-13
+section: 7.2,7.3,9.5
+kind: body
+type: CLASSDEF
+from: server
+bytes: 0D 05 0A 54 53 54 5F 63 65 76 65 6E 74 02 02 05 54 53 54 5F 63 00 00 00 00 08 54 53 54 5F 62 6C 6F 62 02 00 04
+  00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 13
+  kind = 5
+  name = "TST_cevent"
+  rate = 2
+  fields/0/name = "TST_c"
+  fields/0/form = 0
+  fields/0/enc = 0
+  fields/0/param = 0
+  fields/0/flags = 0
+  fields/1/name = "TST_blob"
+  fields/1/form = 2
+  fields/1/enc = 0
+  fields/1/param = 4
+  fields/1/flags = 0
+  max_record = 55
+layout:
+  0D                        class number 13
+  05                        kind 5
+  0A 54 53 54 5F 63 65 76 65 6E 74  name "TST_cevent"
+  02                        rate 2
+  02                        2 fields
+  05 54 53 54 5F 63         field 0 name "TST_c"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  08 54 53 54 5F 62 6C 6F 62  field 1 name "TST_blob"
+  02 00 04 00               form 2, encoding 0 (bytes), param 4, flags 0
+
+vector: bh-ctx-class-14
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+bytes: 0E 01 07 54 53 54 5F 65 6E 74 00 03 05 54 53 54 5F 78 00 02 00 00 05 54 53 54 5F 79 00 00 00 00 05 54 53 54 5F
+  7A 00 01 00 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 14
+  kind = 1
+  name = "TST_ent"
+  rate = 0
+  fields/0/name = "TST_x"
+  fields/0/form = 0
+  fields/0/enc = 2
+  fields/0/param = 0
+  fields/0/flags = 0
+  fields/1/name = "TST_y"
+  fields/1/form = 0
+  fields/1/enc = 0
+  fields/1/param = 0
+  fields/1/flags = 0
+  fields/2/name = "TST_z"
+  fields/2/form = 0
+  fields/2/enc = 1
+  fields/2/param = 0
+  fields/2/flags = 0
+layout:
+  0E                        class number 14
+  01                        kind 1
+  07 54 53 54 5F 65 6E 74   name "TST_ent"
+  00                        rate 0
+  03                        3 fields
+  05 54 53 54 5F 78         field 0 name "TST_x"
+  00 02 00 00               form 0, encoding 2 (difference), param 0, flags 0
+  05 54 53 54 5F 79         field 1 name "TST_y"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 7A         field 2 name "TST_z"
+  00 01 00 00               form 0, encoding 1 (signed zigzag), param 0, flags 0
+
+# Class 15: ten fields, so that a head with bit 11 set is two bytes long.
+
+vector: bh-ctx-class-15
+section: 7.2,8.2
+kind: body
+type: CLASSDEF
+from: server
+bytes: 0F 01 07 54 53 54 5F 74 65 6E 00 0A 05 54 53 54 5F 30 00 00 00 00 05 54 53 54 5F 31 00 00 00 00 05 54 53 54 5F
+  32 00 00 00 00 05 54 53 54 5F 33 00 00 00 00 05 54 53 54 5F 34 00 00 00 00 05 54 53 54 5F 35 00 00 00 00 05 54 53 54
+  5F 36 00 00 00 00 05 54 53 54 5F 37 00 00 00 00 05 54 53 54 5F 38 00 00 00 00 05 54 53 54 5F 39 00 00 00 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 15
+  kind = 1
+  name = "TST_ten"
+  rate = 0
+  fields/0/name = "TST_0"
+  fields/0/form = 0
+  fields/0/enc = 0
+  fields/0/param = 0
+  fields/0/flags = 0
+  fields/1/name = "TST_1"
+  fields/1/form = 0
+  fields/1/enc = 0
+  fields/1/param = 0
+  fields/1/flags = 0
+  fields/2/name = "TST_2"
+  fields/2/form = 0
+  fields/2/enc = 0
+  fields/2/param = 0
+  fields/2/flags = 0
+  fields/3/name = "TST_3"
+  fields/3/form = 0
+  fields/3/enc = 0
+  fields/3/param = 0
+  fields/3/flags = 0
+  fields/4/name = "TST_4"
+  fields/4/form = 0
+  fields/4/enc = 0
+  fields/4/param = 0
+  fields/4/flags = 0
+  fields/5/name = "TST_5"
+  fields/5/form = 0
+  fields/5/enc = 0
+  fields/5/param = 0
+  fields/5/flags = 0
+  fields/6/name = "TST_6"
+  fields/6/form = 0
+  fields/6/enc = 0
+  fields/6/param = 0
+  fields/6/flags = 0
+  fields/7/name = "TST_7"
+  fields/7/form = 0
+  fields/7/enc = 0
+  fields/7/param = 0
+  fields/7/flags = 0
+  fields/8/name = "TST_8"
+  fields/8/form = 0
+  fields/8/enc = 0
+  fields/8/param = 0
+  fields/8/flags = 0
+  fields/9/name = "TST_9"
+  fields/9/form = 0
+  fields/9/enc = 0
+  fields/9/param = 0
+  fields/9/flags = 0
+layout:
+  0F                        class number 15
+  01                        kind 1
+  07 54 53 54 5F 74 65 6E   name "TST_ten"
+  00                        rate 0
+  0A                        10 fields
+  05 54 53 54 5F 30         field 0 name "TST_0"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 31         field 1 name "TST_1"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 32         field 2 name "TST_2"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 33         field 3 name "TST_3"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 34         field 4 name "TST_4"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 35         field 5 name "TST_5"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 36         field 6 name "TST_6"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 37         field 7 name "TST_7"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 38         field 8 name "TST_8"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 39         field 9 name "TST_9"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+
+# Class 16: an event class whose field has the registered name "channel" (integer, 0 to 7).
+
+vector: bh-ctx-class-16
+section: 7.2,7.4,9.1
+kind: body
+type: CLASSDEF
+from: server
+bytes: 10 03 08 54 53 54 5F 63 68 61 6E 00 01 07 63 68 61 6E 6E 65 6C 00 00 00 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 16
+  kind = 3
+  name = "TST_chan"
+  rate = 0
+  fields/0/name = "channel"
+  fields/0/form = 0
+  fields/0/enc = 0
+  fields/0/param = 0
+  fields/0/flags = 0
+  max_record = 60
+layout:
+  10                        class number 16
+  03                        kind 3
+  08 54 53 54 5F 63 68 61 6E  name "TST_chan"
+  00                        rate 0
+  01                        1 field
+  07 63 68 61 6E 6E 65 6C   field 0 name "channel"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+
+# Class 17: an entity class whose fields use encodings this document does not define (9 of form 0, 7 of form 2).
+
+vector: bh-ctx-class-17
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+bytes: 11 01 07 54 53 54 5F 75 6E 6B 00 03 07 54 53 54 5F 76 61 6C 00 09 00 00 05 54 53 54 5F 79 00 00 00 00 05 54 53
+  54 5F 75 02 07 03 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 17
+  kind = 1
+  name = "TST_unk"
+  rate = 0
+  fields/0/name = "TST_val"
+  fields/0/form = 0
+  fields/0/enc = 9
+  fields/0/param = 0
+  fields/0/flags = 0
+  fields/1/name = "TST_y"
+  fields/1/form = 0
+  fields/1/enc = 0
+  fields/1/param = 0
+  fields/1/flags = 0
+  fields/2/name = "TST_u"
+  fields/2/form = 2
+  fields/2/enc = 7
+  fields/2/param = 3
+  fields/2/flags = 0
+layout:
+  11                        class number 17
+  01                        kind 1
+  07 54 53 54 5F 75 6E 6B   name "TST_unk"
+  00                        rate 0
+  03                        3 fields
+  07 54 53 54 5F 76 61 6C   field 0 name "TST_val"
+  00 09 00 00               form 0, encoding 9 (unknown), param 0, flags 0
+  05 54 53 54 5F 79         field 1 name "TST_y"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  05 54 53 54 5F 75         field 2 name "TST_u"
+  02 07 03 00               form 2, encoding 7 (unknown), param 3, flags 0
+
+# Class 18: an event class with the registered names "channel" (0 to 7) and "volume" (0 to 1, default 1) at
+# divisor 255.
+
+vector: bh-ctx-class-18
+section: 7.2,7.4,9.1
+kind: body
+type: CLASSDEF
+from: server
+bytes: 12 03 07 54 53 54 5F 76 6F 6C 00 02 07 63 68 61 6E 6E 65 6C 00 00 00 00 06 76 6F 6C 75 6D 65 00 01 FF 01 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 18
+  kind = 3
+  name = "TST_vol"
+  rate = 0
+  fields/0/name = "channel"
+  fields/0/form = 0
+  fields/0/enc = 0
+  fields/0/param = 0
+  fields/0/flags = 0
+  fields/1/name = "volume"
+  fields/1/form = 0
+  fields/1/enc = 1
+  fields/1/param = 255
+  fields/1/flags = 0
+  max_record = 70
+layout:
+  12                        class number 18
+  03                        kind 3
+  07 54 53 54 5F 76 6F 6C   name "TST_vol"
+  00                        rate 0
+  02                        2 fields
+  07 63 68 61 6E 6E 65 6C   field 0 name "channel"
+  00 00 00 00               form 0, encoding 0 (unsigned), param 0, flags 0
+  06 76 6F 6C 75 6D 65      field 1 name "volume"
+  00 01 FF 01 00            form 0, encoding 1 (signed zigzag), param 255, flags 0
+
+# A baseline for entity 6 of class 14: head 1C has bits 2, 3 and 4; x +8 (zigzag 16), y 3, z -2 (zigzag 3).
+
+vector: bh-ctx-baseline-6
+section: 8.5
+kind: body
+type: BASELINE
+from: server
+uses: by-hand-class-14
+bytes: 06 0E 1C 10 03 03
+encode: exact
+outcome: accept
+origin: hand
+value:
+  entity = 6
+  class = 14
+  head = {2,3,4}
+  start = zero
+  row/TST_x = +8
+  row/TST_y = 3
+  row/TST_z = -2
+  sent/TST_x = +8
+  sent/TST_y = 3
+  sent/TST_z = -2
+layout:
+  06                        entity 6
+  0E                        class 14
+  1C                        head: bits 2, 3, 4; 4 + 8 + 16 = 28
+  10                        x: +8 from zero, zigzag 16
+  03                        y: 3
+  03                        z: -2, zigzag 3
+
+# ----------------------------------------------------------------------------------------------------------------
+# One entity record for each field encoding (Section 7.3), in the classes 1 to 9. Each is entity 3, the first record of
+# its part, so the step is 3. Head 06 is bit 1 (ref follows) and bit 2 (field 0); the ref is twice the class number
+# plus zero, so the record starts from zero. Three vectors start from a base instead.
+
+vector: bh-enc-uint
+section: 7.3,8.2
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 02 AC 02
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 3
+  head = {1,2}
+  ref = 2
+  class = 1
+  entity = 3
+  start = zero
+  row/TST_val = 300
+  sent/TST_val = 300
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2; 2 + 4 = 6
+  02                        ref: class 1 times two, from zero
+  AC 02                     value 300: the varint 44 + 128 = AC, then 02
+
+vector: bh-enc-sint
+section: 7.3,8.2
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 04 D7 04
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 3
+  head = {1,2}
+  ref = 4
+  class = 2
+  entity = 3
+  start = zero
+  row/TST_val = -300
+  sent/TST_val = -300
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2; 2 + 4 = 6
+  04                        ref: class 2 times two, from zero
+  D7 04                     value -300: zigzag 599 = 4 * 128 + 87; 87 + 128 = 215, the first byte, then 4
+
+vector: bh-enc-diff
+section: 7.3,8.2
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 07 04 13
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 7
+  head = {2}
+  entity = 7
+  class = 3
+  start = base
+  row/TST_val = +90
+  sent/TST_val = -10
+start:
+  start_class = 3
+  start/TST_val = +100
+layout:
+  07                        step 7: the first record of the part is entity 7
+  04                        head: bit 2 only; no bit 1, so the record starts from the base
+  13                        value: 90 - 100 = -10, zigzag 19 = 13 hex
+
+vector: bh-enc-angle
+section: 7.3,8.2
+req: REQ-FORM-007
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 07 04 80 08
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 7
+  head = {2}
+  entity = 7
+  class = 4
+  start = base
+  row/TST_val = +256
+  sent/TST_val = +512
+start:
+  start_class = 4
+  start/TST_val = +65280
+layout:
+  07                        step 7
+  04                        head: bit 2 only, from the base
+  80 08                     value: (256 - 65280 + 32768) mod 65536 - 32768 = 512; zigzag 1024
+
+vector: bh-enc-angle-half-turn
+section: 7.3,8.2
+req: REQ-FORM-007
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 08 FF FF 03
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 3
+  head = {1,2}
+  ref = 8
+  class = 4
+  entity = 3
+  start = zero
+  row/TST_val = +32768
+  sent/TST_val = -32768
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2; 2 + 4 = 6
+  08                        ref: class 4 times two, from zero
+  FF FF 03                  value: half a turn is -32768; zigzag 65535
+
+vector: bh-enc-index
+section: 7.3,8.2
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 0A 03
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 3
+  head = {1,2}
+  ref = 10
+  class = 5
+  entity = 3
+  start = zero
+  row/TST_val = 3
+  sent/TST_val = 3
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2; 2 + 4 = 6
+  0A                        ref: class 5 times two, from zero
+  03                        value: index 3, the last of the 4 entries
+
+vector: bh-enc-entity
+section: 7.3,8.2
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 0C FF 0F
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 3
+  head = {1,2}
+  ref = 12
+  class = 6
+  entity = 3
+  start = zero
+  row/TST_val = 2047
+  sent/TST_val = 2047
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2; 2 + 4 = 6
+  0C                        ref: class 6 times two, from zero
+  FF 0F                     value: entity 2047 = 15 * 128 + 127
+
+vector: bh-enc-real
+section: 7.3,8.2
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 0E 00 00 C0 3F
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 3
+  head = {1,2}
+  ref = 14
+  class = 7
+  entity = 3
+  start = zero
+  row/TST_val = f32:3FC00000
+  sent/TST_val = f32:3FC00000
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2; 2 + 4 = 6
+  0E                        ref: class 7 times two, from zero
+  00 00 C0 3F               value: 1.5 is 3FC00000, sent least significant byte first
+
+vector: bh-enc-bytes
+section: 7.3,8.2
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 10 02 AB CD
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 3
+  head = {1,2}
+  ref = 16
+  class = 8
+  entity = 3
+  start = zero
+  row/TST_val = x"AB CD"
+  sent/TST_val = x"AB CD"
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2; 2 + 4 = 6
+  10                        ref: class 8 times two, from zero
+  02 AB CD                  value: a length of 2, then the bytes
+
+vector: bh-enc-text
+section: 7.3,8.2
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 12 02 68 69
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 3
+  head = {1,2}
+  ref = 18
+  class = 9
+  entity = 3
+  start = zero
+  row/TST_val = x"68 69"
+  sent/TST_val = x"68 69"
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2; 2 + 4 = 6
+  12                        ref: class 9 times two, from zero
+  02 68 69                  value: a length of 2, then "hi"
+
+vector: bh-enc-bytes-empty
+section: 7.3
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 10 00
+encode: exact
+outcome: accept
+why: a sent value equal to its start is not in row and is in sent only
+origin: hand
+value:
+  step = 3
+  head = {1,2}
+  ref = 16
+  class = 8
+  entity = 3
+  start = zero
+  sent/TST_val = x""
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2; 2 + 4 = 6
+  10                        ref: class 8, from zero
+  00                        value: length 0, which is valid and equals the start
+
+vector: bh-enc-bytes-at-param
+section: 7.3
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 10 08 01 02 03 04 05 06 07 08
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 3
+  head = {1,2}
+  ref = 16
+  class = 8
+  entity = 3
+  start = zero
+  row/TST_val = x"01 02 03 04 05 06 07 08"
+  sent/TST_val = x"01 02 03 04 05 06 07 08"
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2; 2 + 4 = 6
+  10                        ref: class 8, from zero
+  08                        length 8, the param (greatest length)
+  01 02 03 04 05 06 07 08   the bytes
+
+vector: bh-rec-unknown-enc-form0
+section: 7.3
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 0E 22 AC 02 01
+outcome: accept
+why: a value of an encoding the receiver does not know is stepped over as the one varint of its form, and not stored
+origin: hand
+value:
+  step = 3
+  head = {1,2,3}
+  ref = 34
+  class = 17
+  entity = 3
+  start = zero
+  row/TST_y = 1
+  sent/TST_y = 1
+layout:
+  03                        step 3
+  0E                        head: bits 1, 2, 3; 2 + 4 + 8 = 14
+  22                        ref: class 17 times two, from zero
+  AC 02                     field 0, form 0 encoding 9: one varint, 300
+  01                        field 1: 1, read after the unknown value
+
+vector: bh-rec-unknown-enc-form2
+section: 7.3
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 12 22 05 AA BB CC DD EE
+outcome: accept
+why: an unknown encoding is not held to param, here 3, and the value is stepped over by its length and not stored
+origin: hand
+value:
+  step = 3
+  head = {1,4}
+  ref = 34
+  class = 17
+  entity = 3
+  start = zero
+layout:
+  03                        step 3
+  12                        head: bits 1 and 4; 2 + 16 = 18
+  22                        ref: class 17 times two, from zero
+  05 AA BB CC DD EE         field 2, form 2 encoding 7: a length of 5
+
+# ----------------------------------------------------------------------------------------------------------------
+# One record for each shape and each start (Sections 8.2, 8.5, 9.1, 9.5 and 10).
+
+vector: bh-rec-entity-gap
+section: 8.2
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 05 16 1C 10 03
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 5
+  head = {1,2,4}
+  ref = 28
+  class = 14
+  entity = 5
+  start = zero
+  row/TST_x = +8
+  row/TST_z = -2
+  sent/TST_x = +8
+  sent/TST_z = -2
+layout:
+  05                        step: first record of the part, entity 5
+  16                        head: bits 1, 2, 4; 2 + 4 + 16 = 22
+  1C                        ref: class 14 times two, from zero
+  10                        x: +8 from zero, zigzag 16
+  03                        z: -2, zigzag 3 (y has no bit)
+
+vector: bh-rec-entity-base
+section: 8.2,8.3
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 04 0C 08 07
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 4
+  head = {2,3}
+  entity = 9
+  class = 14
+  start = base
+  row/TST_x = +104
+  row/TST_y = 7
+  sent/TST_x = +4
+  sent/TST_y = 7
+start:
+  prev = 5
+  start_class = 14
+  start/TST_x = +100
+  start/TST_y = 1
+layout:
+  04                        step: 4 more than entity 5, so entity 9
+  0C                        head: bits 2 and 3; no bit 1, so from the base
+  08                        x: +4 from the base 100, zigzag 8
+  07                        y: 7
+
+vector: bh-rec-entity-same
+section: 8.2
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 07 08 05
+encode: exact
+outcome: accept
+why: a sent value equal to its start is not in row and is in sent only
+origin: hand
+value:
+  step = 7
+  head = {3}
+  entity = 7
+  class = 14
+  start = base
+  sent/TST_y = 5
+start:
+  start_class = 14
+  start/TST_y = 5
+layout:
+  07                        step 7
+  08                        head: bit 3 (y) only, from the base
+  05                        y: 5, which is what the base holds
+
+vector: bh-rec-entity-baseline
+section: 8.2,8.5
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 06 0A 1D 09
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 6
+  head = {1,3}
+  ref = 29
+  class = 14
+  entity = 6
+  start = baseline
+  row/TST_y = 9
+  sent/TST_y = 9
+layout:
+  06                        step: entity 6, which has a baseline
+  0A                        head: bits 1 and 3; 2 + 8 = 10
+  1D                        ref: class 14 times two, plus one: from the baseline
+  09                        y: 9 (x stays +8 and z stays -2)
+
+vector: bh-rec-entity-removal
+section: 8.2
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 01
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 3
+  head = {0}
+  entity = 12
+start:
+  prev = 9
+  start_class = 1
+layout:
+  03                        step: 3 more than entity 9, so entity 12
+  01                        head: bit 0 only; the entity is removed
+
+vector: bh-rec-multi-byte-head
+section: 6.1,8.2
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 04 82 10 1E 01
+encode: exact
+outcome: accept
+origin: hand
+value:
+  step = 4
+  head = {1,11}
+  ref = 30
+  class = 15
+  entity = 4
+  start = zero
+  row/TST_9 = 1
+  sent/TST_9 = 1
+layout:
+  04                        step 4
+  82                        head byte 0: bit 1 (02) and the "more" bit
+  10                        head byte 1: bit 11 is bit 4 of it
+  1E                        ref: class 15 times two, from zero
+  01                        field 9: 1
+
+vector: bh-rec-player-zero
+section: 8.2
+kind: record
+type: player
+from: server
+uses: by-hand
+bytes: 0E 14 0A 82 01
+encode: exact
+outcome: accept
+origin: hand
+value:
+  head = {1,2,3}
+  ref = 20
+  class = 10
+  start = zero
+  row/TST_a = +5
+  row/TST_b = 130
+  sent/TST_a = +5
+  sent/TST_b = 130
+layout:
+  0E                        head: bits 1, 2, 3; 2 + 4 + 8 = 14
+  14                        ref: class 10 times two, from zero
+  0A                        a: +5, zigzag 10
+  82 01                     b: 130 = 128 + 2
+
+vector: bh-rec-player-base
+section: 8.2,8.3
+kind: record
+type: player
+from: server
+uses: by-hand
+bytes: 04 05
+encode: exact
+outcome: accept
+origin: hand
+value:
+  head = {2}
+  class = 10
+  start = base
+  row/TST_a = +47
+  sent/TST_a = -3
+start:
+  start_class = 10
+  start/TST_a = +50
+  start/TST_b = 7
+layout:
+  04                        head: bit 2 only; from the base
+  05                        a: -3 from the base 50, zigzag 5
+
+vector: bh-rec-event-cmd
+section: 9.1
+kind: record
+type: event
+from: server
+uses: by-hand
+bytes: 0B 0E 0C 05 01
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 11
+  head = {1,2,3}
+  cmd = 12
+  start = default
+  row/TST_x = 5
+  row/TST_y = -1
+  sent/TST_x = 5
+  sent/TST_y = -1
+layout:
+  0B                        class 11
+  0E                        head: bits 1, 2, 3; 2 + 4 + 8 = 14
+  0C                        cmd: command 12
+  05                        x: 5
+  01                        y: -1, zigzag 1
+
+vector: bh-rec-cevent
+section: 9.5
+kind: record
+type: cevent
+from: client
+uses: by-hand
+bytes: 0D 0C 03 02 6F 6B
+encode: exact
+outcome: accept
+origin: hand
+value:
+  class = 13
+  head = {2,3}
+  start = zero
+  row/TST_c = 3
+  row/TST_blob = x"6F 6B"
+  sent/TST_c = 3
+  sent/TST_blob = x"6F 6B"
+layout:
+  0D                        class 13
+  0C                        head: bits 2 and 3; 4 + 8 = 12
+  03                        c: 3
+  02 6F 6B                  blob: a length of 2, then "ok"
+
+vector: bh-rec-command-first
+section: 10
+kind: record
+type: command
+from: client
+uses: by-hand
+bytes: 0C 32 08
+encode: exact
+outcome: accept
+origin: hand
+value:
+  head = {2,3}
+  class = 12
+  start = zero
+  row/TST_m = 50
+  row/TST_d = +4
+  sent/TST_m = 50
+  sent/TST_d = +4
+layout:
+  0C                        head: bits 2 and 3; 4 + 8 = 12
+  32                        m: 50
+  08                        d: +4 from zero, zigzag 8
+
+vector: bh-rec-command-next
+section: 10
+kind: record
+type: command
+from: client
+uses: by-hand
+bytes: 08 0C
+encode: exact
+outcome: accept
+origin: hand
+value:
+  head = {3}
+  class = 12
+  start = previous
+  row/TST_d = +10
+  sent/TST_d = +6
+start:
+  start_class = 12
+  start/TST_m = 50
+  start/TST_d = +4
+layout:
+  08                        head: bit 3 only; m keeps 50
+  0C                        d: +6 from the previous +4, zigzag 12
+
+vector: bh-event-channel-ok
+section: 7.4,9.1
+kind: record
+type: event
+from: server
+uses: by-hand
+bytes: 12 0C 07 65
+encode: exact
+outcome: accept
+policy: B.34
+why: the default 1 is 255 at divisor 255, so -51 gives 204, in range 0 to 255
+origin: hand
+value:
+  class = 18
+  head = {2,3}
+  start = default
+  row/channel = 7
+  row/volume = +204
+  sent/channel = 7
+  sent/volume = -51
+layout:
+  12                        class 18
+  0C                        head: bits 2 and 3
+  07                        channel: 7, the top of 0 to 7
+  65                        volume: -51 at divisor 255, zigzag 101
+
+vector: bh-event-defaults
+section: 7.4,9.1
+kind: record
+type: event
+from: server
+uses: by-hand
+bytes: 12 04 07
+encode: exact
+outcome: accept
+why: volume has no bit, so it holds its default of 1, which is 255 at divisor 255, and not zero
+origin: hand
+value:
+  class = 18
+  head = {2}
+  start = default
+  row/channel = 7
+  sent/channel = 7
+layout:
+  12                        class 18
+  04                        head: bit 2 only
+  07                        channel: 7
+
+# ----------------------------------------------------------------------------------------------------------------
+# Datagram headers and framing. A header of 7 bytes: flags 40 (bit 6, no acknowledgement fields), the
+# identifier A7 C2 01 5E and the sequence 00 00.
+
+vector: bh-header-ack-fields
+section: 5.1,5.3
+req: REQ-HDR-011
+kind: datagram
+from: server
+conn: 5e01c2a7
+bytes: 41 A7 C2 01 5E 02 01 04 03 0D 0C 0B 0A 09
+encode: exact
+outcome: accept
+origin: hand
+value:
+  header/flags = 65
+  header/conn = 1577173671
+  header/seq = 258
+  header/ack = 772
+  header/ack_bits = 168496141
+  header/ack_delay = 9
+layout:
+  41                        flags: bit 0 and bit 6
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  02 01                     sequence 0x0102 = 258, little-endian
+  04 03                     ack 0x0304 = 772
+  0D 0C 0B 0A               ack bits 0x0A0B0C0D
+  09                        ack delay 9 ms
+
+vector: bh-bad-datagram-short
+section: 5.1
+req: REQ-HDR-005
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00
+outcome: discard
+why: a datagram shorter than the 7 bytes of the shortest header is discarded
+origin: hand
+layout:
+  40                        flags: bit 6
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  00                        one byte of the sequence
+
+vector: bh-bad-datagram-ack-short
+section: 5.1,5.3
+req: REQ-HDR-005
+kind: datagram
+from: server
+conn: 5e01c2a7
+bytes: 41 A7 C2 01 5E 00 00 00 00 00
+outcome: discard
+why: flags bit 0 adds 7 acknowledgement bytes to the header and the datagram has 10 bytes
+origin: hand
+layout:
+  41                        flags: bit 0 and bit 6
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  00 00                     sequence 0
+  00 00 00                  only 3 of the 7 acknowledgement bytes
+
+vector: bh-bad-connection-id
+section: 5.1
+req: REQ-HDR-008
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5F 00 00
+outcome: discard
+why: the bytes carry the identifier 5f01c2a7 and the connection's is 5e01c2a7
+origin: hand
+layout:
+  40                        flags: bit 6
+  A7 C2 01 5F               identifier 5f01c2a7, not the connection's
+  00 00                     sequence 0
+
+vector: bh-bad-flags-bit-7
+section: 5.1
+req: REQ-HDR-006
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: C0 A7 C2 01 5E 00 00
+outcome: discard
+why: bit 7 of the flags is set and a receiver needs it clear
+origin: hand
+layout:
+  C0                        flags: bit 7 and bit 6
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  00 00                     sequence 0
+
+vector: bh-bad-flags-bit-5
+section: 5.1
+req: REQ-HDR-007
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 60 A7 C2 01 5E 00 00
+outcome: discard
+why: bit 5 (sealed) is set while no sealing extension is active
+origin: hand
+layout:
+  60                        flags: bit 5 and bit 6
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  00 00                     sequence 0
+
+vector: bh-bad-varint-long-form
+section: 5.1,6.1
+req: REQ-INT-004 REQ-HDR-009
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00 00 80 00 00
+outcome: discard
+why: a type of two bytes ending in zero is not the shortest form, so it is malformed and the datagram is dropped
+origin: hand
+layout:
+  40                        flags: bit 6 set, no acknowledgement fields
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  00 00                     sequence 0
+  80 00                     type: two bytes whose last is zero
+  00                        length
+
+vector: bh-bad-varint-eleven-bytes
+section: 5.1,6.1
+req: REQ-INT-004 REQ-HDR-009
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00 00 80*10 01 00
+outcome: discard
+why: a varint of more than ten bytes is malformed and the datagram is dropped
+origin: hand
+layout:
+  40                        flags: bit 6 set, no acknowledgement fields
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  00 00                     sequence 0
+  80*10                     type: ten bytes, each saying another follows
+  01                        the eleventh byte
+  00                        length
+
+vector: bh-bad-body-past-end
+section: 5.1,6.2
+req: REQ-FRAME-002 REQ-HDR-009
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00 00 00 05 AA BB
+outcome: discard
+why: a body that would pass the end of the datagram makes the whole datagram dropped
+origin: hand
+layout:
+  40                        flags: bit 6 set, no acknowledgement fields
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  00 00                     sequence 0
+  00                        type 0 (PAD)
+  05                        length 5
+  AA BB                     only 2 bytes remain
+
+vector: bh-bad-type-odd
+section: 6.3,6.5
+req: REQ-UNKNOWN-002 REQ-UNKNOWN-004
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00 00 2B 00
+outcome: close 1
+why: a type below 64 that the table does not list and whose lowest bit is one cannot be skipped
+origin: hand
+layout:
+  40                        flags: bit 6 set, no acknowledgement fields
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  00 00                     sequence 0
+  2B                        type 43, not in the table
+  00                        length 0
+
+vector: bh-type-even-skipped
+section: 6.3
+req: REQ-UNKNOWN-001 REQ-UNKNOWN-005
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00 00 30 03 AA BB CC
+encode: exact
+outcome: accept
+origin: hand
+value:
+  header/flags = 64
+  header/conn = 1577173671
+  header/seq = 0
+  messages/0/type = 48
+  messages/0/body = x"AA BB CC"
+  messages/0/rule = skip
+layout:
+  40                        flags: bit 6 set, no acknowledgement fields
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  00 00                     sequence 0
+  30                        type 48: reserved, lowest bit zero
+  03                        length 3
+  AA BB CC                  body, which has no meaning
+
+vector: bh-bad-ready-in-datagram
+section: 6.5
+req: REQ-MSG-005
+kind: datagram
+from: server
+conn: 5e01c2a7
+bytes: 41 A7 C2 01 5E 00 00 00 00 00 00 00 00 02 17 01 01
+outcome: close 1
+why: READY travels only inside stream 0, and a core message in the wrong place is an error whatever its body
+origin: hand
+layout:
+  41                        flags: bit 0 and bit 6
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  00 00                     sequence 0
+  00 00                     ack 0
+  00 00 00 00               ack bits
+  02                        ack delay 2 ms
+  17                        type 23 (READY)
+  01                        length 1
+  01                        serial 1
+
+vector: bh-bad-snap-from-client
+section: 6.5
+req: REQ-MSG-004
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00 00 03 09 01 01 00 14 03 0C 06 02 01
+outcome: close 1
+why: SNAP is a server message and this datagram is from the client
+origin: hand
+layout:
+  40                        flags: bit 6 set, no acknowledgement fields
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  00 00                     sequence 0
+  03                        type 3 (SNAP)
+  09                        length 9
+  01 01 00 14 03 0C 06 02 01  a well-formed body
+
+vector: bh-bad-filereq-short-body
+section: 6.2,12.3
+req: REQ-FRAME-006
+kind: body
+type: FILEREQ
+from: client
+in: S0
+bytes: 01 02
+outcome: close 1
+why: the body ends before the offset that FILEREQ needs
+origin: hand
+layout:
+  01                        serial 1
+  02                        entry 2, and the offset is missing
+
+vector: bh-trailing-fixed-ready
+section: 6.2
+req: REQ-FRAME-007
+kind: body
+type: READY
+from: server
+in: S0
+bytes: 01 AA BB
+outcome: accept
+origin: hand
+value:
+  serial = 1
+layout:
+  01                        serial 1
+  AA BB                     bytes after the last field, ignored
+
+vector: bh-wait-varint-cut
+section: 6.1
+kind: message
+type: READY
+from: server
+in: S0
+bytes: 17 81
+outcome: wait
+why: a stream that ends inside a length varint waits for more bytes and it is not malformed
+origin: hand
+layout:
+  17                        type 23 (READY)
+  81                        a length that says another byte follows
+
+vector: bh-max-message-boundary
+section: 6.2
+req: REQ-FRAME-003
+kind: message
+type: READY
+from: server
+in: S0
+bytes: 17 80 80 04 01 AA*65535
+outcome: accept
+origin: hand
+value:
+  type = 23
+  body = x"01 AA*65535"
+layout:
+  17                        type 23 (READY)
+  80 80 04                  length 65536 = 4 * 16384
+  01                        serial 1
+  AA*65535                  bytes after the last field, ignored
+
+vector: bh-bad-max-message
+section: 6.2
+req: REQ-FRAME-003 REQ-FRAME-004
+kind: message
+type: READY
+from: server
+in: S0
+bytes: 17 81 80 04 01 AA*65536
+outcome: close 1
+why: a body of 65537 bytes passes the default max_message of 65536 though READY ignores the extra bytes
+origin: hand
+layout:
+  17                        type 23 (READY)
+  81 80 04                  length 65537 = 4 * 16384 + 1
+  01                        serial 1
+  AA*65536                  bytes after the last field
+
+vector: bh-bad-stream-client-1
+section: 6.4
+req: REQ-STREAM-010
+kind: body
+type: STREAM
+from: client
+bytes: 01 00 AB
+outcome: close 1
+policy: B.33
+why: a STREAM message for the client's stream 1 is an error
+origin: hand
+layout:
+  01                        stream 1
+  00                        offset 0
+  AB                        data
+
+vector: bh-stream-body
+section: 6.4
+kind: body
+type: STREAM
+from: client
+bytes: 00 AC 02 AB CD
+encode: exact
+outcome: accept
+origin: hand
+value:
+  stream = 0
+  offset = 300
+  data = x"AB CD"
+layout:
+  00                        stream 0
+  AC 02                     offset 300
+  AB CD                     the data, the rest of the body
+
+# ----------------------------------------------------------------------------------------------------------------
+# Varints, bit strings and strings (Section 6.1).
+
+vector: bh-bad-varint-tenth-byte
+section: 6.1
+req: REQ-INT-005
+kind: value
+type: varint
+bytes: 80*9 02
+outcome: close 1
+why: a tenth byte above one holds a bit beyond 64
+origin: hand
+layout:
+  80*9                      nine bytes with the "more" bit
+  02                        the tenth byte, above one
+
+vector: bh-varint-max
+section: 6.1
+kind: value
+type: varint
+bytes: FF*9 01
+encode: exact
+outcome: accept
+origin: hand
+value:
+  value = 18446744073709551615
+layout:
+  FF*9                      nine bytes of 127, each with the "more" bit
+  01                        tenth byte: bit 63
+
+vector: bh-bad-bits-last-zero
+section: 6.1
+req: REQ-INT-005
+kind: value
+type: bits
+bytes: 81 00
+outcome: close 1
+why: a bit string of more than one byte whose last byte is zero is not the shortest form
+origin: hand
+layout:
+  81                        bit 0, with the "more" bit
+  00                        a last byte of zero
+
+vector: bh-bad-bits-38-bytes
+section: 6.1
+req: REQ-INT-005
+kind: value
+type: bits
+bytes: 80*37 01
+outcome: close 1
+why: a bit string of 38 bytes is longer than the 37 a head can need
+origin: hand
+layout:
+  80*37                     37 bytes with no bit set
+  01                        the 38th byte
+
+vector: bh-bad-string-zero-byte
+section: 6.1
+req: REQ-INT-003
+kind: value
+type: string
+bytes: 03 61 00 62
+outcome: close 1
+why: a string holds no zero byte
+origin: hand
+layout:
+  03                        length 3
+  61 00 62                  "a", a zero byte, "b"
+
+# ----------------------------------------------------------------------------------------------------------------
+# Whole bodies that a receiver accepts (Sections 4 to 12).
+
+vector: bh-level-body
+section: 7.1
+kind: body
+type: LEVEL
+from: server
+bytes: 01 02 D0 86 03 00 04 6D 61 69 6E 02 65 31 01 54 08 54 53 54 5F 6D 6F 76 65 02 AB CD
+encode: exact
+outcome: accept
+origin: hand
+value:
+  serial = 1
+  flags = 2
+  tick_usec = 50000
+  player = 0
+  game = "main"
+  map = "e1"
+  title = "T"
+  movement = "TST_move"
+  move_id = x"AB CD"
+layout:
+  01                        serial 1
+  02                        flags 2: open level
+  D0 86 03                  tick_usec 50000
+  00                        player 0: none
+  04 6D 61 69 6E            game "main"
+  02 65 31                  map "e1"
+  01 54                     title "T"
+  08 54 53 54 5F 6D 6F 76 65  movement "TST_move"
+  02 AB CD                  move_id: 2 bytes
+
+vector: bh-tableset-body
+section: 7.5
+kind: body
+type: TABLESET
+from: server
+uses: by-hand
+bytes: 01 02 61 62
+encode: exact
+outcome: accept
+origin: hand
+value:
+  table = 1
+  index = 2
+  value = "ab"
+layout:
+  01                        table 1
+  02                        index 2
+  61 62                     value "ab", the rest of the body
+
+vector: bh-tableset-clear
+section: 7.5
+kind: body
+type: TABLESET
+from: server
+uses: by-hand
+bytes: 01 02
+encode: exact
+outcome: accept
+origin: hand
+value:
+  table = 1
+  index = 2
+  value = ""
+layout:
+  01                        table 1
+  02                        index 2, and no value bytes: clears the entry
+
+vector: bh-close-body
+section: 5.6
+kind: body
+type: CLOSE
+from: server
+bytes: 04 62 79 65
+encode: exact
+outcome: accept
+origin: hand
+value:
+  reason = 4
+  text = "bye"
+layout:
+  04                        reason 4
+  62 79 65                  text "bye", the rest of the body
+
+vector: bh-command-body
+section: 10
+kind: body
+type: COMMAND
+from: client
+in: S0
+bytes: AC 02 65 63 68 6F 20 31
+encode: exact
+outcome: accept
+origin: hand
+value:
+  after = 300
+  text = "echo 1"
+layout:
+  AC 02                     after 300
+  65 63 68 6F 20 31         text "echo 1", the rest of the body
+
+vector: bh-snap-first-part
+section: 8.1
+kind: body
+type: SNAP
+from: server
+uses: by-hand
+bytes: 01 01 00 14 01 07 0E 14 0A 82 01 02 03 00 03 06 02 AC 02 06 06 1C 10
+encode: exact
+outcome: accept
+origin: hand
+value:
+  level = 1
+  number = 1
+  base = 0
+  tick = 20
+  pf = 1
+  input = 7
+  vis = x"03 00"
+  player/head = {1,2,3}
+  player/ref = 20
+  player/class = 10
+  player/start = zero
+  player/row/TST_a = +5
+  player/row/TST_b = 130
+  player/sent/TST_a = +5
+  player/sent/TST_b = 130
+  entities/0/step = 3
+  entities/0/head = {1,2}
+  entities/0/ref = 2
+  entities/0/class = 1
+  entities/0/entity = 3
+  entities/0/start = zero
+  entities/0/row/TST_val = 300
+  entities/0/sent/TST_val = 300
+  entities/1/step = 6
+  entities/1/head = {1,2}
+  entities/1/ref = 28
+  entities/1/class = 14
+  entities/1/entity = 9
+  entities/1/start = zero
+  entities/1/row/TST_x = +8
+  entities/1/sent/TST_x = +8
+layout:
+  01                        level 1
+  01                        number 1
+  00                        base 0: none
+  14                        tick 20
+  01                        pf 1: part 0, and the last
+  07                        input 7
+  0E                        player: head, bits 1, 2, 3
+  14                        player: ref, class 10 from zero
+  0A                        player: a +5
+  82 01                     player: b 130
+  02 03 00                  vis: a run of 2 bytes
+  03 06 02 AC 02            entity 3: step, head, ref (class 1), 300
+  06 06 1C 10               entity 9: step 6, head, ref (class 14), x +8
+
+vector: bh-snap-later-part
+section: 8.1,8.4
+kind: body
+type: SNAP
+from: server
+uses: by-hand
+bytes: 01 01 00 14 03 0C 06 02 01
+encode: exact
+outcome: accept
+origin: hand
+value:
+  level = 1
+  number = 1
+  base = 0
+  tick = 20
+  pf = 3
+  entities/0/step = 12
+  entities/0/head = {1,2}
+  entities/0/ref = 2
+  entities/0/class = 1
+  entities/0/entity = 12
+  entities/0/start = zero
+  entities/0/row/TST_val = 1
+  entities/0/sent/TST_val = 1
+layout:
+  01                        level 1
+  01                        number 1
+  00                        base 0
+  14                        tick 20
+  03                        pf 3: part 1, and the last; so no input, player or vis
+  0C                        entity 12: the first record of the part
+  06                        head: bits 1 and 2
+  02                        ref: class 1, from zero
+  01                        value 1
+
+vector: bh-event-body
+section: 9.1
+kind: body
+type: EVENT
+from: server
+uses: by-hand
+bytes: 01 6E 0B 0E 0C 05 01
+encode: exact
+outcome: accept
+origin: hand
+value:
+  level = 1
+  tick = 110
+  records/0/class = 11
+  records/0/head = {1,2,3}
+  records/0/cmd = 12
+  records/0/start = default
+  records/0/row/TST_x = 5
+  records/0/row/TST_y = -1
+  records/0/sent/TST_x = 5
+  records/0/sent/TST_y = -1
+layout:
+  01                        level 1
+  6E                        tick 110
+  0B                        class 11
+  0E                        head: bits 1, 2, 3
+  0C                        cmd 12
+  05                        x 5
+  01                        y -1
+
+vector: bh-event-empty
+section: 9.1
+req: REQ-EVENT-007
+kind: body
+type: EVENT
+from: server
+uses: by-hand
+bytes: 01 6E
+encode: exact
+outcome: accept
+origin: hand
+value:
+  level = 1
+  tick = 110
+layout:
+  01                        level 1
+  6E                        tick 110, and no record
+
+vector: bh-input-body
+section: 10
+kind: body
+type: INPUT
+from: client
+uses: by-hand
+bytes: 01 03 0C 02 0C 32 08 08 0C
+encode: exact
+outcome: accept
+origin: hand
+value:
+  level = 1
+  snap = 3
+  newest = 12
+  count = 2
+  commands/0/head = {2,3}
+  commands/0/class = 12
+  commands/0/start = zero
+  commands/0/row/TST_m = 50
+  commands/0/row/TST_d = +4
+  commands/0/sent/TST_m = 50
+  commands/0/sent/TST_d = +4
+  commands/1/head = {3}
+  commands/1/class = 12
+  commands/1/start = previous
+  commands/1/row/TST_d = +10
+  commands/1/sent/TST_d = +6
+layout:
+  01                        level 1
+  03                        snap 3
+  0C                        newest 12
+  02                        count 2: commands 11 and 12
+  0C                        command 11: head, bits 2 and 3
+  32                        m 50
+  08                        d +4
+  08                        command 12: head, bit 3
+  0C                        d +6 from the command before
+
+vector: bh-cevent-body
+section: 9.5
+kind: body
+type: CEVENT
+from: client
+uses: by-hand
+bytes: 01 00 0D 0C 03 02 6F 6B
+encode: exact
+outcome: accept
+origin: hand
+value:
+  level = 1
+  after = 0
+  records/0/class = 13
+  records/0/head = {2,3}
+  records/0/start = zero
+  records/0/row/TST_c = 3
+  records/0/row/TST_blob = x"6F 6B"
+  records/0/sent/TST_c = 3
+  records/0/sent/TST_blob = x"6F 6B"
+layout:
+  01                        level 1
+  00                        after 0
+  0D                        class 13
+  0C                        head: bits 2 and 3
+  03                        c 3
+  02 6F 6B                  blob "ok"
+
+vector: bh-legacy-body
+section: 9.2
+kind: body
+type: LEGACY
+from: server
+uses: by-hand
+bytes: 01 0C 03 6F 6B 0A 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  level = 1
+  messages = x"0C 03 6F 6B 0A 00"
+layout:
+  01                        level 1
+  0C 03 6F 6B 0A 00         message 12 (print): level 3, "ok", LF, zero
+
+vector: bh-gamedata-body
+section: 9.3
+kind: body
+type: GAMEDATA
+from: server
+uses: by-hand
+bytes: 01 01 18 01 06 05 6F 6B 0A 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  level = 1
+  items/0/kind = 1
+  items/0/value = +12
+  items/1/kind = 1
+  items/1/value = +3
+  items/2/kind = 5
+  items/2/value = "ok\x0A"
+layout:
+  01                        level 1
+  01 18                     kind 1: the message number 12 (print), zigzag 24
+  01 06                     kind 1: the print level 3, zigzag 6
+  05 6F 6B 0A 00            kind 5: "ok", a line feed and a zero byte
+
+vector: bh-gamedata-items
+section: 9.3
+kind: body
+type: GAMEDATA
+from: server
+uses: by-hand
+bytes: 01 01 08 02 01 04 00 00 C0 3F 05 61 00 06 18 1F 00 07 05
+encode: exact
+outcome: accept
+origin: hand
+value:
+  level = 1
+  items/0/kind = 1
+  items/0/value = +4
+  items/1/kind = 2
+  items/1/value = -1
+  items/2/kind = 4
+  items/2/value = f32:3FC00000
+  items/3/kind = 5
+  items/3/value = "a"
+  items/4/kind = 6
+  items/4/pos/0 = +12
+  items/4/pos/1 = -16
+  items/4/pos/2 = +0
+  items/5/kind = 7
+  items/5/value = 5
+layout:
+  01                        level 1
+  01 08                     kind 1: +4
+  02 01                     kind 2: -1
+  04 00 00 C0 3F            kind 4: 1.5
+  05 61 00                  kind 5: "a" and a zero byte
+  06 18 1F 00               kind 6: 12, -16 and 0 eighths
+  07 05                     kind 7: direction code 5
+
+vector: bh-filereq-body
+section: 12.3
+kind: body
+type: FILEREQ
+from: client
+in: S0
+bytes: 01 02 AC 02
+encode: exact
+outcome: accept
+origin: hand
+value:
+  serial = 1
+  entry = 2
+  offset = 300
+layout:
+  01                        serial 1
+  02                        entry 2
+  AC 02                     offset 300
+
+vector: bh-filedata-body
+section: 12.3
+kind: body
+type: FILEDATA
+from: server
+in: S1
+bytes: 01 02 AC 02 00 AB CD
+encode: exact
+outcome: accept
+origin: hand
+value:
+  serial = 1
+  entry = 2
+  offset = 300
+  status = 0
+  data = x"AB CD"
+layout:
+  01                        serial 1
+  02                        entry 2
+  AC 02                     offset 300
+  00                        status 0: data follows
+  AB CD                     data, the rest of the body
+
+vector: bh-ignore-stale-event
+section: 6.5
+req: REQ-MSG-002
+kind: body
+type: EVENT
+from: server
+uses: by-hand
+bytes: 02 6E 0B 0E 0C 05 01
+outcome: ignore
+why: a message whose level serial is not the current one is dropped without error
+origin: hand
+layout:
+  02                        level 2, but the current level is 1
+  6E 0B 0E 0C 05 01         the rest of a well-formed body
+
+# ----------------------------------------------------------------------------------------------------------------
+# Messages and records a receiver refuses.
+
+vector: bh-bad-hello-duplicate
+section: 4.5
+req: REQ-HELLO-003
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 02 02 B0 09 02 02 B0 09
+outcome: close 1
+why: a second parameter with the same identifier, other than 10, is an error
+origin: hand
+layout:
+  01 01 01                  parameter 1 (offered): length 1, version 1
+  02 02 B0 09               parameter 2 (mtu), 1200
+  02 02 B0 09               parameter 2 again
+
+vector: bh-bad-hello-value-extra
+section: 4.5
+req: REQ-HELLO-004
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 02 03 B0 09 00
+outcome: close 1
+why: a value marked varint is exactly one varint
+origin: hand
+layout:
+  01 01 01                  parameter 1 (offered)
+  02 03                     parameter 2 (mtu): length 3
+  B0 09                     the varint 1200
+  00                        a byte beyond the varint
+
+vector: bh-bad-trailing-input
+section: 6.2,10
+req: REQ-INPUT-012 REQ-FRAME-008
+kind: body
+type: INPUT
+from: client
+uses: by-hand
+bytes: 01 00 01 01 04 03 7F
+outcome: close 1
+why: bytes after the last command of a run body are an error
+origin: hand
+layout:
+  01                        level 1
+  00                        snap 0
+  01                        newest 1
+  01                        count 1
+  04                        command: head, bit 2
+  03                        m 3
+  7F                        a byte after the last command
+
+vector: bh-bad-input-count-over-newest
+section: 10
+req: REQ-INPUT-010
+kind: body
+type: INPUT
+from: client
+uses: by-hand
+bytes: 01 00 01 02 04 01 04 02
+outcome: close 1
+why: a count above newest is an error however well formed the commands are
+origin: hand
+layout:
+  01                        level 1
+  00                        snap 0
+  01                        newest 1
+  02                        count 2, above newest
+  04 01                     command: head, m 1
+  04 02                     command: head, m 2
+
+vector: bh-bad-input-count-33
+section: 10
+req: REQ-INPUT-009
+kind: body
+type: INPUT
+from: client
+uses: by-hand
+bytes: 01 00 28 21 00*33
+outcome: close 1
+why: a count above 32 is an error
+origin: hand
+layout:
+  01                        level 1
+  00                        snap 0
+  28                        newest 40
+  21                        count 33
+  00*33                     33 commands, each a head with no bit
+
+vector: bh-bad-name-digit
+section: 6.1,7.5
+kind: body
+type: TABLEDEF
+from: server
+bytes: 02 03 31 61 62 01 01
+outcome: close 1
+why: a name begins with a letter
+origin: hand
+layout:
+  02                        table 2
+  03 31 61 62               name "1ab"
+  01                        entries 1
+  01                        length 1
+
+vector: bh-bad-tabledef-zero
+section: 7.5
+req: REQ-TABLE-009
+kind: body
+type: TABLEDEF
+from: server
+bytes: 00 03 54 53 54 01 01
+outcome: close 1
+why: a table number of zero is an error
+origin: hand
+layout:
+  00                        table 0
+  03 54 53 54               name "TST"
+  01                        entries 1
+  01                        length 1
+
+vector: bh-bad-tabledef-twice
+section: 7.5
+req: REQ-TABLE-008
+kind: body
+type: TABLEDEF
+from: server
+uses: by-hand
+bytes: 01 03 54 53 54 01 01
+outcome: close 1
+why: a table number declared twice in one level is an error
+origin: hand
+layout:
+  01                        table 1, already declared
+  03 54 53 54               name "TST"
+  01                        entries 1
+  01                        length 1
+
+vector: bh-bad-tableset-undeclared
+section: 7.5
+req: REQ-TABLE-003
+kind: body
+type: TABLESET
+from: server
+uses: by-hand
+bytes: 09 00 61
+outcome: close 1
+why: a TABLESET for a table that was not declared is an error
+origin: hand
+layout:
+  09                        table 9, not declared
+  00                        index 0
+  61                        value "a"
+
+vector: bh-table-same-name
+section: 7.5
+kind: body
+type: TABLEDEF
+from: server
+uses: by-hand
+bytes: 02 07 54 53 54 5F 74 61 62 04 08
+encode: exact
+outcome: accept
+origin: hand
+value:
+  table = 2
+  name = "TST_tab"
+  entries = 4
+  length = 8
+layout:
+  02                        table 2: table 1 has the same name, and the RFC does not forbid it
+  07 54 53 54 5F 74 61 62   name "TST_tab"
+  04                        entries 4
+  08                        length 8
+
+vector: bh-table-empty
+section: 7.5
+kind: body
+type: TABLEDEF
+from: server
+uses: by-hand
+bytes: 02 08 54 53 54 5F 6E 6F 6E 65 00 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  table = 2
+  name = "TST_none"
+  entries = 0
+  length = 0
+layout:
+  02                        table 2
+  08 54 53 54 5F 6E 6F 6E 65  name "TST_none"
+  00                        entries 0: a table with no entry
+  00                        length 0
+
+vector: bh-bad-tableset-empty-table
+section: 7.5
+req: REQ-TABLE-004
+kind: body
+type: TABLESET
+from: server
+uses: by-hand-table-empty
+bytes: 02 00 61
+outcome: close 1
+why: an index at entries is an error, and a table of no entries has none below it
+origin: hand
+layout:
+  02                        table 2, which has 0 entries
+  00                        index 0, at entries
+  61                        value "a"
+
+vector: bh-bad-tableset-index
+section: 7.5
+req: REQ-TABLE-004
+kind: body
+type: TABLESET
+from: server
+uses: by-hand
+bytes: 01 04 61
+outcome: close 1
+why: an index at entries is an error
+origin: hand
+layout:
+  01                        table 1
+  04                        index 4, at entries
+  61                        value "a"
+
+vector: bh-bad-tableset-long
+section: 7.5
+req: REQ-TABLE-005
+kind: body
+type: TABLESET
+from: server
+uses: by-hand
+bytes: 01 01 61 62 63 64 65 66 67 68 69
+outcome: close 1
+why: a value longer than the table's length of 8 is an error
+origin: hand
+layout:
+  01                        table 1
+  01                        index 1
+  61 62 63 64 65 66 67 68 69  9 bytes
+
+vector: bh-bad-tableset-zero-byte
+section: 7.5
+req: REQ-TABLE-006
+kind: body
+type: TABLESET
+from: server
+uses: by-hand
+bytes: 01 01 61 00 62
+outcome: close 1
+why: a value holds no zero byte
+origin: hand
+layout:
+  01                        table 1
+  01                        index 1
+  61 00 62                  "a", a zero byte, "b"
+
+vector: bh-bad-class-duplicate-number
+section: 7.2,7.3
+req: REQ-CLASS-006
+kind: body
+type: CLASSDEF
+from: server
+uses: by-hand
+bytes: 01 01 07 54 53 54 5F 64 75 70 00 00
+outcome: close 1
+why: a class number declared twice in one level is an error
+origin: hand
+layout:
+  01                        class 1, already declared
+  01                        kind 1
+  07 54 53 54 5F 64 75 70   name "TST_dup"
+  00                        rate 0
+  00                        no fields
+
+vector: bh-bad-class-duplicate-name
+section: 7.2,7.3
+req: REQ-CLASS-007
+kind: body
+type: CLASSDEF
+from: server
+uses: by-hand
+bytes: 14 01 08 54 53 54 5F 75 69 6E 74 00 00
+outcome: close 1
+why: two classes with one name in a level are an error
+origin: hand
+layout:
+  14                        class 20
+  01                        kind 1
+  08 54 53 54 5F 75 69 6E 74  name "TST_uint", already used
+  00                        rate 0
+  00                        no fields
+
+vector: bh-bad-class-rate-zero
+section: 7.2,7.3
+req: REQ-CLASS-011
+kind: body
+type: CLASSDEF
+from: server
+bytes: 15 05 06 54 53 54 5F 72 30 00 00
+outcome: close 1
+why: a rate of zero in a class of kind 5 is an error
+origin: hand
+layout:
+  15                        class 21
+  05                        kind 5
+  06 54 53 54 5F 72 30      name "TST_r0"
+  00                        rate 0
+  00                        no fields
+
+vector: bh-bad-class-second-input
+section: 7.2,7.3
+req: REQ-CLASS-009
+kind: body
+type: CLASSDEF
+from: server
+uses: by-hand
+bytes: 16 04 07 54 53 54 5F 69 6E 32 00 00
+outcome: close 1
+why: a second class of kind 4 in a level is an error
+origin: hand
+layout:
+  16                        class 22
+  04                        kind 4
+  07 54 53 54 5F 69 6E 32   name "TST_in2"
+  00                        rate 0
+  00                        no fields
+
+vector: bh-bad-form-3
+section: 7.2,7.3
+req: REQ-FORM-003
+kind: body
+type: CLASSDEF
+from: server
+bytes: 17 01 06 54 53 54 5F 66 33 00 01 07 54 53 54 5F 76 61 6C 03 00 00 00
+outcome: close 1
+why: a form other than 0, 1 or 2 is an error
+origin: hand
+layout:
+  17                        class 23
+  01                        kind 1
+  06 54 53 54 5F 66 33      name "TST_f3"
+  00                        rate 0
+  01                        one field
+  07 54 53 54 5F 76 61 6C   field name "TST_val"
+  03 00 00 00               form 3, encoding 0, param 0, flags 0
+
+vector: bh-bad-angle-bits-7
+section: 7.2,7.3
+req: REQ-FORM-004
+kind: body
+type: CLASSDEF
+from: server
+bytes: 18 01 06 54 53 54 5F 62 37 00 01 07 54 53 54 5F 76 61 6C 00 03 07 00
+outcome: close 1
+why: bits outside 8 to 32 are an error
+origin: hand
+layout:
+  18                        class 24
+  01                        kind 1
+  06 54 53 54 5F 62 37      name "TST_b7"
+  00                        rate 0
+  01                        one field
+  07 54 53 54 5F 76 61 6C   field name "TST_val"
+  00 03 07 00               form 0, encoding 3, param 7, flags 0
+
+vector: bh-bad-registered-type
+section: 7.2,7.3
+req: REQ-FNAME-007
+kind: body
+type: CLASSDEF
+from: server
+bytes: 19 01 07 54 53 54 5F 72 65 67 00 01 0A 6D 6F 64 65 6C 69 6E 64 65 78 00 00 00 00
+outcome: close 1
+why: modelindex is registered as an index, which needs encoding 4
+origin: hand
+layout:
+  19                        class 25
+  01                        kind 1
+  07 54 53 54 5F 72 65 67   name "TST_reg"
+  00                        rate 0
+  01                        one field
+  0A 6D 6F 64 65 6C 69 6E 64 65 78  field name "modelindex"
+  00 00 00 00               form 0, encoding 0, param 0, flags 0
+
+vector: bh-bad-head-bit0-with-others
+section: 8.2
+req: REQ-RECORD-002
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 05
+outcome: close 1
+why: head bit 0 with any other bit is an error
+origin: hand
+layout:
+  03                        step 3
+  05                        head: bits 0 and 2
+
+vector: bh-bad-head-beyond-fields
+section: 8.2
+req: REQ-RECORD-003
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 22 1C
+outcome: close 1
+why: class 14 has three fields, bits 2 to 4, and bit 5 is set
+origin: hand
+layout:
+  03                        step 3
+  22                        head: bit 1 and bit 5
+  1C                        ref: class 14
+
+vector: bh-bad-step-zero
+section: 8.2
+req: REQ-RECORD-007
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 00 06 1C 04
+outcome: close 1
+why: a step of zero is an error
+origin: hand
+layout:
+  00                        step 0
+  06                        head: bits 1 and 2
+  1C                        ref: class 14
+  04                        x +2
+
+vector: bh-bad-player-ref-baseline
+section: 8.2
+req: REQ-RECORD-006
+kind: record
+type: player
+from: server
+uses: by-hand
+bytes: 02 15
+outcome: close 1
+why: a ref in a player record never refers to a baseline
+origin: hand
+layout:
+  02                        head: bit 1
+  15                        ref: class 10, plus one
+
+vector: bh-bad-class-undeclared
+section: 8.2
+req: REQ-RECORD-004
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 02 C6 01
+outcome: close 1
+why: a class that is not declared is an error
+origin: hand
+layout:
+  03                        step 3
+  02                        head: bit 1
+  C6 01                     ref: class 99 times two = 198
+
+vector: bh-bad-ref-wrong-kind
+section: 8.2
+req: REQ-RECORD-004
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 02 14
+outcome: close 1
+why: an entity record names a class of another kind
+origin: hand
+layout:
+  03                        step 3
+  02                        head: bit 1
+  14                        ref: class 10 times two, a class of kind 2
+
+vector: bh-bad-ref-no-baseline
+section: 8.2,8.5
+req: REQ-RECORD-005
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 07 02 1D
+outcome: close 1
+why: entity 7 has no baseline in the context
+origin: hand
+layout:
+  07                        step: entity 7
+  02                        head: bit 1
+  1D                        ref: class 14, plus one: its baseline
+
+vector: bh-bad-index-at-entries
+section: 7.3
+req: REQ-FORM-001
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 0A 04
+outcome: close 1
+why: table 1 has 4 entries, the indices 0 to 3
+origin: hand
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2
+  0A                        ref: class 5
+  04                        index 4, at entries
+
+vector: bh-bad-entity-at-max
+section: 7.3
+req: REQ-FORM-002
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 0C 80 10
+outcome: close 1
+why: an entity number at max_entities (2048) is an error
+origin: hand
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2
+  0C                        ref: class 6
+  80 10                     2048 = 16 * 128
+
+vector: bh-bad-bytes-over-param
+section: 7.3
+req: REQ-FORM-006
+kind: record
+type: entity
+from: server
+uses: by-hand
+bytes: 03 06 10 09 01 02 03 04 05 06 07 08 09
+outcome: close 1
+why: a form 2 value of 9 bytes is longer than its param of 8
+origin: hand
+layout:
+  03                        step 3
+  06                        head: bits 1 and 2
+  10                        ref: class 8
+  09                        length 9
+  01 02 03 04 05 06 07 08 09  the bytes
+
+vector: bh-bad-event-head-bit0
+section: 9.1
+req: REQ-EVENT-005
+kind: record
+type: event
+from: server
+uses: by-hand
+bytes: 0B 01
+outcome: close 1
+why: head bit 0 of an event record is an error
+origin: hand
+layout:
+  0B                        class 11
+  01                        head: bit 0
+
+vector: bh-bad-cevent-head-bit1
+section: 9.5
+req: REQ-CEVENT-006
+kind: record
+type: cevent
+from: client
+uses: by-hand
+bytes: 0D 06 03 05
+outcome: close 1
+why: head bit 1 of a client event record is an error
+origin: hand
+layout:
+  0D                        class 13
+  06                        head: bits 1 and 2
+  03                        a byte where an event has its cmd
+  05                        c 5
+
+vector: bh-bad-command-head-bit1
+section: 10
+req: REQ-INPUT-011
+kind: record
+type: command
+from: client
+uses: by-hand
+bytes: 06 05 05
+outcome: close 1
+why: head bit 1 of a command is an error
+origin: hand
+layout:
+  06                        head: bits 1 and 2
+  05                        a byte where a ref would be
+  05                        m 5
+
+vector: bh-bad-channel-8
+section: 7.4,9.1
+req: REQ-FNAME-012
+kind: record
+type: event
+from: server
+uses: by-hand
+bytes: 10 04 08
+outcome: close 1
+policy: B.34,B.37
+why: channel has the range 0 to 7 in every event class
+origin: hand
+layout:
+  10                        class 16
+  04                        head: bit 2 (channel)
+  08                        channel 8, outside 0 to 7
+
+vector: bh-bad-volume-over
+section: 7.4,9.1
+req: REQ-FNAME-025
+kind: record
+type: event
+from: server
+uses: by-hand
+bytes: 12 08 02
+outcome: close 1
+policy: B.34,B.37
+why: volume is in range 0 to 1 once its default is added
+origin: hand
+layout:
+  12                        class 18
+  08                        head: bit 3 (volume)
+  02                        volume +1: 255 + 1 = 256, above 1 times 255
+
+vector: bh-bad-baseline-head-bit1
+section: 8.5
+kind: body
+type: BASELINE
+from: server
+uses: by-hand
+bytes: 0A 0E 06 1C 04
+outcome: close 1
+why: the head of a baseline has bits 0 and 1 clear
+origin: hand
+layout:
+  0A                        entity 10
+  0E                        class 14
+  06                        head: bits 1 and 2
+  1C                        a byte where a ref would be
+  04                        x +2
+
+vector: bh-bad-baseline-twice
+section: 8.5
+req: REQ-BASELINE-004
+kind: body
+type: BASELINE
+from: server
+uses: by-hand
+bytes: 06 0E 04 06
+outcome: close 1
+why: a second baseline for an entity number is an error
+origin: hand
+layout:
+  06                        entity 6, which has a baseline
+  0E                        class 14
+  04                        head: bit 2
+  06                        x +3
+
+vector: bh-bad-baseline-entity-0
+section: 8.5
+req: REQ-BASELINE-005
+kind: body
+type: BASELINE
+from: server
+uses: by-hand
+bytes: 00 0E 04 06
+outcome: close 1
+why: a baseline for entity zero is an error
+origin: hand
+layout:
+  00                        entity 0
+  0E                        class 14
+  04                        head: bit 2
+  06                        x +3
+
+vector: bh-bad-baseline-class-kind
+section: 8.5
+req: REQ-BASELINE-007
+kind: body
+type: BASELINE
+from: server
+uses: by-hand
+bytes: 0B 0A 04 05
+outcome: close 1
+why: a baseline of a class that is not of kind 1 is an error
+origin: hand
+layout:
+  0B                        entity 11
+  0A                        class 10, of kind 2
+  04                        head: bit 2
+  05                        a -3
+
+# ----------------------------------------------------------------------------------------------------------------
+# The first byte of a unit of the game module (Section 9.2), stuffed text (Section 9.4), the connect request
+# (Section 4.1) and demos (Section 13).
+
+vector: bh-unit-send
+section: 9.2
+kind: unit
+type: legacy
+from: server
+bytes: 0C 03 6F 6B 0A 00
+outcome: accept
+origin: hand
+value:
+  unit = x"0C 03 6F 6B 0A 00"
+  verdict = send
+layout:
+  0C 03 6F 6B 0A 00         message 12 (print) is in the table
+
+vector: bh-unit-close-0
+section: 9.2
+kind: unit
+type: legacy
+from: server
+bytes: 09
+outcome: accept
+origin: hand
+value:
+  unit = x"09"
+  verdict = close-0
+layout:
+  09                        first byte 9: disconnect, reason 0
+
+vector: bh-unit-close-6
+section: 9.2
+kind: unit
+type: legacy
+from: server
+bytes: 0A
+outcome: accept
+origin: hand
+value:
+  unit = x"0A"
+  verdict = close-6
+layout:
+  0A                        first byte 10: reconnect, reason 6
+
+vector: bh-unit-never
+section: 9.2
+kind: unit
+type: legacy
+from: server
+bytes: 08 00
+outcome: accept
+origin: hand
+value:
+  unit = x"08 00"
+  verdict = never
+layout:
+  08 00                     first byte 8 is not in the table
+
+vector: bh-stuffed-unclosed-quote
+section: 9.4
+kind: stuffed
+from: server
+bytes: 63 6D 64 20 22 78
+outcome: accept
+policy: B.32
+why: the end of the text ends the command, so an unclosed quote does not reach into a later message
+origin: hand
+value:
+  commands/0/action = cmd
+  commands/0/command = "cmd"
+  commands/0/arg = "\"x"
+layout:
+  63 6D 64 20               "cmd" and a separator
+  22 78                     a quote that is never closed, "x"
+
+vector: bh-stuffed-play-two
+section: 9.4
+kind: stuffed
+from: server
+bytes: 70 6C 61 79 20 61 20 62 2E 77 61 76
+outcome: accept
+policy: B.36
+origin: hand
+value:
+  commands/0/action = play
+  commands/0/command = "play"
+  commands/0/arg = "a b.wav"
+  commands/0/sounds/0 = "a.wav"
+  commands/0/sounds/1 = "b.wav"
+layout:
+  70 6C 61 79 20            "play" and a separator
+  61 20                     "a" and a separator
+  62 2E 77 61 76            "b.wav"
+
+vector: bh-stuffed-cmd-over-1023
+section: 9.4
+kind: stuffed
+from: server
+bytes: 63 6D 64 20 61*1024
+outcome: accept
+policy: B.40
+why: a cmd text longer than the 1023 bytes of COMMAND makes a discarded command and nothing is sent
+origin: hand
+value:
+  commands/0/action = discarded
+  commands/0/command = "cmd"
+  commands/0/arg = none
+layout:
+  63 6D 64 20               "cmd" and a separator
+  61*1024                   1024 bytes, one over 1023
+
+vector: bh-stuffed-cmd-1023
+section: 9.4
+kind: stuffed
+from: server
+bytes: 63 6D 64 20 61*1023
+outcome: accept
+policy: B.40
+origin: hand
+value:
+  commands/0/action = cmd
+  commands/0/command = "cmd"
+  commands/0/arg = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+layout:
+  63 6D 64 20               "cmd" and a separator
+  61*1023                   1023 bytes, the most COMMAND carries
+
+vector: bh-connect-high-byte-in-quotes
+section: 4.1,4.1.1
+kind: connect
+type: request
+from: client
+bytes: FF FF FF FF 63 6F 6E 6E 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5C 6E 61 6D
+  65 5C 90 22 20 6B 70 6E 70 3D 31 0A
+outcome: accept
+policy: B.35
+origin: hand
+value:
+  word = "kpnp=1"
+  versions/0 = 1
+layout:
+  FF FF FF FF               four bytes of all ones
+  63 6F 6E 6E 65 63 74 20   command name
+  33 32 20                  argument 1: protocol 32
+  32 37 39 30 31 20         argument 2
+  31 38 30 34 32 38 39 33 38 33 20  argument 3
+  22 5C 6E 61 6D 65 5C      argument 4 begins: in quotes
+  90                        byte 0x90 inside the quotes
+  22 20 6B 70 6E 70 3D 31   closing quote, then the word
+  0A                        line feed
+
+vector: bh-connect-high-byte-outside
+section: 4.1,4.1.1
+kind: connect
+type: request
+from: client
+bytes: FF FF FF FF 63 6F 6E 6E 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 75 22 20 61
+  90 6B 70 6E 70 3D 31 0A
+outcome: accept
+policy: B.35
+origin: hand
+value:
+  word = none
+layout:
+  FF FF FF FF               four bytes of all ones
+  63 6F 6E 6E 65 63 74 20   command name
+  33 32 20                  argument 1: protocol 32
+  32 37 39 30 31 20         argument 2
+  31 38 30 34 32 38 39 33 38 33 20  argument 3
+  22 75 22 20 61            argument 4 "u", then an argument that begins with "a"
+  90                        byte 0x90 outside the quotes: part of that argument
+  6B 70 6E 70 3D 31         still the same argument
+  0A                        line feed
+
+vector: bh-connect-word-after-lf
+section: 4.1
+kind: connect
+type: request
+from: client
+bytes: FF FF FF FF 63 6F 6E 6E 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 75 22 0A 6B
+  70 6E 70 3D 31 0A
+outcome: accept
+policy: B.39
+origin: hand
+value:
+  word = none
+layout:
+  FF FF FF FF               four bytes of all ones
+  63 6F 6E 6E 65 63 74 20   command name
+  33 32 20                  argument 1: protocol 32
+  32 37 39 30 31 20         argument 2
+  31 38 30 34 32 38 39 33 38 33 20  argument 3
+  22 75 22                  argument 4
+  0A                        line feed ends the line
+  6B 70 6E 70 3D 31         after the line feed
+  0A                        line feed
+
+vector: bh-connect-word-after-ff
+section: 4.1
+kind: connect
+type: request
+from: client
+bytes: FF FF FF FF 63 6F 6E 6E 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 75 22 FF 6B
+  70 6E 70 3D 31 0A
+outcome: accept
+policy: B.39
+origin: hand
+value:
+  word = none
+layout:
+  FF FF FF FF               four bytes of all ones
+  63 6F 6E 6E 65 63 74 20   command name
+  33 32 20                  argument 1: protocol 32
+  32 37 39 30 31 20         argument 2
+  31 38 30 34 32 38 39 33 38 33 20  argument 3
+  22 75 22                  argument 4
+  FF                        byte 0xFF ends the line
+  6B 70 6E 70 3D 31         after the byte 0xFF
+  0A                        line feed
+
+# A demo: the signature, then records of kind, time and length (Section 13).
+
+vector: bh-demo-whole
+section: 13
+kind: demo
+bytes: 4B 50 4E 50 0D 0A 1A 0A 01 00 03 01 01 01 02 00 03 01 01 01 05 C0 84 3D 00
+encode: exact
+outcome: accept
+origin: hand
+value:
+  records/0/kind = 1
+  records/0/time = 0
+  records/0/body = x"01 01 01"
+  records/1/kind = 2
+  records/1/time = 0
+  records/1/body = x"01 01 01"
+  records/2/kind = 5
+  records/2/time = 1000000
+  records/2/body = x""
+  end = end
+layout:
+  4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
+  01 00 03 01 01 01         kind 1, time 0, length 3, a HELLO body
+  02 00 03 01 01 01         kind 2, time 0, length 3, a HELLO body
+  05 C0 84 3D 00            kind 5, time 1000000, length 0: the end
+
+vector: bh-demo-cut
+section: 13
+kind: demo
+bytes: 4B 50 4E 50 0D 0A 1A 0A 01 00 03 01 01 01
+outcome: accept
+why: a file that ends without a record of kind 5 is played up to its last whole record
+origin: hand
+value:
+  records/0/kind = 1
+  records/0/time = 0
+  records/0/body = x"01 01 01"
+  end = cut
+layout:
+  4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
+  01 00 03 01 01 01         kind 1, time 0, length 3, a HELLO body
+
+# ----------------------------------------------------------------------------------------------------------------
+# More: the connect answer (Section 4.3), the argument split and the refusal (Sections 4.1.1 and 4.3), the
+# limit of 544 bytes, a datagram with a message that is read, MANIFEST, ENTER and demos.
+
+vector: bh-answer-plain
+section: 4.3
+kind: connect
+type: answer
+from: server
+bytes: 63 6C 69 65 6E 74 5F 63 6F 6E 6E 65 63 74 0A
+outcome: accept
+origin: hand
+value:
+  sent/0 = 1
+  kind = p32
+layout:
+  63 6C 69 65 6E 74 5F 63 6F 6E 6E 65 63 74  "client_connect"
+  0A                        line feed
+
+vector: bh-answer-kpnp
+section: 4.2,4.3
+kind: connect
+type: answer
+from: server
+bytes: 63 6C 69 65 6E 74 5F 63 6F 6E 6E 65 63 74 20 6B 70 6E 70 3D 31 20 63 69 64 3D 35 65 30 31 63 32 61 37 0A
+outcome: accept
+origin: hand
+value:
+  sent/0 = 1
+  kind = kpnp
+  version = 1
+  conn = 1577173671
+layout:
+  63 6C 69 65 6E 74 5F 63 6F 6E 6E 65 63 74  "client_connect"
+  20 6B 70 6E 70 3D 31      a version the client listed
+  20 63 69 64 3D 35 65 30 31 63 32 61 37  identifier 5e01c2a7
+  0A                        line feed
+
+vector: bh-answer-abandon
+section: 4.3
+kind: connect
+type: answer
+from: server
+bytes: 63 6C 69 65 6E 74 5F 63 6F 6E 6E 65 63 74 20 6B 70 6E 70 3D 31 0A
+outcome: accept
+origin: hand
+value:
+  sent/0 = 1
+  kind = abandon
+layout:
+  63 6C 69 65 6E 74 5F 63 6F 6E 6E 65 63 74  "client_connect"
+  20 6B 70 6E 70 3D 31      a token of the protocol, and no identifier
+  0A                        line feed
+
+vector: bh-split-after-quote
+section: 4.1.1
+kind: connect
+type: split
+from: client
+bytes: 22 61 62 22 63 64
+outcome: accept
+origin: hand
+value:
+  args/0 = x"61 62"
+  args/1 = x"63 64"
+layout:
+  22 61 62 22               a quoted argument
+  63 64                     the byte after the closing quote
+
+vector: bh-split-slashes
+section: 4.1.1
+kind: connect
+type: split
+from: client
+bytes: 61 20 2F 2F 78 20 62
+outcome: accept
+origin: hand
+value:
+  args/0 = x"61"
+layout:
+  61                        argument "a"
+  20                        separator
+  2F 2F                     "//" where an argument begins
+  78 20 62                  after the end of the line
+
+vector: bh-split-empty-quotes
+section: 4.1.1
+kind: connect
+type: split
+from: client
+bytes: 22 22 20 62
+outcome: accept
+origin: hand
+value:
+  args/0 = x""
+  args/1 = x"62"
+layout:
+  22 22                     two quotes in a row: an empty argument
+  20                        separator
+  62                        argument "b"
+
+vector: bh-refusal-cut
+section: 4.3
+kind: connect
+type: refusal
+from: server
+bytes: FF FF FF FF 70 72 69 6E 74 0A 57 72 6F 6E 67 20 28 6B 70 6E 70 3D 31 29 0A
+encode: exact
+outcome: accept
+origin: hand
+value:
+  text = "Wrong version"
+  request_len = 25
+  versions/0 = 1
+layout:
+  FF FF FF FF               four bytes of all ones
+  70 72 69 6E 74            "print"
+  0A                        line feed
+  57 72 6F 6E 67            the text cut to 5 bytes
+  20 28 6B 70 6E 70 3D 31 29  refusal-end: a space, the connect word in parentheses
+  0A                        line feed
+
+vector: bh-refusal-equal
+section: 4.3
+kind: connect
+type: refusal
+from: server
+bytes: FF FF FF FF 70 72 69 6E 74 0A 20 28 6B 70 6E 70 3D 31 29 0A
+encode: exact
+outcome: accept
+origin: hand
+value:
+  text = "Wrong version"
+  request_len = 20
+  versions/0 = 1
+layout:
+  FF FF FF FF               four bytes of all ones
+  70 72 69 6E 74            "print"
+  0A                        line feed
+  20 28 6B 70 6E 70 3D 31 29  refusal-end: a space, the connect word in parentheses
+  0A                        line feed
+
+vector: bh-refusal-none
+section: 4.3
+kind: connect
+type: refusal
+from: server
+encode: exact
+outcome: accept
+origin: hand
+value:
+  text = "Wrong version"
+  request_len = 19
+  versions/0 = 1
+
+vector: bh-connect-544-bytes
+section: 4.1
+kind: connect
+type: request
+from: client
+bytes: FF FF FF FF 63 6F 6E 6E 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5C 6E 61 6D
+  65 5C 78*496 22 20 6B 70 6E 70 3D 31 0A
+outcome: accept
+origin: hand
+value:
+  word = "kpnp=1"
+  versions/0 = 1
+layout:
+  FF FF FF FF               four bytes of all ones
+  63 6F 6E 6E 65 63 74 20   command name
+  33 32 20                  argument 1: protocol 32
+  32 37 39 30 31 20         argument 2
+  31 38 30 34 32 38 39 33 38 33 20  argument 3
+  22 5C 6E 61 6D 65 5C      argument 4 begins
+  78*496                    user information, padded so that the request is 544 bytes
+  22 20 6B 70 6E 70 3D 31   closing quote, then the word
+  0A                        line feed
+
+vector: bh-datagram-read-close
+section: 5.1,6.2
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00 00 07 04 04 62 79 65
+encode: exact
+outcome: accept
+origin: hand
+value:
+  header/flags = 64
+  header/conn = 1577173671
+  header/seq = 0
+  messages/0/type = 7
+  messages/0/body = x"04 62 79 65"
+  messages/0/rule = read
+layout:
+  40                        flags: bit 6 set, no acknowledgement fields
+  A7 C2 01 5E               connection identifier 5e01c2a7
+  00 00                     sequence 0
+  07                        type 7 (CLOSE)
+  04                        length 4
+  04 62 79 65               reason 4, text "bye"
+
+vector: bh-manifest-body
+section: 12.1
+kind: body
+type: MANIFEST
+from: server
+in: S0
+bytes: 01 05 61 2E 62 73 70 AC 02 00*32 01
+encode: exact
+outcome: accept
+origin: hand
+value:
+  entries/0/path = "a.bsp"
+  entries/0/size = 300
+  entries/0/hash = x"00*32"
+  entries/0/flags = 1
+  count = 1
+layout:
+  01                        one entry
+  05 61 2E 62 73 70         path "a.bsp"
+  AC 02                     size 300
+  00*32                     hash: 32 bytes
+  01                        flags 1
+
+vector: bh-enter-body
+section: 11.1
+kind: body
+type: ENTER
+from: client
+in: S0
+bytes: 01
+encode: exact
+outcome: accept
+origin: hand
+value:
+  serial = 1
+layout:
+  01                        serial 1
+
+vector: bh-demo-cut-in-record
+section: 13
+kind: demo
+bytes: 4B 50 4E 50 0D 0A 1A 0A 01 00 03 01 01 01 02 00 03 01
+outcome: accept
+why: a file that ends inside a record is played up to its last whole record
+origin: hand
+value:
+  records/0/kind = 1
+  records/0/time = 0
+  records/0/body = x"01 01 01"
+  end = cut
+layout:
+  4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
+  01 00 03 01 01 01         kind 1, time 0, length 3, a HELLO body
+  02 00 03 01               kind 2, time 0, length 3, and 1 byte of the body
+
+vector: bh-demo-unknown-kind
+section: 13
+kind: demo
+bytes: 4B 50 4E 50 0D 0A 1A 0A 01 00 03 01 01 01 02 00 03 01 01 01 09 00 02 AA BB 05 C0 84 3D 00
+outcome: accept
+why: a reader steps over a record of a kind it does not know by its length and reads on
+origin: hand
+value:
+  records/0/kind = 1
+  records/0/time = 0
+  records/0/body = x"01 01 01"
+  records/1/kind = 2
+  records/1/time = 0
+  records/1/body = x"01 01 01"
+  records/2/kind = 9
+  records/2/time = 0
+  records/2/body = x"AA BB"
+  records/3/kind = 5
+  records/3/time = 1000000
+  records/3/body = x""
+  end = end
+layout:
+  4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
+  01 00 03 01 01 01         kind 1, time 0, length 3, a HELLO body
+  02 00 03 01 01 01         kind 2, time 0, length 3, a HELLO body
+  09 00 02 AA BB            kind 9: unknown, so its body is stepped over
+  05 C0 84 3D 00            kind 5, time 1000000, length 0: the end
+
+vector: bh-bad-demo-signature
+section: 13
+kind: demo
+bytes: 4B 50 4E 58 0D 0A 1A 0A 05 00 00
+outcome: close 1
+why: a file that does not begin with the signature is not a demo
+origin: hand
+layout:
+  4B 50 4E 58 0D 0A 1A 0A   signature with a wrong fourth byte
+  05 00 00                  kind 5, time 0, length 0
+

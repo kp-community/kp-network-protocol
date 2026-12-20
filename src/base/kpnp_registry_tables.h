@@ -777,42 +777,42 @@ static const value_space spaces[] = {
 	{
 		.space = KPNP_SPACE_CLOSE,
 		.rows = close_reasons,
-		.count = sizeof(close_reasons) / sizeof(close_reasons[0]),
+		.count = COUNT_OF(close_reasons),
 	},
 	{
 		.space = KPNP_SPACE_DEMO_KIND,
 		.rows = demo_kinds,
-		.count = sizeof(demo_kinds) / sizeof(demo_kinds[0]),
+		.count = COUNT_OF(demo_kinds),
 	},
 	{
 		.space = KPNP_SPACE_GAMEDATA_ITEM,
 		.rows = gamedata_items,
-		.count = sizeof(gamedata_items) / sizeof(gamedata_items[0]),
+		.count = COUNT_OF(gamedata_items),
 	},
 	{
 		.space = KPNP_SPACE_CLASS_KIND,
 		.rows = class_kinds,
-		.count = sizeof(class_kinds) / sizeof(class_kinds[0]),
+		.count = COUNT_OF(class_kinds),
 	},
 	{
 		.space = KPNP_SPACE_FIELD_FLAG,
 		.rows = field_flags,
-		.count = sizeof(field_flags) / sizeof(field_flags[0]),
+		.count = COUNT_OF(field_flags),
 	},
 	{
 		.space = KPNP_SPACE_BUTTON_BIT,
 		.rows = button_bits,
-		.count = sizeof(button_bits) / sizeof(button_bits[0]),
+		.count = COUNT_OF(button_bits),
 	},
 	{
 		.space = KPNP_SPACE_PROTO_VERSION,
 		.rows = proto_versions,
-		.count = sizeof(proto_versions) / sizeof(proto_versions[0]),
+		.count = COUNT_OF(proto_versions),
 	},
 	{
 		.space = KPNP_SPACE_FORM,
 		.rows = forms,
-		.count = sizeof(forms) / sizeof(forms[0]),
+		.count = COUNT_OF(forms),
 	},
 };
 
@@ -3434,25 +3434,25 @@ static const order_entry orders[] = {
 	{
 		.class_name = "kp.entity",
 		.names = order_kp_entity,
-		.count = sizeof(order_kp_entity) / sizeof(order_kp_entity[0]),
+		.count = COUNT_OF(order_kp_entity),
 		.rest_any_order = 0u,
 	},
 	{
 		.class_name = "kp.player",
 		.names = order_kp_player,
-		.count = sizeof(order_kp_player) / sizeof(order_kp_player[0]),
+		.count = COUNT_OF(order_kp_player),
 		.rest_any_order = 1u,
 	},
 	{
 		.class_name = "kp.sound",
 		.names = order_kp_sound,
-		.count = sizeof(order_kp_sound) / sizeof(order_kp_sound[0]),
+		.count = COUNT_OF(order_kp_sound),
 		.rest_any_order = 0u,
 	},
 	{
 		.class_name = "kp.usercmd",
 		.names = order_kp_usercmd,
-		.count = sizeof(order_kp_usercmd) / sizeof(order_kp_usercmd[0]),
+		.count = COUNT_OF(order_kp_usercmd),
 		.rest_any_order = 0u,
 	},
 };

@@ -5,6 +5,8 @@
 
 #include <string.h>
 
+#include "base/kpnp_count.h"
+#include "base/kpnp_encoding.h"
 #include "kpnp/registry.h"
 
 /* 7.4: what a type's declaration asks of the param */
@@ -49,26 +51,25 @@ typedef struct reg_rules {
 
 #include "kpnp_registry_tables.h"
 
-#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
 /* ---- 6.5, 6.3: messages ---- */
 
 /* 6.5 */
 size_t kpnp_reg_msg_count(void)
 {
-	return COUNT(messages);
+	return COUNT_OF(messages);
 }
 
 /* 6.5 */
 const kpnp_reg_msg *kpnp_reg_msg_at(size_t i)
 {
-	return i < COUNT(messages) ? &messages[i] : NULL;
+	return i < COUNT_OF(messages) ? &messages[i] : NULL;
 }
 
 /* 6.5 */
 const kpnp_reg_msg *kpnp_reg_msg_find(kpnp_msg_type t)
 {
-	for (size_t i = 0; i < COUNT(messages); i++) {
+	for (size_t i = 0; i < COUNT_OF(messages); i++) {
 		if (kpnp_msg_type_eq(messages[i].type, t)) {
 			return &messages[i];
 		}
@@ -88,19 +89,19 @@ bool kpnp_reg_msg_reserved(kpnp_msg_type t)
 /* 4.5 */
 size_t kpnp_reg_param_count(void)
 {
-	return COUNT(params);
+	return COUNT_OF(params);
 }
 
 /* 4.5 */
 const kpnp_reg_param *kpnp_reg_param_at(size_t i)
 {
-	return i < COUNT(params) ? &params[i] : NULL;
+	return i < COUNT_OF(params) ? &params[i] : NULL;
 }
 
 /* 4.5, 4.6 */
 const kpnp_reg_param *kpnp_reg_param_find(kpnp_param_id id)
 {
-	for (size_t i = 0; i < COUNT(params); i++) {
+	for (size_t i = 0; i < COUNT_OF(params); i++) {
 		if (kpnp_param_id_eq(params[i].id, id)) {
 			return &params[i];
 		}
@@ -117,7 +118,7 @@ bool kpnp_reg_param_reserved(kpnp_param_id id)
 /* 4.5: an identifier used by an earlier draft is not reused */
 bool kpnp_reg_param_retired(kpnp_param_id id)
 {
-	for (size_t i = 0; i < COUNT(retired_params); i++) {
+	for (size_t i = 0; i < COUNT_OF(retired_params); i++) {
 		if (retired_params[i] == id.v) {
 			return true;
 		}
@@ -129,7 +130,7 @@ bool kpnp_reg_param_retired(kpnp_param_id id)
 
 static const value_space *space_of(kpnp_reg_space space)
 {
-	for (size_t i = 0; i < COUNT(spaces); i++) {
+	for (size_t i = 0; i < COUNT_OF(spaces); i++) {
 		if (spaces[i].space == space) {
 			return &spaces[i];
 		}
@@ -171,19 +172,19 @@ const kpnp_reg_value *kpnp_reg_value_find(kpnp_reg_space space, uint64_t value)
 /* 7.3 */
 size_t kpnp_reg_encoding_count(void)
 {
-	return COUNT(encodings);
+	return COUNT_OF(encodings);
 }
 
 /* 7.3 */
 const kpnp_reg_encoding *kpnp_reg_encoding_at(size_t i)
 {
-	return i < COUNT(encodings) ? &encodings[i] : NULL;
+	return i < COUNT_OF(encodings) ? &encodings[i] : NULL;
 }
 
 /* 7.3: encodings are numbered separately in each form */
 const kpnp_reg_encoding *kpnp_reg_encoding_find(uint64_t form, uint64_t enc)
 {
-	for (size_t i = 0; i < COUNT(encodings); i++) {
+	for (size_t i = 0; i < COUNT_OF(encodings); i++) {
 		if (encodings[i].form == form && encodings[i].enc == enc) {
 			return &encodings[i];
 		}
@@ -202,7 +203,7 @@ static bool param_in_range(uint64_t form, uint64_t enc, uint64_t param)
 /* 7.4, REQ-FNAME-001 to REQ-FNAME-007 */
 bool kpnp_reg_type_accepts(kpnp_field_type type, uint64_t form, uint64_t enc, uint64_t param)
 {
-	for (size_t i = 0; i < COUNT(type_decls); i++) {
+	for (size_t i = 0; i < COUNT_OF(type_decls); i++) {
 		const type_decl *d = &type_decls[i];
 
 		if (d->type != type || d->form != form || d->enc != enc) {
@@ -221,13 +222,13 @@ bool kpnp_reg_type_accepts(kpnp_field_type type, uint64_t form, uint64_t enc, ui
 /* 7.4, 16 */
 size_t kpnp_reg_name_count(void)
 {
-	return COUNT(names);
+	return COUNT_OF(names);
 }
 
 /* 7.4, 16 */
 const kpnp_reg_name *kpnp_reg_name_at(size_t i)
 {
-	return i < COUNT(names) ? &names[i] : NULL;
+	return i < COUNT_OF(names) ? &names[i] : NULL;
 }
 
 static bool name_of_class_is(const kpnp_reg_name *e, const char *of_class)
@@ -254,7 +255,7 @@ const kpnp_reg_name *kpnp_reg_name_find(kpnp_reg_what what, kpnp_class_kind kind
 	if (name == NULL) {
 		return NULL;
 	}
-	for (size_t i = 0; i < COUNT(names); i++) {
+	for (size_t i = 0; i < COUNT_OF(names); i++) {
 		if (!name_matches(&names[i], what, kind, name)) {
 			continue;
 		}
@@ -291,16 +292,10 @@ static int cmp_signed(bool i_negative, uint64_t i_mag, int32_t c, uint64_t d)
 	return i_negative ? -cmp_scaled(i_mag, c_mag, d) : cmp_scaled(i_mag, c_mag, d);
 }
 
-/* 7.3: encodings 1, 2 and 3 read a form 0 value as a two's complement number */
-static bool twos_complement(uint64_t enc)
-{
-	return enc == 1u || enc == 2u || enc == 3u;
-}
-
 /* 7.4, REQ-FNAME-025: min * d <= I <= max * d, compared as whole numbers */
 bool kpnp_reg_in_range_int(const kpnp_reg_name *field, uint64_t enc, uint64_t value, uint64_t divisor)
 {
-	bool negative = twos_complement(enc) && (value >> 63) != 0;
+	bool negative = kpnp_enc_signed(enc) && (value >> 63) != 0;
 	uint64_t mag = negative ? 0u - value : value;
 	uint64_t d = divisor != 0 ? divisor : 1u;
 
@@ -325,7 +320,7 @@ bool kpnp_reg_in_range_real(const kpnp_reg_name *field, float value)
 /* 7.2, 16: the kind of a registered class name, whatever kind the caller has in hand */
 kpnp_class_kind kpnp_reg_class_kind(const char *name)
 {
-	for (size_t i = 0; name != NULL && i < COUNT(names); i++) {
+	for (size_t i = 0; name != NULL && i < COUNT_OF(names); i++) {
 		if (names[i].what == (uint32_t)KPNP_NAME_CLASS && strcmp(names[i].name, name) == 0) {
 			return (kpnp_class_kind)names[i].kind;
 		}
@@ -360,7 +355,7 @@ const kpnp_reg_name *kpnp_reg_stuff_word_find(kpnp_span word)
 	if (word.p == NULL) {
 		return NULL;
 	}
-	for (size_t i = 0; i < COUNT(names); i++) {
+	for (size_t i = 0; i < COUNT_OF(names); i++) {
 		if (names[i].what == (uint32_t)KPNP_NAME_STUFF_WORD && word_is(word, names[i].name)) {
 			return &names[i];
 		}
@@ -373,7 +368,7 @@ const char *const *kpnp_reg_order(const char *class_name, size_t *count, bool *r
 {
 	const order_entry *found = NULL;
 
-	for (size_t i = 0; class_name != NULL && i < COUNT(orders); i++) {
+	for (size_t i = 0; class_name != NULL && i < COUNT_OF(orders); i++) {
 		if (strcmp(orders[i].class_name, class_name) == 0) {
 			found = &orders[i];
 			break;

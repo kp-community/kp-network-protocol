@@ -69,6 +69,69 @@ KPNP_API kpnp_result kpnp_split_next(kpnp_split_iter *it, kpnp_span *arg);
    server, and any later argument that begins with "kpnp=" is ignored all the same. */
 KPNP_API kpnp_result kpnp_connect_word_find(kpnp_span request, kpnp_span *word);
 
+/* ---- 4.1 to 4.3: the connect word, the accepting answer and the refusal ---- */
+
+/* 4.1: the versions of a connect word, in its order. */
+typedef struct kpnp_versions {
+	uint32_t size;
+	uint32_t count; /* 1 to KPNP_CONNECT_VERSIONS_MAX */
+	kpnp_proto_ver v[KPNP_CONNECT_VERSIONS_MAX];
+} kpnp_versions;
+
+/* 4.1: reads a connect word (the argument kpnp_connect_word_find gives, "kpnp=" included) by the grammar of 4.1:
+   case as written, versions 1 to 999 with no leading zero, at most eight; KPNP_E_MALFORMED otherwise. A version
+   listed twice is accepted and kept (the grammar allows it). The caller sets out->size. */
+KPNP_API kpnp_result kpnp_connect_word_parse(kpnp_span word, kpnp_versions *out);
+/* 4.1: writes "kpnp=" and the list. KPNP_E_INVALID for a count of 0 or over 8, a version of 0 or over 999, or one
+   repeated; a version of 0 or above 999 is KPNP_E_INVALID. out receives the bytes, len their count (0 when the
+   result is not KPNP_OK). */
+KPNP_API kpnp_result kpnp_connect_word_write(const kpnp_versions *v, kpnp_mspan out, size_t *len);
+/* 4.1: writes the request with the word added: one space and the word, before a line feed that ends the request,
+   else at the end (REQ-CONNECT-013, REQ-CONNECT-009). KPNP_EMPTY, and out holds the request unchanged, when the
+   result would be longer than KPNP_CONNECT_REQ_MAX bytes of UDP payload (REQ-CONNECT-004, REQ-CONNECT-014,
+   REQ-CONNECT-015). KPNP_E_INVALID: a request that does not begin with four bytes of all ones, or whose line (4.1)
+   ends before the place of the word (a line feed, zero byte or byte 0xFF in it: the server would not find the
+   word; REQ-CONNECT-013, REQ-CONNECT-018), or a list with a version of 0 or above 999 or one listed twice. out must
+   not overlap request. */
+KPNP_API kpnp_result kpnp_connect_word_append(kpnp_span request, const kpnp_versions *v, kpnp_mspan out, size_t *len);
+/* 4.2: the first version of the client's list that the server implements; KPNP_EMPTY when there is none. */
+KPNP_API kpnp_result kpnp_version_choose(const kpnp_versions *client, const kpnp_versions *server,
+                                         kpnp_proto_ver *out);
+/* 4.2: writes " kpnp=<v> cid=<8 lower-case hex digits>", the two tokens the server appends to its accepting answer.
+   KPNP_E_INVALID for connection 0 and for a version of 0 or above 999. */
+KPNP_API kpnp_result kpnp_accept_write(kpnp_proto_ver v, kpnp_conn_id conn, kpnp_mspan out, size_t *len);
+
+/* 4.3: what an answer to a connect request is (kpnp_answer_read.kind): protocol 32's accepting answer, a KPNP
+   answer, an answer that ends the attempt, or any other (the first word is not "client_connect"). */
+enum { KPNP_ANSWER_P32 = 1, KPNP_ANSWER_KPNP = 2, KPNP_ANSWER_ABANDON = 3, KPNP_ANSWER_OTHER = 4 };
+
+/* 4.3: how an answer reads. conn and version are meaningful for KPNP_ANSWER_KPNP only, and zero otherwise. */
+typedef struct kpnp_answer_read {
+	uint32_t size;
+	uint32_t kind; /* KPNP_ANSWER_*: the readings 1, 2 and 3 of 4.3; OTHER: the first word is not client_connect */
+	kpnp_conn_id conn;
+	kpnp_proto_ver version;
+} kpnp_answer_read;
+
+/* 4.3: classifies an answer. line is the answer's text after the four bytes of all ones. Readings 1 and 3 (the
+   first word is "client_connect"; whether a later word begins "kpnp=" or "cid=") read the line as a protocol 32
+   client does: it ends at the first line feed, zero byte or byte 0xFF, and its words are the arguments of the
+   argument split above. Reading 2 (KPNP_ANSWER_KPNP) holds only when the bytes of line are the accept-line of 4.2
+   exactly, with at most one line feed at the end; any other line with a "kpnp=" or "cid=" word is
+   KPNP_ANSWER_ABANDON. sent is the list the client sent (1 to KPNP_CONNECT_VERSIONS_MAX versions, else
+   KPNP_E_INVALID). The caller sets out->size. */
+KPNP_API kpnp_result kpnp_answer_classify(kpnp_span line, const kpnp_versions *sent, kpnp_answer_read *out);
+/* 4.3: writes the whole refusal payload (four bytes of all ones, "print", a line feed, the text, " (", the word,
+   ")" and a line feed), at most request_len bytes long, the text cut from its end and not inside a UTF-8 sequence
+   (REQ-FALLBACK-005, REQ-FALLBACK-006, REQ-FALLBACK-010, REQ-FALLBACK-012 to REQ-FALLBACK-016). KPNP_EMPTY when even
+   an empty text does not fit (REQ-FALLBACK-017). The text's bytes are copied as given. KPNP_E_INVALID: a byte 0xFF
+   or 0x00 in text, or a server list that kpnp_connect_word_write refuses. out must not overlap text. */
+KPNP_API kpnp_result kpnp_refusal_write(kpnp_span text, const kpnp_versions *server, size_t request_len,
+                                        kpnp_mspan out, size_t *len);
+/* 4.3: the versions the refusal-end of a print text lists; KPNP_EMPTY when the text ends in none. The refusal-end
+   is a space, "(", a connect word, ")" and a line feed, which may be missing. The caller sets listed->size. */
+KPNP_API kpnp_result kpnp_refusal_read(kpnp_span print_text, kpnp_versions *listed);
+
 #ifdef __cplusplus
 }
 #endif

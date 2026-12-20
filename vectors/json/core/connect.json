@@ -1,0 +1,208 @@
+{
+ "schema": 1,
+ "file": "core/connect.txt",
+ "setups": [],
+ "vectors": [
+  {
+   "name": "connect-request-with-word",
+   "section": [
+    "4.1"
+   ],
+   "req": [
+    "REQ-CONNECT-013",
+    "REQ-CONNECT-009",
+    "REQ-CONNECT-006"
+   ],
+   "kind": "connect",
+   "type": "request",
+   "from": "client",
+   "bytes": "FFFFFFFF636F6E6E656374203332203237393031203138303432383933383320225C6E616D655C4A6F6520426C6F67677322206B706E703D310A",
+   "outcome": "accept",
+   "why": "connect 32 27901 1804289383 \"\\name\\Joe Bloggs\" kpnp=1, 58 bytes; the user information string holds a space and the word is the fifth argument",
+   "origin": "a2",
+   "value": {
+    "word": {
+     "str": "6B706E703D31"
+    },
+    "versions": [
+     {
+      "u": "1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "connect-request-slashes-end-line",
+   "section": [
+    "4.1",
+    "4.1.1"
+   ],
+   "req": [
+    "REQ-CONNECT-018",
+    "REQ-ARGSPLIT-005"
+   ],
+   "kind": "connect",
+   "type": "request",
+   "from": "client",
+   "bytes": "FFFFFFFF636F6E6E656374203332203237393031203138303432383933383320225C6E616D655C4A6F6520426C6F676773222F2F6B706E703D310A",
+   "outcome": "accept",
+   "why": "the same request ending in the bytes 22 2F 2F 6B 70 6E 70 3D 31 0A; \"//\" ends the line, so no word is found",
+   "origin": "a2",
+   "value": {
+    "word": {
+     "none": true
+    }
+   }
+  },
+  {
+   "name": "connect-request-zero-byte",
+   "section": [
+    "4.1"
+   ],
+   "req": [
+    "REQ-CONNECT-018"
+   ],
+   "kind": "connect",
+   "type": "request",
+   "from": "client",
+   "bytes": "FFFFFFFF636F6E6E656374203332203237393031203138303432383933383320225C6E616D655C4A6F6520426C6F67677322006B706E703D310A",
+   "outcome": "accept",
+   "policy": [
+    "B.39"
+   ],
+   "why": "the same request ending in the bytes 22 00 6B 70 6E 70 3D 31 0A; the zero byte ends the line, so no word is found",
+   "origin": "a2",
+   "value": {
+    "word": {
+     "none": true
+    }
+   }
+  },
+  {
+   "name": "connect-split-a2-request",
+   "section": [
+    "4.1.1"
+   ],
+   "req": [
+    "REQ-ARGSPLIT-003"
+   ],
+   "kind": "connect",
+   "type": "split",
+   "from": "client",
+   "bytes": "3332203237393031203138303432383933383320225C6E616D655C4A6F6520426C6F67677322206B706E703D31",
+   "outcome": "accept",
+   "why": "the line of the request without the command name connect; the quoted user information string holds a space and loses its quotes",
+   "origin": "a2",
+   "value": {
+    "args": [
+     {
+      "hex": "3332"
+     },
+     {
+      "hex": "3237393031"
+     },
+     {
+      "hex": "31383034323839333833"
+     },
+     {
+      "hex": "5C6E616D655C4A6F6520426C6F676773"
+     },
+     {
+      "hex": "6B706E703D31"
+     }
+    ]
+   }
+  },
+  {
+   "name": "connect-answer-kpnp",
+   "section": [
+    "4.2",
+    "4.3"
+   ],
+   "kind": "connect",
+   "type": "answer",
+   "from": "server",
+   "bytes": "636C69656E745F636F6E6E656374206B706E703D31206369643D3565303163326137",
+   "outcome": "accept",
+   "why": "the accept line of Section 4.2 for a client that sent the list 1: the connection uses KPNP, version 1, identifier 5e01c2a7",
+   "origin": "hand",
+   "value": {
+    "sent": [
+     {
+      "u": "1"
+     }
+    ],
+    "kind": {
+     "sym": "kpnp"
+    },
+    "version": {
+     "u": "1"
+    },
+    "conn": {
+     "u": "1577173671"
+    }
+   }
+  },
+  {
+   "name": "connect-refusal-cut-text",
+   "section": [
+    "4.3"
+   ],
+   "req": [
+    "REQ-FALLBACK-005",
+    "REQ-FALLBACK-006",
+    "REQ-FALLBACK-016"
+   ],
+   "kind": "connect",
+   "type": "refusal",
+   "from": "server",
+   "bytes": "FFFFFFFF7072696E740A5468697320736572766520286B706E703D31290A",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a refusal answering a request of 30 bytes: the four bytes, print, a line feed, the text cut to its first ten bytes, and the refusal-end \" (kpnp=1)\" and a line feed make 30",
+   "origin": "a2",
+   "value": {
+    "text": {
+     "str": "5468697320736572766572206E656564732061206E65776572204B696E6770696E20636C69656E74"
+    },
+    "request_len": {
+     "u": "30"
+    },
+    "versions": [
+     {
+      "u": "1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "connect-refusal-no-answer",
+   "section": [
+    "4.3"
+   ],
+   "req": [
+    "REQ-FALLBACK-017"
+   ],
+   "kind": "connect",
+   "type": "refusal",
+   "from": "server",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "to a request of 19 bytes the server sends no answer, since the four bytes, print, its line feed and the refusal-end are 20; no bytes means that nothing is sent",
+   "origin": "a2",
+   "value": {
+    "text": {
+     "str": "5468697320736572766572206E656564732061206E65776572204B696E6770696E20636C69656E74"
+    },
+    "request_len": {
+     "u": "19"
+    },
+    "versions": [
+     {
+      "u": "1"
+     }
+    ]
+   }
+  }
+ ]
+}

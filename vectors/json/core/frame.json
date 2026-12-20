@@ -1,0 +1,153 @@
+{
+ "schema": 1,
+ "file": "core/frame.txt",
+ "setups": [],
+ "vectors": [
+  {
+   "name": "frame-hello-message",
+   "section": [
+    "4.5",
+    "6.2"
+   ],
+   "kind": "message",
+   "type": "HELLO",
+   "from": "client",
+   "in": "S0",
+   "bytes": "092D0101010202B0090303A8C3010A1600144B505F44524146545F4841534846455443485F310D07636B20312E3233",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the client's HELLO as a message: type 9, length 45, then the body of client-hello",
+   "origin": "a2",
+   "value": {
+    "type": {
+     "u": "9"
+    },
+    "body": {
+     "hex": "0101010202B0090303A8C3010A1600144B505F44524146545F4841534846455443485F310D07636B20312E3233"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "092D",
+     "note": "type 9 (HELLO), body length 45"
+    },
+    {
+     "bytes": "010101",
+     "note": "offered 1"
+    },
+    {
+     "bytes": "0202B009",
+     "note": "mtu 1200"
+    },
+    {
+     "bytes": "0303A8C301",
+     "note": "rate 25000"
+    },
+    {
+     "bytes": "0A1600144B505F44524146545F4841534846455443485F31",
+     "note": "ext: base 0, the name KP_DRAFT_HASHFETCH_1"
+    },
+    {
+     "bytes": "0D07636B20312E3233",
+     "note": "software \"ck 1.23\""
+    }
+   ]
+  },
+  {
+   "name": "frame-body-past-end",
+   "section": [
+    "6.2"
+   ],
+   "req": [
+    "REQ-HDR-009",
+    "REQ-FRAME-002"
+   ],
+   "kind": "datagram",
+   "from": "client",
+   "conn": "5e01c2a7",
+   "bytes": "40A7C2015E000001310000092D",
+   "outcome": "discard",
+   "why": "the first datagram cut after the first two bytes of its HELLO: the STREAM message claims 49 bytes and the datagram ends; the whole datagram is discarded",
+   "origin": "hand"
+  },
+  {
+   "name": "frame-length-malformed",
+   "section": [
+    "6.1",
+    "6.2"
+   ],
+   "req": [
+    "REQ-HDR-009",
+    "REQ-INT-004"
+   ],
+   "kind": "datagram",
+   "from": "client",
+   "conn": "5e01c2a7",
+   "bytes": "40A7C2015E0000018000",
+   "outcome": "discard",
+   "why": "the length of the message is the varint 80 00, not in its shortest form; a malformed length in a datagram makes the datagram one that is discarded",
+   "origin": "hand"
+  },
+  {
+   "name": "frame-length-cut",
+   "section": [
+    "6.1",
+    "6.2"
+   ],
+   "req": [
+    "REQ-HDR-009",
+    "REQ-INT-004"
+   ],
+   "kind": "datagram",
+   "from": "client",
+   "conn": "5e01c2a7",
+   "bytes": "40A7C2015E00000180",
+   "outcome": "discard",
+   "why": "the datagram ends inside the varint of a length",
+   "origin": "hand"
+  },
+  {
+   "name": "frame-unknown-type-skipped",
+   "section": [
+    "6.3"
+   ],
+   "req": [
+    "REQ-UNKNOWN-001"
+   ],
+   "kind": "datagram",
+   "from": "server",
+   "conn": "5e01c2a7",
+   "bytes": "40A7C2015E00003002AABB",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "type 48 is reserved and its lowest bit is zero, so a receiver skips the message by its length and reads the datagram",
+   "origin": "hand",
+   "value": {
+    "header": {
+     "flags": {
+      "u": "64"
+     },
+     "conn": {
+      "u": "1577173671"
+     },
+     "seq": {
+      "u": "0"
+     }
+    },
+    "messages": [
+     {
+      "type": {
+       "u": "48"
+      },
+      "body": {
+       "hex": "AABB"
+      },
+      "rule": {
+       "sym": "skip"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

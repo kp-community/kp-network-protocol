@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_datagram (tools/check.py passes it with -dict): the first bytes of a header and the
+# varints the framing turns on.
+flags_plain="\x40"
+flags_ack="\x41"
+flags_sealed="\x60"
+flags_bit7="\xC0"
+connectionless="\xFF\xFF\xFF\xFF"
+length_128="\x80\x01"
+not_shortest="\x80\x00"
+varint_max="\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01"
+# message types (6.2, 6.3): the core types, the skipped even ones, and the reserved range
+type_pad="\x00"
+type_stream="\x01"
+type_snap="\x03"
+type_input="\x05"
+type_close="\x07"
+type_hello_message="\x09\x2D"
+type_cevent="\x29"
+type_reserved_from="\x30"
+type_reserved_to="\x3E"
+type_unknown_even="\x40"
+type_unknown_odd="\x43"
+a2_header="\x41\xA7\xC2\x01\x5E\x07\x00\x04\x00\x0D\x00\x00\x00\x03"

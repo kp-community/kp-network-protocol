@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
+#include "kpnp_test_count.h"
 #include "k3_contract.h"
 
 #include <stdbool.h>
@@ -14,8 +15,8 @@
 static const size_t spans[] = { 1, 4, 16, 255, MAX_SPAN };
 static const uint8_t patterns[] = { 0x00, 0xFF, 0xA5, 0x5A, 0x01, 0x80, 0x3C, 0xC3 };
 
-#define N_SPANS (sizeof spans / sizeof spans[0])
-#define N_PATTERNS (sizeof patterns / sizeof patterns[0])
+#define N_SPANS (COUNT_OF(spans))
+#define N_PATTERNS (COUNT_OF(patterns))
 
 /* Fills a span of n bytes inside a buffer whose guard bytes hold pattern; the span too starts as pattern. */
 static kpnp_result draw(const kpnp_random *r, uint8_t *buf, size_t n, uint8_t pattern)
@@ -80,7 +81,7 @@ static void stream(const kpnp_random *g, kpnp_test_check *c, uint8_t *out)
 	size_t used = 0u;
 	size_t i;
 
-	for (i = 0; i < sizeof chunk / sizeof chunk[0]; i++) {
+	for (i = 0; i < COUNT_OF(chunk); i++) {
 		KPNP_TEST_CHECK(c, g->fill(g->ctx, kpnp_mspan_of(out + used, chunk[i])) == KPNP_OK);
 		used += chunk[i];
 	}

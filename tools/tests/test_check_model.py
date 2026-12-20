@@ -184,8 +184,8 @@ class FixtureRules(ModelCheckCase):
         self.assert_breach("R1", "kpnp/kpnp.h")
 
     def test_r1_allowed_pair_passes(self):
-        model = self.model_with(add_file("fields", "src/codec/kpnp_fields.h"))
-        self.write("src/codec/kpnp_record.c", SPDX_GPL + '#include "codec/kpnp_fields.h"\n')
+        model = self.model_with(add_file("fields", "src/codec/kpnp_fields_pair.h"))
+        self.write("src/codec/kpnp_record.c", SPDX_GPL + '#include "codec/kpnp_fields_pair.h"\n')
         self.assert_clean("--model", model)
 
     def test_r2_ports_below_endpoints(self):

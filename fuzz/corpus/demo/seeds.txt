@@ -1,0 +1,20 @@
+# Seed inputs of fuzz_demo, one a line in hex: the bytes of a demo file (the signature, then records).
+# Appendix A.2's demo, and files made from it and from the cases of Section 13.
+
+4b 50 4e 50 0d 0a 1a 0a 01 00 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32 33 02 00 34 01 01 01 0a 2f 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 01 17 68 74 74 70 73 3a 2f 2f 63 64 6e 2e 65 78 61 6d 70 6c 65 2f 6b 70 2f 03 00 23 0b 21 01 02 a0 8d 06 01 04 6d 61 69 6e 03 73 72 31 07 53 6b 69 64 72 6f 77 08 6b 70 2e 70 6d 6f 76 65 00 05 c0 84 3d 00  # A.2: the demo with the two HELLO bodies, the LEVEL and an end record one second later
+4b 50 4e 50 0d 0a 1a 0a 01 00 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32 33 02 00 34 01 01 01 0a 2f 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 01 17 68 74 74 70 73 3a 2f 2f 63 64 6e 2e  # the same cut inside the server's HELLO
+4b 50 4e 50 0d 0a 1a 0a 01 00 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32 33 02 00 34 01 01 01 0a 2f 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 01 17 68 74 74 70 73 3a 2f 2f 63 64 6e 2e 65 78 61 6d 70 6c 65 2f 6b 70 2f 03 00 23 0b 21 01 02 a0 8d 06 01 04 6d 61 69 6e 03 73 72 31 07 53 6b 69 64 72 6f 77 08 6b 70 2e 70 6d 6f 76 65 00  # the same without its end record
+4b 50 4e 50 0d 0a 1a 0a  # the signature alone
+4b 50 4e 50 0d 0a 1a 0a 01 01 00  # a first record with a time that is not 0
+4b 50 4e 50 0d 0a 1a 0a 80 00 00 00  # a malformed kind
+4b 50 4e 50 0d 0a 1a 0a 2a 00 01 aa 05 07 03 01 02 03 01 00 00  # an unknown kind, then an end record with a body and a record after it
+4b 50 4e 50 0d 0a 1a 0a 01 00 ff 7f aa  # a length that runs past the end
+20 00 00 00 01 02 03 04  # not a demo
+
+# ---- generated from vectors/ by tools/kpnp_fuzzseeds.py: do not edit by hand; run it with --write ----
+4b 50 4e 50 0d 0a 1a 0a 01 00 03 01 01 01 02 00 03 01 01 01 05 c0 84 3d 00  # bh-demo-whole
+4b 50 4e 50 0d 0a 1a 0a 01 00 03 01 01 01  # bh-demo-cut
+4b 50 4e 50 0d 0a 1a 0a 01 00 03 01 01 01 02 00 03 01  # bh-demo-cut-in-record
+4b 50 4e 50 0d 0a 1a 0a 01 00 03 01 01 01 02 00 03 01 01 01 09 00 02 aa bb 05 c0 84 3d 00  # bh-demo-unknown-kind
+4b 50 4e 58 0d 0a 1a 0a 05 00 00  # bh-bad-demo-signature
+# ---- end of the generated seeds ----

@@ -6,6 +6,7 @@
 #include <stdlib.h>
 
 #include "acutest.h"
+#include "base/kpnp_count.h"
 #include "base/kpnp_seq.h"
 #include "kpnp_test_rand.h"
 
@@ -68,13 +69,13 @@ static void rx_classify_table(void)
 	kpnp_rx_init(&w);
 	kpnp_rx_record(&w, kpnp_seq16_of(99));
 	kpnp_rx_record(&w, kpnp_seq16_of(100));
-	for (i = 0; i < sizeof at100 / sizeof at100[0]; i++) {
+	for (i = 0; i < COUNT_OF(at100); i++) {
 		TEST_CHECK_(classify(&w, at100[i].s) == at100[i].expect, "H=100: %u", (unsigned)at100[i].s);
 	}
 	kpnp_rx_init(&w);
 	kpnp_rx_record(&w, kpnp_seq16_of(4));
 	kpnp_rx_record(&w, kpnp_seq16_of(5));
-	for (i = 0; i < sizeof at5 / sizeof at5[0]; i++) {
+	for (i = 0; i < COUNT_OF(at5); i++) {
 		TEST_CHECK_(classify(&w, at5[i].s) == at5[i].expect, "H=5: %u", (unsigned)at5[i].s);
 	}
 }
@@ -87,7 +88,7 @@ static void ack_fields_a2(void)
 	kpnp_seq16 ack;
 	uint32_t bits;
 
-	receive_all(&w, seqs, sizeof seqs / sizeof seqs[0]);
+	receive_all(&w, seqs, COUNT_OF(seqs));
 	kpnp_rx_ack_fields(&w, &ack, &bits);
 	TEST_CHECK(ack.v == 4u);
 	TEST_CHECK_(bits == 0x0000000Du, "bits %08x", (unsigned)bits);
@@ -109,7 +110,7 @@ static void rx_jump(void)
 	kpnp_seq16 ack;
 	uint32_t bits;
 
-	receive_all(&w, seqs, sizeof seqs / sizeof seqs[0]);
+	receive_all(&w, seqs, COUNT_OF(seqs));
 	kpnp_rx_ack_fields(&w, &ack, &bits);
 	TEST_CHECK(bits == 0x3u);
 	/* 40 ahead: the old window is gone, and the old highest is more than 32 older */
@@ -248,7 +249,7 @@ static void tx_ack_sweep(void)
 	size_t i;
 
 	kpnp_tx_init(&t);
-	for (i = 0; i < sizeof lasts / sizeof lasts[0]; i++) {
+	for (i = 0; i < COUNT_OF(lasts); i++) {
 		send_up_to(&t, lasts[i]);
 		TEST_CHECK_(sweep_acks(&t, lasts[i]), "last sent %llu", (unsigned long long)lasts[i]);
 	}

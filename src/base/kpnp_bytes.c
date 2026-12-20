@@ -30,6 +30,14 @@ size_t kpnp_varint_size(uint64_t v)
 }
 
 /* 6.1 */
+size_t kpnp_zigzag_size(int64_t v)
+{
+	uint64_t u = (uint64_t)v << 1;
+
+	return kpnp_varint_size(v < 0 ? ~u : u);
+}
+
+/* 6.1 */
 bool kpnp_span_has_zero(kpnp_span s)
 {
 	size_t i;
@@ -257,11 +265,12 @@ kpnp_span kpnp_read_run(kpnp_reader *r)
 	return kpnp_read_run_max(r, UINT64_MAX);
 }
 
-/* 6.1 */
-kpnp_span kpnp_read_string(kpnp_reader *r)
+/* 6.1, 7.3: a string whose length may not pass `max`: the limit is held first (KPNP_E_LIMIT), then the bytes are
+   looked at for a zero byte, and the position is where it was after either refusal. */
+kpnp_span kpnp_read_string_max(kpnp_reader *r, uint64_t max)
 {
 	size_t start = r->pos;
-	kpnp_span s = kpnp_read_run(r);
+	kpnp_span s = kpnp_read_run_max(r, max);
 
 	if (r->err == KPNP_OK && kpnp_span_has_zero(s)) {
 		reader_fail(r, KPNP_E_MALFORMED);
@@ -269,6 +278,12 @@ kpnp_span kpnp_read_string(kpnp_reader *r)
 		return kpnp_span_of(NULL, 0);
 	}
 	return s;
+}
+
+/* 6.1 */
+kpnp_span kpnp_read_string(kpnp_reader *r)
+{
+	return kpnp_read_string_max(r, UINT64_MAX);
 }
 
 /* Library interface; no section of the RFC applies. */
@@ -346,7 +361,7 @@ static bool bits_spare_set(const kpnp_bits *b)
 /* ---- writer ---- */
 
 /* Library interface; no section of the RFC applies. Keeps the first error. */
-static void writer_fail(kpnp_writer *w, kpnp_result e)
+void kpnp_writer_fail(kpnp_writer *w, kpnp_result e)
 {
 	if (w->err == KPNP_OK) {
 		w->err = e;
@@ -361,7 +376,7 @@ static bool writer_room(kpnp_writer *w, size_t n)
 		return false;
 	}
 	if (n > w->cap - w->pos) {
-		writer_fail(w, KPNP_E_BUFFER);
+		kpnp_writer_fail(w, KPNP_E_BUFFER);
 		return false;
 	}
 	return true;
@@ -376,14 +391,14 @@ static bool writer_room_for(kpnp_writer *w, size_t head, kpnp_span s)
 		return false;
 	}
 	if (s.p == NULL && s.n > 0) {
-		writer_fail(w, KPNP_E_INVALID);
+		kpnp_writer_fail(w, KPNP_E_INVALID);
 		return false;
 	}
 	if (!writer_room(w, head)) {
 		return false;
 	}
 	if (s.n > w->cap - w->pos - head) {
-		writer_fail(w, KPNP_E_BUFFER);
+		kpnp_writer_fail(w, KPNP_E_BUFFER);
 		return false;
 	}
 	return true;
@@ -437,6 +452,21 @@ kpnp_span kpnp_writer_written(const kpnp_writer *w)
 }
 
 /* Library interface; no section of the RFC applies. */
+kpnp_result kpnp_writer_finish(const kpnp_writer *w, size_t *len)
+{
+	kpnp_result res = kpnp_writer_result(w);
+
+	*len = res == KPNP_OK ? kpnp_writer_written(w).n : 0u;
+	return res;
+}
+
+/* Library interface; no section of the RFC applies. */
+bool kpnp_fits_room(size_t head, size_t tail, size_t room)
+{
+	return head <= room && tail <= room - head;
+}
+
+/* Library interface; no section of the RFC applies. */
 size_t kpnp_writer_left(const kpnp_writer *w)
 {
 	return w->cap - w->pos;
@@ -458,7 +488,7 @@ void kpnp_writer_rewind(kpnp_writer *w, kpnp_writer_mark m)
 		return;
 	}
 	if (m.pos > w->pos) {
-		writer_fail(w, KPNP_E_INVALID);
+		kpnp_writer_fail(w, KPNP_E_INVALID);
 		return;
 	}
 	w->pos = m.pos;
@@ -546,7 +576,7 @@ void kpnp_write_bits(kpnp_writer *w, const kpnp_bits *b)
 		count = 1;
 	}
 	if (bits_spare_set(b)) {
-		writer_fail(w, KPNP_E_INVALID);
+		kpnp_writer_fail(w, KPNP_E_INVALID);
 		return;
 	}
 	if (!writer_room(w, count)) {
@@ -573,7 +603,7 @@ void kpnp_write_string(kpnp_writer *w, kpnp_span s)
 		return;
 	}
 	if (kpnp_span_has_zero(s)) {
-		writer_fail(w, KPNP_E_INVALID);
+		kpnp_writer_fail(w, KPNP_E_INVALID);
 		return;
 	}
 	writer_put_varint(w, s.n);
@@ -619,11 +649,11 @@ void kpnp_write_run_from(kpnp_writer *w, const kpnp_writer *sub)
 		return;
 	}
 	if (sub->p != writer_tail(w) || sub->cap > kpnp_writer_left(w) || sub->pos > sub->cap) {
-		writer_fail(w, KPNP_E_INVALID);
+		kpnp_writer_fail(w, KPNP_E_INVALID);
 		return;
 	}
 	if (sub->err != KPNP_OK) {
-		writer_fail(w, sub->err);
+		kpnp_writer_fail(w, sub->err);
 		return;
 	}
 	if (!writer_room_for(w, head, kpnp_span_of(sub->p, sub->pos))) {

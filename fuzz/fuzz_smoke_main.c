@@ -21,8 +21,8 @@
 #include "kpnp_test_rand.h"
 
 #define MAX_SEEDS 256u
-#define SEED_CAP 512u
-#define LINE_CAP (3u * SEED_CAP + 64u)
+#define SEED_CAP 4096u
+#define LINE_CAP (3u * SEED_CAP + 256u)
 #define PATH_CAP 1024u
 #define RANDOM_INPUTS 200000u
 #define RANDOM_SEED UINT64_C(0x4B504E5046555A5A)

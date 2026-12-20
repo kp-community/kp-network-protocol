@@ -38,7 +38,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define FUZZ_TARGET "fuzz_reader"
 #include "base/kpnp_bytes.h"
+#include "fuzz_check.h"
 
 #define MAX_INPUT 4096u
 #define MAX_OPS 64u
@@ -47,19 +49,6 @@
 #define WRITE_BITS_BYTES 33u /* 264 bits drawn: past the 259 a bit string holds */
 #define GROUP_MASK 0x7Fu
 #define GROUP_MORE 0x80u
-
-#define CHECK(c) \
-	do { \
-		if (!(c)) { \
-			check_failed(__LINE__, #c); \
-		} \
-	} while (0)
-
-static void check_failed(int line, const char *what)
-{
-	(void)fprintf(stderr, "fuzz_reader: line %d: %s\n", line, what);
-	abort();
-}
 
 enum op {
 	OP_U8, OP_U16, OP_U32, OP_VARINT, OP_ZIGZAG, OP_BITS, OP_RUN, OP_RUN_MAX, OP_STRING, OP_BYTES, OP_REST, OP_WRITE

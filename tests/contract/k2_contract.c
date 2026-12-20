@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
+#include "kpnp_test_count.h"
 #include "k2_contract.h"
 
 #include <stdbool.h>
@@ -22,8 +23,8 @@ static const size_t sizes[] = {
 };
 static const size_t aligns[] = { 1, 2, 4, 8, 16 };
 
-#define N_SIZES (sizeof sizes / sizeof sizes[0])
-#define N_ALIGNS (sizeof aligns / sizeof aligns[0])
+#define N_SIZES (COUNT_OF(sizes))
+#define N_ALIGNS (COUNT_OF(aligns))
 #define MAX_LIVE (N_SIZES * N_ALIGNS)
 /* churn leaves out the two largest sizes (it takes hundreds of blocks; up to 4097 bytes is enough there) */
 #define N_CHURN_SIZES (N_SIZES - 2u)

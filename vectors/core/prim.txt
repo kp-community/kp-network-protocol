@@ -1,0 +1,350 @@
+# The primitives of Section 6.1: Appendix A.2's varints, zigzag integers, bit strings and string, and the malformed
+# forms it names. One value per vector; the bytes are the whole encoding.
+
+vector: varint-0
+section: 6.1
+req: REQ-INT-001
+kind: value
+type: varint
+bytes: 00
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = 0
+
+vector: varint-1
+section: 6.1
+req: REQ-INT-001
+kind: value
+type: varint
+bytes: 01
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = 1
+
+vector: varint-127
+section: 6.1
+req: REQ-INT-001
+kind: value
+type: varint
+bytes: 7F
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = 127
+
+vector: varint-128
+section: 6.1
+req: REQ-INT-001
+kind: value
+type: varint
+bytes: 80 01
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = 128
+
+vector: varint-300
+section: 6.1
+req: REQ-INT-001
+kind: value
+type: varint
+bytes: AC 02
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = 300
+
+vector: varint-16383
+section: 6.1
+req: REQ-INT-001
+kind: value
+type: varint
+bytes: FF 7F
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = 16383
+
+vector: varint-16384
+section: 6.1
+req: REQ-INT-001
+kind: value
+type: varint
+bytes: 80 80 01
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = 16384
+
+vector: varint-u32-max
+section: 6.1
+req: REQ-INT-001
+kind: value
+type: varint
+bytes: FF FF FF FF 0F
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = 4294967295
+
+vector: varint-2-63
+section: 6.1
+req: REQ-INT-001
+kind: value
+type: varint
+bytes: 80 80 80 80 80 80 80 80 80 01
+encode: exact
+outcome: accept
+origin: a2
+why: the first value that needs the tenth byte
+value:
+  value = 9223372036854775808
+
+vector: varint-u64-max
+section: 6.1
+req: REQ-INT-001
+kind: value
+type: varint
+bytes: FF FF FF FF FF FF FF FF FF 01
+encode: exact
+outcome: accept
+origin: a2
+why: the largest value, 2^64 - 1
+value:
+  value = 18446744073709551615
+
+vector: varint-not-shortest
+section: 6.1
+req: REQ-INT-004 REQ-INT-005
+kind: value
+type: varint
+bytes: 80 00
+outcome: close 1
+origin: a2
+why: two bytes for the value 0, whose shortest form is one byte; malformed, and a protocol error outside a datagram's type and length
+
+vector: varint-eleven-bytes
+section: 6.1
+req: REQ-INT-004 REQ-INT-005
+kind: value
+type: varint
+bytes: 80*10 01
+outcome: close 1
+origin: a2
+why: a varint of eleven bytes is malformed
+
+vector: varint-tenth-byte-2
+section: 6.1
+req: REQ-INT-004 REQ-INT-005
+kind: value
+type: varint
+bytes: FF*9 02
+outcome: close 1
+origin: a2
+why: a tenth byte greater than one would not fit 64 bits; malformed
+
+vector: zigzag-0
+section: 6.1
+kind: value
+type: zigzag
+bytes: 00
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = +0
+
+vector: zigzag-minus-1
+section: 6.1
+kind: value
+type: zigzag
+bytes: 01
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = -1
+
+vector: zigzag-1
+section: 6.1
+kind: value
+type: zigzag
+bytes: 02
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = +1
+
+vector: zigzag-minus-2
+section: 6.1
+kind: value
+type: zigzag
+bytes: 03
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = -2
+
+vector: zigzag-12
+section: 6.1
+kind: value
+type: zigzag
+bytes: 18
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = +12
+
+vector: zigzag-minus-12
+section: 6.1
+kind: value
+type: zigzag
+bytes: 17
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = -12
+
+vector: zigzag-i64-max
+section: 6.1
+kind: value
+type: zigzag
+bytes: FE FF FF FF FF FF FF FF FF 01
+encode: exact
+outcome: accept
+origin: a2
+why: 2^63 - 1
+value:
+  value = +9223372036854775807
+
+vector: zigzag-i64-min
+section: 6.1
+kind: value
+type: zigzag
+bytes: FF FF FF FF FF FF FF FF FF 01
+encode: exact
+outcome: accept
+origin: a2
+why: -2^63
+value:
+  value = -9223372036854775808
+
+vector: bits-none
+section: 6.1
+req: REQ-INT-002
+kind: value
+type: bits
+bytes: 00
+encode: exact
+outcome: accept
+origin: a2
+why: no bit set is the one byte 00
+value:
+  value = {}
+
+vector: bits-0
+section: 6.1
+req: REQ-INT-002
+kind: value
+type: bits
+bytes: 01
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = {0}
+
+vector: bits-6
+section: 6.1
+req: REQ-INT-002
+kind: value
+type: bits
+bytes: 40
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = {6}
+
+vector: bits-7
+section: 6.1
+req: REQ-INT-002
+kind: value
+type: bits
+bytes: 80 01
+encode: exact
+outcome: accept
+origin: a2
+why: the first bit of the second group
+value:
+  value = {7}
+
+vector: bits-2-8
+section: 6.1
+req: REQ-INT-002
+kind: value
+type: bits
+bytes: 84 02
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = {2,8}
+
+vector: bits-258
+section: 6.1
+req: REQ-INT-002
+kind: value
+type: bits
+bytes: 80*36 40
+encode: exact
+outcome: accept
+origin: a2
+why: bit 258, the highest bit that 37 bytes hold; 37 bytes, the longest a bit string can be
+value:
+  value = {258}
+
+vector: bits-not-shortest
+section: 6.1
+req: REQ-INT-004 REQ-INT-005
+kind: value
+type: bits
+bytes: 80 00
+outcome: close 1
+origin: hand
+why: two bytes whose last is zero are not the shortest form of an empty bit string; malformed
+
+vector: string-abc
+section: 6.1
+kind: value
+type: string
+bytes: 03 61 62 63
+encode: exact
+outcome: accept
+origin: a2
+value:
+  value = "abc"
+
+vector: string-zero-byte
+section: 6.1
+req: REQ-INT-003
+kind: value
+type: string
+bytes: 03 61 00 63
+outcome: close 1
+origin: hand
+why: a zero byte in a string is a protocol error

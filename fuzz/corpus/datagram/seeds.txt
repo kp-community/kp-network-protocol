@@ -1,0 +1,48 @@
+# Seed inputs of fuzz_datagram, one a line in hex: a datagram (5.1, 6.2), with what each one is for after '#'.
+40 a7 c2 01 5e 00 00 01 31 00 00 09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32 33  # A.2 the client's first datagram: header, then one STREAM message holding the HELLO message
+41 a7 c2 01 5e 07 00 04 00 0d 00 00 00 03  # A.2 a datagram with no message, sequence 7, with the acknowledgement fields
+09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32 33  # A.2 the HELLO message alone (no header: bit 6 clear, so the whole input is read as messages)
+07 0b 06 6d 61 70 20 63 68 61 6e 67 65  # A.2 the CLOSE message alone
+40 a7 c2 01 5e 08 00 07 0b 06 6d 61 70 20 63 68 61 6e 67 65  # a plain header and the CLOSE message
+41 a7 c2 01 5e 09 00 04 00 0d 00 00 00 03 07 0b 06 6d 61 70 20 63 68 61 6e 67 65 00 02 aa bb  # the acknowledgement header, CLOSE, and a PAD
+60 a7 c2 01 5e 00 00 07 0b 06 6d 61 70 20 63 68 61 6e 67 65  # bit 5 set: refused with sealing off, read with sealing on
+c0 a7 c2 01 5e 00 00  # bit 7 set
+40 a7 c2 01 5e 01 00 30 02 aa bb 3e 00 31 01 00 40 03 01 02 03 fe ff ff ff ff ff ff ff ff 01 00  # reserved, unknown and large types
+40 a7 c2 01 5e 02 00 80 00 00  # a type that is not in its shortest form
+40 a7 c2 01 5e 03 00 01 80 00  # a length that is not in its shortest form
+40 a7 c2 01 5e 04 00 00 00 80 80  # a second message cut inside its type
+40 a7 c2 01 5e 05 00 01 05 aa  # a body past the end
+ff ff ff ff  # the connectionless prefix: bits 6 and 7 wrong
+-  # the empty input
+40  # A.2 first datagram: cut inside the flags' datagram: one byte
+40 a7 c2 01 5e 00  # A.2 first datagram: cut inside the header
+40 a7 c2 01 5e 00 00  # A.2 first datagram: cut at the end of the header
+40 a7 c2 01 5e 00 00 01  # A.2 first datagram: cut after the first type
+40 a7 c2 01 5e 00 00 01 31  # A.2 first datagram: cut after the first length
+40 a7 c2 01 5e 00 00 01 31 00 00 09  # A.2 first datagram: cut inside the stream bytes
+40 a7 c2 01 5e 00 00 01 31 00 00 09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41  # A.2 first datagram: cut inside the HELLO body
+40 a7 c2 01 5e 00 00 01 31 00 00 09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32  # A.2 first datagram: one byte short of the whole
+41 a7 c2 01 5e 07 00 04 00 0d 00 00 00  # A.2 acknowledgement datagram, one byte short
+41 a7 c2 01 5e 07 00  # A.2 acknowledgement datagram, cut at the plain header's length
+
+# ---- generated from vectors/ by tools/kpnp_fuzzseeds.py: do not edit by hand; run it with --write ----
+41 a7 c2 01 5e 02 01 04 03 0d 0c 0b 0a 09  # bh-header-ack-fields
+41 a7 c2 01 5e 00 00 00 00 00  # bh-bad-datagram-ack-short
+40 a7 c2 01 5f 00 00  # bh-bad-connection-id
+60 a7 c2 01 5e 00 00  # bh-bad-flags-bit-5
+40 a7 c2 01 5e 00 00 80 00 00  # bh-bad-varint-long-form
+40 a7 c2 01 5e 00 00 80 80 80 80 80 80 80 80 80 80 01 00  # bh-bad-varint-eleven-bytes
+40 a7 c2 01 5e 00 00 00 05 aa bb  # bh-bad-body-past-end
+40 a7 c2 01 5e 00 00 2b 00  # bh-bad-type-odd
+40 a7 c2 01 5e 00 00 30 03 aa bb cc  # bh-type-even-skipped
+41 a7 c2 01 5e 00 00 00 00 00 00 00 00 02 17 01 01  # bh-bad-ready-in-datagram
+40 a7 c2 01 5e 00 00 03 09 01 01 00 14 03 0c 06 02 01  # bh-bad-snap-from-client
+40 a7 c2 01 5e 00 00 07 04 04 62 79 65  # bh-datagram-read-close
+40 a7 c2 01 5e 00 00 01 31 00 00 09 2d  # frame-body-past-end
+40 a7 c2 01 5e 00 00 01 80 00  # frame-length-malformed
+40 a7 c2 01 5e 00 00 01 80  # frame-length-cut
+40 a7 c2 01 5e 00 00 30 02 aa bb  # frame-unknown-type-skipped
+00 a7 c2 01 5e 00 00  # header-bit6-clear
+5e a7 c2 01 5e 00 00  # header-reserved-bits-ignored
+40 a8 c2 01 5e 00 00  # header-other-connection
+# ---- end of the generated seeds ----

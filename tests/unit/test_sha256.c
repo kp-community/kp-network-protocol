@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "acutest.h"
+#include "base/kpnp_count.h"
 #include "base/kpnp_sha256.h"
 #include "kpnp_test_rand.h"
 #include "kpnp_test_sha256.h"
@@ -177,7 +178,7 @@ static void block_edges_nist(void)
 		{ 64, "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b" }
 	};
 
-	check_edges(0x00u, k_cases, sizeof k_cases / sizeof k_cases[0]);
+	check_edges(0x00u, k_cases, COUNT_OF(k_cases));
 }
 
 static void block_edges(void)
@@ -189,7 +190,7 @@ static void block_edges(void)
 		{ 120, "2f3d335432c70b580af0e8e1b3674a7c020d683aa5f73aaaedfdc55af904c21c" }
 	};
 
-	check_edges((uint8_t)'a', k_cases, sizeof k_cases / sizeof k_cases[0]);
+	check_edges((uint8_t)'a', k_cases, COUNT_OF(k_cases));
 }
 
 /* Random messages cut at random places give the digest of the one-shot call. */

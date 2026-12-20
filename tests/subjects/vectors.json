@@ -1,0 +1,5 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "vectors.driver", "case": null, "level": "L2",
+   "covers": ["tool:kpnp_vectors"], "presets": "all", "reference": null}
+ ]}

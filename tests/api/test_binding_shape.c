@@ -14,11 +14,11 @@
 
 #include "acutest.h"
 #include "api_test.h"
+#include "kpnp_test_count.h"
 #include "game_shapes.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/registry.h"
 
-#define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
 /* ---- the classes, expanded from the lists of game_shapes.h ---- */
 

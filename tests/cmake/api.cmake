@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 kpnp_add_test(NAME unit.api SOURCES api/test_api.c LABELS "unit;api")
 foreach(header IN ITEMS kpnp.h ports.h codec.h codec/prim.h codec/header.h codec/frame.h codec/gamebytes.h
-		codec/negotiate.h)
+		codec/negotiate.h codec/control.h codec/class.h codec/record.h codec/decl.h codec/payload.h codec/demofmt.h)
 	kpnp_add_header_check(HEADER kpnp/${header})
 endforeach()
 # the layout proof that unit.api compiles is what tools/gen_layout_asserts.py writes from the headers of today

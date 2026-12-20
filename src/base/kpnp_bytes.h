@@ -51,16 +51,6 @@ typedef struct kpnp_writer_mark {
 	size_t pos;
 } kpnp_writer_mark;
 
-/* 6.1: a bit string. Bit i is bit (i % KPNP_BITS_WORD_BITS) of w[i / KPNP_BITS_WORD_BITS]. The words hold a few
-   spare bits above KPNP_BITSTR_MAX_BITS, which the wire cannot carry: kpnp_bits_test reads them as clear,
-   kpnp_bits_set leaves them alone, kpnp_bits_highest does not count them, and kpnp_write_bits refuses a string in
-   which one was set directly (KPNP_E_INVALID). */
-#define KPNP_BITS_WORD_BITS 64u
-#define KPNP_BITS_WORDS ((KPNP_BITSTR_MAX_BITS + KPNP_BITS_WORD_BITS - 1u) / KPNP_BITS_WORD_BITS)
-typedef struct kpnp_bits {
-	uint64_t w[KPNP_BITS_WORDS];
-} kpnp_bits;
-
 /* ---- reader ---- */
 
 /* Library interface; no section of the RFC applies. A span with no pointer and a length leaves the reader empty
@@ -99,6 +89,10 @@ kpnp_span kpnp_read_run_max(kpnp_reader *r, uint64_t max);
    same way. */
 kpnp_span kpnp_read_string(kpnp_reader *r);
 
+/* 6.1, 7.3: a string whose length may not pass `max`: KPNP_E_LIMIT before the bytes are looked for, as
+   kpnp_read_run_max, then KPNP_E_MALFORMED for a zero byte. The position is where it was after either. */
+kpnp_span kpnp_read_string_max(kpnp_reader *r, uint64_t max);
+
 /* Library interface; no section of the RFC applies. n bytes, or every byte left (never an error of its own). */
 kpnp_span kpnp_read_bytes(kpnp_reader *r, size_t n);
 kpnp_span kpnp_read_rest(kpnp_reader *r);
@@ -111,6 +105,18 @@ void kpnp_writer_init(kpnp_writer *w, kpnp_mspan buf);
 kpnp_result kpnp_writer_result(const kpnp_writer *w);
 kpnp_span kpnp_writer_written(const kpnp_writer *w);
 size_t kpnp_writer_left(const kpnp_writer *w); /* room after the position */
+/* Ends a write into a caller's buffer: *len is the bytes written, or 0 when the writer failed; gives the writer's
+   result. */
+kpnp_result kpnp_writer_finish(const kpnp_writer *w, size_t *len);
+
+/* Library interface; no section of the RFC applies. True when head bytes and then tail more bytes fit in room bytes
+   as a whole (head + tail <= room), without the sum being formed, so no operand can overflow it. A codec that must
+   write the whole message or nothing asks this before it writes, and answers KPNP_E_BUFFER when it is false. */
+bool kpnp_fits_room(size_t head, size_t tail, size_t room);
+
+/* Library interface; no section of the RFC applies. Gives the writer the error e unless it already has one (the
+   first error is kept); a codec that refuses a value it was asked to write calls it, and nothing is written. */
+void kpnp_writer_fail(kpnp_writer *w, kpnp_result e);
 
 /* Library interface; no section of the RFC applies. kpnp_writer_save marks the position; kpnp_writer_rewind goes
    back to it, dropping what was written since, and clears KPNP_E_BUFFER (any other error stays, and the position
@@ -153,6 +159,9 @@ void kpnp_write_run_from(kpnp_writer *w, const kpnp_writer *sub);
 
 /* 6.1: the number of bytes of the shortest varint of v, 1 to KPNP_VARINT_MAX_BYTES. */
 size_t kpnp_varint_size(uint64_t v);
+
+/* 6.1: the number of bytes of the shortest zigzag varint of v, 1 to KPNP_VARINT_MAX_BYTES. */
+size_t kpnp_zigzag_size(int64_t v);
 
 /* 6.1: true when a byte of s is zero. A string's test: a codec asks it once and never scans a second time. */
 bool kpnp_span_has_zero(kpnp_span s);

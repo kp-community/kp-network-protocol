@@ -29,7 +29,8 @@ static kpnp_result check_addr(const kpnp_addr *a)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if ((a->family != KPNP_AF_LOCAL && a->family != KPNP_AF_IPV4 && a->family != KPNP_AF_IPV6) || a->pad != 0u) {
+	if ((a->family != KPNP_AF_LOCAL && a->family != KPNP_AF_IPV4 && a->family != KPNP_AF_IPV6) ||
+	    !kpnp_arg_pad_zero(&a->pad, sizeof a->pad)) {
 		return KPNP_E_INVALID;
 	}
 	return (a->family == KPNP_AF_IPV4 && !ipv4_canonical(a)) ? KPNP_E_INVALID : KPNP_OK;
@@ -54,7 +55,7 @@ static kpnp_result check_config(const kpnp_server_config *cfg)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (cfg->pad != 0u || cfg->max_connections == 0u ||
+	if (!kpnp_arg_pad_zero(&cfg->pad, sizeof cfg->pad) || cfg->max_connections == 0u ||
 	    (cfg->software != NULL && !kpnp_arg_text(cfg->software, 0u, KPNP_SOFTWARE_MAX))) {
 		return KPNP_E_INVALID;
 	}
@@ -88,7 +89,7 @@ static kpnp_result check_connect_req(const kpnp_connect_req *q)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (q->pad != 0u || check_request(q->request) != KPNP_OK) {
+	if (!kpnp_arg_pad_zero(&q->pad, sizeof q->pad) || check_request(q->request) != KPNP_OK) {
 		return KPNP_E_INVALID;
 	}
 	if (q->refusal_text != NULL && !kpnp_arg_text(q->refusal_text, 0u, KPNP_ANSWER_TEXT_MAX)) {
@@ -103,7 +104,8 @@ static kpnp_result check_field_desc(const kpnp_field_desc *f)
 {
 	const kpnp_reg_encoding *e = kpnp_reg_encoding_find(f->form, f->enc);
 
-	if (f->pad != 0u || f->pad_end != 0u || f->form > 2u || f->bind == NULL) {
+	if (!kpnp_arg_pad_zero(&f->pad, sizeof f->pad) || !kpnp_arg_pad_zero(&f->pad_end, sizeof f->pad_end) ||
+	    f->form > 2u || f->bind == NULL) {
 		return KPNP_E_INVALID;
 	}
 	if (e != NULL && e->has_param_range != 0u && (f->param < e->param_min || f->param > e->param_max)) {
@@ -171,7 +173,8 @@ static kpnp_result check_class_desc(const kpnp_class_desc *d)
 /* 7.5 */
 static kpnp_result check_table_desc(const kpnp_table_desc *t)
 {
-	if (!kpnp_arg_table(t->id) || !kpnp_arg_text(t->name, 1u, KPNP_NAME_MAX) || t->pad != 0u) {
+	if (!kpnp_arg_table(t->id) || !kpnp_arg_text(t->name, 1u, KPNP_NAME_MAX) ||
+	    !kpnp_arg_pad_zero(&t->pad, sizeof t->pad)) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;
@@ -180,7 +183,8 @@ static kpnp_result check_table_desc(const kpnp_table_desc *t)
 /* 12.1 */
 static kpnp_result check_manifest_entry(const kpnp_manifest_entry *e)
 {
-	if (e->pad != 0u || e->pad_end != 0u || !kpnp_arg_text(e->path, 1u, KPNP_PATH_MAX)) {
+	if (!kpnp_arg_pad_zero(&e->pad, sizeof e->pad) || !kpnp_arg_pad_zero(&e->pad_end, sizeof e->pad_end) ||
+	    !kpnp_arg_text(e->path, 1u, KPNP_PATH_MAX)) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;
@@ -194,7 +198,8 @@ static kpnp_result check_level_desc(const kpnp_level_desc *d)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (d->pad != 0u || d->tick_len.v < KPNP_TICK_USEC_MIN || d->tick_len.v > KPNP_TICK_USEC_MAX) {
+	if (!kpnp_arg_pad_zero(&d->pad, sizeof d->pad) || d->tick_len.v < KPNP_TICK_USEC_MIN ||
+	    d->tick_len.v > KPNP_TICK_USEC_MAX) {
 		return KPNP_E_INVALID;
 	}
 	if (!kpnp_arg_text(d->game, 1u, KPNP_GAMEDIR_MAX) || !kpnp_arg_text(d->map, 0u, KPNP_MAP_MAX) ||
@@ -215,7 +220,8 @@ static kpnp_result check_rows(const kpnp_rows *w)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (w->pad != 0u || (w->count != 0u && (w->base == NULL || w->class_of == NULL))) {
+	if (!kpnp_arg_pad_zero(&w->pad, sizeof w->pad) || (w->count != 0u && (w->base == NULL ||
+	    w->class_of == NULL))) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;
@@ -229,7 +235,8 @@ static kpnp_result check_view(const kpnp_view *v)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (!kpnp_arg_class(v->player_class) || !kpnp_span_valid(v->vis) || v->pad != 0u ||
+	if (!kpnp_arg_class(v->player_class) || !kpnp_span_valid(v->vis) ||
+	    !kpnp_arg_pad_zero(&v->pad, sizeof v->pad) ||
 	    (v->visible == NULL && v->visible_count != 0u)) {
 		return KPNP_E_INVALID;
 	}
@@ -244,7 +251,8 @@ static kpnp_result check_event_out(const kpnp_event_out *e)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (!kpnp_arg_class(e->cls) || !kpnp_arg_flag(e->reliable) || e->pad != 0u || e->pad_end != 0u) {
+	if (!kpnp_arg_class(e->cls) || !kpnp_arg_flag(e->reliable) || !kpnp_arg_pad_zero(&e->pad, sizeof e->pad) ||
+	    !kpnp_arg_pad_zero(&e->pad_end, sizeof e->pad_end)) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;
@@ -259,7 +267,7 @@ static kpnp_result check_game_bytes(const kpnp_game_bytes *g)
 		return r;
 	}
 	if (g->kind < KPNP_GB_LEGACY || g->kind > KPNP_GB_GAMEDATA || !kpnp_span_valid(g->unit) ||
-	    !kpnp_arg_flag(g->reliable) || g->pad != 0u) {
+	    !kpnp_arg_flag(g->reliable) || !kpnp_arg_pad_zero(&g->pad, sizeof g->pad)) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;

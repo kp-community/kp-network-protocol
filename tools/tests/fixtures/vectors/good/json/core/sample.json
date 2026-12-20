@@ -1,0 +1,381 @@
+{
+ "schema": 1,
+ "file": "core/sample.txt",
+ "setups": [
+  {
+   "name": "pre",
+   "section": [
+    "7.2",
+    "7.5"
+   ],
+   "apply": [
+    "t1",
+    "c1"
+   ]
+  },
+  {
+   "name": "ctx",
+   "section": [
+    "7.2"
+   ],
+   "limits": {
+    "max_entities": {
+     "u": "64"
+    },
+    "max_classes": {
+     "u": "8"
+    }
+   },
+   "level": {
+    "u": "2"
+   },
+   "apply": [
+    "t1",
+    "c1",
+    "b1"
+   ]
+  }
+ ],
+ "vectors": [
+  {
+   "name": "t1",
+   "section": [
+    "7.5"
+   ],
+   "kind": "body",
+   "type": "TABLEDEF",
+   "from": "server",
+   "bytes": "0101740203",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "hand",
+   "value": {
+    "table": {
+     "u": "1"
+    },
+    "name": {
+     "str": "74"
+    },
+    "entries": {
+     "u": "2"
+    },
+    "length": {
+     "u": "3"
+    }
+   }
+  },
+  {
+   "name": "c1",
+   "section": [
+    "7.2"
+   ],
+   "req": [
+    "REQ-INT-001",
+    "REQ-INT-002"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "bytes": "010101650001056672616D6500000000",
+   "outcome": "accept",
+   "why": "a class of one field",
+   "origin": "hand",
+   "value": {
+    "class": {
+     "u": "1"
+    },
+    "fields": [
+     {
+      "name": {
+       "str": "6672616D65"
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "010101650001",
+     "note": "class 1, kind 1, name e, rate 0, one field"
+    },
+    {
+     "bytes": "056672616D6500000000",
+     "note": "the field frame"
+    }
+   ]
+  },
+  {
+   "name": "b1",
+   "section": [
+    "8.5"
+   ],
+   "kind": "body",
+   "type": "BASELINE",
+   "uses": "pre",
+   "bytes": "0101041F",
+   "outcome": "accept",
+   "origin": "hand",
+   "value": {
+    "entity": {
+     "u": "1"
+    },
+    "head": {
+     "set": [
+      2
+     ]
+    },
+    "row": {
+     "frame": {
+      "u": "31"
+     }
+    }
+   }
+  },
+  {
+   "name": "s1",
+   "section": [
+    "8.1"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "uses": "ctx",
+   "bytes": "0101006401000000",
+   "outcome": "accept",
+   "origin": "hand",
+   "value": {
+    "level": {
+     "u": "2"
+    },
+    "number": {
+     "u": "1"
+    }
+   }
+  },
+  {
+   "name": "s2",
+   "section": [
+    "8.1"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "uses": "ctx",
+   "base": "s1",
+   "bytes": "0102016901000000",
+   "outcome": "accept",
+   "origin": "hand",
+   "value": {
+    "level": {
+     "u": "2"
+    },
+    "number": {
+     "u": "2"
+    },
+    "base": {
+     "u": "1"
+    }
+   }
+  },
+  {
+   "name": "rec",
+   "section": [
+    "8.2"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "uses": "ctx",
+   "bytes": "028402181F",
+   "outcome": "accept",
+   "origin": "hand",
+   "value": {
+    "head": {
+     "set": [
+      2,
+      8
+     ]
+    },
+    "row": {
+     "origin.x": {
+      "s": "812"
+     }
+    }
+   },
+   "start": {
+    "prev": {
+     "u": "5"
+    },
+    "start_class": {
+     "u": "1"
+    }
+   }
+  },
+  {
+   "name": "literals",
+   "section": [
+    "6.1"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "00",
+   "outcome": "accept",
+   "origin": "hand",
+   "value": {
+    "none": {
+     "none": true
+    },
+    "zero": {
+     "u": "0"
+    },
+    "big": {
+     "u": "18446744073709551615"
+    },
+    "plus": {
+     "s": "0"
+    },
+    "max": {
+     "s": "9223372036854775807"
+    },
+    "min": {
+     "s": "-9223372036854775808"
+    },
+    "empty": {
+     "hex": ""
+    },
+    "run": {
+     "hex": "80808040"
+    },
+    "text": {
+     "str": "6122625C6300FF"
+    },
+    "single": {
+     "f32": "3FC00000"
+    },
+    "nothing": {
+     "set": []
+    },
+    "bits": {
+     "set": [
+      0,
+      2,
+      258
+     ]
+    },
+    "word": {
+     "sym": "a-b2"
+    },
+    "list": [
+     {
+      "x": {
+       "u": "1"
+      }
+     },
+     {
+      "x": {
+       "u": "2"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "stuffed-one",
+   "section": [
+    "9.4"
+   ],
+   "kind": "stuffed",
+   "bytes": "636D64",
+   "outcome": "accept",
+   "origin": "hand",
+   "value": {
+    "commands": [
+     {
+      "action": {
+       "sym": "cmd"
+      },
+      "command": {
+       "str": "636D64"
+      },
+      "arg": {
+       "none": true
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "refusal-none",
+   "section": [
+    "4.3"
+   ],
+   "kind": "connect",
+   "type": "refusal",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "hand",
+   "value": {
+    "request_len": {
+     "u": "19"
+    }
+   }
+  },
+  {
+   "name": "cut-datagram",
+   "section": [
+    "5.1"
+   ],
+   "kind": "datagram",
+   "conn": "5e01c2a7",
+   "bytes": "40A7",
+   "outcome": "discard",
+   "why": "shorter than the header",
+   "origin": "hand"
+  },
+  {
+   "name": "bad-varint",
+   "section": [
+    "6.1"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "8000",
+   "outcome": "close 1",
+   "why": "not the shortest form",
+   "origin": "hand"
+  },
+  {
+   "name": "cut-stream",
+   "section": [
+    "6.2"
+   ],
+   "kind": "message",
+   "type": "HELLO",
+   "in": "S0",
+   "bytes": "09",
+   "outcome": "wait",
+   "why": "the length is missing",
+   "origin": "hand"
+  },
+  {
+   "name": "other-level",
+   "section": [
+    "6.5"
+   ],
+   "kind": "body",
+   "type": "EVENT",
+   "bytes": "0901",
+   "outcome": "ignore",
+   "why": "the serial is not the current level's",
+   "origin": "hand"
+  },
+  {
+   "name": "unknown-type",
+   "section": [
+    "6.3"
+   ],
+   "kind": "message",
+   "type": "PAD",
+   "bytes": "3000",
+   "outcome": "skip",
+   "why": "a reserved type with its lowest bit zero",
+   "origin": "hand"
+  }
+ ]
+}

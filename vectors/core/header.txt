@@ -1,0 +1,140 @@
+# The datagram header of Section 5.1: Appendix A.2's two datagrams, and the faults that make a receiver discard a
+# datagram (bits 5, 6 and 7, a datagram shorter than its header, a connection identifier that is not the
+# connection's). The connection of every vector is 5e01c2a7, the number 1577173671.
+
+vector: header-first-datagram
+section: 5.1,6.4
+req: REQ-HELLO-001 REQ-HDR-011
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00 00 01 31 00 00 09 2D 01 01 01 02 02 B0 09 03 03 A8 C3
+  01 0A 16 00 14 4B 50 5F 44 52 41 46 54 5F 48 41 53 48 46 45 54 43 48 5F
+  31 0D 07 63 6B 20 31 2E 32 33
+encode: exact
+outcome: accept
+origin: a2
+why: the client's first datagram: its HELLO at offset 0 of stream 0 (A.2 elides the HELLO body; it is the 45 bytes of client-hello)
+layout:
+  40 A7 C2 01 5E 00 00  header: flags 40, connection identifier, sequence 0, no acknowledgement fields
+  01 31  message type 1 (STREAM), body length 49
+  00 00  stream 0, offset 0
+  09 2D  the HELLO message: type 9, length 45
+  01 01 01  offered 1
+  02 02 B0 09  mtu 1200
+  03 03 A8 C3 01  rate 25000
+  0A 16 00 14 4B 50 5F 44 52 41 46 54 5F 48 41 53 48 46 45 54 43 48 5F 31  ext: base 0, the name KP_DRAFT_HASHFETCH_1
+  0D 07 63 6B 20 31 2E 32 33  software "ck 1.23"
+value:
+  header/flags = 64
+  header/conn = 1577173671
+  header/seq = 0
+  messages/0/type = 1
+  messages/0/body = x"00 00 09 2D 01 01 01 02 02 B0 09 03 03 A8 C3 01 0A 16 00 14 4B 50 5F 44 52 41 46 54 5F 48 41 53 48 46 45 54 43 48 5F 31 0D 07 63 6B 20 31 2E 32 33"
+  messages/0/rule = read
+
+vector: header-ack-only
+section: 5.1,5.3
+req: REQ-HDR-011
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 41 A7 C2 01 5E 07 00 04 00 0D 00 00 00 03
+encode: exact
+outcome: accept
+origin: a2
+why: a datagram with no message, sequence 7, acknowledging sequences 0, 1, 3 and 4 (ack 4, ack bits 0000000D, ack delay 3 ms)
+layout:
+  41 A7 C2 01 5E  flags 41 (acknowledgement fields present), connection identifier
+  07 00  sequence 7
+  04 00  ack 4
+  0D 00 00 00  ack bits, bits 0, 2 and 3
+  03  ack delay 3
+value:
+  header/flags = 65
+  header/conn = 1577173671
+  header/seq = 7
+  header/ack = 4
+  header/ack_bits = 13
+  header/ack_delay = 3
+
+vector: header-bit6-clear
+section: 5.1
+req: REQ-HDR-002 REQ-HDR-006
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 00 A7 C2 01 5E 00 00
+outcome: discard
+origin: hand
+why: a sender sends bit 6 as one; a datagram whose bits 6 and 7 are not as given is discarded
+
+vector: header-bit7-set
+section: 5.1
+req: REQ-HDR-002 REQ-HDR-006
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: C0 A7 C2 01 5E 00 00
+outcome: discard
+origin: hand
+why: bit 7 is sent as zero; a datagram with it set is discarded
+
+vector: header-sealed-without-extension
+section: 5.1
+req: REQ-HDR-007
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 60 A7 C2 01 5E 00 00
+outcome: discard
+origin: hand
+why: bit 5 means sealed; with no sealing extension active the datagram is discarded
+
+vector: header-reserved-bits-ignored
+section: 5.1
+req: REQ-HDR-003
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 5E A7 C2 01 5E 00 00
+outcome: accept
+origin: hand
+why: bits 1 to 4 are reserved and a receiver ignores them; the datagram is read and has no message
+value:
+  header/flags = 94
+  header/conn = 1577173671
+  header/seq = 0
+
+vector: header-shorter-than-header
+section: 5.1
+req: REQ-HDR-005
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00
+outcome: discard
+origin: hand
+why: six bytes are fewer than the seven of the shortest header
+
+vector: header-ack-fields-cut
+section: 5.1
+req: REQ-HDR-005
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 41 A7 C2 01 5E 07 00 04 00 0D 00 00 00
+outcome: discard
+origin: hand
+why: flags bit 0 asks for the acknowledgement fields and the delay byte is missing, so the datagram is shorter than its header
+
+vector: header-other-connection
+section: 5.1
+req: REQ-HDR-008
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A8 C2 01 5E 00 00
+outcome: discard
+origin: hand
+why: the identifier A8 C2 01 5E is not that of the connection

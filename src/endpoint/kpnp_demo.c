@@ -19,7 +19,7 @@ static kpnp_result check_config(const kpnp_demo_player_config *cfg)
 	if (r == KPNP_OK) {
 		r = kpnp_args_arena(cfg->limits, cfg->level_arena_budget);
 	}
-	if (r == KPNP_OK && cfg->pad != 0u) {
+	if (r == KPNP_OK && !kpnp_arg_pad_zero(&cfg->pad, sizeof cfg->pad)) {
 		r = KPNP_E_INVALID;
 	}
 	return r;

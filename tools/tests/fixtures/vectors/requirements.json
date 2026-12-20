@@ -1,0 +1,5 @@
+{"schema": 1,
+ "requirements": [
+  {"id": "REQ-INT-001", "status": "active"},
+  {"id": "REQ-INT-002", "status": "active"},
+  {"id": "REQ-OLD-001", "status": "retired"}]}

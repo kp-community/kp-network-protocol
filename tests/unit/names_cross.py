@@ -34,12 +34,61 @@ DEVICE = re.compile(rb"(?i:con|prn|aux|nul|com[0-9]|lpt[0-9])")
 OPEN_QUESTION = re.compile(rb"(?i:com|lpt)[0-9].+")
 
 NAME_TOKENS = [b"a", b"Z", b"k", b"0", b"9", b"_", b".", b"-", b" ", b"\x00", b"\xc3\xa9", b"kp.", b"x1"]
-EXT_TOKENS = [b"KP", b"MYMOD", b"A", b"AB1", b"_", b"_V", b"_DRAFT_", b"DRAFT", b"V1", b"V0", b"1", b"0", b"12",
-              b"X", b"_V2", b"__", b"SEAL", b"9", b"a", b"ABCDEFGH", b"ABCDEFGHI", b"\x00"]
+EXT_TOKENS = [
+    b"KP",
+    b"MYMOD",
+    b"A",
+    b"AB1",
+    b"_",
+    b"_V",
+    b"_DRAFT_",
+    b"DRAFT",
+    b"V1",
+    b"V0",
+    b"1",
+    b"0",
+    b"12",
+    b"X",
+    b"_V2",
+    b"__",
+    b"SEAL",
+    b"9",
+    b"a",
+    b"ABCDEFGH",
+    b"ABCDEFGHI",
+    b"\x00",
+]
 DIR_TOKENS = [b"main", b"-", b"_", b"2", b"/", b".", b" ", b"M", b"\x00"]
-PATH_TOKENS = [b"a", b"/", b".", b"..", b"con", b"COM1", b"com10", b"lpt", b"LPT9", b"nul", b"x.", b"-", b"_",
-               b"maps", b"b.bsp", b"aux", b"Prn", b"\\", b":", b" ", b"com", b"1", b"com0", b"Lpt1x", b"\x00",
-               b"\xc3\xa9", b".hidden", b"cfg"]
+PATH_TOKENS = [
+    b"a",
+    b"/",
+    b".",
+    b"..",
+    b"con",
+    b"COM1",
+    b"com10",
+    b"lpt",
+    b"LPT9",
+    b"nul",
+    b"x.",
+    b"-",
+    b"_",
+    b"maps",
+    b"b.bsp",
+    b"aux",
+    b"Prn",
+    b"\\",
+    b":",
+    b" ",
+    b"com",
+    b"1",
+    b"com0",
+    b"Lpt1x",
+    b"\x00",
+    b"\xc3\xa9",
+    b".hidden",
+    b"cfg",
+]
 
 
 def frame(s, low, high):
@@ -134,7 +183,7 @@ def main():
         return 1
     bad = 0
     asserted = 0
-    for (kind, s), got in zip(todo, lines):
+    for (kind, s), got in zip(todo, lines, strict=False):
         want = EXPECT[kind](s)
         if want is None:
             continue

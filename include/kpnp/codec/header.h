@@ -39,8 +39,11 @@ extern "C" {
 
 /* The header's fields as the bytes carry them. flags is the first byte; its bit 0 (KPNP_HEADER_ACK) is the one
    source of whether ack, ack_bits and ack_delay_ms are present, and they are zero when it is clear. ack_delay_ms
-   is the wire's byte, in milliseconds, 255 standing for 255 or more (5.3). */
+   is the wire's byte, in milliseconds, 255 standing for 255 or more (5.3). A sender sets bit 6 (KPNP_HEADER_FIXED) and
+   clears bit 7, and sets bit 5 (KPNP_HEADER_SEALED) only on a sealed datagram (5.1). */
 #define KPNP_HEADER_ACK 1u
+#define KPNP_HEADER_SEALED 0x20u
+#define KPNP_HEADER_FIXED 0x40u
 
 typedef struct kpnp_header {
 	uint32_t size;

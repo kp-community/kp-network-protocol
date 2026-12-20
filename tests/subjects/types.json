@@ -18,6 +18,8 @@
    "covers": ["type:kpnp_seq", "type:kpnp_seq16"], "presets": "all", "reference": null},
   {"test": "unit.types", "case": "msg_type_may_skip", "level": "L2",
    "covers": ["type:kpnp_msg_type"], "presets": "all", "reference": null},
+  {"test": "unit.types", "case": "msg_type_names", "level": "L2",
+   "covers": ["type:kpnp_msg_type"], "presets": "all", "reference": null},
   {"test": "unit.types", "case": "time_arith", "level": "L2",
    "covers": ["type:kpnp_time_us", "type:kpnp_dur_us"], "presets": "all", "reference": null},
   {"test": "unit.types", "case": "counter_set", "level": "L2",

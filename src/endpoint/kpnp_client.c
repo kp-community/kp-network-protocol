@@ -41,7 +41,7 @@ static kpnp_result check_config(const kpnp_client_config *cfg)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (cfg->pad != 0u || !versions_ok(cfg->versions, cfg->version_count) ||
+	if (!kpnp_arg_pad_zero(&cfg->pad, sizeof cfg->pad) || !versions_ok(cfg->versions, cfg->version_count) ||
 	    (cfg->software != NULL && !kpnp_arg_text(cfg->software, 0u, KPNP_SOFTWARE_MAX))) {
 		return KPNP_E_INVALID;
 	}
@@ -69,7 +69,7 @@ static kpnp_result check_cevent_out(const kpnp_cevent_out *e)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (!kpnp_arg_class(e->cls) || !kpnp_arg_flag(e->reliable) || e->pad != 0u) {
+	if (!kpnp_arg_class(e->cls) || !kpnp_arg_flag(e->reliable) || !kpnp_arg_pad_zero(&e->pad, sizeof e->pad)) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;

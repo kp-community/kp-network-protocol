@@ -74,3 +74,14 @@ ff ff ff ff ff ff ff ff 3f 7f | 3b 4b 5b 6b 7b | 05  # the write-back of the lar
 ab cd 40  # a count larger than the bytes before it
 00  # a count of zero
 -  # the empty input
+
+# ---- generated from vectors/ by tools/kpnp_fuzzseeds.py: do not edit by hand; run it with --write ----
+80 80 80 80 80 80 80 80 80 02 | 03 01  # bh-bad-varint-tenth-byte
+80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 80 01 | 05 01  # bh-bad-bits-38-bytes
+03 61 00 62 | 08 01  # bh-bad-string-zero-byte
+80 00 | 03 01  # varint-not-shortest
+80 80 80 80 80 80 80 80 80 80 01 | 03 01  # varint-eleven-bytes
+ff ff ff ff ff ff ff ff ff 02 | 03 01  # varint-tenth-byte-2
+80 00 | 05 01  # bits-not-shortest
+03 61 00 63 | 08 01  # string-zero-byte
+# ---- end of the generated seeds ----

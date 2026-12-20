@@ -73,7 +73,7 @@ def main(argv):
     except (CliFailed, OSError, subprocess.TimeoutExpired) as e:
         print(f"FAIL: {e}", file=sys.stderr)
         return 1
-    for n, (data, digest) in enumerate(zip(messages, got)):
+    for n, (data, digest) in enumerate(zip(messages, got, strict=False)):
         want = hashlib.sha256(data).hexdigest()
         if digest != want:
             print(f"FAIL: message {n} ({len(data)} bytes): got {digest}, want {want}", file=sys.stderr)

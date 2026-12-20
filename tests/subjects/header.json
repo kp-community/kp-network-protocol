@@ -1,0 +1,12 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.header", "case": "a2_first", "level": "L2", "covers": ["REQ-HDR-011", "api:kpnp_header_decode", "api:kpnp_header_encode"], "presets": "all", "reference": null},
+  {"test": "unit.header", "case": "a2_ack", "level": "L2", "covers": ["REQ-HDR-011", "api:kpnp_header_decode", "api:kpnp_header_encode"], "presets": "all", "reference": null},
+  {"test": "unit.header", "case": "header_lengths", "level": "L2", "covers": ["REQ-HDR-005", "REQ-HDR-010", "api:kpnp_header_decode"], "presets": "all", "reference": null},
+  {"test": "unit.header", "case": "first_byte_all", "level": "L2", "covers": ["REQ-HDR-001", "REQ-HDR-002", "REQ-HDR-003", "REQ-HDR-006", "REQ-HDR-007", "REQ-HDR-010", "api:kpnp_header_decode"], "presets": "all", "reference": null},
+  {"test": "unit.header", "case": "bad_byte_before_length", "level": "L2", "covers": ["REQ-HDR-005", "REQ-HDR-006", "api:kpnp_header_decode"], "presets": "all", "reference": null},
+  {"test": "unit.header", "case": "ack_fields", "level": "L2", "covers": ["REQ-HDR-011", "api:kpnp_header_decode", "api:kpnp_header_encode"], "presets": "all", "reference": null},
+  {"test": "unit.header", "case": "header_roundtrip", "level": "L2", "covers": ["REQ-HDR-011", "api:kpnp_header_decode", "api:kpnp_header_encode"], "presets": "all", "reference": null},
+  {"test": "unit.header", "case": "encode_rules", "level": "L2", "covers": ["REQ-HDR-001", "REQ-HDR-002", "REQ-HDR-003", "api:kpnp_header_encode"], "presets": "all", "reference": null},
+  {"test": "unit.header", "case": "size_checks", "level": "L2", "covers": ["api:kpnp_header_decode", "api:kpnp_header_encode"], "presets": "all", "reference": null}
+ ]}

@@ -1,0 +1,77 @@
+# Messages and their framing (Sections 6.2 and 6.3): a message of A.2, the faults that make a datagram one that is
+# discarded (a body past the end, a malformed length), and a type that is skipped.
+
+vector: frame-hello-message
+section: 4.5,6.2
+kind: message
+type: HELLO
+from: client
+in: S0
+bytes: 09 2D 01 01 01 02 02 B0 09 03 03 A8 C3 01 0A 16 00 14 4B 50 5F 44 52 41
+  46 54 5F 48 41 53 48 46 45 54 43 48 5F 31 0D 07 63 6B 20 31 2E 32 33
+encode: exact
+outcome: accept
+origin: a2
+why: the client's HELLO as a message: type 9, length 45, then the body of client-hello
+layout:
+  09 2D  type 9 (HELLO), body length 45
+  01 01 01  offered 1
+  02 02 B0 09  mtu 1200
+  03 03 A8 C3 01  rate 25000
+  0A 16 00 14 4B 50 5F 44 52 41 46 54 5F 48 41 53 48 46 45 54 43 48 5F 31  ext: base 0, the name KP_DRAFT_HASHFETCH_1
+  0D 07 63 6B 20 31 2E 32 33  software "ck 1.23"
+value:
+  type = 9
+  body = x"01 01 01 02 02 B0 09 03 03 A8 C3 01 0A 16 00 14 4B 50 5F 44 52 41 46 54 5F 48 41 53 48 46 45 54 43 48 5F 31 0D 07 63 6B 20 31 2E 32 33"
+
+vector: frame-body-past-end
+section: 6.2
+req: REQ-HDR-009 REQ-FRAME-002
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00 00 01 31 00 00 09 2D
+outcome: discard
+origin: hand
+why: the first datagram cut after the first two bytes of its HELLO: the STREAM message claims 49 bytes and the datagram ends; the whole datagram is discarded
+
+vector: frame-length-malformed
+section: 6.1,6.2
+req: REQ-HDR-009 REQ-INT-004
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00 00 01 80 00
+outcome: discard
+origin: hand
+why: the length of the message is the varint 80 00, not in its shortest form; a malformed length in a datagram makes the datagram one that is discarded
+
+vector: frame-length-cut
+section: 6.1,6.2
+req: REQ-HDR-009 REQ-INT-004
+kind: datagram
+from: client
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00 00 01 80
+outcome: discard
+origin: hand
+why: the datagram ends inside the varint of a length
+
+vector: frame-unknown-type-skipped
+section: 6.3
+req: REQ-UNKNOWN-001
+kind: datagram
+from: server
+conn: 5e01c2a7
+bytes: 40 A7 C2 01 5E 00 00 30 02 AA BB
+encode: exact
+outcome: accept
+origin: hand
+why: type 48 is reserved and its lowest bit is zero, so a receiver skips the message by its length and reads the datagram
+value:
+  header/flags = 64
+  header/conn = 1577173671
+  header/seq = 0
+  messages/0/type = 48
+  messages/0/body = x"AA BB"
+  messages/0/rule = skip

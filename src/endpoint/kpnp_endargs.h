@@ -13,6 +13,8 @@
 #include <string.h>
 
 #include "base/kpnp_argcheck.h"
+#include "base/kpnp_ctype.h"
+#include "base/kpnp_wide.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/registry.h"
 
@@ -112,48 +114,16 @@ static inline kpnp_result kpnp_args_ports(const kpnp_allocator *a, const kpnp_ra
 	if (r != NULL && kpnp_check_size(r->size, sizeof *r, sizeof *r) != KPNP_OK) {
 		return KPNP_E_STRUCT_SIZE;
 	}
-	if (a->pad != 0u || a->allocate == NULL || a->release == NULL) {
+	if (!kpnp_arg_pad_zero(&a->pad, sizeof a->pad) || a->allocate == NULL || a->release == NULL) {
 		return KPNP_E_INVALID;
 	}
-	if (r != NULL && (r->pad != 0u || r->fill == NULL)) {
+	if (r != NULL && (!kpnp_arg_pad_zero(&r->pad, sizeof r->pad) || r->fill == NULL)) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;
 }
 
 /* ---- field bindings (kpnp/kpnp.h, kpnp_field_bind) ---- */
-
-/* The bytes one element of a binding takes: the size of its C type, or for BYTES the length and its room. 0 for a
-   C type this library does not know, or a room so large the sum does not fit a size_t. */
-static inline size_t kpnp_args_elem_size(const kpnp_field_bind *f)
-{
-	switch (f->ctype) {
-	case KPNP_CT_I8:
-	case KPNP_CT_U8:
-		return 1u;
-	case KPNP_CT_I16:
-	case KPNP_CT_U16:
-		return 2u;
-	case KPNP_CT_I32:
-	case KPNP_CT_U32:
-	case KPNP_CT_F32:
-	case KPNP_CT_F32_DEG:
-		return 4u;
-	case KPNP_CT_I64:
-	case KPNP_CT_U64:
-		return 8u;
-	case KPNP_CT_BYTES:
-		return f->capacity <= SIZE_MAX - sizeof(uint32_t) ? sizeof(uint32_t) + f->capacity : 0u;
-	default:
-		return 0u;
-	}
-}
-
-/* An integer member: KPNP_CT_I8 to KPNP_CT_U64. */
-static inline bool kpnp_args_int_member(const kpnp_field_bind *f)
-{
-	return f->ctype >= KPNP_CT_I8 && f->ctype <= KPNP_CT_U64;
-}
 
 /* The decimal digits of v. */
 static inline size_t kpnp_args_digits(size_t v)
@@ -176,7 +146,7 @@ static inline bool kpnp_args_array_ok(const kpnp_field_bind *f)
 	if (f->count == 1u) {
 		return true;
 	}
-	if (f->count > KPNP_CLASS_MAX_FIELDS || f->stride < kpnp_args_elem_size(f) || f->name[len - 1u] != '.') {
+	if (f->count > KPNP_CLASS_MAX_FIELDS || f->stride < kpnp_ct_size(f->ctype, f->capacity) || f->name[len - 1u] != '.') {
 		return false;
 	}
 	return len + kpnp_args_digits(f->count - 1u) <= KPNP_NAME_MAX;
@@ -192,11 +162,11 @@ static inline kpnp_result kpnp_args_field_bind(const kpnp_field_bind *f)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (kpnp_args_elem_size(f) == 0u || f->count == 0u || !kpnp_arg_text(f->name, 1u, KPNP_NAME_MAX)) {
+	if (kpnp_ct_size(f->ctype, f->capacity) == 0u || f->count == 0u || !kpnp_arg_text(f->name, 1u, KPNP_NAME_MAX)) {
 		return KPNP_E_INVALID;
 	}
-	if ((f->ctype == KPNP_CT_BYTES && f->capacity == 0u) || (f->scale != 0u && !kpnp_args_int_member(f)) ||
-	    f->pad != 0u) {
+	if ((f->ctype == KPNP_CT_BYTES && f->capacity == 0u) || (f->scale != 0u && !kpnp_ct_is_int(f->ctype)) ||
+	    !kpnp_arg_pad_zero(&f->pad, sizeof f->pad)) {
 		return KPNP_E_INVALID;
 	}
 	return kpnp_args_array_ok(f) ? KPNP_OK : KPNP_E_INVALID;
@@ -242,7 +212,7 @@ static inline void kpnp_args_bind_at(const kpnp_args_binds *s, size_t i, kpnp_fi
 /* Every byte of every element of the binding lies inside a row of row_size bytes; computed without overflow. */
 static inline bool kpnp_args_in_row(const kpnp_field_bind *f, size_t row_size)
 {
-	size_t elem = kpnp_args_elem_size(f);
+	size_t elem = kpnp_ct_size(f->ctype, f->capacity);
 	size_t room;
 
 	if (elem > row_size || f->offset > row_size - elem) {
@@ -316,7 +286,7 @@ static inline bool kpnp_args_elems(const kpnp_args_binds *s, size_t row_size, kp
 		}
 		for (e = 0u; e < f.count; e++) {
 			el[*total].off = f.offset + e * f.stride;
-			el[*total].len = kpnp_args_elem_size(&f);
+			el[*total].len = kpnp_ct_size(f.ctype, f.capacity);
 			el[*total].bind = i;
 			el[*total].ix = e;
 			(*total)++;
@@ -349,45 +319,7 @@ static inline kpnp_result kpnp_args_class_fields(const kpnp_args_binds *s, size_
 
 /* ---- whether a binding can hold a declaration (kpnp/kpnp.h, kpnp_field_bind: Scale and Narrow members) ---- */
 
-static inline bool kpnp_args_signed_member(const kpnp_field_bind *f)
-{
-	return f->ctype == KPNP_CT_I8 || f->ctype == KPNP_CT_I16 || f->ctype == KPNP_CT_I32 || f->ctype == KPNP_CT_I64;
-}
-
-/* The width of an integer member in bits. */
-static inline uint64_t kpnp_args_bits(const kpnp_field_bind *f)
-{
-	return 8u * (uint64_t)kpnp_args_elem_size(f);
-}
-
-/* Whether one end of a registered range (its max when upper is set, else its min), at the member's scale, fits the
-   integer member; computed without overflow. */
-static inline bool kpnp_args_end_fits(const kpnp_field_bind *f, const kpnp_reg_name *r, bool upper)
-{
-	int64_t v = upper ? r->max : r->min;
-	uint64_t scale = f->scale == 0u ? 1u : f->scale;
-	uint64_t bits = kpnp_args_bits(f);
-	bool sgn = kpnp_args_signed_member(f);
-	uint64_t mag;
-	uint64_t limit;
-
-	if (v == 0) {
-		return true;
-	}
-	if (v > 0) {
-		mag = (uint64_t)v;
-		limit = UINT64_MAX >> (64u - bits + (sgn ? 1u : 0u));
-	} else {
-		if (!sgn) {
-			return false;
-		}
-		mag = (uint64_t)(-v);
-		limit = (uint64_t)1u << (bits - 1u);
-	}
-	return scale <= limit / mag;
-}
-
-/* 7.4, 16: every element whose name has a registered range in the class's kind holds the whole range. */
+/* 7.4, 16: every element whose name has a registered range in the class's kind holds it (kpnp_range_holds). */
 static inline bool kpnp_args_range_holds(const kpnp_class_desc *c, const kpnp_field_bind *f)
 {
 	size_t e;
@@ -398,10 +330,7 @@ static inline bool kpnp_args_range_holds(const kpnp_class_desc *c, const kpnp_fi
 
 		kpnp_args_elem_name(f, e, name);
 		r = kpnp_reg_name_find(KPNP_NAME_FIELD, (kpnp_class_kind)c->kind, c->name, name);
-		if (r == NULL || !r->has_min || !r->has_max) {
-			continue;
-		}
-		if (!kpnp_args_end_fits(f, r, false) || !kpnp_args_end_fits(f, r, true)) {
+		if (r != NULL && !kpnp_range_holds(r, f->scale, f->ctype)) {
 			return false;
 		}
 	}
@@ -423,7 +352,7 @@ static inline bool kpnp_args_int_holds(const kpnp_class_desc *c, const kpnp_fiel
 	uint64_t scale = b->scale == 0u ? 1u : b->scale;
 
 	if (d->enc == 3u) {
-		return b->scale != 0u && b->scale <= kpnp_args_bits(b) && (!exact || b->scale == d->param);
+		return b->scale != 0u && b->scale <= kpnp_ct_bits(b->ctype) && (!exact || b->scale == d->param);
 	}
 	return (!exact || scale == declared) && kpnp_args_range_holds(c, b);
 }
@@ -441,7 +370,7 @@ static inline bool kpnp_args_form0_holds(const kpnp_class_desc *c, const kpnp_fi
 	if (b->ctype == KPNP_CT_BYTES) {
 		return false;
 	}
-	if (!kpnp_args_int_member(b)) {
+	if (!kpnp_ct_is_int(b->ctype)) {
 		/* 7.4: no float on the way of an exact value */
 		return d->enc <= 3u && !exact && (d->enc != 3u || b->ctype == KPNP_CT_F32_DEG);
 	}
@@ -462,7 +391,7 @@ static inline kpnp_result kpnp_args_holds(const kpnp_class_desc *c, const kpnp_f
 	if (d->form == 0u) {
 		ok = kpnp_args_form0_holds(c, d, b);
 	} else if (d->form == 1u && d->enc == 0u) {
-		ok = b->ctype != KPNP_CT_BYTES && (!kpnp_args_int_member(b) || !kpnp_args_exact(c, d));
+		ok = b->ctype != KPNP_CT_BYTES && (!kpnp_ct_is_int(b->ctype) || !kpnp_args_exact(c, d));
 	} else if (d->form == 2u && d->enc <= 1u) {
 		ok = b->ctype == KPNP_CT_BYTES && d->param <= b->capacity;
 	}
@@ -479,7 +408,7 @@ static inline kpnp_result kpnp_args_class_bind(const kpnp_class_bind *b)
 {
 	kpnp_result r;
 
-	if (b->pad != 0u || !kpnp_args_kind(b->kind)) {
+	if (!kpnp_arg_pad_zero(&b->pad, sizeof b->pad) || !kpnp_args_kind(b->kind)) {
 		return KPNP_E_INVALID;
 	}
 	if (b->class_name != NULL && !kpnp_arg_text(b->class_name, 1u, KPNP_NAME_MAX)) {
@@ -523,7 +452,7 @@ static inline kpnp_result kpnp_args_outgoing(const kpnp_outgoing *o)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	return (o->pad != 0u || !kpnp_mspan_valid(o->buf)) ? KPNP_E_INVALID : KPNP_OK;
+	return (!kpnp_arg_pad_zero(&o->pad, sizeof o->pad) || !kpnp_mspan_valid(o->buf)) ? KPNP_E_INVALID : KPNP_OK;
 }
 
 /* 8.1: a snapshot read: a number that is not zero and storage for capacity entities. */
@@ -555,7 +484,7 @@ static inline kpnp_result kpnp_args_param(const kpnp_param_change *p, bool from_
 		return r;
 	}
 	if (!kpnp_arg_flag(p->has_rate) || !kpnp_arg_flag(p->has_snap_interval) ||
-	    (p->has_rate | p->has_snap_interval) == 0u || p->pad != 0u) {
+	    (p->has_rate | p->has_snap_interval) == 0u || !kpnp_arg_pad_zero(&p->pad, sizeof p->pad)) {
 		return KPNP_E_INVALID;
 	}
 	if (p->has_snap_interval != 0u &&
@@ -600,7 +529,7 @@ static inline kpnp_result kpnp_args_file_answer(const kpnp_file_answer *a)
 		return r;
 	}
 	if (kpnp_level_serial_is_none(a->serial) || a->answer < KPNP_FILE_HAVE || a->answer > KPNP_FILE_SKIP ||
-	    a->pad != 0u || (a->answer != KPNP_FILE_FETCH && a->from.v != 0u)) {
+	    !kpnp_arg_pad_zero(&a->pad, sizeof a->pad) || (a->answer != KPNP_FILE_FETCH && a->from.v != 0u)) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;
@@ -627,7 +556,8 @@ static inline kpnp_result kpnp_args_ext_offers(const kpnp_ext_offer *ext, size_t
 		kpnp_ext_offer one;
 
 		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(ext, i));
-		if (one.pad != 0u || !kpnp_arg_text(one.name, 1u, KPNP_EXT_NAME_MAX) || !kpnp_span_valid(one.bytes)) {
+		if (!kpnp_arg_pad_zero(&one.pad, sizeof one.pad) || !kpnp_arg_text(one.name, 1u, KPNP_EXT_NAME_MAX) ||
+		    !kpnp_span_valid(one.bytes)) {
 			r = KPNP_E_INVALID;
 		}
 	}

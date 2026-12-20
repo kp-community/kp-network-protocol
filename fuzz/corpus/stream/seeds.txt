@@ -1,0 +1,28 @@
+# Seed inputs of fuzz_stream, one a line in hex: the byte that chooses max_message (its low nibble indexes
+# 0 1 2 3 4 7 8 15 16 31 127 128 255 300 4096 none), then the delivered run (6.1, 6.2).
+0f 09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32 33  # A.2 the HELLO message, no limit
+0e 09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32 33  # A.2 the HELLO message, max_message 4096
+09 09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32 33  # A.2 the HELLO message, max_message 31: its length of 45 is past it
+0b 09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32 33  # A.2 the HELLO message, max_message 128
+0f 07 0b 06 6d 61 70 20 63 68 61 6e 67 65  # A.2 the CLOSE message
+0f 07 0b 06 6d 61 70 20 63 68 61 6e 67 65 09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32 33  # two messages one after the other
+0f 07 0b 06 6d 61 70 20 63 68 61 6e 67 65 09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50  # a whole message and a cut one
+00 01 00  # max_message 0: a message with no body
+00 01 01 aa  # max_message 0: a body of one byte, past it
+00 00 00  # max_message 0: a PAD with no body
+0f 80 00  # a type that is not in its shortest form
+0f 01 80 00  # a length that is not in its shortest form
+0f 01 ff ff ff ff ff ff ff ff ff 02  # a length of ten bytes whose last is 2
+0f 80  # a type cut inside its bytes
+0f 01  # a type and no length
+0f 01 80  # a length cut inside its bytes
+0f  # no run
+0f 09  # A.2 HELLO message cut after the type
+0f 09 2d  # A.2 HELLO message cut after the type and the length
+0f 09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50  # A.2 HELLO message cut after inside the body
+0f 09 2d 01 01 01 02 02 b0 09 03 03 a8 c3 01 0a 16 00 14 4b 50 5f 44 52 41 46 54 5f 48 41 53 48 46 45 54 43 48 5f 31 0d 07 63 6b 20 31 2e 32  # A.2 HELLO message one byte short
+
+# ---- generated from vectors/ by tools/kpnp_fuzzseeds.py: do not edit by hand; run it with --write ----
+0f | 17 81  # bh-wait-varint-cut
+# 2 vectors over 4096 bytes have no seed here
+# ---- end of the generated seeds ----

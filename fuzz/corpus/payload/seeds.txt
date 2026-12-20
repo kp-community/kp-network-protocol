@@ -1,0 +1,32 @@
+# Seed inputs of fuzz_payload, one a line in hex (the input format is at the top of fuzz_payload.c): the byte that
+# chooses the body (low two bits: 0 SNAP, 1 EVENT, 2 INPUT, 3 CEVENT; bit 6 no input class; bit 7 a limit of 8
+# entities), then the body. Appendix A.2's bodies, then the edges of each.
+00 01 01 00 64 01 00 7E 04 C0 0C 50 C0 01 80 80 02 5A 02 03 00 05 86 01 03 08 1F 04 CE 02 02 80 19 A0 01 02 00 00 C0 3F  # SNAP 1
+00 01 02 01 69 01 01 04 10 00 05 01 07 C6 01 02 30 03 01  # SNAP 2 on 1
+00 01 03 01 6E 00 02 00 00 09 20 80 01  # SNAP 3, part 0
+00 01 03 01 6E 03 14 46 02 10 01  # SNAP 3, part 1, the last
+00 01 00 00 64 01  # snapshot number 0
+00 01 01 00 64 01 00  # a head and no player record
+00 01 01 00 64 03  # a part 1 with no record
+00 01 02 01 69 03 05 01  # a removal in a part 1
+00 01 01 00 64 03 00 02 02  # a step of zero
+00 01 01 00 64 03 80 10 02 02  # entity 2048
+80 01 01 00 64 03 09 02 02  # entity 9 when the limit is 8
+01 01 6E 03 1C 01 05 02 03 3E 0C 02 01 01 CB 01  # EVENT: two sound records
+01 01 6E  # EVENT: no record
+01 01 6E 03 01  # EVENT: head bit 0
+01 01 6E 63 00  # EVENT: a class that is not declared
+02 01 03 0C 03 2C 32 01 C8 01 10 80 01 18 00 80 01  # INPUT: three commands
+02 01 03 0C 00  # INPUT: acknowledge only
+02 01 00 28 21 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # INPUT: 33
+02 01 00 01 02 04 01 04 02  # INPUT: count over newest
+02 01 00 01 01 04 03 7F  # INPUT: a byte after the last command
+02 01 00 02 02 04 03  # INPUT: fewer commands than the count
+42 01 03 0C 03 2C 32 01 C8 01 10 80 01 18 00 80 01  # INPUT: no input class declared
+03 01 00 05 0C 03 02 6F 6B  # CEVENT: MYMOD_hello
+03 01 00 05 06 03  # CEVENT: head bit 1
+03 01 00 05 0C 03 02 6F  # CEVENT: a run cut short
+
+# ---- generated from vectors/ by tools/kpnp_fuzzseeds.py: do not edit by hand; run it with --write ----
+# 10 seeds read in a setup other than A.2's are not written
+# ---- end of the generated seeds ----

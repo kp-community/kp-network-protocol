@@ -15,28 +15,6 @@
 
 #define TEXT_MAX 512u
 
-/* The bytes of the hex text (an even number of digits); false when it is not that or too long. */
-static bool unhex(const char *hex, uint8_t *out, size_t *n)
-{
-	size_t len = strcspn(hex, "\r\n");
-	size_t i;
-
-	if (len % 2u != 0u || len / 2u > TEXT_MAX) {
-		return false;
-	}
-	for (i = 0; i < len / 2u; i++) {
-		int hi = kpnp_test_hex_value((unsigned char)hex[2u * i]);
-		int lo = kpnp_test_hex_value((unsigned char)hex[2u * i + 1u]);
-
-		if (hi < 0 || lo < 0) {
-			return false;
-		}
-		out[i] = (uint8_t)(hi * 16 + lo);
-	}
-	*n = len / 2u;
-	return true;
-}
-
 static void print_hex(kpnp_span s)
 {
 	size_t i;
@@ -88,7 +66,7 @@ static bool run_line(const char *line)
 	kpnp_name name;
 	kpnp_gamedir dir;
 
-	if (line[0] == '\0' || line[1] != ' ' || !unhex(line + 2, text, &n)) {
+	if (line[0] == '\0' || line[1] != ' ' || !kpnp_test_unhex(line + 2, strcspn(line + 2, "\r\n"), text, sizeof text, &n)) {
 		return false;
 	}
 	s = kpnp_span_of(text, n);

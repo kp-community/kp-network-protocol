@@ -4,7 +4,8 @@
 # build's bin/ folder; tools/check.py runs the files named fuzz_* there and nothing else, and writes the corpus of
 # each with its smoke driver from fuzz/corpus/<name>/seeds.txt, so a target is never built under another name.
 
-# kpnp_add_fuzz(NAME <name> SOURCES <files> CORPUS <seeds.txt> [LABELS <labels>])
+# kpnp_add_fuzz(NAME <name> SOURCES <files> CORPUS <seeds.txt> [LABELS <labels>] [LINK <libraries>])
+# LINK names more libraries both programs link (the fixtures of tests/support, for one).
 # SOURCES (relative to fuzz/) define LLVMFuzzerTestOneInput; CORPUS is the seed file (relative to fuzz/), one input
 # a line in hex (fuzz_smoke_main.c). Both programs link kpnp_internal, so they can reach functions the library does
 # not export, and see tests/support, the shared test helpers.
@@ -12,7 +13,7 @@
 #   KPNP_BUILD_TESTS: t_fuzz_<name>_smoke (the sources and fuzz_smoke_main.c) and the ctest fuzz.<name>.smoke,
 #                     which runs it over the corpus, on every preset; labels fuzz-smoke, fuzz and LABELS.
 function(kpnp_add_fuzz)
-	cmake_parse_arguments(F "" "NAME;CORPUS" "SOURCES;LABELS" ${ARGN})
+	cmake_parse_arguments(F "" "NAME;CORPUS" "SOURCES;LABELS;LINK" ${ARGN})
 	set(targets "")
 	if(KPNP_FUZZ)
 		add_executable(fuzz_${F_NAME} ${F_SOURCES})
@@ -28,7 +29,7 @@ function(kpnp_add_fuzz)
 		set_tests_properties(fuzz.${F_NAME}.smoke PROPERTIES LABELS "fuzz-smoke;fuzz;${F_LABELS}" TIMEOUT 120)
 	endif()
 	foreach(tgt IN LISTS targets)
-		target_link_libraries(${tgt} PRIVATE kpnp_internal)
+		target_link_libraries(${tgt} PRIVATE kpnp_internal ${F_LINK})
 		target_include_directories(${tgt} PRIVATE "${PROJECT_SOURCE_DIR}/tests/support")
 		if(MSVC OR CMAKE_C_SIMULATE_ID STREQUAL "MSVC")
 			# standard C file I/O in test tools; MSVC's C library deprecates it in favour of the optional Annex K

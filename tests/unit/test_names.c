@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "acutest.h"
+#include "base/kpnp_count.h"
 #include "base/kpnp_names.h"
 
 /* A span over a C string literal's visible bytes. */
@@ -30,7 +31,7 @@ static void names_accept(void)
 	kpnp_name n;
 	size_t i;
 
-	for (i = 0; i < sizeof good / sizeof good[0]; i++) {
+	for (i = 0; i < COUNT_OF(good); i++) {
 		memset(&n, 0, sizeof n);
 		TEST_CHECK_(kpnp_name_parse(sp(good[i]), &n) == KPNP_OK, "%s", good[i]);
 		TEST_CHECK_(n.len == strlen(good[i]) && strcmp(n.text, good[i]) == 0, "%s kept", good[i]);
@@ -62,7 +63,7 @@ static void names_reject(void)
 	size_t i;
 
 	memset(&n, 'Q', sizeof n);
-	for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+	for (i = 0; i < COUNT_OF(bad); i++) {
 		kpnp_result r = kpnp_name_parse(kpnp_span_of(bad[i].text, bad[i].len), &n);
 
 		TEST_CHECK_(r == bad[i].expect, "case %u: %s", (unsigned)i, kpnp_result_name(r));
@@ -120,7 +121,7 @@ static void ext_names_accept(void)
 	kpnp_ext_name n;
 	size_t i;
 
-	for (i = 0; i < sizeof good / sizeof good[0]; i++) {
+	for (i = 0; i < COUNT_OF(good); i++) {
 		memset(&n, 0, sizeof n);
 		TEST_CHECK_(kpnp_ext_name_parse(sp(good[i].text), &n) == KPNP_OK, "%s", good[i].text);
 		TEST_CHECK_(strcmp(n.text, good[i].text) == 0 && n.len == strlen(good[i].text), "%s kept", good[i].text);
@@ -144,7 +145,7 @@ static void ext_names_reject(void)
 	kpnp_ext_name n;
 	size_t i;
 
-	for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+	for (i = 0; i < COUNT_OF(bad); i++) {
 		TEST_CHECK_(kpnp_ext_name_parse(sp(bad[i]), &n) == KPNP_E_MALFORMED, "%s", bad[i]);
 	}
 	TEST_CHECK(kpnp_ext_name_parse(sp(""), &n) == KPNP_E_RANGE);
@@ -221,7 +222,7 @@ static void path_check_accept(void)
 	kpnp_path p;
 	size_t i;
 
-	for (i = 0; i < sizeof good / sizeof good[0]; i++) {
+	for (i = 0; i < COUNT_OF(good); i++) {
 		m = mp(good[i]);
 		memset(&p, 0, sizeof p);
 		TEST_CHECK_(kpnp_path_check(&m, &p) == KPNP_OK, "%s", good[i]);
@@ -243,7 +244,7 @@ static void path_check_refuse(void)
 	size_t i;
 
 	memset(&p, 'Q', sizeof p);
-	for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+	for (i = 0; i < COUNT_OF(bad); i++) {
 		m = mp(bad[i]);
 		TEST_CHECK_(kpnp_path_check(&m, &p) == KPNP_E_MALFORMED, "%s", bad[i]);
 	}
@@ -333,7 +334,7 @@ static void file_type(void)
 	kpnp_span t;
 	size_t i;
 
-	for (i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+	for (i = 0; i < COUNT_OF(cases); i++) {
 		m = mp(cases[i].path);
 		TEST_CHECK_(kpnp_path_check(&m, &p) == KPNP_OK, "%s", cases[i].path);
 		TEST_CHECK(kpnp_path_file_type(&p, &t) == KPNP_OK);

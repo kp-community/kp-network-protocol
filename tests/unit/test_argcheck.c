@@ -137,6 +137,28 @@ static void numbers_in_range(void)
 	TEST_CHECK(kpnp_arg_stub(KPNP_E_INVALID) == KPNP_E_INVALID);
 }
 
+/* The pad of a struct the caller gives is zero, byte for byte; a struct the caller gives has its size and then its
+   pad checked, the size first. */
+static void pads_and_given_structs(void)
+{
+	uint8_t pad[7] = {0u, 0u, 0u, 0u, 0u, 0u, 0u};
+	size_t i;
+
+	TEST_CHECK(kpnp_arg_pad_zero(pad, sizeof pad));
+	TEST_CHECK(kpnp_arg_pad_zero(NULL, 0u));
+	for (i = 0u; i < sizeof pad; i++) {
+		pad[i] = 1u;
+		TEST_CHECK_(!kpnp_arg_pad_zero(pad, sizeof pad), "pad byte %u set", (unsigned)i);
+		TEST_CHECK_(kpnp_arg_pad_zero(pad + i + 1u, sizeof pad - i - 1u), "bytes after %u", (unsigned)i);
+		pad[i] = 0u;
+	}
+	TEST_CHECK(kpnp_arg_in(16u, 16u, 0u) == KPNP_OK);
+	TEST_CHECK(kpnp_arg_in(16u, 16u, 1u) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_arg_in(15u, 16u, 1u) == KPNP_E_STRUCT_SIZE);
+	TEST_CHECK(kpnp_arg_in(17u, 16u, 0u) == KPNP_E_STRUCT_SIZE);
+	TEST_CHECK(kpnp_arg_in(0u, 16u, 0u) == KPNP_E_STRUCT_SIZE);
+}
+
 TEST_LIST = {
 	{"smaller_caller_strided", smaller_caller_strided},
 	{"same_size_strided", same_size_strided},
@@ -146,5 +168,6 @@ TEST_LIST = {
 	{"load_never_reads_past_the_library_size", load_never_reads_past_the_library_size},
 	{"flags_and_text", flags_and_text},
 	{"numbers_in_range", numbers_in_range},
+	{"pads_and_given_structs", pads_and_given_structs},
 	{NULL, NULL}
 };

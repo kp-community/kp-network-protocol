@@ -1,0 +1,21 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.frame", "case": "a2_messages", "level": "L2", "covers": ["REQ-FRAME-002", "api:kpnp_frame_check", "api:kpnp_frame_begin", "api:kpnp_frame_next"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "a2_close", "level": "L2", "covers": ["REQ-FRAME-002", "api:kpnp_frame_check", "api:kpnp_frame_begin", "api:kpnp_frame_next"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "datagram_cut_every_byte", "level": "L2", "covers": ["REQ-HDR-005", "REQ-HDR-009", "REQ-HDR-010", "REQ-INT-004", "REQ-FRAME-002", "api:kpnp_frame_check", "api:kpnp_header_decode"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "datagram_malformed", "level": "L2", "covers": ["REQ-HDR-009", "REQ-INT-004", "REQ-FRAME-002", "api:kpnp_frame_check", "api:kpnp_frame_next"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "pad_messages", "level": "L2", "covers": ["REQ-MSG-003", "api:kpnp_frame_check", "api:kpnp_frame_next"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "unknown_types_frame", "level": "L2", "covers": ["REQ-UNKNOWN-001", "REQ-UNKNOWN-005", "api:kpnp_frame_check", "api:kpnp_frame_next"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "walk_checks", "level": "L2", "covers": ["api:kpnp_frame_begin", "api:kpnp_frame_next"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "write_a2", "level": "L2", "covers": ["REQ-FRAME-001", "api:kpnp_frame_write"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "write_roundtrip", "level": "L2", "covers": ["REQ-FRAME-001", "api:kpnp_frame_write", "api:kpnp_frame_stream_next"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "stream_cut_every_byte", "level": "L2", "covers": ["REQ-INT-004", "REQ-FRAME-002", "api:kpnp_frame_stream_next"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "stream_limit", "level": "L2", "covers": ["REQ-FRAME-004", "api:kpnp_frame_stream_next"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "stream_malformed", "level": "L2", "covers": ["REQ-INT-005", "api:kpnp_frame_stream_next"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "stream_view", "level": "L2", "covers": ["api:kpnp_frame_stream_next"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "rule_table", "level": "L2", "covers": ["REQ-UNKNOWN-001", "REQ-UNKNOWN-002", "REQ-UNKNOWN-004", "REQ-UNKNOWN-005", "REQ-MSG-003", "REQ-MSG-004", "REQ-MSG-005", "api:kpnp_frame_rule"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "core_types_table", "level": "L2", "covers": ["REQ-FRAME-014", "REQ-FRAME-015", "REQ-FRAME-016", "REQ-FRAME-017", "REQ-FRAME-018", "REQ-FRAME-019", "REQ-FRAME-020", "REQ-FRAME-021", "REQ-FRAME-022"], "presets": "all", "reference": null},
+  {"test": "unit.frame", "case": "rule_arguments", "level": "L2", "covers": ["api:kpnp_frame_rule"], "presets": "all", "reference": null},
+  {"test": "fuzz.datagram.smoke", "case": null, "level": "L1", "covers": ["tb:TB1", "REQ-HDR-009", "REQ-FRAME-002", "api:kpnp_header_decode", "api:kpnp_frame_check", "api:kpnp_frame_next"], "presets": "all", "reference": null},
+  {"test": "fuzz.stream.smoke", "case": null, "level": "L1", "covers": ["tb:TB1", "REQ-FRAME-004", "api:kpnp_frame_stream_next"], "presets": "all", "reference": null}
+ ]}

@@ -1,0 +1,323 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* The area decl-class: bodies of CLASSDEF, TABLEDEF, TABLESET and BASELINE (Sections 7.2, 7.5 and 8.5). A setup applies
+   them with `declare` (testee_rec_ctx.c), which uses the same codecs; a vector that is decoded here leaves the context
+   as it was (a class it compiles is dropped from the arena again). */
+
+#include "testee_rec.h"
+
+/* ---- names ---- */
+
+/* A name made from the bytes of a parameter: false when it is longer than a name can be. */
+static bool name_from(kpnp_span s, kpnp_name *n)
+{
+	if (s.n > KPNP_NAME_MAX) {
+		return false;
+	}
+	memset(n, 0, sizeof *n);
+	n->len = (uint8_t)s.n;
+	if (s.n > 0u) {
+		memcpy(n->text, s.p, s.n);
+	}
+	return true;
+}
+
+static bool name_of(const tv_req *r, const char *path, kpnp_name *n)
+{
+	kpnp_span s = {NULL, 0};
+
+	return tv_get_bytes(r, path, &s) && name_from(s, n);
+}
+
+static bool name_ofi(const tv_req *r, unsigned i, kpnp_name *n)
+{
+	kpnp_span s = {NULL, 0};
+
+	return tv_get_bytesf(r, &s, "fields/%u/name", i) && name_from(s, n);
+}
+
+/* A body that the codec read and that breaks a rule across messages against the context (a number or name declared
+   twice, a second kind 4 class, a repeated table, a second baseline) is a protocol error, but the verdict needs the
+   schema, which this testee does not have: it answers unsupported. */
+static int needs_schema(const char *why)
+{
+	return why == NULL ? TV_OK : TV_UNSUPPORTED;
+}
+
+/* ---- CLASSDEF ---- */
+
+static void put_class(tv_out *o, const kpnp_class *cls)
+{
+	kpnp_classdef d;
+	size_t i;
+
+	TV_INIT(&d);
+	(void)kpnp_class_info(cls, &d);
+	tv_put_uint(o, "class", d.id.v);
+	tv_put_uint(o, "kind", d.kind);
+	tv_put_str(o, "name", kpnp_name_span(&d.name));
+	tv_put_uint(o, "rate", d.rate);
+	for (i = 0; i < d.field_count; i++) {
+		kpnp_fielddef f;
+
+		TV_INIT(&f);
+		(void)kpnp_class_field(cls, i, &f);
+		tv_put_strf(o, kpnp_name_span(&f.name), "fields/%u/name", (unsigned)i);
+		tv_put_uintf(o, f.form, "fields/%u/form", (unsigned)i);
+		tv_put_uintf(o, f.enc, "fields/%u/enc", (unsigned)i);
+		tv_put_uintf(o, f.param, "fields/%u/param", (unsigned)i);
+		tv_put_uintf(o, f.flags, "fields/%u/flags", (unsigned)i);
+	}
+	if (d.kind == KPNP_KIND_EVENT || d.kind == KPNP_KIND_CLIENT_EVENT) {
+		tv_put_uint(o, "max_record", kpnp_class_max_record(cls));
+	}
+}
+
+static int decode_classdef(const tv_req *r, tv_out *o, const char **outcome)
+{
+	tv_rec_s *rec = tv_rec_need(r->ctx);
+	const kpnp_table_env *env = tv_class_env(r->ctx);
+	kpnp_arena *a = tv_arena(r->ctx);
+	kpnp_arena_mark mark;
+	const kpnp_class *cls = NULL;
+	kpnp_span in;
+	kpnp_result res;
+	int st = tv_need_bytes(r, &in, outcome);
+
+	if (st != TV_OK) {
+		return st;
+	}
+	if (env == NULL || rec == NULL) {
+		return tv_errf(outcome, "out of memory");
+	}
+	mark = kpnp_arena_mark_now(a);
+	res = kpnp_classdef_read(in, env, a, &cls);
+	if (res != KPNP_OK) {
+		st = tv_status(res, KPNP_AT_BODY, outcome);
+	} else {
+		kpnp_classdef d;
+
+		TV_INIT(&d);
+		(void)kpnp_class_info(cls, &d);
+		st = needs_schema(tv_rec_clash_class(rec, &d));
+		if (st == TV_OK) {
+			put_class(o, cls);
+		}
+	}
+	(void)kpnp_arena_rewind(a, mark);
+	return st;
+}
+
+/* The numbers of a class as the request gives them. */
+static bool class_numbers(const tv_req *r, kpnp_classdef *d)
+{
+	uint64_t id;
+
+	if (!tv_get_u(r, "class", &id) || id > UINT32_MAX || !tv_get_u(r, "kind", &d->kind) ||
+	    !tv_get_u(r, "rate", &d->rate)) {
+		return false;
+	}
+	d->id = kpnp_class_id_of((uint32_t)id);
+	return true;
+}
+
+static bool field_of(const tv_req *r, unsigned i, kpnp_fielddef *f)
+{
+	TV_INIT(f);
+	return name_ofi(r, i, &f->name) && tv_get_uf(r, &f->form, "fields/%u/form", i) &&
+	       tv_get_uf(r, &f->enc, "fields/%u/enc", i) && tv_get_uf(r, &f->param, "fields/%u/param", i) &&
+	       tv_get_uf(r, &f->flags, "fields/%u/flags", i);
+}
+
+static int encode_classdef(const tv_req *r, tv_out *o, const char **outcome)
+{
+	static kpnp_fielddef fields[KPNP_CLASS_MAX_FIELDS];
+	kpnp_classdef d;
+	size_t cap;
+	uint8_t *buf = tv_scratch(&cap);
+	size_t len = 0;
+	unsigned n;
+
+	TV_INIT(&d);
+	if (!class_numbers(r, &d) || !name_of(r, "name", &d.name)) {
+		return tv_errf(outcome, "a CLASSDEF is class, kind, name, rate and fields/<i>/name, form, enc, param, flags");
+	}
+	for (n = 0; n < KPNP_CLASS_MAX_FIELDS && tv_findf(r, "fields/%u/name", n) != NULL; n++) {
+		if (!field_of(r, n, &fields[n])) {
+			return tv_errf(outcome, "fields/%u is a name, a form, an enc, a param and flags", n);
+		}
+	}
+	d.fields = fields;
+	d.field_count = n;
+	return tv_answer_bytes(kpnp_classdef_write(&d, kpnp_mspan_of(buf, cap), &len), buf, &len, o, outcome);
+}
+
+/* ---- TABLEDEF ---- */
+
+static int decode_tabledef(const tv_req *r, tv_out *o, const char **outcome)
+{
+	tv_rec_s *rec = tv_rec_need(r->ctx);
+	kpnp_span in;
+	kpnp_tabledef t;
+	kpnp_result res;
+	int st = tv_need_bytes(r, &in, outcome);
+
+	if (st != TV_OK) {
+		return st;
+	}
+	if (rec == NULL) {
+		return tv_errf(outcome, "out of memory");
+	}
+	TV_INIT(&t);
+	res = kpnp_tabledef_read(in, &t);
+	if (res != KPNP_OK) {
+		return tv_status(res, KPNP_AT_BODY, outcome);
+	}
+	st = needs_schema(tv_rec_clash_table(rec, &t));
+	if (st != TV_OK) {
+		return st;
+	}
+	tv_put_uint(o, "table", t.id.v);
+	tv_put_str(o, "name", kpnp_name_span(&t.name));
+	tv_put_uint(o, "entries", t.entries);
+	tv_put_uint(o, "length", t.length);
+	return TV_OK;
+}
+
+static int encode_tabledef(const tv_req *r, tv_out *o, const char **outcome)
+{
+	kpnp_tabledef t;
+	uint64_t id;
+	size_t cap;
+	uint8_t *buf = tv_scratch(&cap);
+	size_t len = 0;
+
+	TV_INIT(&t);
+	if (!tv_get_u(r, "table", &id) || id > UINT32_MAX || !name_of(r, "name", &t.name) ||
+	    !tv_get_u(r, "entries", &t.entries) || !tv_get_u(r, "length", &t.length)) {
+		return tv_errf(outcome, "a TABLEDEF is table, name, entries, length");
+	}
+	t.id = kpnp_table_id_of((uint32_t)id);
+	return tv_answer_bytes(kpnp_tabledef_write(&t, kpnp_mspan_of(buf, cap), &len), buf, &len, o, outcome);
+}
+
+/* ---- TABLESET ---- */
+
+static int decode_tableset(const tv_req *r, tv_out *o, const char **outcome)
+{
+	const kpnp_table_env *env = tv_class_env(r->ctx);
+	kpnp_span in;
+	kpnp_tableset m;
+	kpnp_result res;
+	int st = tv_need_bytes(r, &in, outcome);
+
+	if (st != TV_OK) {
+		return st;
+	}
+	if (env == NULL) {
+		return tv_errf(outcome, "out of memory");
+	}
+	TV_INIT(&m);
+	res = kpnp_tableset_read(in, env, &m);
+	if (res != KPNP_OK) {
+		return tv_status(res, KPNP_AT_BODY, outcome);
+	}
+	tv_put_uint(o, "table", m.table.v);
+	tv_put_uint(o, "index", m.index);
+	tv_put_str(o, "value", m.value);
+	return TV_OK;
+}
+
+static int encode_tableset(const tv_req *r, tv_out *o, const char **outcome)
+{
+	kpnp_tableset m;
+	uint64_t id;
+	size_t cap;
+	uint8_t *buf = tv_scratch(&cap);
+	size_t len = 0;
+
+	TV_INIT(&m);
+	if (!tv_get_u(r, "table", &id) || id > UINT32_MAX || !tv_get_u(r, "index", &m.index) ||
+	    !tv_get_bytes(r, "value", &m.value)) {
+		return tv_errf(outcome, "a TABLESET is table, index, value");
+	}
+	m.table = kpnp_table_id_of((uint32_t)id);
+	return tv_answer_bytes(kpnp_tableset_write(&m, kpnp_mspan_of(buf, cap), &len), buf, &len, o, outcome);
+}
+
+/* ---- BASELINE ---- */
+
+/* The body is judged by kpnp_baseline_read; what a good one means (the head, the values against zero, what was sent)
+   is described by the record handler, which reads it again as a record of the baseline shape. */
+static int decode_baseline(const tv_req *r, tv_out *o, const char **outcome)
+{
+	tv_rec_s *rec = tv_rec_need(r->ctx);
+	kpnp_span in;
+	kpnp_record k;
+	kpnp_wval row[KPNP_CLASS_MAX_FIELDS];
+	kpnp_result res;
+	tv_req as_record = *r;
+	int st = tv_need_bytes(r, &in, outcome);
+
+	if (st != TV_OK) {
+		return st;
+	}
+	if (rec == NULL) {
+		return tv_errf(outcome, "out of memory");
+	}
+	TV_INIT(&k);
+	res = kpnp_baseline_read(in, &rec->ctx, &k, row);
+	if (res != KPNP_OK) {
+		return tv_status(res, KPNP_AT_BODY, outcome);
+	}
+	st = needs_schema(tv_rec_clash_baseline(rec, &k));
+	if (st != TV_OK) {
+		return st;
+	}
+	as_record.type = "baseline";
+	return tv_route_find("record", "baseline")->decode(&as_record, o, outcome);
+}
+
+static int encode_baseline(const tv_req *r, tv_out *o, const char **outcome)
+{
+	tv_rec_s *rec = tv_rec_need(r->ctx);
+	const tv_param *head = tv_find(r, "head");
+	const kpnp_class *cls;
+	kpnp_record k;
+	kpnp_wval row[KPNP_CLASS_MAX_FIELDS];
+	uint64_t entity;
+	uint64_t id;
+	size_t cap;
+	uint8_t *buf = tv_scratch(&cap);
+	size_t len = 0;
+	int st;
+
+	if (rec == NULL) {
+		return tv_errf(outcome, "out of memory");
+	}
+	if (head == NULL || head->lit.form != TV_SET || !tv_get_u(r, "entity", &entity) || entity > UINT32_MAX ||
+	    !tv_get_u(r, "class", &id)) {
+		return tv_errf(outcome, "a BASELINE is entity, class, head and row/<field>");
+	}
+	cls = tv_rec_class(rec, id);
+	if (cls == NULL) {
+		return tv_errf(outcome, "the class of the baseline is not held");
+	}
+	TV_INIT(&k);
+	k.head = head->lit.bits;
+	k.entity = kpnp_entity_of((uint32_t)entity);
+	k.class_id = kpnp_class_id_of((uint32_t)id);
+	memset(row, 0, sizeof row);
+	st = tv_row_apply(r, "row", cls, row, outcome);
+	if (st != TV_OK) {
+		return st;
+	}
+	return tv_answer_bytes(kpnp_baseline_write(&k, cls, row, kpnp_mspan_of(buf, cap), &len), buf, &len, o, outcome);
+}
+
+const tv_route tv_decl_class_routes[] = {
+	{"body", "CLASSDEF", decode_classdef, encode_classdef},
+	{"body", "TABLEDEF", decode_tabledef, encode_tabledef},
+	{"body", "TABLESET", decode_tableset, encode_tableset},
+	{"body", "BASELINE", decode_baseline, encode_baseline},
+	{NULL, NULL, NULL, NULL},
+};

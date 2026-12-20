@@ -9,6 +9,7 @@
 
 #include "acutest.h"
 #include "base/kpnp_bytes.h"
+#include "base/kpnp_count.h"
 #include "kpnp_test_rand.h"
 
 /* ---- helpers ---- */
@@ -71,7 +72,7 @@ static void varint_accept_a2(void)
 	};
 	size_t i;
 
-	for (i = 0; i < sizeof vec / sizeof vec[0]; i++) {
+	for (i = 0; i < COUNT_OF(vec); i++) {
 		uint8_t out[16];
 		uint64_t v = 99;
 		size_t used = 0;
@@ -108,7 +109,7 @@ static void varint_reject(void)
 	};
 	size_t i;
 
-	for (i = 0; i < sizeof vec / sizeof vec[0]; i++) {
+	for (i = 0; i < COUNT_OF(vec); i++) {
 		uint64_t v = 99;
 		size_t used = 99;
 
@@ -133,6 +134,25 @@ static void varint_size_matches(void)
 		TEST_CHECK_(kpnp_varint_size(first_longer) == k + 1u && encode_varint(first_longer, out) == k + 1u,
 			"smallest of %u bytes", (unsigned)(k + 1u));
 	}
+}
+
+/* 6.1: the zigzag size is the length the writer gives, at the edges and at the 1-byte and 2-byte boundaries */
+static void zigzag_size_matches(void)
+{
+	static const int64_t values[] = {0, -1, 1, -63, 63, -64, 64, -8192, 8191, -8193, 8192, INT64_MIN, INT64_MAX};
+	size_t i;
+
+	for (i = 0; i < COUNT_OF(values); i++) {
+		uint8_t buf[16];
+		kpnp_writer w;
+
+		kpnp_writer_init(&w, kpnp_mspan_of(buf, sizeof buf));
+		kpnp_write_zigzag(&w, values[i]);
+		TEST_CHECK_(kpnp_zigzag_size(values[i]) == kpnp_writer_written(&w).n, "zigzag size of %lld", (long long)values[i]);
+	}
+	TEST_CHECK(kpnp_zigzag_size(0) == 1 && kpnp_zigzag_size(-1) == 1 && kpnp_zigzag_size(63) == 1 &&
+	           kpnp_zigzag_size(-64) == 1 && kpnp_zigzag_size(64) == 2 && kpnp_zigzag_size(-65) == 2);
+	TEST_CHECK(kpnp_zigzag_size(INT64_MIN) == KPNP_VARINT_MAX_BYTES && kpnp_zigzag_size(INT64_MAX) == KPNP_VARINT_MAX_BYTES);
 }
 
 /* 200000 seeded values of every bit length: they come back, in the fewest bytes (REQ-INT-001) */
@@ -337,7 +357,7 @@ static void zigzag_a2(void)
 	};
 	size_t i;
 
-	for (i = 0; i < sizeof vec / sizeof vec[0]; i++) {
+	for (i = 0; i < COUNT_OF(vec); i++) {
 		kpnp_writer w;
 		kpnp_reader r;
 		uint8_t out[16];
@@ -379,7 +399,7 @@ static void zigzag_roundtrip(void)
 	size_t i;
 	uint32_t k;
 
-	for (i = 0; i < sizeof edge / sizeof edge[0]; i++) {
+	for (i = 0; i < COUNT_OF(edge); i++) {
 		TEST_CHECK_(zigzag_holds(edge[i]), "edge %u", (unsigned)i);
 	}
 	for (k = 0; k < 100000u; k++) {
@@ -644,7 +664,7 @@ static void string_zero_byte(void)
 	uint8_t out[8];
 	size_t i;
 
-	for (i = 0; i < sizeof wire / sizeof wire[0]; i++) {
+	for (i = 0; i < COUNT_OF(wire); i++) {
 		kpnp_reader r;
 		kpnp_writer w;
 		kpnp_span s;
@@ -769,6 +789,32 @@ static void run_max_limit(void)
 	TEST_CHECK(run_with_max(long_len, sizeof long_len, long_value - 1u, &len) == KPNP_E_LIMIT);
 	TEST_CHECK(run_with_max(long_len, sizeof long_len, 3, &len) == KPNP_E_LIMIT);
 	TEST_CHECK(run_with_max(long_len, sizeof long_len, UINT32_MAX, &len) == KPNP_E_LIMIT);
+}
+
+/* 6.1, 7.3: a string with a bound: the length is held first, a zero byte after it, and the position stays. */
+static void string_max_limit(void)
+{
+	static const uint8_t abc[] = { 0x03, 0x61, 0x62, 0x63 };
+	static const uint8_t zero[] = { 0x03, 0x61, 0x00, 0x63 };
+	static const uint8_t cut[] = { 0x05, 0x61 };
+	kpnp_reader r;
+	kpnp_span s;
+
+	kpnp_reader_init(&r, kpnp_span_of(abc, sizeof abc));
+	s = kpnp_read_string_max(&r, 3);
+	TEST_CHECK(kpnp_reader_result(&r) == KPNP_OK && s.n == 3 && s.p == abc + 1 && kpnp_reader_at_end(&r));
+	kpnp_reader_init(&r, kpnp_span_of(abc, sizeof abc));
+	s = kpnp_read_string_max(&r, 2);
+	TEST_CHECK(kpnp_reader_result(&r) == KPNP_E_LIMIT && kpnp_reader_pos(&r) == 0 && s.n == 0);
+	kpnp_reader_init(&r, kpnp_span_of(zero, sizeof zero));
+	s = kpnp_read_string_max(&r, 3);
+	TEST_CHECK(kpnp_reader_result(&r) == KPNP_E_MALFORMED && kpnp_reader_pos(&r) == 0 && s.n == 0);
+	kpnp_reader_init(&r, kpnp_span_of(zero, sizeof zero));
+	s = kpnp_read_string_max(&r, 2);
+	TEST_CHECK(kpnp_reader_result(&r) == KPNP_E_LIMIT && kpnp_reader_pos(&r) == 0);
+	kpnp_reader_init(&r, kpnp_span_of(cut, sizeof cut));
+	s = kpnp_read_string_max(&r, 5);
+	TEST_CHECK(kpnp_reader_result(&r) == KPNP_E_SHORT && kpnp_reader_pos(&r) == 0 && s.n == 0);
 }
 
 /* 6.1: the zero test every codec asks, so that none scans a string twice */
@@ -933,7 +979,7 @@ static void sticky_error(void)
 	size_t i;
 
 	memset(in, 0x01, sizeof in);
-	for (i = 0; i < sizeof fn / sizeof fn[0]; i++) {
+	for (i = 0; i < COUNT_OF(fn); i++) {
 		kpnp_reader r;
 
 		/* the read works on this input */
@@ -1152,7 +1198,7 @@ static void writer_overflow(void)
 	size_t i;
 	size_t cap;
 
-	for (i = 0; i < sizeof fn / sizeof fn[0]; i++) {
+	for (i = 0; i < COUNT_OF(fn); i++) {
 		uint8_t mem[32];
 		kpnp_writer w;
 
@@ -1236,6 +1282,40 @@ static void writer_rewind(void)
 	TEST_CHECK(kpnp_writer_result(&w) == KPNP_E_INVALID && kpnp_writer_written(&w).n == 1);
 }
 
+/* kpnp_writer_finish: the bytes written after a write that fits, 0 after KPNP_E_BUFFER; the writer's result. */
+static void writer_finish(void)
+{
+	uint8_t mem[2];
+	kpnp_writer w;
+	size_t len = 99u;
+
+	kpnp_writer_init(&w, kpnp_mspan_of(mem, sizeof mem));
+	kpnp_write_u16le(&w, 0x0201u);
+	TEST_CHECK(kpnp_writer_finish(&w, &len) == KPNP_OK && len == 2u);
+
+	len = 99u;
+	kpnp_writer_init(&w, kpnp_mspan_of(mem, sizeof mem));
+	kpnp_write_u8(&w, 1u);
+	kpnp_write_u16le(&w, 0x0302u);
+	TEST_CHECK(kpnp_writer_finish(&w, &len) == KPNP_E_BUFFER && len == 0u);
+}
+
+static void fits_room(void)
+{
+	TEST_CHECK(kpnp_fits_room(0u, 0u, 0u));
+	TEST_CHECK(kpnp_fits_room(2u, 3u, 5u));
+	TEST_CHECK(!kpnp_fits_room(2u, 4u, 5u));
+	TEST_CHECK(!kpnp_fits_room(6u, 0u, 5u));
+	TEST_CHECK(!kpnp_fits_room(0u, 6u, 5u));
+	TEST_CHECK(kpnp_fits_room(5u, 0u, 5u));
+	/* an operand near SIZE_MAX does not wrap the sum into a fit */
+	TEST_CHECK(!kpnp_fits_room(SIZE_MAX, 2u, 10u));
+	TEST_CHECK(!kpnp_fits_room(2u, SIZE_MAX, 10u));
+	TEST_CHECK(!kpnp_fits_room(SIZE_MAX, SIZE_MAX, SIZE_MAX));
+	TEST_CHECK(kpnp_fits_room(SIZE_MAX - 1u, 1u, SIZE_MAX));
+	TEST_CHECK(!kpnp_fits_room(SIZE_MAX - 1u, 2u, SIZE_MAX));
+}
+
 /* Writes a type byte and then body[0..n) as a run through a sub-writer into out[0..cap); the result and the
    bytes written. */
 static kpnp_result body_through_tail(const uint8_t *body, size_t n, uint8_t *out, size_t cap, size_t *written)
@@ -1270,7 +1350,7 @@ static void run_from_tail(void)
 	for (i = 0; i < sizeof body; i++) {
 		body[i] = (uint8_t)(i * 7u + 1u);
 	}
-	for (i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+	for (i = 0; i < COUNT_OF(sizes); i++) {
 		size_t n = sizes[i];
 		size_t room = 1u + kpnp_varint_size(n) + n;
 
@@ -1322,6 +1402,7 @@ TEST_LIST = {
 	{ "varint_accept_a2", varint_accept_a2 },
 	{ "varint_reject", varint_reject },
 	{ "varint_size_matches", varint_size_matches },
+	{ "zigzag_size_matches", zigzag_size_matches },
 	{ "varint_roundtrip", varint_roundtrip },
 	{ "varint_canonical", varint_canonical },
 	{ "groups_classify", groups_classify },
@@ -1337,6 +1418,7 @@ TEST_LIST = {
 	{ "run_any_bytes", run_any_bytes },
 	{ "run_past_end", run_past_end },
 	{ "run_max_limit", run_max_limit },
+	{ "string_max_limit", string_max_limit },
 	{ "span_has_zero", span_has_zero },
 	{ "header_le", header_le },
 	{ "sticky_error", sticky_error },
@@ -1346,6 +1428,8 @@ TEST_LIST = {
 	{ "reader_invalid_reads", reader_invalid_reads },
 	{ "writer_overflow", writer_overflow },
 	{ "writer_rewind", writer_rewind },
+	{ "writer_finish", writer_finish },
+	{ "fits_room", fits_room },
 	{ "run_from_tail", run_from_tail },
 	{ NULL, NULL }
 };

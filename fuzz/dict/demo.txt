@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_demo (tools/check.py passes it with -dict): the signature of a demo file (13),
+# the kinds of its records, and the edges of a record's time and length.
+signature="KPNP\x0D\x0A\x1A\x0A"
+kind_hello_client="\x01"
+kind_hello_server="\x02"
+kind_messages="\x03"
+kind_datagram="\x04"
+kind_end="\x05"
+kind_unknown="\x06"
+time_zero="\x00"
+time_one="\x01"
+hello_head="\x09\x2D"
+level_head="\x0B\x21"
+length_128="\x80\x01"
+not_shortest="\x80\x00"
+varint_max="\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01"

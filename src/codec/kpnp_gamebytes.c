@@ -1,52 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The game's bytes (kpnp/codec/gamebytes.h): the items of a GAMEDATA body and the stuffed-text splitter. The input
-   contract of the splitter is in the header. Until the parts of 9.4 that the RFC leaves open are decided, the
-   splitter checks its arguments and returns KPNP_E_NOT_IMPLEMENTED; kpnp_stuffed_begin is complete. The item reader
-   and writer check their arguments and return KPNP_E_NOT_IMPLEMENTED until the codec is built. */
+/* The game's bytes (kpnp/codec/gamebytes.h): the items of a GAMEDATA body (9.3) and the server's test of a unit's
+   first byte (9.2, 9.3). The stuffed-text splitter is in kpnp_stuffed.c. */
+
+#include <string.h>
 
 #include "base/kpnp_argcheck.h"
+#include "base/kpnp_bytes.h"
 #include "kpnp/codec/gamebytes.h"
-
-/* The walk's own size and pad, as every function checks a struct. */
-static kpnp_result check_iter(const kpnp_stuffed_iter *it)
-{
-	kpnp_result r = kpnp_check_size(it->size, sizeof *it, sizeof *it);
-
-	if (r != KPNP_OK) {
-		return r;
-	}
-	return it->pad != 0u ? KPNP_E_INVALID : KPNP_OK;
-}
-
-/* 9.4: the walk starts at the first byte. */
-kpnp_result kpnp_stuffed_begin(kpnp_stuffed_iter *it, kpnp_span text)
-{
-	kpnp_result r;
-
-	if (it == NULL || !kpnp_span_valid(text)) {
-		return KPNP_E_INVALID;
-	}
-	r = check_iter(it);
-	if (r == KPNP_OK) {
-		it->rest = text;
-	}
-	return r;
-}
-
-/* 9.4 */
-kpnp_result kpnp_stuffed_next(kpnp_stuffed_iter *it, kpnp_stuffed_cmd *out)
-{
-	kpnp_result r;
-
-	if (it == NULL || out == NULL) {
-		return KPNP_E_INVALID;
-	}
-	r = check_iter(it);
-	if (r == KPNP_OK) {
-		r = kpnp_check_size(out->size, sizeof *out, sizeof *out);
-	}
-	return kpnp_arg_stub(r);
-}
 
 /* 9.3: a direction or an angle, which protocol 32 codes in one byte. */
 static bool item_is_byte(const kpnp_gamedata_item *g)
@@ -86,20 +46,207 @@ static kpnp_result check_item(const kpnp_gamedata_item *g)
 	return item_unused_zero(g) ? KPNP_OK : KPNP_E_INVALID;
 }
 
-/* 9.3 */
-kpnp_result kpnp_gamedata_read(kpnp_span in, kpnp_gamedata_item *item, size_t *used)
+/* 9.3: a string item's bytes up to its zero byte, which is read with them. No zero byte before the end of in is
+   KPNP_E_SHORT. */
+static kpnp_result read_string_item(kpnp_reader *r, kpnp_span in, kpnp_gamedata_item *g)
 {
-	if (item == NULL || used == NULL || !kpnp_span_valid(in)) {
-		return KPNP_E_INVALID;
+	size_t pos = kpnp_reader_pos(r);
+	const uint8_t *z = pos < in.n ? memchr(in.p + pos, 0, in.n - pos) : NULL;
+
+	if (z == NULL) {
+		return KPNP_E_SHORT;
 	}
-	return kpnp_arg_stub(kpnp_check_size(item->size, sizeof *item, sizeof *item));
+	g->text = kpnp_read_bytes(r, (size_t)(z - (in.p + pos)));
+	(void)kpnp_read_u8(r);
+	return kpnp_reader_result(r);
+}
+
+/* 9.3: the item's value after its kind byte, from r (over in) into g. */
+static kpnp_result read_value(kpnp_reader *r, kpnp_span in, kpnp_gamedata_item *g)
+{
+	size_t i;
+
+	switch (g->kind) {
+	case KPNP_GD_BYTE:
+	case KPNP_GD_SHORT:
+	case KPNP_GD_LONG:
+		g->num = kpnp_read_zigzag(r);
+		break;
+	case KPNP_GD_FLOAT:
+		g->f32 = kpnp_read_u32le(r);
+		break;
+	case KPNP_GD_STRING:
+		return read_string_item(r, in, g);
+	case KPNP_GD_POSITION:
+		for (i = 0u; i < 3u; i++) {
+			g->pos[i] = kpnp_read_zigzag(r);
+		}
+		break;
+	default: /* direction, angle: one byte */
+		g->num = (int64_t)kpnp_read_u8(r);
+		break;
+	}
+	return kpnp_reader_result(r);
 }
 
 /* 9.3 */
+kpnp_result kpnp_gamedata_read(kpnp_span in, kpnp_gamedata_item *item, size_t *used)
+{
+	kpnp_reader rd;
+	kpnp_gamedata_item g;
+	kpnp_result r;
+
+	if (item == NULL || used == NULL || !kpnp_span_valid(in)) {
+		return KPNP_E_INVALID;
+	}
+	r = kpnp_check_size(item->size, sizeof *item, sizeof *item);
+	if (r != KPNP_OK) {
+		return r;
+	}
+	kpnp_reader_init(&rd, in);
+	memset(&g, 0, sizeof g);
+	g.size = item->size;
+	g.kind = kpnp_read_u8(&rd);
+	if (kpnp_reader_result(&rd) == KPNP_OK && (g.kind < KPNP_GD_BYTE || g.kind > KPNP_GD_ANGLE)) {
+		return KPNP_E_MALFORMED;
+	}
+	r = kpnp_reader_result(&rd) == KPNP_OK ? read_value(&rd, in, &g) : kpnp_reader_result(&rd);
+	if (r == KPNP_OK) {
+		*item = g;
+		*used = kpnp_reader_pos(&rd);
+	}
+	return r;
+}
+
+/* 9.3: the bytes an item takes on the wire; the item has passed check_item. */
+static size_t item_size(const kpnp_gamedata_item *g)
+{
+	switch (g->kind) {
+	case KPNP_GD_BYTE:
+	case KPNP_GD_SHORT:
+	case KPNP_GD_LONG:
+		return 1u + kpnp_zigzag_size(g->num);
+	case KPNP_GD_FLOAT:
+		return 1u + 4u;
+	case KPNP_GD_STRING:
+		return 1u + g->text.n + 1u;
+	case KPNP_GD_POSITION:
+		return 1u + kpnp_zigzag_size(g->pos[0]) + kpnp_zigzag_size(g->pos[1]) + kpnp_zigzag_size(g->pos[2]);
+	default:
+		return 1u + 1u;
+	}
+}
+
+/* 9.3: the item's kind byte and value into w; the item has passed check_item and its room is there. */
+static void write_item(kpnp_writer *w, const kpnp_gamedata_item *g)
+{
+	size_t i;
+
+	kpnp_write_u8(w, (uint8_t)g->kind);
+	switch (g->kind) {
+	case KPNP_GD_BYTE:
+	case KPNP_GD_SHORT:
+	case KPNP_GD_LONG:
+		kpnp_write_zigzag(w, g->num);
+		break;
+	case KPNP_GD_FLOAT:
+		kpnp_write_u32le(w, g->f32);
+		break;
+	case KPNP_GD_STRING:
+		kpnp_write_bytes(w, g->text);
+		kpnp_write_u8(w, 0u);
+		break;
+	case KPNP_GD_POSITION:
+		for (i = 0u; i < 3u; i++) {
+			kpnp_write_zigzag(w, g->pos[i]);
+		}
+		break;
+	default:
+		kpnp_write_u8(w, (uint8_t)g->num);
+		break;
+	}
+}
+
+/* 9.3: nothing is written when the item does not fit. */
 kpnp_result kpnp_gamedata_write(const kpnp_gamedata_item *item, kpnp_mspan out, size_t *len)
 {
+	kpnp_writer w;
+	kpnp_result r;
+
 	if (item == NULL || len == NULL || !kpnp_mspan_valid(out)) {
 		return KPNP_E_INVALID;
 	}
-	return kpnp_arg_stub(check_item(item));
+	r = check_item(item);
+	if (r != KPNP_OK) {
+		return r;
+	}
+	if (item_size(item) > out.n) {
+		return KPNP_E_BUFFER;
+	}
+	kpnp_writer_init(&w, out);
+	write_item(&w, item);
+	r = kpnp_writer_result(&w);
+	if (r == KPNP_OK) {
+		*len = kpnp_writer_written(&w).n;
+	}
+	return r;
+}
+
+/* 9.2, REQ-LEGACY-001: what the server does with a unit whose first byte is n. The numbers LEGACY lists are sent
+   (1, 2, 3 muzzle flashes, 4 temporary entity, 5 layout, 6 inventory, 7 status bar switch, 12 print, 13 stuffed
+   text, 17 centre print); 9 and 10 close the connection with reason 0 and 6; every other number is never sent. */
+static uint32_t number_verdict(uint32_t n)
+{
+	switch (n) {
+	case 1u:
+	case 2u:
+	case 3u:
+	case 4u:
+	case 5u:
+	case 6u:
+	case 7u:
+	case 12u:
+	case 13u:
+	case 17u:
+		return KPNP_UNIT_SEND;
+	case 9u:
+		return KPNP_UNIT_CLOSE_FINISHED;
+	case 10u:
+		return KPNP_UNIT_CLOSE_RESTART;
+	default:
+		return KPNP_UNIT_NEVER;
+	}
+}
+
+/* 9.2, REQ-LEGACY-001. An empty unit has no first byte: KPNP_E_INVALID (the RFC leaves it open; a server sends nothing
+   for it either way). */
+kpnp_result kpnp_legacy_unit_test(kpnp_span unit, uint32_t *verdict)
+{
+	if (verdict == NULL || !kpnp_span_valid(unit) || unit.n == 0u) {
+		return KPNP_E_INVALID;
+	}
+	*verdict = number_verdict(unit.p[0]);
+	return KPNP_OK;
+}
+
+/* 9.3, REQ-LEGACY-001. No items is KPNP_E_INVALID (the RFC leaves it open, as for 9.2). The number of a kind 1 first
+   item is the low eight bits of the integer it holds, as the byte protocol 32 would have written (an open reading of
+   9.3); any other first item is a unit that is never sent. The first item must be one the reader accepts. */
+kpnp_result kpnp_gamedata_unit_test(kpnp_span items, uint32_t *verdict)
+{
+	kpnp_gamedata_item first;
+	size_t used = 0u;
+	kpnp_result r;
+
+	if (verdict == NULL || !kpnp_span_valid(items) || items.n == 0u) {
+		return KPNP_E_INVALID;
+	}
+	memset(&first, 0, sizeof first);
+	first.size = (uint32_t)sizeof first;
+	r = kpnp_gamedata_read(items, &first, &used);
+	if (r != KPNP_OK) {
+		return r;
+	}
+	*verdict = first.kind == KPNP_GD_BYTE ? number_verdict((uint8_t)first.num) : KPNP_UNIT_NEVER;
+	return KPNP_OK;
 }

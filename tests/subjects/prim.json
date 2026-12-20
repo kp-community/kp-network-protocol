@@ -1,0 +1,20 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.prim", "case": "varint_a2", "level": "L2", "covers": ["REQ-INT-001", "primitive:varint", "api:kpnp_varint_decode", "api:kpnp_varint_encode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "varint_reject", "level": "L2", "covers": ["REQ-INT-004", "REQ-INT-005", "primitive:varint", "primitive:zigzag", "api:kpnp_varint_decode", "api:kpnp_zigzag_decode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "varint_prefix_short", "level": "L2", "covers": ["primitive:varint", "api:kpnp_varint_decode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "varint_buffer", "level": "L2", "covers": ["primitive:varint", "api:kpnp_varint_encode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "varint_roundtrip", "level": "L2", "covers": ["REQ-INT-001", "primitive:varint", "api:kpnp_varint_decode", "api:kpnp_varint_encode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "zigzag_a2", "level": "L2", "covers": ["REQ-INT-001", "primitive:zigzag", "api:kpnp_zigzag_decode", "api:kpnp_zigzag_encode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "zigzag_roundtrip", "level": "L2", "covers": ["REQ-INT-001", "primitive:zigzag", "api:kpnp_zigzag_decode", "api:kpnp_zigzag_encode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "bits_a2", "level": "L2", "covers": ["REQ-INT-002", "primitive:bits", "api:kpnp_bits_decode", "api:kpnp_bits_encode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "bits_reject", "level": "L2", "covers": ["REQ-INT-004", "REQ-INT-005", "primitive:bits", "api:kpnp_bits_decode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "bits_encode_refusals", "level": "L2", "covers": ["primitive:bits", "api:kpnp_bits_encode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "bits_roundtrip", "level": "L2", "covers": ["REQ-INT-002", "primitive:bits", "api:kpnp_bits_decode", "api:kpnp_bits_encode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "string_a2", "level": "L2", "covers": ["primitive:string", "api:kpnp_string_decode", "api:kpnp_string_encode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "run_a2", "level": "L2", "covers": ["primitive:run", "api:kpnp_run_decode", "api:kpnp_run_encode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "string_reject", "level": "L2", "covers": ["REQ-INT-003", "primitive:string", "api:kpnp_string_decode", "api:kpnp_string_encode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "run_reject", "level": "L2", "covers": ["REQ-INT-005", "primitive:run", "api:kpnp_run_decode", "api:kpnp_run_encode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "name_decode_table", "level": "L2", "covers": ["primitive:string", "api:kpnp_name_decode"], "presets": "all", "reference": null},
+  {"test": "unit.prim", "case": "name_decode_framing", "level": "L2", "covers": ["primitive:string", "api:kpnp_name_decode"], "presets": "all", "reference": null}
+ ]}

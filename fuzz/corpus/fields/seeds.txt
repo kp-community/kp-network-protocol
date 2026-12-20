@@ -1,0 +1,38 @@
+# Seed inputs of fuzz_fields, one a line in hex (the input format is at the top of fuzz_fields.c): form, encoding,
+# name and exact, param, limits, the start (8 bytes), then the bytes of the value. Names: 0 none, 1 scale, 2 angles.y,
+# 3 volume, 4 attenuation, 5 channel, 6 origin.x, 7 frame.
+0001030b57ff00000000000000cb01  # A.2 volume -102 at 255 from the default 255: 153
+0001030b57ff0000000000000000  # volume absent-equivalent: sent 0
+0001030b57ff0000000000000002  # volume sent +1: 256, out of range
+0000050057000000000000000002  # A.2 channel 2
+0000050057000000000000000008  # channel 8: out of range
+0004000157000000000000000001  # A.2 index 1 of a table of 8
+0004000157000000000000000008  # index 8: at the entries
+0005000057000000000000000005  # A.2 entity 5
+0005000057000000000000000064  # entity 100: at max_entities
+000200055700190000000000008001  # A.2 origin.x 800 - ? delta 64 at divisor 8
+00030207570000000000000000808004  # A.2 angle 16 bits: +32768 sent as -32768 from 0
+0003020757ffff0000000000008001  # angle 16 bits: -64
+0003000557c800000000000000d00f  # angle 8 bits: +1000, any value accepted
+00000700570000000000000000ffffffffffffffffff01  # frame at 2^64 - 1
+00010000570000000000000000ffffffffffffffffff01  # signed -2^63
+00090003570000000000000000ac02  # unknown encoding of form 0, raw varint
+000000005700000000000000008000  # overlong varint
+010001005700000000000000000000c07f  # real field, NaN, zeroed
+010001005700000000000000000000807f  # real field, infinity, zeroed
+0100010057000000000000000000000080  # real field, -0 kept
+010001005700000000000000000000803f  # real field, 1.0
+010011005700000000000000000000c07f  # exact NaN kept
+01000300570000803f000000000000c07f  # form 1 volume NaN: 0, then default 1
+01000300570000803f000000000000003f  # form 1 volume +0.5: 1.5 out of range
+01000400570000803f0000000000008033  # form 1 attenuation 2^-24: tie to even
+01000400570000803f0000000000004034  # form 1 attenuation 3 * 2^-24: tie to even
+010400005700000000000000000000c07f  # unknown form 1 encoding, raw NaN
+0200000a57000000000000000003410042  # A.2 bytes field, 3 bytes, zero byte allowed
+020000045700000000000000000541  # length over the param, bytes missing
+02010005570000000000000000026869  # text hi
+0201000557000000000000000003680069  # text with a zero byte
+0200000057000000000000000000  # empty bytes, param 0
+020700025700000000000000000a0102030405060708090a  # unknown form 2 encoding, longer than the param
+0300000057000000000000000001  # form 3: no form
+00000000570000000000000000  # no bytes at all

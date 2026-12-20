@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "acutest.h"
+#include "kpnp_test_count.h"
 #include "kpnp/types.h"
 #include "kpnp_test_rand.h"
 
@@ -67,7 +68,7 @@ static void seq16_newer_table(void)
 	uint32_t s;
 	uint32_t newer = 0;
 
-	for (i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+	for (i = 0; i < COUNT_OF(cases); i++) {
 		TEST_CHECK_(kpnp_seq16_newer(kpnp_seq16_of(cases[i].s), kpnp_seq16_of(cases[i].h)) == cases[i].newer,
 			"newer(%u, %u)", (unsigned)cases[i].s, (unsigned)cases[i].h);
 	}
@@ -164,6 +165,18 @@ static void msg_type_may_skip(void)
 	TEST_CHECK(!kpnp_msg_type_may_skip(kpnp_msg_type_of(1u)));
 	TEST_CHECK(!kpnp_msg_type_may_skip(kpnp_msg_type_of(9u)));
 	TEST_CHECK(!kpnp_msg_type_may_skip(kpnp_msg_type_of(41u)));
+}
+
+/* 6.5: each name is the number of the table, written out here from the RFC. */
+static void msg_type_names(void)
+{
+	TEST_CHECK(KPNP_MSG_PAD == 0u && KPNP_MSG_STREAM == 1u && KPNP_MSG_EVENT == 2u && KPNP_MSG_SNAP == 3u);
+	TEST_CHECK(KPNP_MSG_INPUT == 5u && KPNP_MSG_CLOSE == 7u && KPNP_MSG_HELLO == 9u && KPNP_MSG_LEVEL == 11u);
+	TEST_CHECK(KPNP_MSG_CLASSDEF == 13u && KPNP_MSG_TABLEDEF == 15u && KPNP_MSG_TABLESET == 17u);
+	TEST_CHECK(KPNP_MSG_BASELINE == 19u && KPNP_MSG_MANIFEST == 21u && KPNP_MSG_READY == 23u);
+	TEST_CHECK(KPNP_MSG_ENTER == 25u && KPNP_MSG_LEGACY == 27u && KPNP_MSG_COMMAND == 29u);
+	TEST_CHECK(KPNP_MSG_USERINFO == 31u && KPNP_MSG_FILEREQ == 33u && KPNP_MSG_FILEDATA == 35u);
+	TEST_CHECK(KPNP_MSG_PARAM == 37u && KPNP_MSG_GAMEDATA == 39u && KPNP_MSG_CEVENT == 41u);
 }
 
 static void time_arith(void)
@@ -474,7 +487,7 @@ static void result_names(void)
 	};
 	size_t i;
 
-	for (i = 0; i < sizeof codes / sizeof codes[0]; i++) {
+	for (i = 0; i < COUNT_OF(codes); i++) {
 		TEST_CHECK_(strcmp(kpnp_result_name(codes[i].code), codes[i].name) == 0, "name of %d", (int)codes[i].code);
 		TEST_CHECK_(kpnp_ok(codes[i].code) == codes[i].ok, "kpnp_ok(%d)", (int)codes[i].code);
 	}
@@ -490,6 +503,7 @@ TEST_LIST = {
 	{ "seq16_next_wraps", seq16_next_wraps },
 	{ "seq_extend", seq_extend },
 	{ "msg_type_may_skip", msg_type_may_skip },
+	{ "msg_type_names", msg_type_names },
 	{ "time_arith", time_arith },
 	{ "counter_set", counter_set },
 	{ "domain_helpers", domain_helpers },

@@ -1,0 +1,30 @@
+# Stuffed text (Sections 9.4 and 16): the two examples of Appendix A.2. The vector's bytes are the text of one
+# message 13; a decoder answers its commands in order.
+
+vector: stuffed-cmd-no-word
+section: 9.4,16
+req: REQ-REG-009
+kind: stuffed
+from: server
+bytes: 63 6D 64 20 2F 2F 78
+outcome: accept
+origin: a2
+why: the command "cmd //x" sends nothing, since "//" ends the line and no word follows "cmd"
+value:
+  commands/0/action = cmd
+  commands/0/command = "cmd"
+  commands/0/arg = none
+
+vector: stuffed-cmd-empty-argument
+section: 9.4,16
+req: REQ-REG-010
+kind: stuffed
+from: server
+bytes: 63 6D 64 20 22 22
+outcome: accept
+origin: a2
+why: the command cmd followed by a space and two double quotes sends the two bytes 22 22, since its second word is an empty argument and the text keeps the quotes
+value:
+  commands/0/action = cmd
+  commands/0/command = "cmd"
+  commands/0/arg = "\"\""

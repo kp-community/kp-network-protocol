@@ -1,0 +1,191 @@
+# A fixture that uses every part of the format once: setups, the three blocks, continuation lines, every literal.
+# The bytes mean nothing to the checker; it reads the format, not the protocol.
+
+setup: pre
+section: 7.2,7.5
+apply: t1 c1
+
+setup: ctx
+section: 7.2
+limits: max_entities=64 max_classes=8
+level: 2
+apply: t1 c1
+  b1
+
+vector: t1
+section: 7.5
+kind: body
+type: TABLEDEF
+from: server
+bytes: 01 01 74 02 03
+encode: exact
+outcome: accept
+origin: hand
+value:
+  table = 1
+  name = "t"
+  entries = 2
+  length = 3
+
+vector: c1
+section: 7.2
+req: REQ-INT-001 REQ-INT-002
+kind: body
+type: CLASSDEF
+from: server
+bytes: 01 01 01 65 00 01 05 66 72 61 6D 65
+  00 00 00 00
+outcome: accept
+origin: hand
+why: a class of one field
+layout:
+  01 01 01 65 00 01  class 1, kind 1, name e, rate 0, one field
+  05 66 72 61 6D 65 00 00 00 00  the field frame
+value:
+  class = 1
+  fields/0/name = "frame"
+
+vector: b1
+section: 8.5
+kind: body
+type: BASELINE
+uses: pre
+bytes: 01 01 04 1F
+outcome: accept
+origin: hand
+value:
+  entity = 1
+  head = {2}
+  row/frame = 31
+
+vector: s1
+section: 8.1
+kind: body
+type: SNAP
+uses: ctx
+bytes: 01 01 00 64 01 00 00 00
+outcome: accept
+origin: hand
+value:
+  level = 2
+  number = 1
+
+vector: s2
+section: 8.1
+kind: body
+type: SNAP
+uses: ctx
+base: s1
+bytes: 01 02 01 69 01 00 00 00
+outcome: accept
+origin: hand
+value:
+  level = 2
+  number = 2
+  base = 1
+
+vector: rec
+section: 8.2
+kind: record
+type: entity
+uses: ctx
+bytes: 02 84 02 18 1F
+outcome: accept
+origin: hand
+value:
+  head = {2,8}
+  row/origin.x = +812
+start:
+  prev = 5
+  start_class = 1
+
+vector: literals
+section: 6.1
+kind: value
+type: varint
+bytes: 00
+outcome: accept
+origin: hand
+value:
+  none = none
+  zero = 0
+  big = 18446744073709551615
+  plus = +0
+  max = +9223372036854775807
+  min = -9223372036854775808
+  empty = x""
+  run = x"80*3 40"
+  text = "a\"b\\c\x00\xFF"
+  single = f32:3FC00000
+  nothing = {}
+  bits = {0,2,258}
+  word = a-b2
+  list/0/x = 1
+  list/1/x = 2
+
+vector: stuffed-one
+section: 9.4
+kind: stuffed
+bytes: 63 6D 64
+outcome: accept
+origin: hand
+value:
+  commands/0/action = cmd
+  commands/0/command = "cmd"
+  commands/0/arg = none
+
+vector: refusal-none
+section: 4.3
+kind: connect
+type: refusal
+encode: exact
+outcome: accept
+origin: hand
+value:
+  request_len = 19
+
+vector: cut-datagram
+section: 5.1
+kind: datagram
+conn: 5e01c2a7
+bytes: 40 A7
+outcome: discard
+origin: hand
+why: shorter than the header
+
+vector: bad-varint
+section: 6.1
+kind: value
+type: varint
+bytes: 80 00
+outcome: close 1
+origin: hand
+why: not the shortest form
+
+vector: cut-stream
+section: 6.2
+kind: message
+type: HELLO
+in: S0
+bytes: 09
+outcome: wait
+origin: hand
+why: the length is missing
+
+vector: other-level
+section: 6.5
+kind: body
+type: EVENT
+bytes: 09 01
+outcome: ignore
+origin: hand
+why: the serial is not the current level's
+
+vector: unknown-type
+section: 6.3
+kind: message
+type: PAD
+bytes: 30 00
+outcome: skip
+origin: hand
+why: a reserved type with its lowest bit zero

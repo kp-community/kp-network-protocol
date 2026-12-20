@@ -1,0 +1,577 @@
+{
+ "schema": 1,
+ "file": "core/prim.txt",
+ "setups": [],
+ "vectors": [
+  {
+   "name": "varint-0",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-001"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "00",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "u": "0"
+    }
+   }
+  },
+  {
+   "name": "varint-1",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-001"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "01",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "u": "1"
+    }
+   }
+  },
+  {
+   "name": "varint-127",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-001"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "7F",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "u": "127"
+    }
+   }
+  },
+  {
+   "name": "varint-128",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-001"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "8001",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "u": "128"
+    }
+   }
+  },
+  {
+   "name": "varint-300",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-001"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "AC02",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "u": "300"
+    }
+   }
+  },
+  {
+   "name": "varint-16383",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-001"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "FF7F",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "u": "16383"
+    }
+   }
+  },
+  {
+   "name": "varint-16384",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-001"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "808001",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "u": "16384"
+    }
+   }
+  },
+  {
+   "name": "varint-u32-max",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-001"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "FFFFFFFF0F",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "u": "4294967295"
+    }
+   }
+  },
+  {
+   "name": "varint-2-63",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-001"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "80808080808080808001",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the first value that needs the tenth byte",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "u": "9223372036854775808"
+    }
+   }
+  },
+  {
+   "name": "varint-u64-max",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-001"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "FFFFFFFFFFFFFFFFFF01",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the largest value, 2^64 - 1",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "u": "18446744073709551615"
+    }
+   }
+  },
+  {
+   "name": "varint-not-shortest",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-004",
+    "REQ-INT-005"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "8000",
+   "outcome": "close 1",
+   "why": "two bytes for the value 0, whose shortest form is one byte; malformed, and a protocol error outside a datagram's type and length",
+   "origin": "a2"
+  },
+  {
+   "name": "varint-eleven-bytes",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-004",
+    "REQ-INT-005"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "8080808080808080808001",
+   "outcome": "close 1",
+   "why": "a varint of eleven bytes is malformed",
+   "origin": "a2"
+  },
+  {
+   "name": "varint-tenth-byte-2",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-004",
+    "REQ-INT-005"
+   ],
+   "kind": "value",
+   "type": "varint",
+   "bytes": "FFFFFFFFFFFFFFFFFF02",
+   "outcome": "close 1",
+   "why": "a tenth byte greater than one would not fit 64 bits; malformed",
+   "origin": "a2"
+  },
+  {
+   "name": "zigzag-0",
+   "section": [
+    "6.1"
+   ],
+   "kind": "value",
+   "type": "zigzag",
+   "bytes": "00",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "s": "0"
+    }
+   }
+  },
+  {
+   "name": "zigzag-minus-1",
+   "section": [
+    "6.1"
+   ],
+   "kind": "value",
+   "type": "zigzag",
+   "bytes": "01",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "s": "-1"
+    }
+   }
+  },
+  {
+   "name": "zigzag-1",
+   "section": [
+    "6.1"
+   ],
+   "kind": "value",
+   "type": "zigzag",
+   "bytes": "02",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "s": "1"
+    }
+   }
+  },
+  {
+   "name": "zigzag-minus-2",
+   "section": [
+    "6.1"
+   ],
+   "kind": "value",
+   "type": "zigzag",
+   "bytes": "03",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "s": "-2"
+    }
+   }
+  },
+  {
+   "name": "zigzag-12",
+   "section": [
+    "6.1"
+   ],
+   "kind": "value",
+   "type": "zigzag",
+   "bytes": "18",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "s": "12"
+    }
+   }
+  },
+  {
+   "name": "zigzag-minus-12",
+   "section": [
+    "6.1"
+   ],
+   "kind": "value",
+   "type": "zigzag",
+   "bytes": "17",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "s": "-12"
+    }
+   }
+  },
+  {
+   "name": "zigzag-i64-max",
+   "section": [
+    "6.1"
+   ],
+   "kind": "value",
+   "type": "zigzag",
+   "bytes": "FEFFFFFFFFFFFFFFFF01",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "2^63 - 1",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "s": "9223372036854775807"
+    }
+   }
+  },
+  {
+   "name": "zigzag-i64-min",
+   "section": [
+    "6.1"
+   ],
+   "kind": "value",
+   "type": "zigzag",
+   "bytes": "FFFFFFFFFFFFFFFFFF01",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "-2^63",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "s": "-9223372036854775808"
+    }
+   }
+  },
+  {
+   "name": "bits-none",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-002"
+   ],
+   "kind": "value",
+   "type": "bits",
+   "bytes": "00",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "no bit set is the one byte 00",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "set": []
+    }
+   }
+  },
+  {
+   "name": "bits-0",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-002"
+   ],
+   "kind": "value",
+   "type": "bits",
+   "bytes": "01",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "set": [
+      0
+     ]
+    }
+   }
+  },
+  {
+   "name": "bits-6",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-002"
+   ],
+   "kind": "value",
+   "type": "bits",
+   "bytes": "40",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "set": [
+      6
+     ]
+    }
+   }
+  },
+  {
+   "name": "bits-7",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-002"
+   ],
+   "kind": "value",
+   "type": "bits",
+   "bytes": "8001",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the first bit of the second group",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "set": [
+      7
+     ]
+    }
+   }
+  },
+  {
+   "name": "bits-2-8",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-002"
+   ],
+   "kind": "value",
+   "type": "bits",
+   "bytes": "8402",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "set": [
+      2,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "bits-258",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-002"
+   ],
+   "kind": "value",
+   "type": "bits",
+   "bytes": "80808080808080808080808080808080808080808080808080808080808080808080808040",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "bit 258, the highest bit that 37 bytes hold; 37 bytes, the longest a bit string can be",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "set": [
+      258
+     ]
+    }
+   }
+  },
+  {
+   "name": "bits-not-shortest",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-004",
+    "REQ-INT-005"
+   ],
+   "kind": "value",
+   "type": "bits",
+   "bytes": "8000",
+   "outcome": "close 1",
+   "why": "two bytes whose last is zero are not the shortest form of an empty bit string; malformed",
+   "origin": "hand"
+  },
+  {
+   "name": "string-abc",
+   "section": [
+    "6.1"
+   ],
+   "kind": "value",
+   "type": "string",
+   "bytes": "03616263",
+   "encode": "exact",
+   "outcome": "accept",
+   "origin": "a2",
+   "value": {
+    "value": {
+     "str": "616263"
+    }
+   }
+  },
+  {
+   "name": "string-zero-byte",
+   "section": [
+    "6.1"
+   ],
+   "req": [
+    "REQ-INT-003"
+   ],
+   "kind": "value",
+   "type": "string",
+   "bytes": "03610063",
+   "outcome": "close 1",
+   "why": "a zero byte in a string is a protocol error",
+   "origin": "hand"
+  }
+ ]
+}

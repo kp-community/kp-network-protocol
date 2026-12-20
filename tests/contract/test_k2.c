@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "acutest.h"
+#include "kpnp_test_count.h"
 #include "k2_contract.h"
 #include "kpnp_malloc_alloc.h"
 #include "kpnp_test_alloc.h"
@@ -307,7 +308,7 @@ static void misuse_request(void)
 	static const size_t bad[][2] = { { 0u, 1u }, { 8u, 3u }, { 8u, 32u }, { 8u, 0u } };
 	size_t i;
 
-	for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+	for (i = 0; i < COUNT_OF(bad); i++) {
 		kpnp_test_alloc_init(&ta, 0u, 0u);
 		TEST_CHECK_(take(bad[i][0], bad[i][1]) == NULL && ta.misuse == KPNP_TEST_MISUSE_REQUEST && ta.calls == 1u,
 			"bytes %" PRIu64 ", align %" PRIu64, (uint64_t)bad[i][0], (uint64_t)bad[i][1]);

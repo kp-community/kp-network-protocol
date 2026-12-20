@@ -1,0 +1,878 @@
+# Records on their own (Sections 8.2, 8.5, 9.1, 9.5, 10): one record of each shape with each start it can have, and one
+# record for each check of the record rules. The records inside snapshots, events, inputs and client events are also
+# in payload.txt. The start block gives what the record is read against: prev, the number of the entity of the record
+# before it in the part (an entity record); start_class, the class of the entity in the base, or none when the base
+# does not hold it (a record with no "ref" keeps that class); start/<field>, the values the base holds, or the
+# command before (the others are zero). A record with a "ref" starts from zero or from the baseline of the setup, and
+# a start block says nothing more. In the first vector the base holds zero in every field.
+
+vector: record-entity-step-from-base
+section: 8.2
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 02 84 02 18 1F
+encode: exact
+outcome: accept
+origin: a2
+why: entity 7 moved 1.5 units along x (+12 eighths) and is at frame 31; the record before it in the part was for entity 5; the class is declared by the example (field 0 origin.x, field 6 frame) and the base holds zero in every field, since A.2 gives no base values
+layout:
+  02  step: 7 - 5
+  84 02  head: bits 2 and 8 set (fields 0 and 6)
+  18  origin.x: +12 eighths, zigzag 24
+  1F  frame: 31
+start:
+  prev = 5
+  start_class = 6
+value:
+  step = 2
+  head = {2,8}
+  row/origin.x = +12
+  row/frame = 31
+  entity = 7
+  class = 6
+  start = base
+  sent/origin.x = +12
+  sent/frame = 31
+
+vector: record-entity-from-baseline
+section: 8.2,8.5
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 05 86 01 03 08 1F
+encode: exact
+outcome: accept
+origin: hand
+why: entity 5 is the first record of its part; its "ref" is 3, class 1 starting from the baseline of entity 5 (origin 800, 40, 96, modelindex 1), so origin.x +4 makes 804 and frame is 31
+layout:
+  05  step: entity 5
+  86 01  head: bits 1, 2 and 7 (ref, fields 0 and 5)
+  03  ref: class 1, from its baseline
+  08  origin.x: +4 eighths
+  1F  frame: 31
+start:
+  prev = 0
+value:
+  step = 5
+  head = {1,2,7}
+  ref = 3
+  class = 1
+  row/origin.x = +804
+  row/frame = 31
+  entity = 5
+  start = baseline
+  sent/origin.x = +4
+  sent/frame = 31
+
+vector: record-entity-from-zero
+section: 8.2
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 04 CE 02 02 80 19 A0 01 02 00 00 C0 3F
+encode: exact
+outcome: accept
+origin: hand
+why: entity 9 follows entity 5 in its part (step 4); its "ref" is 2, class 1 from zero in every field
+layout:
+  04  step: 9 - 5
+  CE 02  head: bits 1, 2, 3, 6 and 8 (ref, fields 0, 1, 4 and 6)
+  02  ref: class 1, from zero
+  80 19  origin.x: +1600
+  A0 01  origin.y: +80
+  02  modelindex: 2
+  00 00 C0 3F  scale: 1.5
+start:
+  prev = 5
+value:
+  step = 4
+  head = {1,2,3,6,8}
+  ref = 2
+  class = 1
+  row/origin.x = +1600
+  row/origin.y = +80
+  row/modelindex = 2
+  row/scale = f32:3FC00000
+  entity = 9
+  start = zero
+  sent/origin.x = +1600
+  sent/origin.y = +80
+  sent/modelindex = 2
+  sent/scale = f32:3FC00000
+
+vector: record-entity-removal
+section: 8.2
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 05 01
+encode: exact
+outcome: accept
+origin: hand
+why: entity 5, which the base holds as class 1, is removed: head bit 0 and nothing after it
+layout:
+  05  step: entity 5
+  01  head: bit 0, the entity is removed
+start:
+  prev = 0
+  start_class = 1
+value:
+  step = 5
+  head = {0}
+  entity = 5
+
+vector: record-entity-from-base-keeps-class
+section: 8.2
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 08 04 10
+encode: exact
+outcome: accept
+origin: hand
+why: a record without head bit 1 for entity 8, which the base holds as class 1 with origin.x 800: it keeps the class and the other values of the base, and origin.x +8 makes 808
+layout:
+  08  step: entity 8
+  04  head: bit 2 (field 0)
+  10  origin.x: +8 eighths
+start:
+  prev = 0
+  start_class = 1
+  start/origin.x = +800
+  start/origin.y = +40
+value:
+  step = 8
+  head = {2}
+  row/origin.x = +808
+  entity = 8
+  class = 1
+  start = base
+  sent/origin.x = +8
+
+vector: record-player-from-zero
+section: 8.2
+kind: record
+type: player
+from: server
+uses: a2
+bytes: 7E 04 C0 0C 50 C0 01 80 80 02 5A
+encode: exact
+outcome: accept
+origin: hand
+why: the player record of snapshot 1 on its own: "ref" 4 is class 2 from zero in every field
+layout:
+  7E  head: bits 1 to 6 (ref, fields 0 to 4)
+  04  ref: class 2, from zero
+  C0 0C  pm.origin.x: +800
+  50  pm.origin.y: +40
+  C0 01  pm.origin.z: +96
+  80 80 02  viewangles.y: +16384, a quarter turn
+  5A  fov: 90
+value:
+  head = {1,2,3,4,5,6}
+  ref = 4
+  class = 2
+  row/pm.origin.x = +800
+  row/pm.origin.y = +40
+  row/pm.origin.z = +96
+  row/viewangles.y = +16384
+  row/fov = 90
+  start = zero
+  sent/pm.origin.x = +800
+  sent/pm.origin.y = +40
+  sent/pm.origin.z = +96
+  sent/viewangles.y = +16384
+  sent/fov = 90
+
+vector: record-player-from-base
+section: 8.2
+kind: record
+type: player
+from: server
+uses: a2
+bytes: 04 10
+encode: exact
+outcome: accept
+origin: hand
+why: a player record without head bit 1 starts from the base's player record and keeps its class: pm.origin.x +8 on 800 makes 808
+layout:
+  04  head: bit 2 (field 0)
+  10  pm.origin.x: +8 eighths
+start:
+  start_class = 2
+  start/pm.origin.x = +800
+  start/pm.origin.y = +40
+  start/pm.origin.z = +96
+  start/viewangles.y = +16384
+  start/fov = 90
+value:
+  head = {2}
+  class = 2
+  row/pm.origin.x = +808
+  start = base
+  sent/pm.origin.x = +8
+
+vector: record-player-unchanged
+section: 8.2
+kind: record
+type: player
+from: server
+uses: a2
+bytes: 00
+encode: exact
+outcome: accept
+origin: hand
+why: a player record with an empty head: nothing is present and every field keeps its value in the base
+layout:
+  00  head: nothing present
+start:
+  start_class = 2
+  start/pm.origin.x = +800
+  start/pm.origin.y = +40
+  start/pm.origin.z = +96
+  start/viewangles.y = +16384
+  start/fov = 90
+value:
+  head = {}
+  class = 2
+  start = base
+
+vector: record-event-defaults
+section: 9.1,7.4
+kind: record
+type: event
+from: server
+uses: a2
+bytes: 03 1C 01 05 02
+encode: exact
+outcome: accept
+origin: hand
+why: an event of class 3 with index 1, entity 5 and channel 2; volume and attenuation are absent, so they hold their defaults 255 and 64
+layout:
+  03  class 3
+  1C  head: bits 2, 3 and 4 (fields 0, 1 and 2)
+  01  index: 1
+  05  entity: 5
+  02  channel: 2
+value:
+  class = 3
+  head = {2,3,4}
+  row/index = 1
+  row/entity = 5
+  row/channel = 2
+  start = default
+  sent/index = 1
+  sent/entity = 5
+  sent/channel = 2
+
+vector: record-event-cmd
+section: 9.1,7.4
+kind: record
+type: event
+from: server
+uses: a2
+bytes: 03 3E 0C 02 01 01 CB 01
+encode: exact
+outcome: accept
+origin: hand
+why: an event with cmd 12 and volume -102 sent at divisor 255 on the default 255, which is 153
+layout:
+  03  class 3
+  3E  head: bits 1 to 5 (cmd, fields 0 to 3)
+  0C  cmd: 12
+  02  index: 2
+  01  entity: 1
+  01  channel: 1
+  CB 01  volume: -102
+value:
+  class = 3
+  head = {1,2,3,4,5}
+  cmd = 12
+  row/index = 2
+  row/entity = 1
+  row/channel = 1
+  row/volume = +153
+  start = default
+  sent/index = 2
+  sent/entity = 1
+  sent/channel = 1
+  sent/volume = -102
+
+vector: record-cevent-hello
+section: 9.5
+kind: record
+type: cevent
+from: client
+uses: a2
+bytes: 05 0C 03 02 6F 6B
+encode: exact
+outcome: accept
+origin: hand
+why: a client event of class 5 with MYMOD_version 3 and MYMOD_data "ok"
+layout:
+  05  class 5
+  0C  head: bits 2 and 3 (fields 0 and 1)
+  03  MYMOD_version: 3
+  02 6F 6B  MYMOD_data: 2 bytes "ok"
+value:
+  class = 5
+  head = {2,3}
+  row/MYMOD_version = 3
+  row/MYMOD_data = x"6F 6B"
+  start = zero
+  sent/MYMOD_version = 3
+  sent/MYMOD_data = x"6F 6B"
+
+vector: record-command-first
+section: 10
+kind: record
+type: command
+from: client
+uses: a2
+bytes: 2C 32 01 C8 01
+encode: exact
+outcome: accept
+origin: hand
+why: the first command of an INPUT starts from zero in every field: msec 50, buttons 1, forwardmove +100
+layout:
+  2C  head: bits 2, 3 and 5 (fields 0, 1 and 3)
+  32  msec: 50
+  01  buttons: 1
+  C8 01  forwardmove: +100
+value:
+  head = {2,3,5}
+  class = 4
+  row/msec = 50
+  row/buttons = 1
+  row/forwardmove = +100
+  start = zero
+  sent/msec = 50
+  sent/buttons = 1
+  sent/forwardmove = +100
+
+vector: record-command-after-one
+section: 10
+kind: record
+type: command
+from: client
+uses: a2
+bytes: 10 80 01
+encode: exact
+outcome: accept
+origin: hand
+why: a command that follows the first one above: its start is that command, and angles.y +64 is all it sends
+layout:
+  10  head: bit 4 (field 2)
+  80 01  angles.y: +64
+start:
+  start/msec = 50
+  start/buttons = 1
+  start/forwardmove = +100
+value:
+  head = {4}
+  class = 4
+  row/angles.y = +64
+  start = previous
+  sent/angles.y = +64
+
+vector: record-baseline-entity-5
+section: 8.5
+kind: record
+type: baseline
+from: server
+uses: a2-classes
+bytes: 05 01 5C C0 0C 50 C0 01 01
+encode: exact
+outcome: accept
+origin: hand
+why: the baseline of entity 5, class 1, from zero in every field: origin 800, 40 and 96, modelindex 1
+layout:
+  05  entity 5
+  01  class 1
+  5C  head: bits 2, 3, 4 and 6 (fields 0, 1, 2 and 4)
+  C0 0C  origin.x: +800
+  50  origin.y: +40
+  C0 01  origin.z: +96
+  01  modelindex: 1
+value:
+  entity = 5
+  class = 1
+  head = {2,3,4,6}
+  row/origin.x = +800
+  row/origin.y = +40
+  row/origin.z = +96
+  row/modelindex = 1
+  start = zero
+  sent/origin.x = +800
+  sent/origin.y = +40
+  sent/origin.z = +96
+  sent/modelindex = 1
+
+vector: record-reject-removal-with-ref
+section: 8.2
+req: REQ-RECORD-002
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 05 03 02
+outcome: close 1
+origin: hand
+why: head bit 0 (removal) together with bit 1
+start:
+  prev = 0
+  start_class = 1
+
+vector: record-reject-removal-with-field
+section: 8.2
+req: REQ-RECORD-002
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 05 05
+outcome: close 1
+origin: hand
+why: head bit 0 together with bit 2
+start:
+  prev = 0
+  start_class = 1
+
+vector: record-reject-bit-beyond-fields
+section: 8.2
+req: REQ-RECORD-003
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 01 82 08 02
+outcome: close 1
+origin: hand
+why: class 1 has 8 fields, so the last head bit is 9; this head sets bit 10
+start:
+  prev = 0
+
+vector: record-reject-bit-beyond-fields-from-base
+section: 8.2
+req: REQ-RECORD-003
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 07 80 04
+outcome: close 1
+origin: hand
+why: entity 7 is held as class 6 with 7 fields, so the last head bit is 8; this head sets bit 9
+start:
+  prev = 0
+  start_class = 6
+
+vector: record-reject-player-bit-beyond-fields
+section: 8.2
+req: REQ-RECORD-003
+kind: record
+type: player
+from: server
+uses: a2
+bytes: 82 01 04
+outcome: close 1
+origin: hand
+why: class 2 has 5 fields, so the last head bit is 6; this head sets bit 7
+
+vector: record-reject-event-bit-beyond-fields
+section: 9.1
+req: REQ-EVENT-006
+kind: record
+type: event
+from: server
+uses: a2
+bytes: 03 80 01
+outcome: close 1
+origin: hand
+why: class 3 has 5 fields, so the last head bit is 6; this head sets bit 7
+
+vector: record-reject-cevent-bit-beyond-fields
+section: 9.5
+req: REQ-CEVENT-007
+kind: record
+type: cevent
+from: client
+uses: a2
+bytes: 05 10
+outcome: close 1
+origin: hand
+why: class 5 has 2 fields, so the last head bit is 3; this head sets bit 4
+
+vector: record-reject-entity-class-undeclared
+section: 8.2
+req: REQ-RECORD-004
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 01 02 C6 01
+outcome: close 1
+origin: hand
+why: the "ref" 198 is class 99, which is not declared
+start:
+  prev = 0
+
+vector: record-reject-entity-class-wrong-kind
+section: 8.2
+req: REQ-RECORD-004
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 01 02 04
+outcome: close 1
+origin: hand
+why: the "ref" 4 is class 2, a player class, in an entity record
+start:
+  prev = 0
+
+vector: record-reject-entity-class-zero
+section: 8.2
+req: REQ-RECORD-004
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 01 02 00
+outcome: close 1
+origin: hand
+why: the "ref" 0 is class 0, which no level declares
+start:
+  prev = 0
+
+vector: record-reject-event-class-undeclared
+section: 9.1
+req: REQ-EVENT-004
+kind: record
+type: event
+from: server
+uses: a2
+bytes: 09 00
+outcome: close 1
+origin: hand
+why: class 9 is not declared
+
+vector: record-reject-event-class-wrong-kind
+section: 9.1
+req: REQ-EVENT-004
+kind: record
+type: event
+from: server
+uses: a2
+bytes: 01 00
+outcome: close 1
+origin: hand
+why: class 1 is an entity class, not of kind 3
+
+vector: record-reject-cevent-class-wrong-kind
+section: 9.5
+req: REQ-CEVENT-005
+kind: record
+type: cevent
+from: client
+uses: a2
+bytes: 03 00
+outcome: close 1
+origin: hand
+why: class 3 is an event class, not of kind 5
+
+vector: record-reject-cevent-class-undeclared
+section: 9.5
+req: REQ-CEVENT-005
+kind: record
+type: cevent
+from: client
+uses: a2
+bytes: 09 00
+outcome: close 1
+origin: hand
+why: class 9 is not declared
+
+vector: record-reject-baseline-not-held
+section: 8.2,8.5
+req: REQ-RECORD-005
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 09 02 03
+outcome: close 1
+origin: hand
+why: entity 9 has no baseline, and the "ref" 3 starts from one
+start:
+  prev = 0
+
+vector: record-reject-baseline-of-another-class
+section: 8.2,8.5
+req: REQ-RECORD-005
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 05 02 0D
+outcome: close 1
+origin: hand
+why: entity 5 has a baseline of class 1; the "ref" 13 asks for one of class 6
+start:
+  prev = 0
+
+vector: record-reject-player-ref-odd
+section: 8.2
+req: REQ-RECORD-006
+kind: record
+type: player
+from: server
+uses: a2
+bytes: 02 05
+outcome: close 1
+origin: hand
+why: the "ref" of a player record is 5, which starts from a baseline
+
+vector: record-reject-step-zero
+section: 8.2
+req: REQ-RECORD-007
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 00 02 02
+outcome: close 1
+origin: hand
+why: a step of zero
+start:
+  prev = 0
+
+vector: record-reject-step-zero-after-record
+section: 8.2
+req: REQ-RECORD-007
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 00 02 02
+outcome: close 1
+origin: hand
+why: a step of zero after another record of the part
+start:
+  prev = 5
+
+vector: record-reject-no-ref-not-in-base
+section: 8.2
+req: REQ-RECORD-008
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 0A 00
+outcome: close 1
+origin: hand
+why: no head bit 1 for entity 10, which the base does not hold
+start:
+  prev = 0
+  start_class = none
+
+vector: record-reject-removal-not-in-base
+section: 8.2
+req: REQ-RECORD-008
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 0A 01
+outcome: close 1
+origin: hand
+why: the removal of entity 10, which the base does not hold
+start:
+  prev = 0
+  start_class = none
+
+vector: record-reject-player-no-base
+section: 8.2
+req: REQ-RECORD-009
+kind: record
+type: player
+from: server
+uses: a2
+bytes: 00
+outcome: close 1
+origin: hand
+why: a player record without head bit 1 when the base holds no player record
+start:
+  start_class = none
+
+vector: record-reject-player-bit-0
+section: 8.2
+kind: record
+type: player
+from: server
+uses: a2
+bytes: 01
+outcome: close 1
+origin: hand
+why: a player record has no head bit 0 (the reading taken: a protocol error)
+start:
+  start_class = 2
+
+vector: record-reject-event-bit-0
+section: 9.1
+req: REQ-EVENT-005
+kind: record
+type: event
+from: server
+uses: a2
+bytes: 03 01
+outcome: close 1
+origin: hand
+why: head bit 0 of an event record
+
+vector: record-reject-cevent-bit-0
+section: 9.5
+req: REQ-CEVENT-006
+kind: record
+type: cevent
+from: client
+uses: a2
+bytes: 05 01
+outcome: close 1
+origin: hand
+why: head bit 0 of a client event record
+
+vector: record-reject-cevent-bit-1
+section: 9.5
+req: REQ-CEVENT-006
+kind: record
+type: cevent
+from: client
+uses: a2
+bytes: 05 02 01
+outcome: close 1
+origin: hand
+why: head bit 1 of a client event record
+
+vector: record-reject-command-bit-0
+section: 10
+req: REQ-INPUT-011
+kind: record
+type: command
+from: client
+uses: a2
+bytes: 01
+outcome: close 1
+origin: hand
+why: head bit 0 of a command
+
+vector: record-reject-command-bit-1
+section: 10
+req: REQ-INPUT-011
+kind: record
+type: command
+from: client
+uses: a2
+bytes: 02
+outcome: close 1
+origin: hand
+why: head bit 1 of a command
+
+vector: record-reject-entity-at-limit
+section: 8.2,7.6
+req: REQ-LIMIT-007
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 80 10 02 02
+outcome: close 1
+origin: hand
+why: entity 2048 is at the client's max_entities (2048)
+start:
+  prev = 0
+
+vector: record-reject-volume-above-range
+section: 7.4,9.1
+req: REQ-FNAME-025
+kind: record
+type: event
+from: server
+uses: a2
+bytes: 03 20 FE 03
+outcome: close 1
+origin: hand
+why: volume is registered with the range 0 to 1, which at divisor 255 is 0 to 255; +255 sent on the default 255 makes 510
+layout:
+  03  class 3
+  20  head: bit 5 (field 3, volume)
+  FE 03  volume: +255
+
+vector: record-reject-entity-field-at-limit
+section: 7.3,9.1
+req: REQ-FORM-002
+kind: record
+type: event
+from: server
+uses: a2
+bytes: 03 08 80 10
+outcome: close 1
+origin: hand
+why: the entity field has encoding 5, and 2048 is at the client's max_entities (2048)
+layout:
+  03  class 3
+  08  head: bit 3 (field 1, entity)
+  80 10  entity: 2048
+
+vector: record-reject-baseline-entity-zero
+section: 8.5
+kind: record
+type: baseline
+from: server
+uses: a2-classes
+bytes: 00 01 00
+outcome: close 1
+origin: hand
+why: a baseline for entity number zero
+
+vector: record-reject-baseline-class-wrong-kind
+section: 8.5
+kind: record
+type: baseline
+from: server
+uses: a2-classes
+bytes: 05 02 00
+outcome: close 1
+origin: hand
+why: a baseline of class 2, which is not of kind 1
+
+vector: record-reject-baseline-head-bit-1
+section: 8.5
+kind: record
+type: baseline
+from: server
+uses: a2-classes
+bytes: 05 01 02 02
+outcome: close 1
+origin: hand
+why: a baseline whose head has bit 1
+
+vector: record-reject-modelindex-past-table
+section: 7.3,8.2
+req: REQ-FORM-001
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 01 42 02 08
+outcome: close 1
+origin: hand
+why: modelindex 8 is at the end of the table of 8 entries (encoding 4)
+start:
+  prev = 0

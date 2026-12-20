@@ -1,0 +1,69 @@
+{
+ "schema": 1,
+ "file": "core/stuffed.txt",
+ "setups": [],
+ "vectors": [
+  {
+   "name": "stuffed-cmd-no-word",
+   "section": [
+    "9.4",
+    "16"
+   ],
+   "req": [
+    "REQ-REG-009"
+   ],
+   "kind": "stuffed",
+   "from": "server",
+   "bytes": "636D64202F2F78",
+   "outcome": "accept",
+   "why": "the command \"cmd //x\" sends nothing, since \"//\" ends the line and no word follows \"cmd\"",
+   "origin": "a2",
+   "value": {
+    "commands": [
+     {
+      "action": {
+       "sym": "cmd"
+      },
+      "command": {
+       "str": "636D64"
+      },
+      "arg": {
+       "none": true
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "stuffed-cmd-empty-argument",
+   "section": [
+    "9.4",
+    "16"
+   ],
+   "req": [
+    "REQ-REG-010"
+   ],
+   "kind": "stuffed",
+   "from": "server",
+   "bytes": "636D64202222",
+   "outcome": "accept",
+   "why": "the command cmd followed by a space and two double quotes sends the two bytes 22 22, since its second word is an empty argument and the text keeps the quotes",
+   "origin": "a2",
+   "value": {
+    "commands": [
+     {
+      "action": {
+       "sym": "cmd"
+      },
+      "command": {
+       "str": "636D64"
+      },
+      "arg": {
+       "str": "2222"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

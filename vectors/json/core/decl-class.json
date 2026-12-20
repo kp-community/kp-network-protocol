@@ -1,0 +1,1184 @@
+{
+ "schema": 1,
+ "file": "core/decl-class.txt",
+ "setups": [
+  {
+   "name": "a2-tables",
+   "section": [
+    "7.5",
+    "A.2"
+   ],
+   "apply": [
+    "tabledef-models",
+    "tabledef-sounds"
+   ]
+  },
+  {
+   "name": "a2-classes",
+   "section": [
+    "7.2",
+    "A.2"
+   ],
+   "apply": [
+    "tabledef-models",
+    "tabledef-sounds",
+    "tableset-models-ak",
+    "classdef-kp-entity",
+    "classdef-kp-player",
+    "classdef-kp-sound",
+    "classdef-kp-usercmd",
+    "classdef-mymod-hello"
+   ]
+  },
+  {
+   "name": "a2",
+   "section": [
+    "7.2",
+    "8.5",
+    "A.2"
+   ],
+   "apply": [
+    "tabledef-models",
+    "tabledef-sounds",
+    "tableset-models-ak",
+    "classdef-kp-entity",
+    "classdef-kp-player",
+    "classdef-kp-sound",
+    "classdef-kp-usercmd",
+    "classdef-mymod-hello",
+    "baseline-entity-5"
+   ]
+  },
+  {
+   "name": "a2-entity7",
+   "section": [
+    "7.2",
+    "8.2",
+    "A.2"
+   ],
+   "apply": [
+    "tabledef-models",
+    "tabledef-sounds",
+    "tableset-models-ak",
+    "classdef-kp-entity",
+    "classdef-kp-player",
+    "classdef-kp-sound",
+    "classdef-kp-usercmd",
+    "classdef-mymod-hello",
+    "baseline-entity-5",
+    "classdef-mymod-entity"
+   ]
+  }
+ ],
+ "vectors": [
+  {
+   "name": "tabledef-models",
+   "section": [
+    "7.5"
+   ],
+   "kind": "body",
+   "type": "TABLEDEF",
+   "from": "server",
+   "bytes": "01096B702E6D6F64656C73083F",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "table 1, \"kp.models\", 8 entries, length 63",
+   "origin": "a2",
+   "value": {
+    "table": {
+     "u": "1"
+    },
+    "name": {
+     "str": "6B702E6D6F64656C73"
+    },
+    "entries": {
+     "u": "8"
+    },
+    "length": {
+     "u": "63"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "01",
+     "note": "table 1"
+    },
+    {
+     "bytes": "096B702E6D6F64656C73",
+     "note": "name \"kp.models\""
+    },
+    {
+     "bytes": "08",
+     "note": "8 entries"
+    },
+    {
+     "bytes": "3F",
+     "note": "the longest value, 63 bytes"
+    }
+   ]
+  },
+  {
+   "name": "tabledef-sounds",
+   "section": [
+    "7.5"
+   ],
+   "kind": "body",
+   "type": "TABLEDEF",
+   "from": "server",
+   "bytes": "02096B702E736F756E6473083F",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "table 2, \"kp.sounds\", 8 entries, length 63; A.2 uses the table (the sound class refers to it, the event sets index 2) and gives no bytes",
+   "origin": "hand",
+   "value": {
+    "table": {
+     "u": "2"
+    },
+    "name": {
+     "str": "6B702E736F756E6473"
+    },
+    "entries": {
+     "u": "8"
+    },
+    "length": {
+     "u": "63"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "02",
+     "note": "table 2"
+    },
+    {
+     "bytes": "096B702E736F756E6473",
+     "note": "name \"kp.sounds\""
+    },
+    {
+     "bytes": "08",
+     "note": "8 entries"
+    },
+    {
+     "bytes": "3F",
+     "note": "the longest value, 63 bytes"
+    }
+   ]
+  },
+  {
+   "name": "tableset-models-ak",
+   "section": [
+    "7.5"
+   ],
+   "kind": "body",
+   "type": "TABLESET",
+   "from": "server",
+   "uses": "a2-tables",
+   "bytes": "01016D6F64656C732F616B2E6D6433",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "sets index 1 of table 1 to \"models/ak.md3\"",
+   "origin": "a2",
+   "value": {
+    "table": {
+     "u": "1"
+    },
+    "index": {
+     "u": "1"
+    },
+    "value": {
+     "str": "6D6F64656C732F616B2E6D6433"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "01",
+     "note": "table 1"
+    },
+    {
+     "bytes": "01",
+     "note": "index 1"
+    },
+    {
+     "bytes": "6D6F64656C732F616B2E6D6433",
+     "note": "the value \"models/ak.md3\", the rest of the body"
+    }
+   ]
+  },
+  {
+   "name": "classdef-kp-entity",
+   "section": [
+    "7.2",
+    "7.3"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "uses": "a2-tables",
+   "bytes": "0101096B702E656E746974790008086F726967696E2E7800020800086F726967696E2E7900020800086F726967696E2E7A0002080008616E676C65732E79000310000A6D6F64656C696E64657800040100056672616D6500000000057363616C650100000005706172747302004000",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "class 1, \"kp.entity\": origin.x, origin.y, origin.z (encoding 2, divisor 8), angles.y (encoding 3, 16 bits), modelindex (encoding 4, table 1), frame, scale (form 1), parts (form 2, greatest length 64)",
+   "origin": "a2",
+   "value": {
+    "class": {
+     "u": "1"
+    },
+    "kind": {
+     "u": "1"
+    },
+    "name": {
+     "str": "6B702E656E74697479"
+    },
+    "rate": {
+     "u": "0"
+    },
+    "fields": [
+     {
+      "name": {
+       "str": "6F726967696E2E78"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "2"
+      },
+      "param": {
+       "u": "8"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "6F726967696E2E79"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "2"
+      },
+      "param": {
+       "u": "8"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "6F726967696E2E7A"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "2"
+      },
+      "param": {
+       "u": "8"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "616E676C65732E79"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "3"
+      },
+      "param": {
+       "u": "16"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "6D6F64656C696E646578"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "4"
+      },
+      "param": {
+       "u": "1"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "6672616D65"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "7363616C65"
+      },
+      "form": {
+       "u": "1"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "7061727473"
+      },
+      "form": {
+       "u": "2"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "64"
+      },
+      "flags": {
+       "u": "0"
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "0101096B702E656E746974790008",
+     "note": "class 1, kind 1, name kp.entity, rate 0, 8 fields"
+    },
+    {
+     "bytes": "086F726967696E2E7800020800",
+     "note": "field origin.x"
+    },
+    {
+     "bytes": "086F726967696E2E7900020800",
+     "note": "field origin.y"
+    },
+    {
+     "bytes": "086F726967696E2E7A00020800",
+     "note": "field origin.z"
+    },
+    {
+     "bytes": "08616E676C65732E7900031000",
+     "note": "field angles.y"
+    },
+    {
+     "bytes": "0A6D6F64656C696E64657800040100",
+     "note": "field modelindex"
+    },
+    {
+     "bytes": "056672616D6500000000",
+     "note": "field frame"
+    },
+    {
+     "bytes": "057363616C6501000000",
+     "note": "field scale"
+    },
+    {
+     "bytes": "05706172747302004000",
+     "note": "field parts"
+    }
+   ]
+  },
+  {
+   "name": "classdef-kp-player",
+   "section": [
+    "7.2",
+    "7.3"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "uses": "a2-tables",
+   "bytes": "0202096B702E706C6179657200050B706D2E6F726967696E2E78000208010B706D2E6F726967696E2E79000208010B706D2E6F726967696E2E7A000208010C76696577616E676C65732E790003100003666F7600000000",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "class 2, \"kp.player\", whose first three fields are exact",
+   "origin": "a2",
+   "value": {
+    "class": {
+     "u": "2"
+    },
+    "kind": {
+     "u": "2"
+    },
+    "name": {
+     "str": "6B702E706C61796572"
+    },
+    "rate": {
+     "u": "0"
+    },
+    "fields": [
+     {
+      "name": {
+       "str": "706D2E6F726967696E2E78"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "2"
+      },
+      "param": {
+       "u": "8"
+      },
+      "flags": {
+       "u": "1"
+      }
+     },
+     {
+      "name": {
+       "str": "706D2E6F726967696E2E79"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "2"
+      },
+      "param": {
+       "u": "8"
+      },
+      "flags": {
+       "u": "1"
+      }
+     },
+     {
+      "name": {
+       "str": "706D2E6F726967696E2E7A"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "2"
+      },
+      "param": {
+       "u": "8"
+      },
+      "flags": {
+       "u": "1"
+      }
+     },
+     {
+      "name": {
+       "str": "76696577616E676C65732E79"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "3"
+      },
+      "param": {
+       "u": "16"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "666F76"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "0"
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "0202096B702E706C617965720005",
+     "note": "class 2, kind 2, name kp.player, rate 0, 5 fields"
+    },
+    {
+     "bytes": "0B706D2E6F726967696E2E7800020801",
+     "note": "field pm.origin.x"
+    },
+    {
+     "bytes": "0B706D2E6F726967696E2E7900020801",
+     "note": "field pm.origin.y"
+    },
+    {
+     "bytes": "0B706D2E6F726967696E2E7A00020801",
+     "note": "field pm.origin.z"
+    },
+    {
+     "bytes": "0C76696577616E676C65732E7900031000",
+     "note": "field viewangles.y"
+    },
+    {
+     "bytes": "03666F7600000000",
+     "note": "field fov"
+    }
+   ]
+  },
+  {
+   "name": "classdef-kp-sound",
+   "section": [
+    "7.2",
+    "7.3"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "uses": "a2-tables",
+   "bytes": "0303086B702E736F756E64000505696E6465780004020006656E7469747900050000076368616E6E656C0000000006766F6C756D650001FF01000B617474656E756174696F6E00014000",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "class 3, \"kp.sound\", written by hand from the description in A.2: index (encoding 4, table 2), entity (encoding 5), channel, volume (encoding 1, divisor 255), attenuation (encoding 1, divisor 64); the flags are 0, since A.2 gives no exact mark",
+   "origin": "hand",
+   "value": {
+    "class": {
+     "u": "3"
+    },
+    "kind": {
+     "u": "3"
+    },
+    "name": {
+     "str": "6B702E736F756E64"
+    },
+    "rate": {
+     "u": "0"
+    },
+    "fields": [
+     {
+      "name": {
+       "str": "696E646578"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "4"
+      },
+      "param": {
+       "u": "2"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "656E74697479"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "5"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "6368616E6E656C"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "766F6C756D65"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "1"
+      },
+      "param": {
+       "u": "255"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "617474656E756174696F6E"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "1"
+      },
+      "param": {
+       "u": "64"
+      },
+      "flags": {
+       "u": "0"
+      }
+     }
+    ],
+    "max_record": {
+     "u": "100"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "0303086B702E736F756E640005",
+     "note": "class 3, kind 3, name kp.sound, rate 0, 5 fields"
+    },
+    {
+     "bytes": "05696E64657800040200",
+     "note": "field index"
+    },
+    {
+     "bytes": "06656E7469747900050000",
+     "note": "field entity"
+    },
+    {
+     "bytes": "076368616E6E656C00000000",
+     "note": "field channel"
+    },
+    {
+     "bytes": "06766F6C756D650001FF0100",
+     "note": "field volume"
+    },
+    {
+     "bytes": "0B617474656E756174696F6E00014000",
+     "note": "field attenuation"
+    }
+   ]
+  },
+  {
+   "name": "classdef-kp-usercmd",
+   "section": [
+    "7.2",
+    "7.3"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "uses": "a2-tables",
+   "bytes": "04040A6B702E75736572636D640004046D7365630000000107627574746F6E730000000108616E676C65732E79000310010B666F72776172646D6F766500010001",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "class 4, \"kp.usercmd\", written by hand from the description in A.2: msec, buttons, angles.y (encoding 3, 16 bits), forwardmove (encoding 1); every field is exact, as Section 10 says of the input class",
+   "origin": "hand",
+   "value": {
+    "class": {
+     "u": "4"
+    },
+    "kind": {
+     "u": "4"
+    },
+    "name": {
+     "str": "6B702E75736572636D64"
+    },
+    "rate": {
+     "u": "0"
+    },
+    "fields": [
+     {
+      "name": {
+       "str": "6D736563"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "1"
+      }
+     },
+     {
+      "name": {
+       "str": "627574746F6E73"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "1"
+      }
+     },
+     {
+      "name": {
+       "str": "616E676C65732E79"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "3"
+      },
+      "param": {
+       "u": "16"
+      },
+      "flags": {
+       "u": "1"
+      }
+     },
+     {
+      "name": {
+       "str": "666F72776172646D6F7665"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "1"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "1"
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "04040A6B702E75736572636D640004",
+     "note": "class 4, kind 4, name kp.usercmd, rate 0, 4 fields"
+    },
+    {
+     "bytes": "046D73656300000001",
+     "note": "field msec"
+    },
+    {
+     "bytes": "07627574746F6E7300000001",
+     "note": "field buttons"
+    },
+    {
+     "bytes": "08616E676C65732E7900031001",
+     "note": "field angles.y"
+    },
+    {
+     "bytes": "0B666F72776172646D6F766500010001",
+     "note": "field forwardmove"
+    }
+   ]
+  },
+  {
+   "name": "classdef-mymod-hello",
+   "section": [
+    "7.2",
+    "7.3"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "uses": "a2-tables",
+   "bytes": "05050B4D594D4F445F68656C6C6F02020D4D594D4F445F76657273696F6E000000000A4D594D4F445F6461746102001000",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "class 5, \"MYMOD_hello\", a client event class with a rate of 2",
+   "origin": "a2",
+   "value": {
+    "class": {
+     "u": "5"
+    },
+    "kind": {
+     "u": "5"
+    },
+    "name": {
+     "str": "4D594D4F445F68656C6C6F"
+    },
+    "rate": {
+     "u": "2"
+    },
+    "fields": [
+     {
+      "name": {
+       "str": "4D594D4F445F76657273696F6E"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "4D594D4F445F64617461"
+      },
+      "form": {
+       "u": "2"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "16"
+      },
+      "flags": {
+       "u": "0"
+      }
+     }
+    ],
+    "max_record": {
+     "u": "67"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "05050B4D594D4F445F68656C6C6F0202",
+     "note": "class 5, kind 5, name MYMOD_hello, rate 2, 2 fields"
+    },
+    {
+     "bytes": "0D4D594D4F445F76657273696F6E00000000",
+     "note": "field MYMOD_version"
+    },
+    {
+     "bytes": "0A4D594D4F445F6461746102001000",
+     "note": "field MYMOD_data"
+    }
+   ]
+  },
+  {
+   "name": "classdef-mymod-entity",
+   "section": [
+    "7.2",
+    "7.3"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "uses": "a2-tables",
+   "bytes": "06010C4D594D4F445F656E746974790007086F726967696E2E7800020800086F726967696E2E7900020800086F726967696E2E7A0002080008616E676C65732E79000310000A6D6F64656C696E64657800040100057363616C6501000000056672616D6500000000",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the class A.2 declares for its last example (an entity record on its own): origin.x is field 0 (encoding 2, divisor 8) and frame is field 6 (encoding 0); the other fields are written by hand, as class 1 without parts",
+   "origin": "hand",
+   "value": {
+    "class": {
+     "u": "6"
+    },
+    "kind": {
+     "u": "1"
+    },
+    "name": {
+     "str": "4D594D4F445F656E74697479"
+    },
+    "rate": {
+     "u": "0"
+    },
+    "fields": [
+     {
+      "name": {
+       "str": "6F726967696E2E78"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "2"
+      },
+      "param": {
+       "u": "8"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "6F726967696E2E79"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "2"
+      },
+      "param": {
+       "u": "8"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "6F726967696E2E7A"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "2"
+      },
+      "param": {
+       "u": "8"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "616E676C65732E79"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "3"
+      },
+      "param": {
+       "u": "16"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "6D6F64656C696E646578"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "4"
+      },
+      "param": {
+       "u": "1"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "7363616C65"
+      },
+      "form": {
+       "u": "1"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "6672616D65"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "0"
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "06010C4D594D4F445F656E746974790007",
+     "note": "class 6, kind 1, name MYMOD_entity, rate 0, 7 fields"
+    },
+    {
+     "bytes": "086F726967696E2E7800020800",
+     "note": "field origin.x"
+    },
+    {
+     "bytes": "086F726967696E2E7900020800",
+     "note": "field origin.y"
+    },
+    {
+     "bytes": "086F726967696E2E7A00020800",
+     "note": "field origin.z"
+    },
+    {
+     "bytes": "08616E676C65732E7900031000",
+     "note": "field angles.y"
+    },
+    {
+     "bytes": "0A6D6F64656C696E64657800040100",
+     "note": "field modelindex"
+    },
+    {
+     "bytes": "057363616C6501000000",
+     "note": "field scale"
+    },
+    {
+     "bytes": "056672616D6500000000",
+     "note": "field frame"
+    }
+   ]
+  },
+  {
+   "name": "baseline-entity-5",
+   "section": [
+    "8.5"
+   ],
+   "kind": "body",
+   "type": "BASELINE",
+   "from": "server",
+   "uses": "a2-classes",
+   "bytes": "05015CC00C50C00101",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the baseline of entity 5, class 1: origin 800, 40 and 96 (100, 5 and 12 units), modelindex 1; the head 5C has bits 2, 3, 4 and 6",
+   "origin": "a2",
+   "value": {
+    "entity": {
+     "u": "5"
+    },
+    "class": {
+     "u": "1"
+    },
+    "head": {
+     "set": [
+      2,
+      3,
+      4,
+      6
+     ]
+    },
+    "row": {
+     "origin.x": {
+      "s": "800"
+     },
+     "origin.y": {
+      "s": "40"
+     },
+     "origin.z": {
+      "s": "96"
+     },
+     "modelindex": {
+      "u": "1"
+     }
+    },
+    "start": {
+     "sym": "zero"
+    },
+    "sent": {
+     "origin.x": {
+      "s": "800"
+     },
+     "origin.y": {
+      "s": "40"
+     },
+     "origin.z": {
+      "s": "96"
+     },
+     "modelindex": {
+      "u": "1"
+     }
+    }
+   },
+   "layout": [
+    {
+     "bytes": "05",
+     "note": "entity 5"
+    },
+    {
+     "bytes": "01",
+     "note": "class 1"
+    },
+    {
+     "bytes": "5C",
+     "note": "head: fields 0, 1, 2 and 4"
+    },
+    {
+     "bytes": "C00C",
+     "note": "origin.x, zigzag 1600: +800"
+    },
+    {
+     "bytes": "50",
+     "note": "origin.y: +40"
+    },
+    {
+     "bytes": "C001",
+     "note": "origin.z: +96"
+    },
+    {
+     "bytes": "01",
+     "note": "modelindex 1"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,108 @@
+# The connect exchange (Section 4): the connect word in a request of protocol 32, the argument split, the server's
+# answer and the refusal. A request is the whole UDP payload, four bytes of all ones first. For connect/request
+# and connect/split the vector's bytes are the request and the line, and the value block holds only what a decoder
+# answers; for connect/answer the bytes are the answer's text after the four bytes of all ones.
+
+vector: connect-request-with-word
+section: 4.1
+req: REQ-CONNECT-013 REQ-CONNECT-009 REQ-CONNECT-006
+kind: connect
+type: request
+from: client
+bytes: FF FF FF FF 63 6F 6E 6E 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5C 6E 61 6D 65 5C 4A 6F 65 20 42 6C 6F 67 67 73 22 20 6B 70 6E 70 3D 31 0A
+outcome: accept
+origin: a2
+why: connect 32 27901 1804289383 "\name\Joe Bloggs" kpnp=1, 58 bytes; the user information string holds a space and the word is the fifth argument
+value:
+  word = "kpnp=1"
+  versions/0 = 1
+
+vector: connect-request-slashes-end-line
+section: 4.1,4.1.1
+req: REQ-CONNECT-018 REQ-ARGSPLIT-005
+kind: connect
+type: request
+from: client
+bytes: FF FF FF FF 63 6F 6E 6E 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5C 6E 61 6D 65 5C 4A 6F 65 20 42 6C 6F 67 67 73 22 2F 2F 6B 70 6E 70 3D 31 0A
+outcome: accept
+origin: a2
+why: the same request ending in the bytes 22 2F 2F 6B 70 6E 70 3D 31 0A; "//" ends the line, so no word is found
+value:
+  word = none
+
+vector: connect-request-zero-byte
+section: 4.1
+req: REQ-CONNECT-018
+policy: B.39
+kind: connect
+type: request
+from: client
+bytes: FF FF FF FF 63 6F 6E 6E 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5C 6E 61 6D 65 5C 4A 6F 65 20 42 6C 6F 67 67 73 22 00 6B 70 6E 70 3D 31 0A
+outcome: accept
+origin: a2
+why: the same request ending in the bytes 22 00 6B 70 6E 70 3D 31 0A; the zero byte ends the line, so no word is found
+value:
+  word = none
+
+vector: connect-split-a2-request
+section: 4.1.1
+req: REQ-ARGSPLIT-003
+kind: connect
+type: split
+from: client
+bytes: 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5C 6E 61 6D 65 5C 4A 6F 65 20 42 6C 6F 67 67 73 22 20 6B 70 6E 70 3D 31
+outcome: accept
+origin: a2
+why: the line of the request without the command name connect; the quoted user information string holds a space and loses its quotes
+value:
+  args/0 = x"33 32"
+  args/1 = x"32 37 39 30 31"
+  args/2 = x"31 38 30 34 32 38 39 33 38 33"
+  args/3 = x"5C 6E 61 6D 65 5C 4A 6F 65 20 42 6C 6F 67 67 73"
+  args/4 = x"6B 70 6E 70 3D 31"
+
+vector: connect-answer-kpnp
+section: 4.2,4.3
+kind: connect
+type: answer
+from: server
+bytes: 63 6C 69 65 6E 74 5F 63 6F 6E 6E 65 63 74 20 6B 70 6E 70 3D 31 20 63 69 64 3D 35 65 30 31 63 32 61 37
+outcome: accept
+origin: hand
+why: the accept line of Section 4.2 for a client that sent the list 1: the connection uses KPNP, version 1, identifier 5e01c2a7
+value:
+  sent/0 = 1
+  kind = kpnp
+  version = 1
+  conn = 1577173671
+
+vector: connect-refusal-cut-text
+section: 4.3
+req: REQ-FALLBACK-005 REQ-FALLBACK-006 REQ-FALLBACK-016
+kind: connect
+type: refusal
+from: server
+bytes: FF FF FF FF 70 72 69 6E 74 0A 54 68 69 73 20 73 65 72 76 65 20 28 6B 70 6E 70 3D 31 29 0A
+encode: exact
+outcome: accept
+origin: a2
+why: a refusal answering a request of 30 bytes: the four bytes, print, a line feed, the text cut to its first ten bytes, and the refusal-end " (kpnp=1)" and a line feed make 30
+value:
+  text = "This server needs a newer Kingpin client"
+  request_len = 30
+  versions/0 = 1
+
+vector: connect-refusal-no-answer
+section: 4.3
+req: REQ-FALLBACK-017
+kind: connect
+type: refusal
+from: server
+encode: exact
+outcome: accept
+origin: a2
+why: to a request of 19 bytes the server sends no answer, since the four bytes, print, its line feed and the refusal-end are 20; no bytes means that nothing is sent
+value:
+  text = "This server needs a newer Kingpin client"
+  request_len = 19
+  versions/0 = 1

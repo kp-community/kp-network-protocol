@@ -1,0 +1,1080 @@
+# The control bodies of Sections 4.5, 4.6, 5.6, 6.4 and 10: HELLO, PARAM, CLOSE, STREAM, COMMAND and USERINFO. First the
+# bodies of Appendix A.2, then, by message, the bodies a receiver refuses and the ones it reads as they stand.
+
+vector: client-hello
+section: 4.5
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 02 02 B0 09 03 03 A8 C3 01 0A 16 00 14 4B 50 5F 44 52 41 46 54
+  5F 48 41 53 48 46 45 54 43 48 5F 31 0D 07 63 6B 20 31 2E 32 33
+encode: exact
+outcome: accept
+origin: a2
+why: offered 1, mtu 1200, rate 25000, the extension KP_DRAFT_HASHFETCH_1 with base 0, software "ck 1.23"
+layout:
+  01 01 01  parameter 1 (offered): the version 1
+  02 02 B0 09  parameter 2 (mtu): 1200
+  03 03 A8 C3 01  parameter 3 (rate): 25000
+  0A 16 00 14 4B 50 5F 44 52 41 46 54 5F 48 41 53 48 46 45 54 43 48 5F 31  parameter 10 (ext): base 0, the name, no bytes
+  0D 07 63 6B 20 31 2E 32 33  parameter 13 (software): "ck 1.23"
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 2
+  params/1/value = 1200
+  params/2/id = 3
+  params/2/value = 25000
+  params/3/id = 10
+  params/3/base = 0
+  params/3/name = "KP_DRAFT_HASHFETCH_1"
+  params/3/data = x""
+  params/3/name_ok = 1
+  params/4/id = 13
+  params/4/text = "ck 1.23"
+  present = {1,2,3,10,13}
+
+vector: server-hello
+section: 4.5
+kind: body
+type: HELLO
+from: server
+bytes: 01 01 01 0A 2F 00 14 4B 50 5F 44 52 41 46 54 5F 48 41 53 48 46 45 54 43
+  48 5F 31 01 17 68 74 74 70 73 3A 2F 2F 63 64 6E 2E 65 78 61 6D 70 6C 65
+  2F 6B 70 2F
+encode: exact
+outcome: accept
+origin: a2
+why: offered 1, and the same extension with one base URL, "https://cdn.example/kp/"
+layout:
+  01 01 01  parameter 1 (offered): the version 1
+  0A 2F 00 14 4B 50 5F 44 52 41 46 54 5F 48 41 53 48 46 45 54 43 48 5F 31  parameter 10 (ext), 47 bytes: base 0, the name
+  01 17 68 74 74 70 73 3A 2F 2F 63 64 6E 2E 65 78 61 6D 70 6C 65 2F 6B 70 2F  the extension's bytes: one URL of 23 bytes
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 10
+  params/1/base = 0
+  params/1/name = "KP_DRAFT_HASHFETCH_1"
+  params/1/data = x"01 17 68 74 74 70 73 3A 2F 2F 63 64 6E 2E 65 78 61 6D 70 6C 65 2F 6B 70 2F"
+  params/1/name_ok = 1
+  present = {1,10}
+
+vector: param-rate-snap
+section: 4.6
+kind: body
+type: PARAM
+from: client
+bytes: 03 03 D0 86 03 0C 03 D0 86 03
+encode: exact
+outcome: accept
+origin: a2
+why: rate 50000 and snap_usec 50000; A.2 does not say which side sends it, and the body is read the same way by either
+value:
+  params/0/id = 3
+  params/0/value = 50000
+  params/1/id = 12
+  params/1/value = 50000
+  present = {3,12}
+
+vector: close-message
+section: 5.6
+kind: message
+type: CLOSE
+from: server
+bytes: 07 0B 06 6D 61 70 20 63 68 61 6E 67 65
+encode: exact
+outcome: accept
+origin: a2
+why: a CLOSE message, reason 6, text "map change": type 7, length 11
+layout:
+  07 0B  type 7 (CLOSE), body length 11
+  06  reason 6: the server is restarting
+  6D 61 70 20 63 68 61 6E 67 65  the text "map change"
+value:
+  type = 7
+  body = x"06 6D 61 70 20 63 68 61 6E 67 65"
+
+vector: close-body
+section: 5.6
+kind: body
+type: CLOSE
+from: server
+bytes: 06 6D 61 70 20 63 68 61 6E 67 65
+encode: exact
+outcome: accept
+origin: hand
+why: the body of close-message
+value:
+  reason = 6
+  text = "map change"
+
+vector: command-say-hi
+section: 10
+kind: body
+type: COMMAND
+from: client
+bytes: 0C 73 61 79 20 68 69
+encode: exact
+outcome: accept
+origin: a2
+why: a COMMAND body issued after command 12, text "say hi"
+value:
+  after = 12
+  text = "say hi"
+
+vector: hello-offered-absent
+section: 4.5
+req: REQ-HELLO-006 REQ-HELLO-007
+kind: body
+type: HELLO
+from: client
+bytes: 02 02 B0 09
+outcome: close 1
+origin: hand
+why: a HELLO without the parameter "offered", which each side must send
+
+vector: hello-offered-empty
+section: 4.5
+req: REQ-HELLO-007
+kind: body
+type: HELLO
+from: client
+bytes: 01 00
+outcome: close 1
+origin: hand
+why: "offered" with an empty value lists no version, and none can equal a connect word
+
+vector: hello-offered-version-zero
+section: 4.5
+req: REQ-HELLO-007
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 00
+outcome: close 1
+origin: hand
+why: "offered" lists the version 0, which a connect word cannot hold
+
+vector: hello-offered-version-1000
+section: 4.5
+req: REQ-HELLO-007
+kind: body
+type: HELLO
+from: client
+bytes: 01 02 E8 07
+outcome: close 1
+origin: hand
+why: "offered" lists the version 1000, above the largest of 999
+
+vector: hello-offered-nine-versions
+section: 4.5
+req: REQ-HELLO-007
+kind: body
+type: HELLO
+from: client
+bytes: 01 09 01 02 03 04 05 06 07 08 09
+outcome: close 1
+origin: hand
+why: "offered" lists nine versions, one more than a connect word can
+
+vector: hello-param-twice
+section: 4.5
+req: REQ-HELLO-003
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 02 02 B0 09 02 02 B0 09
+outcome: close 1
+origin: hand
+why: the parameter "mtu" twice; a second parameter with an identifier is a protocol error
+
+vector: hello-unknown-param-twice
+section: 4.5
+req: REQ-HELLO-003
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 14 01 AA 14 01 BB
+outcome: close 1
+origin: hand
+why: a parameter that is ignored (identifier 20) twice; the rule on a second parameter holds for the ignored ones too
+
+vector: hello-reserved-param-twice
+section: 4.5
+req: REQ-HELLO-003 REQ-HELLO-014
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 1B 00 1B 00
+outcome: close 1
+origin: hand
+why: the reserved identifier 27 twice
+
+vector: hello-other-side-param-twice
+section: 4.5
+req: REQ-HELLO-003
+kind: body
+type: HELLO
+from: server
+bytes: 01 01 01 06 01 01 06 01 01
+outcome: close 1
+origin: hand
+why: "max_entities", which only a client sends, twice in a server's HELLO; the repeat is refused though the parameter is ignored
+
+vector: hello-mtu-575
+section: 4.5
+req: REQ-HELLO-005
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 02 02 BF 04
+outcome: close 1
+origin: hand
+why: "mtu" 575, below the least of 576
+
+vector: hello-mtu-1393
+section: 4.5
+req: REQ-HELLO-005
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 02 02 F1 0A
+outcome: close 1
+origin: hand
+why: "mtu" 1393, above the most of 1392
+
+vector: hello-window-4095
+section: 4.5
+req: REQ-HELLO-005
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 04 02 FF 1F
+outcome: close 1
+origin: hand
+why: "window" 4095, below the least of 4096
+
+vector: hello-max-message-4095
+section: 4.5
+req: REQ-HELLO-005
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 05 02 FF 1F
+outcome: close 1
+origin: hand
+why: "max_message" 4095, below the least of 4096
+
+vector: hello-ack-delay-101
+section: 4.5
+req: REQ-HELLO-005
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 12 01 65
+outcome: close 1
+origin: hand
+why: "ack_delay" 101, above the most of 100
+
+vector: hello-max-entities-0
+section: 4.5
+req: REQ-HELLO-005
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 06 01 00
+outcome: close 1
+origin: hand
+why: "max_entities" 0, below the least of 1
+
+vector: hello-history-15
+section: 4.5
+req: REQ-HELLO-005
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 0F 01 0F
+outcome: close 1
+origin: hand
+why: "history" 15, below the least of 16
+
+vector: hello-max-parts-256
+section: 4.5
+req: REQ-HELLO-005
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 10 02 80 02
+outcome: close 1
+origin: hand
+why: "max_parts" 256, above the most of 255
+
+vector: hello-max-manifest-2-32
+section: 4.5
+req: REQ-HELLO-005
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 11 05 80*4 10
+outcome: close 1
+origin: hand
+why: "max_manifest" 4294967296, above the most of 4294967295
+
+vector: hello-snap-usec-1000001
+section: 4.5
+req: REQ-HELLO-005
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 0C 03 C1 84 3D
+outcome: close 1
+origin: hand
+why: "snap_usec" 1000001, above the most of 1000000
+
+vector: hello-mtu-two-bytes-after
+section: 4.5
+req: REQ-HELLO-004
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 02 03 B0 09 00
+outcome: close 1
+origin: hand
+why: the value of "mtu" is a varint and a byte after it; a "varint" value is exactly one varint
+
+vector: hello-mtu-empty-value
+section: 4.5
+req: REQ-HELLO-004
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 02 00
+outcome: close 1
+origin: hand
+why: the value of "mtu" is empty, not a varint
+
+vector: hello-mtu-not-shortest
+section: 4.5
+req: REQ-HELLO-004
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 02 02 80 00
+outcome: close 1
+origin: hand
+why: the value of "mtu" is the varint 80 00, not in its shortest form
+
+vector: hello-software-65-bytes
+section: 4.5
+req: REQ-HELLO-009
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 0D 41 78*65
+outcome: close 1
+origin: hand
+why: "software" of 65 bytes, one more than the most of 64
+
+vector: hello-ext-name-zero-byte
+section: 4.5
+req: REQ-INT-003
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 0A 0A 00 08 4B 50 5F 41 00 5F 56 31
+outcome: close 1
+origin: hand
+why: an "ext" whose name has a zero byte, which a string cannot hold
+
+vector: hello-ext-name-twice
+section: 4.7
+req: REQ-EXT-007
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 0A 09 00 07 4B 50 5F 41 5F 56 31 0A 09 00 07 4B 50 5F 41 5F 56 31
+outcome: close 1
+origin: hand
+why: the extension KP_A_V1 listed twice
+
+vector: hello-ext-name-twice-server
+section: 4.7
+req: REQ-EXT-007
+kind: body
+type: HELLO
+from: server
+bytes: 01 01 01 0A 09 40 07 4B 50 5F 41 5F 56 31 0A 09 60 07 4B 50 5F 41 5F 56 31
+outcome: close 1
+origin: hand
+why: the extension KP_A_V1 listed twice by a server, with different bases
+
+vector: hello-ext-base-32
+section: 4.7
+req: REQ-EXT-009
+kind: body
+type: HELLO
+from: server
+bytes: 01 01 01 0A 09 20 07 4B 50 5F 41 5F 56 31
+outcome: close 1
+origin: hand
+why: a server's base of 32: a multiple of 32 but below 64
+
+vector: hello-ext-base-65
+section: 4.7
+req: REQ-EXT-009
+kind: body
+type: HELLO
+from: server
+bytes: 01 01 01 0A 09 41 07 4B 50 5F 41 5F 56 31
+outcome: close 1
+origin: hand
+why: a server's base of 65, not a multiple of 32
+
+vector: hello-ext-base-64-twice
+section: 4.7
+req: REQ-EXT-009
+kind: body
+type: HELLO
+from: server
+bytes: 01 01 01 0A 09 40 07 4B 50 5F 41 5F 56 31 0A 09 40 07 4B 50 5F 42 5F 56 31
+outcome: close 1
+origin: hand
+why: two extensions with the base 64; a base other than 0 is given once
+
+vector: hello-cut-in-value
+section: 4.5
+req: REQ-FRAME-010
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 02 02 B0
+outcome: close 1
+origin: hand
+why: the body ends inside the value of "mtu"
+
+vector: hello-length-not-shortest
+section: 4.5
+req: REQ-FRAME-010
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 02 80 00
+outcome: close 1
+origin: hand
+why: the length of a parameter is the varint 80 00, not in its shortest form
+
+vector: hello-body-4097
+section: 4.5
+req: REQ-HELLO-018
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 14 FB 1F AB*4091
+outcome: close 1
+origin: hand
+why: a HELLO body of 4097 bytes, one more than the most of 4096
+
+vector: hello-body-4096
+section: 4.5
+req: REQ-HELLO-018
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 14 FA 1F AB*4090
+outcome: accept
+origin: hand
+why: a HELLO body of exactly 4096 bytes, an ignored parameter of 4090 bytes after "offered"
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 20
+  params/1/raw = x"AB*4090"
+  present = {1}
+
+vector: hello-ignored-unknown-param
+section: 4.5
+req: REQ-HELLO-002
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 14 03 FF FF FF
+outcome: accept
+origin: hand
+why: an identifier the table does not define (20) is ignored, whatever its value
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 20
+  params/1/raw = x"FF FF FF"
+  present = {1}
+
+vector: hello-ignored-reserved-param
+section: 4.5
+req: REQ-HELLO-002 REQ-HELLO-014
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 1B 02 AA BB
+outcome: accept
+origin: hand
+why: the reserved identifier 27 is ignored, whatever its value
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 27
+  params/1/raw = x"AA BB"
+  present = {1}
+
+vector: hello-ignored-retired-param
+section: 4.5
+req: REQ-HELLO-002
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 0B 01 FF
+outcome: accept
+origin: hand
+why: the retired identifier 11 is ignored, whatever its value
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 11
+  params/1/raw = x"FF"
+  present = {1}
+
+vector: hello-server-ignores-client-params
+section: 4.5
+req: REQ-HELLO-002
+kind: body
+type: HELLO
+from: server
+bytes: 01 01 01 06 03 FF FF FF 0C 00
+outcome: accept
+origin: hand
+why: "max_entities" and "snap_usec" are the client's parameters, so a server's HELLO that holds them is read with them ignored, whatever their values
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 6
+  params/1/raw = x"FF FF FF"
+  params/2/id = 12
+  params/2/raw = x""
+  present = {1}
+
+vector: hello-offered-three
+section: 4.5
+req: REQ-HELLO-006
+kind: body
+type: HELLO
+from: client
+bytes: 01 04 E7 07 01 02
+encode: exact
+outcome: accept
+origin: hand
+why: three versions in order, 999 in two bytes, then 1 and 2
+value:
+  params/0/id = 1
+  params/0/values/0 = 999
+  params/0/values/1 = 1
+  params/0/values/2 = 2
+  present = {1}
+
+vector: hello-offered-eight
+section: 4.5
+req: REQ-HELLO-007
+kind: body
+type: HELLO
+from: client
+bytes: 01 08 01 02 03 04 05 06 07 08
+encode: exact
+outcome: accept
+origin: hand
+why: eight versions, the most a connect word holds
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/0/values/1 = 2
+  params/0/values/2 = 3
+  params/0/values/3 = 4
+  params/0/values/4 = 5
+  params/0/values/5 = 6
+  params/0/values/6 = 7
+  params/0/values/7 = 8
+  present = {1}
+
+vector: hello-software-zero-byte
+section: 4.5
+req: REQ-INT-003
+kind: body
+type: HELLO
+from: server
+bytes: 01 01 01 0D 03 61 00 62
+outcome: close 1
+origin: hand
+why: "software" is text, and a text is a string, which holds no zero byte
+
+vector: hello-software-64-bytes
+section: 4.5
+req: REQ-HELLO-009
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 0D 40 78*64
+encode: exact
+outcome: accept
+origin: hand
+why: "software" of 64 bytes, the most
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 13
+  params/1/text = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  present = {1,13}
+
+vector: hello-rate-below-2500
+section: 4.5
+req: REQ-HELLO-015
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 03 01 01
+encode: exact
+outcome: accept
+origin: hand
+why: "rate" 1, read as the bytes carry it; a receiver treats a value below 2500 as 2500 when it paces
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 3
+  params/1/value = 1
+  present = {1,3}
+
+vector: hello-limits-at-bounds
+section: 4.5
+req: REQ-HELLO-005
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 02 02 C0 04 04 02 80 20 05 02 80 20 06 05 FF*4 0F 0F 01 10 10 02 FF 01 12 01 64
+encode: exact
+outcome: accept
+origin: hand
+why: the least of "mtu", "window" and "max_message", the most of "max_entities", "max_parts" and "ack_delay", "history" 16
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 2
+  params/1/value = 576
+  params/2/id = 4
+  params/2/value = 4096
+  params/3/id = 5
+  params/3/value = 4096
+  params/4/id = 6
+  params/4/value = 4294967295
+  params/5/id = 15
+  params/5/value = 16
+  params/6/id = 16
+  params/6/value = 255
+  params/7/id = 18
+  params/7/value = 100
+  present = {1,2,4,5,6,15,16,18}
+
+vector: hello-ext-client-base-ignored
+section: 4.7
+req: REQ-HELLO-008
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 0A 0A 21 07 4B 50 5F 41 5F 56 31 07
+encode: exact
+outcome: accept
+origin: hand
+why: a client's "ext" with the base 33, which a server ignores, and one byte after the name
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 10
+  params/1/base = 33
+  params/1/name = "KP_A_V1"
+  params/1/data = x"07"
+  params/1/name_ok = 1
+  present = {1,10}
+
+vector: hello-ext-client-bad-name
+section: 4.7
+req: REQ-HELLO-008
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 0A 09 00 07 6B 70 5F 61 5F 76 31
+encode: exact
+outcome: accept
+origin: hand
+why: a client's "ext" whose name is not of the form of 4.7: read, with name_ok 0, so that a server ignores it
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 10
+  params/1/base = 0
+  params/1/name = "kp_a_v1"
+  params/1/data = x""
+  params/1/name_ok = 0
+  present = {1,10}
+
+vector: hello-ext-server-bases
+section: 4.7
+req: REQ-EXT-009
+kind: body
+type: HELLO
+from: server
+bytes: 01 01 01 0A 09 40 07 4B 50 5F 41 5F 56 31 0A 09 60 07 4B 50 5F 42 5F 56 31 0A 09 00 07 4B 50 5F 43 5F 56 31
+  0A 09 00 07 4B 50 5F 44 5F 56 31
+encode: exact
+outcome: accept
+origin: hand
+why: a server's four extensions: bases 64 and 96, and two with the base 0, which any number may have
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 10
+  params/1/base = 64
+  params/1/name = "KP_A_V1"
+  params/1/data = x""
+  params/1/name_ok = 1
+  params/2/id = 10
+  params/2/base = 96
+  params/2/name = "KP_B_V1"
+  params/2/data = x""
+  params/2/name_ok = 1
+  params/3/id = 10
+  params/3/base = 0
+  params/3/name = "KP_C_V1"
+  params/3/data = x""
+  params/3/name_ok = 1
+  params/4/id = 10
+  params/4/base = 0
+  params/4/name = "KP_D_V1"
+  params/4/data = x""
+  params/4/name_ok = 1
+  present = {1,10}
+
+vector: param-rate-twice
+section: 4.6
+req: REQ-PARAM-003
+kind: body
+type: PARAM
+from: client
+bytes: 03 01 01 03 01 02
+outcome: close 1
+origin: hand
+why: "rate" twice in one PARAM
+
+vector: param-unknown-twice
+section: 4.6
+req: REQ-PARAM-003
+kind: body
+type: PARAM
+from: client
+bytes: 14 01 01 14 01 02
+outcome: close 1
+origin: hand
+why: an identifier that a PARAM ignores, twice; two parameters with one identifier are a protocol error
+
+vector: param-ext-twice
+section: 4.6
+req: REQ-PARAM-003
+kind: body
+type: PARAM
+from: client
+bytes: 0A 09 00 07 4B 50 5F 41 5F 56 31 0A 09 00 07 4B 50 5F 42 5F 56 31
+outcome: close 1
+origin: hand
+why: identifier 10 twice; unlike a HELLO, a PARAM allows no repeat of it
+
+vector: param-rate-two-varints
+section: 4.6
+req: REQ-HELLO-004
+kind: body
+type: PARAM
+from: client
+bytes: 03 02 01 01
+outcome: close 1
+origin: hand
+why: the value of "rate" is two varints; a "varint" value is exactly one
+
+vector: param-ignored
+section: 4.6
+req: REQ-PARAM-002
+kind: body
+type: PARAM
+from: server
+bytes: 01 01 01 02 02 00 00 0A 00 1B 00
+outcome: accept
+origin: hand
+why: parameters other than "rate" and "snap_usec" are ignored, whatever they hold
+value:
+  params/0/id = 1
+  params/0/raw = x"01"
+  params/1/id = 2
+  params/1/raw = x"00 00"
+  params/2/id = 10
+  params/2/raw = x""
+  params/3/id = 27
+  params/3/raw = x""
+  present = {}
+
+vector: param-snap-usec-bound
+section: 4.6
+req: REQ-HELLO-005
+kind: body
+type: PARAM
+from: server
+bytes: 0C 03 C0 84 3D
+encode: exact
+outcome: accept
+origin: hand
+why: "snap_usec" 1000000, the most
+value:
+  params/0/id = 12
+  params/0/value = 1000000
+  present = {12}
+
+vector: param-rate-below-2500
+section: 4.6
+req: REQ-HELLO-015
+kind: body
+type: PARAM
+from: client
+bytes: 03 02 C3 13
+encode: exact
+outcome: accept
+origin: hand
+why: "rate" 2499 as the bytes carry it; a receiver reads it as 2500
+value:
+  params/0/id = 3
+  params/0/value = 2499
+  present = {3}
+
+vector: stream-client-1
+section: 6.4
+req: REQ-STREAM-010
+policy: B.33
+kind: body
+type: STREAM
+from: client
+bytes: 01 00 78
+outcome: close 1
+origin: hand
+why: a client's stream 1: only the server sends stream 1
+
+vector: stream-2
+section: 6.4
+req: REQ-STREAM-010
+kind: body
+type: STREAM
+from: server
+bytes: 02 00 78
+outcome: close 1
+origin: hand
+why: stream 2, which no side sends unless an extension defines it
+
+vector: stream-number-2-32
+section: 6.4
+req: REQ-STREAM-010
+kind: body
+type: STREAM
+from: server
+bytes: 80*4 10 00 78
+outcome: close 1
+origin: hand
+why: the stream number 4294967296, which does not wrap to stream 0
+
+vector: stream-server-1
+section: 6.4
+req: REQ-STREAM-011
+kind: body
+type: STREAM
+from: server
+bytes: 01 00 78
+encode: exact
+outcome: accept
+origin: hand
+why: the server's stream 1, which carries file data, at offset 0
+value:
+  stream = 1
+  offset = 0
+  data = x"78"
+
+vector: stream-0-offset-128
+section: 6.4
+req: REQ-STREAM-011
+kind: body
+type: STREAM
+from: client
+bytes: 00 80 01 61 62
+encode: exact
+outcome: accept
+origin: hand
+why: stream 0 at offset 128 with two bytes
+value:
+  stream = 0
+  offset = 128
+  data = x"61 62"
+
+vector: stream-empty-at-end
+section: 6.4
+kind: body
+type: STREAM
+from: client
+bytes: 00 FF*9 01
+encode: exact
+outcome: accept
+origin: hand
+why: no bytes at the offset 2^64 - 1: an empty STREAM is accepted at any offset
+value:
+  stream = 0
+  offset = 18446744073709551615
+  data = x""
+
+vector: stream-last-byte
+section: 6.4
+kind: body
+type: STREAM
+from: client
+bytes: 00 FE FF*8 01 78
+encode: exact
+outcome: accept
+origin: hand
+why: one byte at the offset 2^64 - 2, whose end is 2^64 - 1
+value:
+  stream = 0
+  offset = 18446744073709551614
+  data = x"78"
+
+vector: close-reason-not-shortest
+section: 5.6
+req: REQ-INT-005
+kind: body
+type: CLOSE
+from: server
+bytes: 80 00 78
+outcome: close 1
+origin: hand
+why: the reason is the varint 80 00, not in its shortest form
+
+vector: close-text-300
+section: 5.6
+req: REQ-CLOSE-003
+kind: body
+type: CLOSE
+from: server
+bytes: 07 78*300
+outcome: accept
+origin: hand
+why: a text of 300 bytes is read whole; a receiver shows at most the first 255
+value:
+  reason = 7
+  text = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+vector: close-text-zero-byte
+section: 5.6
+req: REQ-CLOSE-003
+kind: body
+type: CLOSE
+from: client
+bytes: 01 61 00 62
+outcome: accept
+origin: hand
+why: the text is the rest of the body, any bytes; a receiver shows it up to the zero byte and closes all the same
+value:
+  reason = 1
+  text = "a\x00b"
+
+vector: close-reason-largest
+section: 5.6
+req: REQ-CLOSE-003
+kind: body
+type: CLOSE
+from: server
+bytes: FF*9 01
+encode: exact
+outcome: accept
+origin: hand
+why: the largest reason a varint holds, and no text
+value:
+  reason = 18446744073709551615
+  text = ""
+
+vector: command-1024
+section: 10
+req: REQ-INPUT-005
+kind: body
+type: COMMAND
+from: client
+bytes: 00 78*1024
+outcome: close 1
+origin: hand
+why: a command text of 1024 bytes, one more than the most of 1023
+
+vector: command-1023
+section: 10
+req: REQ-INPUT-005
+kind: body
+type: COMMAND
+from: client
+bytes: 00 78*1023
+encode: exact
+outcome: accept
+origin: hand
+why: a command text of 1023 bytes, the most
+value:
+  after = 0
+  text = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+vector: command-zero-byte
+section: 10
+req: REQ-INT-003
+kind: body
+type: COMMAND
+from: client
+bytes: 05 61 00 62
+outcome: close 1
+origin: hand
+why: the text of a command is a string, which holds no zero byte
+
+vector: userinfo-512
+section: 10
+req: REQ-INPUT-005
+kind: body
+type: USERINFO
+from: client
+bytes: 78*512
+outcome: close 1
+origin: hand
+why: a user information string of 512 bytes, one more than the most of 511
+
+vector: userinfo-511
+section: 10
+req: REQ-INPUT-005
+kind: body
+type: USERINFO
+from: client
+bytes: 78*511
+encode: exact
+outcome: accept
+origin: hand
+why: a user information string of 511 bytes, the most
+value:
+  text = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+vector: userinfo-zero-byte
+section: 10
+req: REQ-INT-003
+kind: body
+type: USERINFO
+from: client
+bytes: 61 00 62
+outcome: close 1
+origin: hand
+why: the user information is a string, which holds no zero byte

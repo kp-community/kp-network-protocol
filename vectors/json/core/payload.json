@@ -1,0 +1,939 @@
+{
+ "schema": 1,
+ "file": "core/payload.txt",
+ "setups": [],
+ "vectors": [
+  {
+   "name": "snap-1",
+   "section": [
+    "8.1",
+    "8.2"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "0101006401007E04C00C50C0018080025A02030005860103081F04CE02028019A001020000C03F",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "snapshot 1, level 1, no base, tick 100, one part, input 0; the player record from zero, entity 5 from its baseline, entity 9 from zero",
+   "origin": "a2",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "number": {
+     "u": "1"
+    },
+    "base": {
+     "u": "0"
+    },
+    "tick": {
+     "u": "100"
+    },
+    "pf": {
+     "u": "1"
+    },
+    "input": {
+     "u": "0"
+    },
+    "player": {
+     "head": {
+      "set": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     },
+     "ref": {
+      "u": "4"
+     },
+     "class": {
+      "u": "2"
+     },
+     "row": {
+      "pm.origin.x": {
+       "s": "800"
+      },
+      "pm.origin.y": {
+       "s": "40"
+      },
+      "pm.origin.z": {
+       "s": "96"
+      },
+      "viewangles.y": {
+       "s": "16384"
+      },
+      "fov": {
+       "u": "90"
+      }
+     },
+     "start": {
+      "sym": "zero"
+     },
+     "sent": {
+      "pm.origin.x": {
+       "s": "800"
+      },
+      "pm.origin.y": {
+       "s": "40"
+      },
+      "pm.origin.z": {
+       "s": "96"
+      },
+      "viewangles.y": {
+       "s": "16384"
+      },
+      "fov": {
+       "u": "90"
+      }
+     }
+    },
+    "vis": {
+     "hex": "0300"
+    },
+    "entities": [
+     {
+      "step": {
+       "u": "5"
+      },
+      "head": {
+       "set": [
+        1,
+        2,
+        7
+       ]
+      },
+      "ref": {
+       "u": "3"
+      },
+      "class": {
+       "u": "1"
+      },
+      "row": {
+       "origin.x": {
+        "s": "804"
+       },
+       "frame": {
+        "u": "31"
+       }
+      },
+      "entity": {
+       "u": "5"
+      },
+      "start": {
+       "sym": "baseline"
+      },
+      "sent": {
+       "origin.x": {
+        "s": "4"
+       },
+       "frame": {
+        "u": "31"
+       }
+      }
+     },
+     {
+      "step": {
+       "u": "4"
+      },
+      "head": {
+       "set": [
+        1,
+        2,
+        3,
+        6,
+        8
+       ]
+      },
+      "ref": {
+       "u": "2"
+      },
+      "class": {
+       "u": "1"
+      },
+      "row": {
+       "origin.x": {
+        "s": "1600"
+       },
+       "origin.y": {
+        "s": "80"
+       },
+       "modelindex": {
+        "u": "2"
+       },
+       "scale": {
+        "f32": "3FC00000"
+       }
+      },
+      "entity": {
+       "u": "9"
+      },
+      "start": {
+       "sym": "zero"
+      },
+      "sent": {
+       "origin.x": {
+        "s": "1600"
+       },
+       "origin.y": {
+        "s": "80"
+       },
+       "modelindex": {
+        "u": "2"
+       },
+       "scale": {
+        "f32": "3FC00000"
+       }
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "010100640100",
+     "note": "level 1, number 1, base 0, tick 100, pf 1, input 0"
+    },
+    {
+     "bytes": "7E04",
+     "note": "player record: head 7E (ref and fields 0 to 4), ref 04 (class 2, from zero)"
+    },
+    {
+     "bytes": "C00C50C001",
+     "note": "pm.origin.x +800, pm.origin.y +40, pm.origin.z +96"
+    },
+    {
+     "bytes": "808002",
+     "note": "viewangles.y +16384, a quarter turn"
+    },
+    {
+     "bytes": "5A",
+     "note": "fov 90"
+    },
+    {
+     "bytes": "020300",
+     "note": "vis: the area bits 03 00"
+    },
+    {
+     "bytes": "05860103",
+     "note": "entity 5: step 5, head 86 01 (ref, fields 0 and 5), ref 03 (class 1, from its baseline)"
+    },
+    {
+     "bytes": "081F",
+     "note": "origin.x +4 from the baseline (804), frame 31"
+    },
+    {
+     "bytes": "04CE0202",
+     "note": "entity 9: step 4, head CE 02 (ref, fields 0, 1, 4 and 6), ref 02 (class 1, from zero)"
+    },
+    {
+     "bytes": "8019A001020000C03F",
+     "note": "origin.x +1600, origin.y +80, modelindex 2, scale 1.5"
+    }
+   ]
+  },
+  {
+   "name": "snap-2",
+   "section": [
+    "8.1",
+    "8.2",
+    "8.3"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2",
+   "base": "snap-1",
+   "bytes": "010201690101041000050107C60102300301",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "snapshot 2 against snapshot 1 (base 1), tick 105, input 1: the player's origin.x is 808, the area bits are the base's (vis empty), entity 5 is removed, entity 12 is created from zero",
+   "origin": "a2",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "number": {
+     "u": "2"
+    },
+    "base": {
+     "u": "1"
+    },
+    "tick": {
+     "u": "105"
+    },
+    "pf": {
+     "u": "1"
+    },
+    "input": {
+     "u": "1"
+    },
+    "player": {
+     "head": {
+      "set": [
+       2
+      ]
+     },
+     "class": {
+      "u": "2"
+     },
+     "row": {
+      "pm.origin.x": {
+       "s": "808"
+      }
+     },
+     "start": {
+      "sym": "base"
+     },
+     "sent": {
+      "pm.origin.x": {
+       "s": "8"
+      }
+     }
+    },
+    "vis": {
+     "hex": ""
+    },
+    "entities": [
+     {
+      "step": {
+       "u": "5"
+      },
+      "head": {
+       "set": [
+        0
+       ]
+      },
+      "entity": {
+       "u": "5"
+      }
+     },
+     {
+      "step": {
+       "u": "7"
+      },
+      "head": {
+       "set": [
+        1,
+        2,
+        6,
+        7
+       ]
+      },
+      "ref": {
+       "u": "2"
+      },
+      "class": {
+       "u": "1"
+      },
+      "row": {
+       "origin.x": {
+        "s": "24"
+       },
+       "modelindex": {
+        "u": "3"
+       },
+       "frame": {
+        "u": "1"
+       }
+      },
+      "entity": {
+       "u": "12"
+      },
+      "start": {
+       "sym": "zero"
+      },
+      "sent": {
+       "origin.x": {
+        "s": "24"
+       },
+       "modelindex": {
+        "u": "3"
+       },
+       "frame": {
+        "u": "1"
+       }
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "010201690101",
+     "note": "level 1, number 2, base 1, tick 105, pf 1, input 1"
+    },
+    {
+     "bytes": "0410",
+     "note": "player record: head 04 (field 0), no ref; pm.origin.x +8, 808 in all"
+    },
+    {
+     "bytes": "00",
+     "note": "vis empty: the base's area bits"
+    },
+    {
+     "bytes": "0501",
+     "note": "entity 5 removed: step 5, head 01"
+    },
+    {
+     "bytes": "07C60102",
+     "note": "entity 12: step 7, head C6 01 (ref, fields 0, 4 and 5), ref 02 (class 1, from zero)"
+    },
+    {
+     "bytes": "300301",
+     "note": "origin.x +24, modelindex 3, frame 1"
+    }
+   ]
+  },
+  {
+   "name": "snap-3-part-0",
+   "section": [
+    "8.1",
+    "8.4"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2",
+   "base": "snap-2",
+   "bytes": "0103016E0002000009208001",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "part 0 of snapshot 3 (pf 0), against snapshot 2 (base 1), tick 110: input 2, a player record with nothing changed, entity 9 with angles.y turned by 64",
+   "origin": "a2",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "number": {
+     "u": "3"
+    },
+    "base": {
+     "u": "1"
+    },
+    "tick": {
+     "u": "110"
+    },
+    "pf": {
+     "u": "0"
+    },
+    "input": {
+     "u": "2"
+    },
+    "player": {
+     "head": {
+      "set": []
+     },
+     "class": {
+      "u": "2"
+     },
+     "start": {
+      "sym": "base"
+     }
+    },
+    "vis": {
+     "hex": ""
+    },
+    "entities": [
+     {
+      "step": {
+       "u": "9"
+      },
+      "head": {
+       "set": [
+        5
+       ]
+      },
+      "class": {
+       "u": "1"
+      },
+      "row": {
+       "angles.y": {
+        "s": "64"
+       }
+      },
+      "entity": {
+       "u": "9"
+      },
+      "start": {
+       "sym": "base"
+      },
+      "sent": {
+       "angles.y": {
+        "s": "64"
+       }
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "0103016E0002",
+     "note": "level 1, number 3, base 1, tick 110, pf 0, input 2"
+    },
+    {
+     "bytes": "00",
+     "note": "player record: head 00, nothing changed"
+    },
+    {
+     "bytes": "00",
+     "note": "vis empty: the base's area bits"
+    },
+    {
+     "bytes": "09208001",
+     "note": "entity 9: step 9, head 20 (field 3), angles.y +64"
+    }
+   ]
+  },
+  {
+   "name": "snap-3-part-1",
+   "section": [
+    "8.1",
+    "8.4"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2",
+   "base": "snap-2",
+   "bytes": "0103016E031446021001",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "part 1, the last, of snapshot 3 (pf 3): entity 20 is created from zero with origin.x 8 and modelindex 1; a part after part 0 has no input, player record or vis",
+   "origin": "a2",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "number": {
+     "u": "3"
+    },
+    "base": {
+     "u": "1"
+    },
+    "tick": {
+     "u": "110"
+    },
+    "pf": {
+     "u": "3"
+    },
+    "entities": [
+     {
+      "step": {
+       "u": "20"
+      },
+      "head": {
+       "set": [
+        1,
+        2,
+        6
+       ]
+      },
+      "ref": {
+       "u": "2"
+      },
+      "class": {
+       "u": "1"
+      },
+      "row": {
+       "origin.x": {
+        "s": "8"
+       },
+       "modelindex": {
+        "u": "1"
+       }
+      },
+      "entity": {
+       "u": "20"
+      },
+      "start": {
+       "sym": "zero"
+      },
+      "sent": {
+       "origin.x": {
+        "s": "8"
+       },
+       "modelindex": {
+        "u": "1"
+       }
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "0103016E03",
+     "note": "level 1, number 3, base 1, tick 110, pf 3"
+    },
+    {
+     "bytes": "144602",
+     "note": "entity 20: step 20, head 46 (ref, fields 0 and 4), ref 02 (class 1, from zero)"
+    },
+    {
+     "bytes": "1001",
+     "note": "origin.x +8, modelindex 1"
+    }
+   ]
+  },
+  {
+   "name": "event-two-sounds",
+   "section": [
+    "9.1",
+    "16"
+   ],
+   "kind": "body",
+   "type": "EVENT",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "016E031C010502033E0C020101CB01",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "level 1, tick 110, two \"kp.sound\" records; the second has \"cmd\" (the client's command 12) and volume 0.6 sent as -102 at divisor 255 on the default 255, which is 153",
+   "origin": "a2",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "tick": {
+     "u": "110"
+    },
+    "records": [
+     {
+      "class": {
+       "u": "3"
+      },
+      "head": {
+       "set": [
+        2,
+        3,
+        4
+       ]
+      },
+      "row": {
+       "index": {
+        "u": "1"
+       },
+       "entity": {
+        "u": "5"
+       },
+       "channel": {
+        "u": "2"
+       }
+      },
+      "start": {
+       "sym": "default"
+      },
+      "sent": {
+       "index": {
+        "u": "1"
+       },
+       "entity": {
+        "u": "5"
+       },
+       "channel": {
+        "u": "2"
+       }
+      }
+     },
+     {
+      "class": {
+       "u": "3"
+      },
+      "head": {
+       "set": [
+        1,
+        2,
+        3,
+        4,
+        5
+       ]
+      },
+      "cmd": {
+       "u": "12"
+      },
+      "row": {
+       "index": {
+        "u": "2"
+       },
+       "entity": {
+        "u": "1"
+       },
+       "channel": {
+        "u": "1"
+       },
+       "volume": {
+        "s": "153"
+       }
+      },
+      "start": {
+       "sym": "default"
+      },
+      "sent": {
+       "index": {
+        "u": "2"
+       },
+       "entity": {
+        "u": "1"
+       },
+       "channel": {
+        "u": "1"
+       },
+       "volume": {
+        "s": "-102"
+       }
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "016E",
+     "note": "level 1, tick 110"
+    },
+    {
+     "bytes": "031C010502",
+     "note": "class 3, head 1C (fields 0, 1, 2): index 1, entity 5, channel 2; volume and attenuation are the defaults"
+    },
+    {
+     "bytes": "033E0C020101CB01",
+     "note": "class 3, head 3E (cmd, fields 0 to 3): cmd 12, index 2, entity 1, channel 1, volume -102"
+    }
+   ]
+  },
+  {
+   "name": "input-three-commands",
+   "section": [
+    "10"
+   ],
+   "kind": "body",
+   "type": "INPUT",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "01030C032C3201C80110800118008001",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "level 1, snap 3, newest 12, three commands (numbers 10, 11 and 12): the first has msec 50, buttons 1, forwardmove 100; the second turns angles.y by 64; the third releases the button and turns by 64 again",
+   "origin": "a2",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "snap": {
+     "u": "3"
+    },
+    "newest": {
+     "u": "12"
+    },
+    "count": {
+     "u": "3"
+    },
+    "commands": [
+     {
+      "head": {
+       "set": [
+        2,
+        3,
+        5
+       ]
+      },
+      "class": {
+       "u": "4"
+      },
+      "row": {
+       "msec": {
+        "u": "50"
+       },
+       "buttons": {
+        "u": "1"
+       },
+       "forwardmove": {
+        "s": "100"
+       }
+      },
+      "start": {
+       "sym": "zero"
+      },
+      "sent": {
+       "msec": {
+        "u": "50"
+       },
+       "buttons": {
+        "u": "1"
+       },
+       "forwardmove": {
+        "s": "100"
+       }
+      }
+     },
+     {
+      "head": {
+       "set": [
+        4
+       ]
+      },
+      "class": {
+       "u": "4"
+      },
+      "row": {
+       "angles.y": {
+        "s": "64"
+       }
+      },
+      "start": {
+       "sym": "previous"
+      },
+      "sent": {
+       "angles.y": {
+        "s": "64"
+       }
+      }
+     },
+     {
+      "head": {
+       "set": [
+        3,
+        4
+       ]
+      },
+      "class": {
+       "u": "4"
+      },
+      "row": {
+       "buttons": {
+        "u": "0"
+       },
+       "angles.y": {
+        "s": "128"
+       }
+      },
+      "start": {
+       "sym": "previous"
+      },
+      "sent": {
+       "buttons": {
+        "u": "0"
+       },
+       "angles.y": {
+        "s": "64"
+       }
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "01030C03",
+     "note": "level 1, snap 3, newest 12, count 3"
+    },
+    {
+     "bytes": "2C3201C801",
+     "note": "command 10: head 2C (fields 0, 1, 3): msec 50, buttons 1, forwardmove +100"
+    },
+    {
+     "bytes": "108001",
+     "note": "command 11: head 10 (field 2): angles.y +64"
+    },
+    {
+     "bytes": "18008001",
+     "note": "command 12: head 18 (fields 1 and 2): buttons 0, angles.y +64"
+    }
+   ]
+  },
+  {
+   "name": "input-acknowledge-only",
+   "section": [
+    "10"
+   ],
+   "kind": "body",
+   "type": "INPUT",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "01030C00",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "an INPUT body that only acknowledges snapshot 3: no command",
+   "origin": "a2",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "snap": {
+     "u": "3"
+    },
+    "newest": {
+     "u": "12"
+    },
+    "count": {
+     "u": "0"
+    }
+   }
+  },
+  {
+   "name": "cevent-hello",
+   "section": [
+    "9.5"
+   ],
+   "kind": "body",
+   "type": "CEVENT",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "0100050C03026F6B",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "level 1, after 0, one record of class 5 with MYMOD_version 3 and MYMOD_data \"ok\"",
+   "origin": "a2",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "after": {
+     "u": "0"
+    },
+    "records": [
+     {
+      "class": {
+       "u": "5"
+      },
+      "head": {
+       "set": [
+        2,
+        3
+       ]
+      },
+      "row": {
+       "MYMOD_version": {
+        "u": "3"
+       },
+       "MYMOD_data": {
+        "hex": "6F6B"
+       }
+      },
+      "start": {
+       "sym": "zero"
+      },
+      "sent": {
+       "MYMOD_version": {
+        "u": "3"
+       },
+       "MYMOD_data": {
+        "hex": "6F6B"
+       }
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "0100",
+     "note": "level 1, after 0"
+    },
+    {
+     "bytes": "050C03026F6B",
+     "note": "class 5, head 0C (fields 0 and 1): MYMOD_version 3, MYMOD_data of 2 bytes \"ok\""
+    }
+   ]
+  }
+ ]
+}

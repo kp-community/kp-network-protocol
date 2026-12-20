@@ -13,28 +13,6 @@
 #include "base/kpnp_sha256.h"
 #include "kpnp_test_hex.h"
 
-/* Decodes text into bytes; false when the length is odd or a character is not a hex digit. */
-static int decode_hex(const char *text, uint8_t *out, size_t *out_len)
-{
-	size_t n = strlen(text);
-	size_t i;
-
-	if (n % 2u != 0) {
-		return 0;
-	}
-	for (i = 0; i < n / 2u; i++) {
-		int hi = kpnp_test_hex_value((unsigned char)text[2u * i]);
-		int lo = kpnp_test_hex_value((unsigned char)text[2u * i + 1u]);
-
-		if (hi < 0 || lo < 0) {
-			return 0;
-		}
-		out[i] = (uint8_t)(hi * 16 + lo);
-	}
-	*out_len = n / 2u;
-	return 1;
-}
-
 /* Prints the digest of the message one argument spells; 0, or 2 after a message on standard error. */
 static int hash_hex(const char *text)
 {
@@ -47,7 +25,7 @@ static int hash_hex(const char *text)
 		fprintf(stderr, "sha256_cli: out of memory for a message\n");
 		return 2;
 	}
-	if (!decode_hex(text, bytes, &len)) {
+	if (!kpnp_test_unhex(text, strlen(text), bytes, strlen(text) / 2u + 1u, &len)) {
 		fprintf(stderr, "sha256_cli: not hex: an odd number of digits or a character other than 0-9, a-f, A-F\n");
 		free(bytes);
 		return 2;

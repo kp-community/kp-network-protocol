@@ -1,0 +1,144 @@
+{
+ "schema": 1,
+ "file": "core/demo.txt",
+ "setups": [],
+ "vectors": [
+  {
+   "name": "demo-hello-level-end",
+   "section": [
+    "13"
+   ],
+   "kind": "demo",
+   "bytes": "4B504E500D0A1A0A01002D0101010202B0090303A8C3010A1600144B505F44524146545F4841534846455443485F310D07636B20312E32330200340101010A2F00144B505F44524146545F4841534846455443485F31011768747470733A2F2F63646E2E6578616D706C652F6B702F0300230B210102A08D0601046D61696E0373723107536B6964726F77086B702E706D6F76650005C0843D00",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the signature, the client's HELLO (kind 1), the server's HELLO (kind 2), one message that the client received on stream 0, the LEVEL (kind 3; 0B 21 are its type 11 and length 33), and an end record (kind 5) one second later",
+   "origin": "a2",
+   "value": {
+    "records": [
+     {
+      "kind": {
+       "u": "1"
+      },
+      "time": {
+       "u": "0"
+      },
+      "body": {
+       "hex": "0101010202B0090303A8C3010A1600144B505F44524146545F4841534846455443485F310D07636B20312E3233"
+      }
+     },
+     {
+      "kind": {
+       "u": "2"
+      },
+      "time": {
+       "u": "0"
+      },
+      "body": {
+       "hex": "0101010A2F00144B505F44524146545F4841534846455443485F31011768747470733A2F2F63646E2E6578616D706C652F6B702F"
+      }
+     },
+     {
+      "kind": {
+       "u": "3"
+      },
+      "time": {
+       "u": "0"
+      },
+      "body": {
+       "hex": "0B210102A08D0601046D61696E0373723107536B6964726F77086B702E706D6F766500"
+      }
+     },
+     {
+      "kind": {
+       "u": "5"
+      },
+      "time": {
+       "u": "1000000"
+      },
+      "body": {
+       "hex": ""
+      }
+     }
+    ],
+    "end": {
+     "sym": "end"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "4B504E500D0A1A0A",
+     "note": "the signature"
+    },
+    {
+     "bytes": "01002D",
+     "note": "record: kind 1, time 0, length 45"
+    },
+    {
+     "bytes": "010101",
+     "note": "offered 1"
+    },
+    {
+     "bytes": "0202B009",
+     "note": "mtu 1200"
+    },
+    {
+     "bytes": "0303A8C301",
+     "note": "rate 25000"
+    },
+    {
+     "bytes": "0A1600144B505F44524146545F4841534846455443485F31",
+     "note": "ext: base 0, the name KP_DRAFT_HASHFETCH_1"
+    },
+    {
+     "bytes": "0D07636B20312E3233",
+     "note": "software \"ck 1.23\""
+    },
+    {
+     "bytes": "020034",
+     "note": "record: kind 2, time 0, length 52"
+    },
+    {
+     "bytes": "010101",
+     "note": "offered 1"
+    },
+    {
+     "bytes": "0A2F00144B505F44524146545F4841534846455443485F31",
+     "note": "ext: base 0, the name"
+    },
+    {
+     "bytes": "011768747470733A2F2F63646E2E6578616D706C652F6B702F",
+     "note": "the extension's bytes: one URL"
+    },
+    {
+     "bytes": "030023",
+     "note": "record: kind 3, time 0, length 35"
+    },
+    {
+     "bytes": "0B21",
+     "note": "the message: type 11 (LEVEL), body length 33"
+    },
+    {
+     "bytes": "0102A08D0601",
+     "note": "serial 1, flags 2, tick_usec 100000, player 1"
+    },
+    {
+     "bytes": "046D61696E03737231",
+     "note": "game \"main\", map \"sr1\""
+    },
+    {
+     "bytes": "07536B6964726F77",
+     "note": "title \"Skidrow\""
+    },
+    {
+     "bytes": "086B702E706D6F766500",
+     "note": "movement \"kp.pmove\", move_id empty"
+    },
+    {
+     "bytes": "05C0843D00",
+     "note": "record: kind 5, time 1000000 microseconds, length 0"
+    }
+   ]
+  }
+ ]
+}

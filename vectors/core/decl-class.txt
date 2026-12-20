@@ -1,0 +1,420 @@
+# The declarations of Sections 7.2, 7.5 and 8.5 (CLASSDEF, TABLEDEF, TABLESET, BASELINE) and the contexts that the
+# vectors of other files use. Appendix A.2 uses five classes and gives the bytes of classes 1, 2 and 5. Classes 3
+# ("kp.sound") and 4 ("kp.usercmd") and table 2 ("kp.sounds", 8 entries, length 63) are written by hand from the
+# descriptions in A.2; so is the class of its last example, class 6.
+
+setup: a2-tables
+section: 7.5,A.2
+apply: tabledef-models tabledef-sounds
+
+setup: a2-classes
+section: 7.2,A.2
+apply: tabledef-models tabledef-sounds tableset-models-ak classdef-kp-entity classdef-kp-player classdef-kp-sound
+  classdef-kp-usercmd classdef-mymod-hello
+
+setup: a2
+section: 7.2,8.5,A.2
+apply: tabledef-models tabledef-sounds tableset-models-ak classdef-kp-entity classdef-kp-player classdef-kp-sound
+  classdef-kp-usercmd classdef-mymod-hello baseline-entity-5
+
+setup: a2-entity7
+section: 7.2,8.2,A.2
+apply: tabledef-models tabledef-sounds tableset-models-ak classdef-kp-entity classdef-kp-player classdef-kp-sound
+  classdef-kp-usercmd classdef-mymod-hello baseline-entity-5 classdef-mymod-entity
+
+vector: tabledef-models
+section: 7.5
+kind: body
+type: TABLEDEF
+from: server
+bytes: 01 09 6B 70 2E 6D 6F 64 65 6C 73 08 3F
+encode: exact
+outcome: accept
+origin: a2
+why: table 1, "kp.models", 8 entries, length 63
+layout:
+  01  table 1
+  09 6B 70 2E 6D 6F 64 65 6C 73  name "kp.models"
+  08  8 entries
+  3F  the longest value, 63 bytes
+value:
+  table = 1
+  name = "kp.models"
+  entries = 8
+  length = 63
+
+vector: tabledef-sounds
+section: 7.5
+kind: body
+type: TABLEDEF
+from: server
+bytes: 02 09 6B 70 2E 73 6F 75 6E 64 73 08 3F
+encode: exact
+outcome: accept
+origin: hand
+why: table 2, "kp.sounds", 8 entries, length 63; A.2 uses the table (the sound class refers to it, the event sets index 2) and gives no bytes
+layout:
+  02  table 2
+  09 6B 70 2E 73 6F 75 6E 64 73  name "kp.sounds"
+  08  8 entries
+  3F  the longest value, 63 bytes
+value:
+  table = 2
+  name = "kp.sounds"
+  entries = 8
+  length = 63
+
+vector: tableset-models-ak
+section: 7.5
+kind: body
+type: TABLESET
+from: server
+uses: a2-tables
+bytes: 01 01 6D 6F 64 65 6C 73 2F 61 6B 2E 6D 64 33
+encode: exact
+outcome: accept
+origin: a2
+why: sets index 1 of table 1 to "models/ak.md3"
+layout:
+  01  table 1
+  01  index 1
+  6D 6F 64 65 6C 73 2F 61 6B 2E 6D 64 33  the value "models/ak.md3", the rest of the body
+value:
+  table = 1
+  index = 1
+  value = "models/ak.md3"
+
+vector: classdef-kp-entity
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+uses: a2-tables
+bytes: 01 01 09 6B 70 2E 65 6E 74 69 74 79 00 08 08 6F 72 69 67 69 6E 2E 78 00 02 08 00 08 6F 72 69 67 69 6E 2E 79 00 02 08 00 08 6F 72 69 67 69 6E 2E 7A 00 02 08 00 08 61 6E 67 6C 65 73 2E 79 00 03 10 00 0A 6D 6F 64 65 6C 69 6E 64 65 78 00 04 01 00 05 66 72 61 6D 65 00 00 00 00 05 73 63 61 6C 65 01 00 00 00 05 70 61 72 74 73 02 00 40 00
+encode: exact
+outcome: accept
+origin: a2
+why: class 1, "kp.entity": origin.x, origin.y, origin.z (encoding 2, divisor 8), angles.y (encoding 3, 16 bits), modelindex (encoding 4, table 1), frame, scale (form 1), parts (form 2, greatest length 64)
+layout:
+  01 01 09 6B 70 2E 65 6E 74 69 74 79 00 08  class 1, kind 1, name kp.entity, rate 0, 8 fields
+  08 6F 72 69 67 69 6E 2E 78 00 02 08 00  field origin.x
+  08 6F 72 69 67 69 6E 2E 79 00 02 08 00  field origin.y
+  08 6F 72 69 67 69 6E 2E 7A 00 02 08 00  field origin.z
+  08 61 6E 67 6C 65 73 2E 79 00 03 10 00  field angles.y
+  0A 6D 6F 64 65 6C 69 6E 64 65 78 00 04 01 00  field modelindex
+  05 66 72 61 6D 65 00 00 00 00  field frame
+  05 73 63 61 6C 65 01 00 00 00  field scale
+  05 70 61 72 74 73 02 00 40 00  field parts
+value:
+  class = 1
+  kind = 1
+  name = "kp.entity"
+  rate = 0
+  fields/0/name = "origin.x"
+  fields/0/form = 0
+  fields/0/enc = 2
+  fields/0/param = 8
+  fields/0/flags = 0
+  fields/1/name = "origin.y"
+  fields/1/form = 0
+  fields/1/enc = 2
+  fields/1/param = 8
+  fields/1/flags = 0
+  fields/2/name = "origin.z"
+  fields/2/form = 0
+  fields/2/enc = 2
+  fields/2/param = 8
+  fields/2/flags = 0
+  fields/3/name = "angles.y"
+  fields/3/form = 0
+  fields/3/enc = 3
+  fields/3/param = 16
+  fields/3/flags = 0
+  fields/4/name = "modelindex"
+  fields/4/form = 0
+  fields/4/enc = 4
+  fields/4/param = 1
+  fields/4/flags = 0
+  fields/5/name = "frame"
+  fields/5/form = 0
+  fields/5/enc = 0
+  fields/5/param = 0
+  fields/5/flags = 0
+  fields/6/name = "scale"
+  fields/6/form = 1
+  fields/6/enc = 0
+  fields/6/param = 0
+  fields/6/flags = 0
+  fields/7/name = "parts"
+  fields/7/form = 2
+  fields/7/enc = 0
+  fields/7/param = 64
+  fields/7/flags = 0
+
+vector: classdef-kp-player
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+uses: a2-tables
+bytes: 02 02 09 6B 70 2E 70 6C 61 79 65 72 00 05 0B 70 6D 2E 6F 72 69 67 69 6E 2E 78 00 02 08 01 0B 70 6D 2E 6F 72 69 67 69 6E 2E 79 00 02 08 01 0B 70 6D 2E 6F 72 69 67 69 6E 2E 7A 00 02 08 01 0C 76 69 65 77 61 6E 67 6C 65 73 2E 79 00 03 10 00 03 66 6F 76 00 00 00 00
+encode: exact
+outcome: accept
+origin: a2
+why: class 2, "kp.player", whose first three fields are exact
+layout:
+  02 02 09 6B 70 2E 70 6C 61 79 65 72 00 05  class 2, kind 2, name kp.player, rate 0, 5 fields
+  0B 70 6D 2E 6F 72 69 67 69 6E 2E 78 00 02 08 01  field pm.origin.x
+  0B 70 6D 2E 6F 72 69 67 69 6E 2E 79 00 02 08 01  field pm.origin.y
+  0B 70 6D 2E 6F 72 69 67 69 6E 2E 7A 00 02 08 01  field pm.origin.z
+  0C 76 69 65 77 61 6E 67 6C 65 73 2E 79 00 03 10 00  field viewangles.y
+  03 66 6F 76 00 00 00 00  field fov
+value:
+  class = 2
+  kind = 2
+  name = "kp.player"
+  rate = 0
+  fields/0/name = "pm.origin.x"
+  fields/0/form = 0
+  fields/0/enc = 2
+  fields/0/param = 8
+  fields/0/flags = 1
+  fields/1/name = "pm.origin.y"
+  fields/1/form = 0
+  fields/1/enc = 2
+  fields/1/param = 8
+  fields/1/flags = 1
+  fields/2/name = "pm.origin.z"
+  fields/2/form = 0
+  fields/2/enc = 2
+  fields/2/param = 8
+  fields/2/flags = 1
+  fields/3/name = "viewangles.y"
+  fields/3/form = 0
+  fields/3/enc = 3
+  fields/3/param = 16
+  fields/3/flags = 0
+  fields/4/name = "fov"
+  fields/4/form = 0
+  fields/4/enc = 0
+  fields/4/param = 0
+  fields/4/flags = 0
+
+vector: classdef-kp-sound
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+uses: a2-tables
+bytes: 03 03 08 6B 70 2E 73 6F 75 6E 64 00 05 05 69 6E 64 65 78 00 04 02 00 06 65 6E 74 69 74 79 00 05 00 00 07 63 68 61 6E 6E 65 6C 00 00 00 00 06 76 6F 6C 75 6D 65 00 01 FF 01 00 0B 61 74 74 65 6E 75 61 74 69 6F 6E 00 01 40 00
+encode: exact
+outcome: accept
+origin: hand
+why: class 3, "kp.sound", written by hand from the description in A.2: index (encoding 4, table 2), entity (encoding 5), channel, volume (encoding 1, divisor 255), attenuation (encoding 1, divisor 64); the flags are 0, since A.2 gives no exact mark
+layout:
+  03 03 08 6B 70 2E 73 6F 75 6E 64 00 05  class 3, kind 3, name kp.sound, rate 0, 5 fields
+  05 69 6E 64 65 78 00 04 02 00  field index
+  06 65 6E 74 69 74 79 00 05 00 00  field entity
+  07 63 68 61 6E 6E 65 6C 00 00 00 00  field channel
+  06 76 6F 6C 75 6D 65 00 01 FF 01 00  field volume
+  0B 61 74 74 65 6E 75 61 74 69 6F 6E 00 01 40 00  field attenuation
+value:
+  class = 3
+  kind = 3
+  name = "kp.sound"
+  rate = 0
+  fields/0/name = "index"
+  fields/0/form = 0
+  fields/0/enc = 4
+  fields/0/param = 2
+  fields/0/flags = 0
+  fields/1/name = "entity"
+  fields/1/form = 0
+  fields/1/enc = 5
+  fields/1/param = 0
+  fields/1/flags = 0
+  fields/2/name = "channel"
+  fields/2/form = 0
+  fields/2/enc = 0
+  fields/2/param = 0
+  fields/2/flags = 0
+  fields/3/name = "volume"
+  fields/3/form = 0
+  fields/3/enc = 1
+  fields/3/param = 255
+  fields/3/flags = 0
+  fields/4/name = "attenuation"
+  fields/4/form = 0
+  fields/4/enc = 1
+  fields/4/param = 64
+  fields/4/flags = 0
+  max_record = 100
+
+vector: classdef-kp-usercmd
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+uses: a2-tables
+bytes: 04 04 0A 6B 70 2E 75 73 65 72 63 6D 64 00 04 04 6D 73 65 63 00 00 00 01 07 62 75 74 74 6F 6E 73 00 00 00 01 08 61 6E 67 6C 65 73 2E 79 00 03 10 01 0B 66 6F 72 77 61 72 64 6D 6F 76 65 00 01 00 01
+encode: exact
+outcome: accept
+origin: hand
+why: class 4, "kp.usercmd", written by hand from the description in A.2: msec, buttons, angles.y (encoding 3, 16 bits), forwardmove (encoding 1); every field is exact, as Section 10 says of the input class
+layout:
+  04 04 0A 6B 70 2E 75 73 65 72 63 6D 64 00 04  class 4, kind 4, name kp.usercmd, rate 0, 4 fields
+  04 6D 73 65 63 00 00 00 01  field msec
+  07 62 75 74 74 6F 6E 73 00 00 00 01  field buttons
+  08 61 6E 67 6C 65 73 2E 79 00 03 10 01  field angles.y
+  0B 66 6F 72 77 61 72 64 6D 6F 76 65 00 01 00 01  field forwardmove
+value:
+  class = 4
+  kind = 4
+  name = "kp.usercmd"
+  rate = 0
+  fields/0/name = "msec"
+  fields/0/form = 0
+  fields/0/enc = 0
+  fields/0/param = 0
+  fields/0/flags = 1
+  fields/1/name = "buttons"
+  fields/1/form = 0
+  fields/1/enc = 0
+  fields/1/param = 0
+  fields/1/flags = 1
+  fields/2/name = "angles.y"
+  fields/2/form = 0
+  fields/2/enc = 3
+  fields/2/param = 16
+  fields/2/flags = 1
+  fields/3/name = "forwardmove"
+  fields/3/form = 0
+  fields/3/enc = 1
+  fields/3/param = 0
+  fields/3/flags = 1
+
+vector: classdef-mymod-hello
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+uses: a2-tables
+bytes: 05 05 0B 4D 59 4D 4F 44 5F 68 65 6C 6C 6F 02 02 0D 4D 59 4D 4F 44 5F 76 65 72 73 69 6F 6E 00 00 00 00 0A 4D 59 4D 4F 44 5F 64 61 74 61 02 00 10 00
+encode: exact
+outcome: accept
+origin: a2
+why: class 5, "MYMOD_hello", a client event class with a rate of 2
+layout:
+  05 05 0B 4D 59 4D 4F 44 5F 68 65 6C 6C 6F 02 02  class 5, kind 5, name MYMOD_hello, rate 2, 2 fields
+  0D 4D 59 4D 4F 44 5F 76 65 72 73 69 6F 6E 00 00 00 00  field MYMOD_version
+  0A 4D 59 4D 4F 44 5F 64 61 74 61 02 00 10 00  field MYMOD_data
+value:
+  class = 5
+  kind = 5
+  name = "MYMOD_hello"
+  rate = 2
+  fields/0/name = "MYMOD_version"
+  fields/0/form = 0
+  fields/0/enc = 0
+  fields/0/param = 0
+  fields/0/flags = 0
+  fields/1/name = "MYMOD_data"
+  fields/1/form = 2
+  fields/1/enc = 0
+  fields/1/param = 16
+  fields/1/flags = 0
+  max_record = 67
+
+vector: classdef-mymod-entity
+section: 7.2,7.3
+kind: body
+type: CLASSDEF
+from: server
+uses: a2-tables
+bytes: 06 01 0C 4D 59 4D 4F 44 5F 65 6E 74 69 74 79 00 07 08 6F 72 69 67 69 6E 2E 78 00 02 08 00 08 6F 72 69 67 69 6E 2E 79 00 02 08 00 08 6F 72 69 67 69 6E 2E 7A 00 02 08 00 08 61 6E 67 6C 65 73 2E 79 00 03 10 00 0A 6D 6F 64 65 6C 69 6E 64 65 78 00 04 01 00 05 73 63 61 6C 65 01 00 00 00 05 66 72 61 6D 65 00 00 00 00
+encode: exact
+outcome: accept
+origin: hand
+why: the class A.2 declares for its last example (an entity record on its own): origin.x is field 0 (encoding 2, divisor 8) and frame is field 6 (encoding 0); the other fields are written by hand, as class 1 without parts
+layout:
+  06 01 0C 4D 59 4D 4F 44 5F 65 6E 74 69 74 79 00 07  class 6, kind 1, name MYMOD_entity, rate 0, 7 fields
+  08 6F 72 69 67 69 6E 2E 78 00 02 08 00  field origin.x
+  08 6F 72 69 67 69 6E 2E 79 00 02 08 00  field origin.y
+  08 6F 72 69 67 69 6E 2E 7A 00 02 08 00  field origin.z
+  08 61 6E 67 6C 65 73 2E 79 00 03 10 00  field angles.y
+  0A 6D 6F 64 65 6C 69 6E 64 65 78 00 04 01 00  field modelindex
+  05 73 63 61 6C 65 01 00 00 00  field scale
+  05 66 72 61 6D 65 00 00 00 00  field frame
+value:
+  class = 6
+  kind = 1
+  name = "MYMOD_entity"
+  rate = 0
+  fields/0/name = "origin.x"
+  fields/0/form = 0
+  fields/0/enc = 2
+  fields/0/param = 8
+  fields/0/flags = 0
+  fields/1/name = "origin.y"
+  fields/1/form = 0
+  fields/1/enc = 2
+  fields/1/param = 8
+  fields/1/flags = 0
+  fields/2/name = "origin.z"
+  fields/2/form = 0
+  fields/2/enc = 2
+  fields/2/param = 8
+  fields/2/flags = 0
+  fields/3/name = "angles.y"
+  fields/3/form = 0
+  fields/3/enc = 3
+  fields/3/param = 16
+  fields/3/flags = 0
+  fields/4/name = "modelindex"
+  fields/4/form = 0
+  fields/4/enc = 4
+  fields/4/param = 1
+  fields/4/flags = 0
+  fields/5/name = "scale"
+  fields/5/form = 1
+  fields/5/enc = 0
+  fields/5/param = 0
+  fields/5/flags = 0
+  fields/6/name = "frame"
+  fields/6/form = 0
+  fields/6/enc = 0
+  fields/6/param = 0
+  fields/6/flags = 0
+
+vector: baseline-entity-5
+section: 8.5
+kind: body
+type: BASELINE
+from: server
+uses: a2-classes
+bytes: 05 01 5C C0 0C 50 C0 01 01
+encode: exact
+outcome: accept
+origin: a2
+why: the baseline of entity 5, class 1: origin 800, 40 and 96 (100, 5 and 12 units), modelindex 1; the head 5C has bits 2, 3, 4 and 6
+layout:
+  05  entity 5
+  01  class 1
+  5C  head: fields 0, 1, 2 and 4
+  C0 0C  origin.x, zigzag 1600: +800
+  50  origin.y: +40
+  C0 01  origin.z: +96
+  01  modelindex 1
+value:
+  entity = 5
+  class = 1
+  head = {2,3,4,6}
+  row/origin.x = +800
+  row/origin.y = +40
+  row/origin.z = +96
+  row/modelindex = 1
+  start = zero
+  sent/origin.x = +800
+  sent/origin.y = +40
+  sent/origin.z = +96
+  sent/modelindex = 1

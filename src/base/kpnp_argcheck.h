@@ -60,6 +60,32 @@ static inline void kpnp_arg_load(void *dst, size_t dst_size, const void *src)
 	memcpy(dst, src, n);
 }
 
+/* A pad of a public struct that the caller gives: n bytes, all zero. */
+static inline bool kpnp_arg_pad_zero(const void *p, size_t n)
+{
+	const unsigned char *b = (const unsigned char *)p;
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		if (b[i] != 0u) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* A versioned struct the caller gives to read (a walk, a configuration, a message to write): its size member, then
+   its pad member (zero). A struct with no pad member passes pad 0. */
+static inline kpnp_result kpnp_arg_in(uint32_t size, size_t now, uint32_t pad)
+{
+	kpnp_result r = kpnp_check_size(size, now, now);
+
+	if (r != KPNP_OK) {
+		return r;
+	}
+	return pad != 0u ? KPNP_E_INVALID : KPNP_OK;
+}
+
 /* A flag in a public struct: zero or one. */
 static inline bool kpnp_arg_flag(uint32_t f)
 {
@@ -94,7 +120,8 @@ static inline bool kpnp_arg_table(kpnp_table_id t)
 }
 
 /* Until the stage that implements a function: the result of its checks, or KPNP_E_NOT_IMPLEMENTED when they
-   passed. */
+   passed. A stub also names the arguments it does not read yet with (void)x; those lines go when the function is
+   implemented. */
 static inline kpnp_result kpnp_arg_stub(kpnp_result checked)
 {
 	return checked != KPNP_OK ? checked : KPNP_E_NOT_IMPLEMENTED;

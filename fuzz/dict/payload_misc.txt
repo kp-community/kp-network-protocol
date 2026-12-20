@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_payload_misc (tools/check.py passes it with -dict): the bytes that choose the
+# body, the varint edges, and A.2's file request and print message.
+body_serial="\x00"
+body_filereq="\x01"
+body_filedata="\x02"
+continuation="\x80"
+not_shortest="\x80\x00"
+varint_max="\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01"
+filereq_a2="\x01\x00\x00"
+legacy_print="\x01\x0C\x02hi\x0A\x00"
+# the serials, the file bodies of 12.3, and the items of 9.3
+level_one="\x01"
+level_300="\xAC\x02"
+entry_128="\x80\x01"
+offset_big="\x80\x80\x80\x80\x10"
+status_ok="\x00"
+status_bad="\x02"
+data_16384="\x80\x80\x01"
+data_16385="\x81\x80\x01"
+gamedata_item_byte="\x01\x14"
+gamedata_item_float="\x04\x00\x00\xC0\x3F"
+gamedata_item_string="\x05ok\x00"
+gamedata_item_position="\x06\x18\x1F\x00"
+gamedata_item_direction="\x07\x05"
+gamedata_item_angle="\x08\x40"

@@ -1,0 +1,20 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.conv", "case": "to_divisors", "level": "L2", "covers": ["enc:0/0"], "presets": "all", "reference": null},
+  {"test": "unit.conv", "case": "to_signed", "level": "L2", "covers": ["enc:0/1", "enc:0/2"], "presets": "all", "reference": null},
+  {"test": "unit.conv", "case": "to_angles", "level": "L2", "covers": ["enc:0/3"], "presets": "all", "reference": null},
+  {"test": "unit.conv", "case": "from_fixed", "level": "L2", "covers": ["enc:0/0", "enc:0/1"], "presets": "all", "reference": null},
+  {"test": "unit.conv", "case": "open_float_to_fixed_truncates", "level": "L2", "covers": ["enc:0/0", "enc:0/1"], "presets": "all", "reference": null},
+  {"test": "unit.conv", "case": "open_float_to_angle_truncates", "level": "L2", "covers": ["enc:0/3"], "presets": "all", "reference": null},
+  {"test": "unit.conv", "case": "from_nonfinite_and_range", "level": "L2", "covers": ["enc:0/0", "enc:0/1", "enc:0/3", "enc:1/0"], "presets": "all", "reference": null},
+  {"test": "unit.conv", "case": "invalid_arguments", "level": "L2", "covers": ["type:kpnp_field_bind"], "presets": "all", "reference": null},
+  {"test": "unit.conv", "case": "property_round_trip", "level": "L2", "covers": ["enc:0/0", "enc:0/1", "enc:0/2", "enc:0/3"], "presets": "all", "reference": null},
+  {"test": "unit.bind_float", "case": "wire_to_row", "level": "L2", "covers": ["type:kpnp_field_bind", "enc:0/0", "enc:0/1", "enc:0/3", "enc:1/0"], "presets": "all", "reference": null},
+  {"test": "unit.bind_float", "case": "real_field_in_degree_member", "level": "L2", "covers": ["type:kpnp_field_bind", "enc:0/0", "enc:0/1", "enc:0/3", "enc:1/0"], "presets": "all", "reference": null},
+  {"test": "unit.bind_float", "case": "row_to_wire", "level": "L2", "covers": ["type:kpnp_field_bind", "enc:0/0", "enc:0/1", "enc:0/3", "enc:1/0"], "presets": "all", "reference": null},
+  {"test": "unit.bind_float", "case": "open_float_member_truncates", "level": "L2", "covers": ["type:kpnp_field_bind", "enc:0/0", "enc:0/1", "enc:0/3", "enc:1/0"], "presets": "all", "reference": null},
+  {"test": "unit.bind_float", "case": "from_row_refusals", "level": "L2", "covers": ["type:kpnp_field_bind", "enc:0/0", "enc:0/1", "enc:0/3", "enc:1/0"], "presets": "all", "reference": null},
+  {"test": "unit.bind_float", "case": "round_trip", "level": "L2", "covers": ["type:kpnp_field_bind", "enc:0/0", "enc:0/1", "enc:0/3", "enc:1/0"], "presets": "all", "reference": null},
+  {"test": "unit.bind_float", "case": "verdicts", "level": "L2", "covers": ["type:kpnp_field_bind", "enc:0/0", "enc:0/1", "enc:0/3", "enc:1/0"], "presets": "all", "reference": null},
+  {"test": "py.conv_cross", "case": null, "level": "L2x", "covers": ["enc:0/0", "enc:0/1", "enc:0/2", "enc:0/3", "enc:1/0"], "presets": "all", "reference": null}
+ ]}

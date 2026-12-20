@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* The control messages' private interface (kpnp/codec/control.h is the public one): the writer-based form of each
+   body, which the public writers wrap and the datagram and stream writers of the transport call straight into their
+   buffers, and the helpers HELLO and PARAM share. A put function writes what it is given and checks nothing; a
+   writer that runs out of room is KPNP_E_BUFFER in the kpnp_writer. */
+
+#ifndef KPNP_CODEC_CONTROL_PRIV_H
+#define KPNP_CODEC_CONTROL_PRIV_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "base/kpnp_bytes.h"
+#include "kpnp/codec/control.h"
+
+/* 4.5: the identifiers of the table. */
+#define KPNP_PID_OFFERED 1u
+#define KPNP_PID_MTU 2u
+#define KPNP_PID_RATE 3u
+#define KPNP_PID_WINDOW 4u
+#define KPNP_PID_MAX_MESSAGE 5u
+#define KPNP_PID_MAX_ENTITIES 6u
+#define KPNP_PID_MAX_CLASSES 7u
+#define KPNP_PID_MAX_TABLE_BYTES 8u
+#define KPNP_PID_MAX_TABLE_ENTRIES 9u
+#define KPNP_PID_EXT 10u
+#define KPNP_PID_SNAP_USEC 12u
+#define KPNP_PID_SOFTWARE 13u
+#define KPNP_PID_MAX_TABLES 14u
+#define KPNP_PID_HISTORY 15u
+#define KPNP_PID_MAX_PARTS 16u
+#define KPNP_PID_MAX_MANIFEST 17u
+#define KPNP_PID_ACK_DELAY 18u
+
+/* The bit of an identifier in a set of present parameters; 0 for an identifier of 64 or more. */
+static inline uint64_t kpnp_pid_bit(uint64_t id)
+{
+	return id < 64u ? UINT64_C(1) << id : 0u;
+}
+
+/* 4.5, 4.6: a side that sends a message is the client or the server. */
+bool kpnp_control_side_ok(kpnp_reg_from from);
+
+/* 4.5, REQ-HELLO-005: v lies in the range the registry gives the parameter; no range is stated for a bound the
+   entry does not have. */
+static inline bool kpnp_reg_value_ok(const kpnp_reg_param *reg, uint64_t v)
+{
+	return !((reg->has_min != 0u && v < reg->min) || (reg->has_max != 0u && v > reg->max));
+}
+
+/* 4.5, REQ-HELLO-004, REQ-HELLO-005: the value of a parameter the registry types "varint": exactly one varint
+   (anything else is KPNP_E_MALFORMED), within the range of the registry (KPNP_E_RANGE). */
+kpnp_result kpnp_param_varint_read(const kpnp_reg_param *reg, kpnp_span value, uint64_t *out);
+
+/* 4.5: a parameter whose value is one varint. */
+void kpnp_param_put_varint(kpnp_writer *w, uint64_t id, uint64_t v);
+
+/* 4.5, 4.6, 5.6, 6.4, 10: the bodies. */
+void kpnp_hello_put(kpnp_writer *w, const kpnp_hello *h);
+void kpnp_param_put(kpnp_writer *w, const kpnp_param *p);
+void kpnp_close_put(kpnp_writer *w, const kpnp_close *m);
+void kpnp_stream_put(kpnp_writer *w, const kpnp_stream *m);
+void kpnp_command_put(kpnp_writer *w, const kpnp_command *m);
+void kpnp_userinfo_put(kpnp_writer *w, kpnp_span text);
+
+#endif /* KPNP_CODEC_CONTROL_PRIV_H */

@@ -1,0 +1,35 @@
+# Seed inputs of fuzz_payload_misc, one a line in hex: the byte that chooses the body (low two bits: 0 a serial and
+# the rest, 1 FILEREQ, 2 FILEDATA), then the body (Sections 9.2, 9.3 and 12.3).
+00 01 0c 02 68 69 0a 00  # A.2 LEGACY: level 1 and a print message
+00 01 01 08 01 14 06 80 a6 1d 0f c0 01 07 05  # A.2 GAMEDATA: level 1 and four items
+00 01  # a serial alone
+00 ac 02  # serial 300 alone
+00 ff ff ff ff ff ff ff ff ff 01  # serial 2^64 - 1
+00 80 00 01  # a serial not in its shortest form
+00 80  # a serial cut short
+00  # no serial
+01 01 00 00  # A.2 FILEREQ: level 1, entry 0, offset 0
+01 02 05 80 20 ff 80 80  # a FILEREQ with trailing bytes
+01 01 80 01 05  # entry 128
+01 01 05 80  # a FILEREQ cut inside the offset
+01 01 00 80 00  # an offset not in its shortest form
+02 01 03 80 20 00 de ad be ef  # a FILEDATA with four data bytes
+02 01 00 00 00  # status 0 and no data
+02 01 00 00 07  # status 7, kept
+02 01 00 00 ff ff ff ff ff ff ff ff ff 01 41  # status 2^64 - 1 and one data byte
+02 01 02 80 01  # a FILEDATA cut before the status
+
+# ---- generated from vectors/ by tools/kpnp_fuzzseeds.py: do not edit by hand; run it with --write ----
+01 | 01 02  # bh-bad-filereq-short-body
+00 | 01 0c 03 6f 6b 0a 00  # bh-legacy-body
+00 | 01 01 18 01 06 05 6f 6b 0a 00  # bh-gamedata-body
+00 | 01 01 08 02 01 04 00 00 c0 3f 05 61 00 06 18 1f 00 07 05  # bh-gamedata-items
+01 | 01 02 ac 02  # bh-filereq-body
+02 | 01 02 ac 02 00 ab cd  # bh-filedata-body
+01 | 02 85 01 80 80 80 80 10  # filereq-large-offset
+01 | 01 05 80 20 ff 80  # filereq-trailing-ignored
+01 | 01 05  # filereq-cut
+02 | 01 02 03 00  # filedata-empty
+02 | 01 02 00 07  # filedata-status-7
+# 1 vectors over 4096 bytes have no seed here
+# ---- end of the generated seeds ----

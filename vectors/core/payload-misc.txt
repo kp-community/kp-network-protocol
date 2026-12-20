@@ -1,0 +1,204 @@
+# The LEGACY, GAMEDATA, FILEREQ and FILEDATA bodies (Sections 9.2, 9.3 and 12.3): Appendix A.2's and hand-made edges.
+
+setup: level-two
+section: 12.3
+level: 2
+
+vector: legacy-print
+section: 9.2
+kind: body
+type: LEGACY
+from: server
+uses: a2
+bytes: 01 0C 02 68 69 0A 00
+encode: exact
+outcome: accept
+origin: a2
+why: level 1 and one print message of protocol 32 (number 12), level 2, text "hi" and a line feed
+layout:
+  01  level 1
+  0C 02 68 69 0A 00  the message: 12 (print), level 2, the text "hi" and a line feed, a zero byte
+value:
+  level = 1
+  messages = x"0C 02 68 69 0A 00"
+
+vector: legacy-serial-alone
+section: 9.2
+req: REQ-LEGACY-007
+kind: body
+type: LEGACY
+from: server
+bytes: 01
+encode: exact
+outcome: accept
+origin: hand
+why: a body with no message after the serial is valid and has no effect; level 1
+value:
+  level = 1
+  messages = x""
+
+vector: gamedata-items
+section: 9.3
+kind: body
+type: GAMEDATA
+from: server
+uses: a2
+bytes: 01 01 08 01 14 06 80 A6 1D 0F C0 01 07 05
+encode: exact
+outcome: accept
+origin: a2
+why: level 1; a byte 4; a byte 10; the position 30000, -1 and 12 units, sent as 240000, -8 and 96 eighths; a direction with code 5
+layout:
+  01  level 1
+  01 08  kind 1 (byte): +4
+  01 14  kind 1 (byte): +10
+  06 80 A6 1D 0F C0 01  kind 6 (position): +240000, -8 and +96 eighths
+  07 05  kind 7 (direction): code 5
+value:
+  level = 1
+  items/0/kind = 1
+  items/0/value = +4
+  items/1/kind = 1
+  items/1/value = +10
+  items/2/kind = 6
+  items/2/pos/0 = +240000
+  items/2/pos/1 = -8
+  items/2/pos/2 = +96
+  items/3/kind = 7
+  items/3/value = 5
+
+vector: filereq-entry-0
+section: 12.3
+kind: body
+type: FILEREQ
+from: client
+uses: a2
+bytes: 01 00 00
+encode: exact
+outcome: accept
+origin: a2
+why: a FILEREQ for entry 0 of level 1 from offset 0
+value:
+  serial = 1
+  entry = 0
+  offset = 0
+
+vector: filereq-large-offset
+section: 12.3
+kind: body
+type: FILEREQ
+from: client
+uses: level-two
+bytes: 02 85 01 80 80 80 80 10
+encode: exact
+outcome: accept
+origin: hand
+why: level 2, entry 133, and the offset 2^32, which needs five varint bytes
+value:
+  serial = 2
+  entry = 133
+  offset = 4294967296
+
+vector: filereq-trailing-ignored
+section: 12.3
+req: REQ-FRAME-007
+kind: body
+type: FILEREQ
+from: client
+bytes: 01 05 80 20 FF 80
+outcome: accept
+origin: hand
+why: a FILEREQ is a fixed body, so the bytes after its three fields are ignored
+value:
+  serial = 1
+  entry = 5
+  offset = 4096
+
+vector: filereq-cut
+section: 12.3
+kind: body
+type: FILEREQ
+from: client
+bytes: 01 05
+outcome: close 1
+origin: hand
+why: the body ends before the offset, which a message of known length cannot make up later
+
+vector: filedata-data
+section: 12.3
+kind: body
+type: FILEDATA
+from: server
+bytes: 01 03 80 20 00 DE AD BE EF
+encode: exact
+outcome: accept
+origin: hand
+why: level 1, entry 3, the offset 4096, status 0 and four bytes of data, which are the rest of the body
+value:
+  serial = 1
+  entry = 3
+  offset = 4096
+  status = 0
+  data = x"DE AD BE EF"
+
+vector: filedata-empty
+section: 12.3
+req: REQ-FETCH-005
+kind: body
+type: FILEDATA
+from: server
+bytes: 01 02 03 00
+encode: exact
+outcome: accept
+origin: hand
+why: status 0 with no data is valid and has no effect
+value:
+  serial = 1
+  entry = 2
+  offset = 3
+  status = 0
+  data = x""
+
+vector: filedata-status-7
+section: 12.3
+kind: body
+type: FILEDATA
+from: server
+bytes: 01 02 00 07
+encode: exact
+outcome: accept
+origin: hand
+why: a status that is not 0 or 1 is a FILEDATA; the reader keeps the number, and a client acts on it as on status 1
+value:
+  serial = 1
+  entry = 2
+  offset = 0
+  status = 7
+  data = x""
+
+vector: filedata-max
+section: 12.3
+kind: body
+type: FILEDATA
+from: server
+bytes: 01 00 00 00 41*16384
+encode: exact
+outcome: accept
+origin: hand
+why: the largest data a FILEDATA holds, 16384 bytes
+value:
+  serial = 1
+  entry = 0
+  offset = 0
+  status = 0
+  data = x"41*16384"
+
+vector: filedata-cut-status
+section: 12.3
+kind: body
+type: FILEDATA
+from: server
+bytes: 01 02 80 01
+outcome: close 1
+origin: hand
+why: the body ends before the status, which a message of known length cannot make up later

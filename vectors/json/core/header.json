@@ -1,0 +1,279 @@
+{
+ "schema": 1,
+ "file": "core/header.txt",
+ "setups": [],
+ "vectors": [
+  {
+   "name": "header-first-datagram",
+   "section": [
+    "5.1",
+    "6.4"
+   ],
+   "req": [
+    "REQ-HELLO-001",
+    "REQ-HDR-011"
+   ],
+   "kind": "datagram",
+   "from": "client",
+   "conn": "5e01c2a7",
+   "bytes": "40A7C2015E000001310000092D0101010202B0090303A8C3010A1600144B505F44524146545F4841534846455443485F310D07636B20312E3233",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the client's first datagram: its HELLO at offset 0 of stream 0 (A.2 elides the HELLO body; it is the 45 bytes of client-hello)",
+   "origin": "a2",
+   "value": {
+    "header": {
+     "flags": {
+      "u": "64"
+     },
+     "conn": {
+      "u": "1577173671"
+     },
+     "seq": {
+      "u": "0"
+     }
+    },
+    "messages": [
+     {
+      "type": {
+       "u": "1"
+      },
+      "body": {
+       "hex": "0000092D0101010202B0090303A8C3010A1600144B505F44524146545F4841534846455443485F310D07636B20312E3233"
+      },
+      "rule": {
+       "sym": "read"
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "40A7C2015E0000",
+     "note": "header: flags 40, connection identifier, sequence 0, no acknowledgement fields"
+    },
+    {
+     "bytes": "0131",
+     "note": "message type 1 (STREAM), body length 49"
+    },
+    {
+     "bytes": "0000",
+     "note": "stream 0, offset 0"
+    },
+    {
+     "bytes": "092D",
+     "note": "the HELLO message: type 9, length 45"
+    },
+    {
+     "bytes": "010101",
+     "note": "offered 1"
+    },
+    {
+     "bytes": "0202B009",
+     "note": "mtu 1200"
+    },
+    {
+     "bytes": "0303A8C301",
+     "note": "rate 25000"
+    },
+    {
+     "bytes": "0A1600144B505F44524146545F4841534846455443485F31",
+     "note": "ext: base 0, the name KP_DRAFT_HASHFETCH_1"
+    },
+    {
+     "bytes": "0D07636B20312E3233",
+     "note": "software \"ck 1.23\""
+    }
+   ]
+  },
+  {
+   "name": "header-ack-only",
+   "section": [
+    "5.1",
+    "5.3"
+   ],
+   "req": [
+    "REQ-HDR-011"
+   ],
+   "kind": "datagram",
+   "from": "client",
+   "conn": "5e01c2a7",
+   "bytes": "41A7C2015E070004000D00000003",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a datagram with no message, sequence 7, acknowledging sequences 0, 1, 3 and 4 (ack 4, ack bits 0000000D, ack delay 3 ms)",
+   "origin": "a2",
+   "value": {
+    "header": {
+     "flags": {
+      "u": "65"
+     },
+     "conn": {
+      "u": "1577173671"
+     },
+     "seq": {
+      "u": "7"
+     },
+     "ack": {
+      "u": "4"
+     },
+     "ack_bits": {
+      "u": "13"
+     },
+     "ack_delay": {
+      "u": "3"
+     }
+    }
+   },
+   "layout": [
+    {
+     "bytes": "41A7C2015E",
+     "note": "flags 41 (acknowledgement fields present), connection identifier"
+    },
+    {
+     "bytes": "0700",
+     "note": "sequence 7"
+    },
+    {
+     "bytes": "0400",
+     "note": "ack 4"
+    },
+    {
+     "bytes": "0D000000",
+     "note": "ack bits, bits 0, 2 and 3"
+    },
+    {
+     "bytes": "03",
+     "note": "ack delay 3"
+    }
+   ]
+  },
+  {
+   "name": "header-bit6-clear",
+   "section": [
+    "5.1"
+   ],
+   "req": [
+    "REQ-HDR-002",
+    "REQ-HDR-006"
+   ],
+   "kind": "datagram",
+   "from": "client",
+   "conn": "5e01c2a7",
+   "bytes": "00A7C2015E0000",
+   "outcome": "discard",
+   "why": "a sender sends bit 6 as one; a datagram whose bits 6 and 7 are not as given is discarded",
+   "origin": "hand"
+  },
+  {
+   "name": "header-bit7-set",
+   "section": [
+    "5.1"
+   ],
+   "req": [
+    "REQ-HDR-002",
+    "REQ-HDR-006"
+   ],
+   "kind": "datagram",
+   "from": "client",
+   "conn": "5e01c2a7",
+   "bytes": "C0A7C2015E0000",
+   "outcome": "discard",
+   "why": "bit 7 is sent as zero; a datagram with it set is discarded",
+   "origin": "hand"
+  },
+  {
+   "name": "header-sealed-without-extension",
+   "section": [
+    "5.1"
+   ],
+   "req": [
+    "REQ-HDR-007"
+   ],
+   "kind": "datagram",
+   "from": "client",
+   "conn": "5e01c2a7",
+   "bytes": "60A7C2015E0000",
+   "outcome": "discard",
+   "why": "bit 5 means sealed; with no sealing extension active the datagram is discarded",
+   "origin": "hand"
+  },
+  {
+   "name": "header-reserved-bits-ignored",
+   "section": [
+    "5.1"
+   ],
+   "req": [
+    "REQ-HDR-003"
+   ],
+   "kind": "datagram",
+   "from": "client",
+   "conn": "5e01c2a7",
+   "bytes": "5EA7C2015E0000",
+   "outcome": "accept",
+   "why": "bits 1 to 4 are reserved and a receiver ignores them; the datagram is read and has no message",
+   "origin": "hand",
+   "value": {
+    "header": {
+     "flags": {
+      "u": "94"
+     },
+     "conn": {
+      "u": "1577173671"
+     },
+     "seq": {
+      "u": "0"
+     }
+    }
+   }
+  },
+  {
+   "name": "header-shorter-than-header",
+   "section": [
+    "5.1"
+   ],
+   "req": [
+    "REQ-HDR-005"
+   ],
+   "kind": "datagram",
+   "from": "client",
+   "conn": "5e01c2a7",
+   "bytes": "40A7C2015E00",
+   "outcome": "discard",
+   "why": "six bytes are fewer than the seven of the shortest header",
+   "origin": "hand"
+  },
+  {
+   "name": "header-ack-fields-cut",
+   "section": [
+    "5.1"
+   ],
+   "req": [
+    "REQ-HDR-005"
+   ],
+   "kind": "datagram",
+   "from": "client",
+   "conn": "5e01c2a7",
+   "bytes": "41A7C2015E070004000D000000",
+   "outcome": "discard",
+   "why": "flags bit 0 asks for the acknowledgement fields and the delay byte is missing, so the datagram is shorter than its header",
+   "origin": "hand"
+  },
+  {
+   "name": "header-other-connection",
+   "section": [
+    "5.1"
+   ],
+   "req": [
+    "REQ-HDR-008"
+   ],
+   "kind": "datagram",
+   "from": "client",
+   "conn": "5e01c2a7",
+   "bytes": "40A8C2015E0000",
+   "outcome": "discard",
+   "why": "the identifier A8 C2 01 5E is not that of the connection",
+   "origin": "hand"
+  }
+ ]
+}

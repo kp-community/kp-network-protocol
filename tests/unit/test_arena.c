@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "acutest.h"
+#include "kpnp_test_count.h"
 #include "kpnp/arena.h"
 #include "kpnp_alloc_source.h"
 #include "kpnp_test_alloc.h"
@@ -140,7 +141,7 @@ static void alignment(void)
 	TEST_CHECK(kpnp_arena_init(&a, &c) == KPNP_OK);
 	/* in the first block (which starts one byte off) and in taken chunks (also one byte off) */
 	for (round = 0; round < 30u; round++) {
-		for (i = 0; i < sizeof good / sizeof good[0]; i++) {
+		for (i = 0; i < COUNT_OF(good); i++) {
 			TEST_CHECK(alloc_ok(&a, 1, 1, &p));
 			TEST_CHECK_(alloc_ok(&a, 7, good[i], &p) && ((uintptr_t)p % good[i]) == 0u, "align %u", (unsigned)good[i]);
 		}

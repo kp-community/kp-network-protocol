@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Names, extension names, game directory names and manifest paths (private header kpnp_names.h). The zero-byte
-   test is written here, not taken from the byte reader: this component calls no other. */
+   test is written here, not taken from the byte reader: this component calls no other function (the array count
+   macro is all it takes). */
 
+#include "base/kpnp_count.h"
 #include "kpnp_names.h"
 
 /* 4.7: prefix = UPALPHA 1*7(UPALPHA / DIGIT), so 2 to 8 characters */
@@ -320,7 +322,7 @@ static bool stem_is_device(kpnp_span part)
 	kpnp_span stem = head(part, index_of(part, '.'));
 	size_t i;
 
-	for (i = 0; i < sizeof devices / sizeof devices[0]; i++) {
+	for (i = 0; i < COUNT_OF(devices); i++) {
 		if (word_is(stem, devices[i])) {
 			return true;
 		}

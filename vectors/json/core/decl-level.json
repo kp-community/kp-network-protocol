@@ -1,0 +1,1323 @@
+{
+ "schema": 1,
+ "file": "core/decl-level.txt",
+ "setups": [],
+ "vectors": [
+  {
+   "name": "level-skidrow",
+   "section": [
+    "7.1"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E0373723107536B6964726F77086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "serial 1, flags 2 (open level), tick_usec 100000, player 1, game \"main\", map \"sr1\", title \"Skidrow\", movement \"kp.pmove\" with no identity bytes",
+   "origin": "a2",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   },
+   "layout": [
+    {
+     "bytes": "01",
+     "note": "serial 1"
+    },
+    {
+     "bytes": "02",
+     "note": "flags 2: an open level"
+    },
+    {
+     "bytes": "A08D06",
+     "note": "tick_usec 100000"
+    },
+    {
+     "bytes": "01",
+     "note": "player 1"
+    },
+    {
+     "bytes": "046D61696E",
+     "note": "game \"main\""
+    },
+    {
+     "bytes": "03737231",
+     "note": "map \"sr1\""
+    },
+    {
+     "bytes": "07536B6964726F77",
+     "note": "title \"Skidrow\""
+    },
+    {
+     "bytes": "086B702E706D6F7665",
+     "note": "movement \"kp.pmove\""
+    },
+    {
+     "bytes": "00",
+     "note": "move_id, empty"
+    }
+   ]
+  },
+  {
+   "name": "manifest-one-entry",
+   "section": [
+    "12.1"
+   ],
+   "kind": "body",
+   "type": "MANIFEST",
+   "from": "server",
+   "bytes": "010C6D6170732F7372312E62737087AD4B000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F03",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "one entry: \"maps/sr1.bsp\", 1234567 bytes, a hash of the bytes 00 to 1F, flags 3",
+   "origin": "a2",
+   "value": {
+    "entries": [
+     {
+      "path": {
+       "str": "6D6170732F7372312E627370"
+      },
+      "size": {
+       "u": "1234567"
+      },
+      "hash": {
+       "hex": "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F"
+      },
+      "flags": {
+       "u": "3"
+      }
+     }
+    ],
+    "count": {
+     "u": "1"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "01",
+     "note": "one entry"
+    },
+    {
+     "bytes": "0C6D6170732F7372312E627370",
+     "note": "path \"maps/sr1.bsp\""
+    },
+    {
+     "bytes": "87AD4B",
+     "note": "size 1234567"
+    },
+    {
+     "bytes": "000102030405060708090A0B0C0D0E0F",
+     "note": "hash, bytes 00 to 0F"
+    },
+    {
+     "bytes": "101112131415161718191A1B1C1D1E1F",
+     "note": "hash, bytes 10 to 1F"
+    },
+    {
+     "bytes": "03",
+     "note": "flags 3: needed, and supplied in-band"
+    }
+   ]
+  },
+  {
+   "name": "level-serial-max",
+   "section": [
+    "7.1"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "FFFFFFFFFFFFFFFFFF0102A08D0601046D61696E0373723107536B6964726F77086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the serial is read as it stands, here the largest varint; its order is the session's",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "18446744073709551615"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-flags-unknown",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-001"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "01FFFFFFFFFFFFFFFFFF01A08D0601046D61696E0373723107536B6964726F77086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "flag bits that the receiver does not know are ignored, and the level is read",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "18446744073709551615"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-tick-min",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-008"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102E80701046D61696E0373723107536B6964726F77086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "tick_usec 1000, the least",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "1000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-tick-max",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-008"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102C0843D01046D61696E0373723107536B6964726F77086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "tick_usec 1000000, the most",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "1000000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-tick-999",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-008"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102E70701046D61696E0373723107536B6964726F77086B702E706D6F766500",
+   "outcome": "close 1",
+   "why": "tick_usec 999 is under the least, 1000",
+   "origin": "hand"
+  },
+  {
+   "name": "level-tick-1000001",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-008"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102C1843D01046D61696E0373723107536B6964726F77086B702E706D6F766500",
+   "outcome": "close 1",
+   "why": "tick_usec 1000001 is over the most, 1000000",
+   "origin": "hand"
+  },
+  {
+   "name": "level-player-none",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-009"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0600046D61696E0373723107536B6964726F77086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "player 0: the client has no player",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "0"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-player-last",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-009"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D06FF0F046D61696E0373723107536B6964726F77086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "player 2047, the last entity number below the default max_entities of 2048",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "2047"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-player-at-max",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-009"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D068010046D61696E0373723107536B6964726F77086B702E706D6F766500",
+   "outcome": "close 1",
+   "why": "player 2048 is at the default max_entities, 2048",
+   "origin": "hand"
+  },
+  {
+   "name": "level-game-longest",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-010"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D06013F6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161610373723107536B6964726F77086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a game directory of 63 bytes",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-game-charset",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-010"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D060106417A5F2D30390373723107536B6964726F77086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a game directory of letters, digits, underscore and hyphen",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "417A5F2D3039"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-game-empty",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-010"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601000373723107536B6964726F77086B702E706D6F766500",
+   "outcome": "close 1",
+   "why": "a game directory of no bytes",
+   "origin": "hand"
+  },
+  {
+   "name": "level-game-64",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-010"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D060140616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161610373723107536B6964726F77086B702E706D6F766500",
+   "outcome": "close 1",
+   "why": "a game directory of 64 bytes",
+   "origin": "hand"
+  },
+  {
+   "name": "level-game-space",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-010"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601036120620373723107536B6964726F77086B702E706D6F766500",
+   "outcome": "close 1",
+   "why": "a game directory with a space, which is not in its set",
+   "origin": "hand"
+  },
+  {
+   "name": "level-map-empty",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-011"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E0007536B6964726F77086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "an empty map name is read: 7.1 gives only an upper bound",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": ""
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-map-63",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-011"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E3F6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D07536B6964726F77086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a map name of 63 bytes",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-map-high-byte",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-011"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E0373728007536B6964726F77086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a map name with a byte of 0x80 or more, which is any byte but zero",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737280"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-map-64",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-011"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E406D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D6D07536B6964726F77086B702E706D6F766500",
+   "outcome": "close 1",
+   "why": "a map name of 64 bytes",
+   "origin": "hand"
+  },
+  {
+   "name": "level-map-zero-byte",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-011",
+    "REQ-INT-003"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E0373007207536B6964726F77086B702E706D6F766500",
+   "outcome": "close 1",
+   "why": "a zero byte in a string is malformed",
+   "origin": "hand"
+  },
+  {
+   "name": "level-title-empty",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-012"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E0373723100086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "an empty title",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": ""
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-title-255",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-012"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E03737231FF01545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454086B702E706D6F766500",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a title of 255 bytes",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "level-title-256",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-012"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E03737231800254545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454545454086B702E706D6F766500",
+   "outcome": "close 1",
+   "why": "a title of 256 bytes",
+   "origin": "hand"
+  },
+  {
+   "name": "level-movement-bad-name",
+   "section": [
+    "7.1"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E0373723107536B6964726F7702317800",
+   "outcome": "close 1",
+   "why": "a movement name that begins with a digit does not follow the name rule of 6.1",
+   "origin": "hand"
+  },
+  {
+   "name": "level-move-id-64",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-013"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E0373723107536B6964726F77086B702E706D6F7665400102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F40",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a move_id of 64 bytes",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": "0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F40"
+    }
+   }
+  },
+  {
+   "name": "level-move-id-zero-byte",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-013"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E0373723107536B6964726F77086B702E706D6F766503000100",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "move_id is bytes, a zero byte among them",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": "000100"
+    }
+   }
+  },
+  {
+   "name": "level-move-id-65",
+   "section": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-013"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E0373723107536B6964726F77086B702E706D6F7665410707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707",
+   "outcome": "close 1",
+   "why": "a move_id of 65 bytes",
+   "origin": "hand"
+  },
+  {
+   "name": "level-trailing-bytes",
+   "section": [
+    "7.1"
+   ],
+   "kind": "body",
+   "type": "LEVEL",
+   "from": "server",
+   "bytes": "0102A08D0601046D61696E0373723107536B6964726F77086B702E706D6F766500EEEEEE",
+   "outcome": "accept",
+   "why": "bytes after move_id are ignored",
+   "origin": "hand",
+   "value": {
+    "serial": {
+     "u": "1"
+    },
+    "flags": {
+     "u": "2"
+    },
+    "tick_usec": {
+     "u": "100000"
+    },
+    "player": {
+     "u": "1"
+    },
+    "game": {
+     "str": "6D61696E"
+    },
+    "map": {
+     "str": "737231"
+    },
+    "title": {
+     "str": "536B6964726F77"
+    },
+    "movement": {
+     "str": "6B702E706D6F7665"
+    },
+    "move_id": {
+     "hex": ""
+    }
+   }
+  },
+  {
+   "name": "manifest-empty",
+   "section": [
+    "12.1"
+   ],
+   "kind": "body",
+   "type": "MANIFEST",
+   "from": "server",
+   "bytes": "00",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a count of none and no entry; the body holds only the count",
+   "origin": "hand",
+   "value": {
+    "count": {
+     "u": "0"
+    }
+   }
+  },
+  {
+   "name": "manifest-path-127",
+   "section": [
+    "12.1"
+   ],
+   "req": [
+    "REQ-MANIFEST-002"
+   ],
+   "kind": "body",
+   "type": "MANIFEST",
+   "from": "server",
+   "bytes": "017F7070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707005090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F20212223242526272801",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a path of 127 bytes",
+   "origin": "hand",
+   "value": {
+    "entries": [
+     {
+      "path": {
+       "str": "70707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070"
+      },
+      "size": {
+       "u": "5"
+      },
+      "hash": {
+       "hex": "090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728"
+      },
+      "flags": {
+       "u": "1"
+      }
+     }
+    ],
+    "count": {
+     "u": "1"
+    }
+   }
+  },
+  {
+   "name": "manifest-flags-unknown",
+   "section": [
+    "12.1"
+   ],
+   "req": [
+    "REQ-MANIFEST-001"
+   ],
+   "kind": "body",
+   "type": "MANIFEST",
+   "from": "server",
+   "bytes": "0105612E627370050102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F20FFFFFFFFFFFFFFFFFF01",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "flag bits that the receiver does not know are ignored",
+   "origin": "hand",
+   "value": {
+    "entries": [
+     {
+      "path": {
+       "str": "612E627370"
+      },
+      "size": {
+       "u": "5"
+      },
+      "hash": {
+       "hex": "0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F20"
+      },
+      "flags": {
+       "u": "18446744073709551615"
+      }
+     }
+    ],
+    "count": {
+     "u": "1"
+    }
+   }
+  },
+  {
+   "name": "manifest-size-zero",
+   "section": [
+    "12.1"
+   ],
+   "kind": "body",
+   "type": "MANIFEST",
+   "from": "server",
+   "bytes": "0109656D7074792E7478740002030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202100",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a size of zero is valid",
+   "origin": "hand",
+   "value": {
+    "entries": [
+     {
+      "path": {
+       "str": "656D7074792E747874"
+      },
+      "size": {
+       "u": "0"
+      },
+      "hash": {
+       "hex": "02030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F2021"
+      },
+      "flags": {
+       "u": "0"
+      }
+     }
+    ],
+    "count": {
+     "u": "1"
+    }
+   }
+  },
+  {
+   "name": "manifest-two-entries",
+   "section": [
+    "12.1"
+   ],
+   "kind": "body",
+   "type": "MANIFEST",
+   "from": "server",
+   "bytes": "02016101030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122010462622F63FFFFFFFFFFFFFFFFFF010405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F2021222302",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "two entries, in the order sent",
+   "origin": "hand",
+   "value": {
+    "entries": [
+     {
+      "path": {
+       "str": "61"
+      },
+      "size": {
+       "u": "1"
+      },
+      "hash": {
+       "hex": "030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122"
+      },
+      "flags": {
+       "u": "1"
+      }
+     },
+     {
+      "path": {
+       "str": "62622F63"
+      },
+      "size": {
+       "u": "18446744073709551615"
+      },
+      "hash": {
+       "hex": "0405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F20212223"
+      },
+      "flags": {
+       "u": "2"
+      }
+     }
+    ],
+    "count": {
+     "u": "2"
+    }
+   }
+  },
+  {
+   "name": "manifest-trailing-bytes",
+   "section": [
+    "12.1"
+   ],
+   "kind": "body",
+   "type": "MANIFEST",
+   "from": "server",
+   "bytes": "010C6D6170732F7372312E62737087AD4B000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F03EEEE",
+   "outcome": "accept",
+   "why": "bytes after the last entry are ignored",
+   "origin": "hand",
+   "value": {
+    "entries": [
+     {
+      "path": {
+       "str": "6D6170732F7372312E627370"
+      },
+      "size": {
+       "u": "1234567"
+      },
+      "hash": {
+       "hex": "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F"
+      },
+      "flags": {
+       "u": "3"
+      }
+     }
+    ],
+    "count": {
+     "u": "1"
+    }
+   }
+  },
+  {
+   "name": "manifest-path-128",
+   "section": [
+    "12.1"
+   ],
+   "req": [
+    "REQ-MANIFEST-002"
+   ],
+   "kind": "body",
+   "type": "MANIFEST",
+   "from": "server",
+   "bytes": "018001707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707005000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F01",
+   "outcome": "close 1",
+   "why": "a path of 128 bytes",
+   "origin": "hand"
+  },
+  {
+   "name": "manifest-path-zero-byte",
+   "section": [
+    "12.1"
+   ],
+   "req": [
+    "REQ-INT-003"
+   ],
+   "kind": "body",
+   "type": "MANIFEST",
+   "from": "server",
+   "bytes": "01046162006305000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F01",
+   "outcome": "close 1",
+   "why": "a zero byte in a string is malformed",
+   "origin": "hand"
+  },
+  {
+   "name": "manifest-count-too-large",
+   "section": [
+    "12.1"
+   ],
+   "kind": "body",
+   "type": "MANIFEST",
+   "from": "server",
+   "bytes": "808080801000000000000000000000000000000000000000000000000000000000000000000000",
+   "outcome": "close 1",
+   "why": "a count of 4294967296 entries in a body of 34 bytes more: a count above the bytes left divided by 35 is refused before any entry is read",
+   "origin": "hand"
+  },
+  {
+   "name": "manifest-entry-cut",
+   "section": [
+    "12.1"
+   ],
+   "kind": "body",
+   "type": "MANIFEST",
+   "from": "server",
+   "bytes": "01086162636465666768AC02000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C",
+   "outcome": "close 1",
+   "why": "the count fits the bytes left but the only entry ends inside its hash",
+   "origin": "hand"
+  }
+ ]
+}

@@ -8,11 +8,17 @@
 
 #include "kpnp/arena.h"
 #include "kpnp/codec.h"
+#include "kpnp/codec/class.h"
+#include "kpnp/codec/control.h"
+#include "kpnp/codec/decl.h"
+#include "kpnp/codec/demofmt.h"
 #include "kpnp/codec/frame.h"
 #include "kpnp/codec/gamebytes.h"
 #include "kpnp/codec/header.h"
 #include "kpnp/codec/negotiate.h"
+#include "kpnp/codec/payload.h"
 #include "kpnp/codec/prim.h"
+#include "kpnp/codec/record.h"
 #include "kpnp/export.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/ports.h"
@@ -24,7 +30,7 @@
 /* T has no padding after its last member m; nocompile.tail_padding shows it fails on a struct that has. */
 #define KPNP_LAYOUT_ENDS_AT(T, m) \
 	_Static_assert(sizeof(T) == offsetof(T, m) + KPNP_LAYOUT_SIZE(T, m), #T ": ends where " #m " ends")
-#define KPNP_LAYOUT_STRUCTS 86u
+#define KPNP_LAYOUT_STRUCTS 121u
 #define KPNP_LAYOUT_SEV_KINDS {KPNP_SEV_CONNECTED, KPNP_SEV_CLOSED, KPNP_SEV_REPLACED, KPNP_SEV_ENTER, KPNP_SEV_INPUT, KPNP_SEV_COMMAND, KPNP_SEV_USERINFO, KPNP_SEV_CEVENT, KPNP_SEV_FILE_NEED, KPNP_SEV_PARAM, KPNP_SEV_DIAGNOSTIC}
 #define KPNP_LAYOUT_CEV_KINDS {KPNP_CEV_CONNECTED, KPNP_CEV_CLOSED, KPNP_CEV_LEVEL, KPNP_CEV_CLASS, KPNP_CEV_TABLE, KPNP_CEV_TABLE_SET, KPNP_CEV_BASELINE, KPNP_CEV_FILE_WANT, KPNP_CEV_FILE_HTTP, KPNP_CEV_FILE_DATA, KPNP_CEV_FILE_DONE, KPNP_CEV_FILE_FAILED, KPNP_CEV_READY, KPNP_CEV_SNAPSHOT, KPNP_CEV_EVENT, KPNP_CEV_GAME_BYTES, KPNP_CEV_PARAM, KPNP_CEV_DIAGNOSTIC}
 
@@ -72,6 +78,208 @@ KPNP_LAYOUT_ENDS_AT(kpnp_arena, rsv_cut_pos);
 _Static_assert(offsetof(kpnp_arena_mark, chunk) == offsetof(kpnp_arena_mark, gen) + KPNP_LAYOUT_SIZE(kpnp_arena_mark, gen), "kpnp_arena_mark: chunk follows gen");
 _Static_assert(offsetof(kpnp_arena_mark, used) == offsetof(kpnp_arena_mark, chunk) + KPNP_LAYOUT_SIZE(kpnp_arena_mark, chunk), "kpnp_arena_mark: used follows chunk");
 KPNP_LAYOUT_ENDS_AT(kpnp_arena_mark, used);
+/* kpnp_wval (include/kpnp/codec/class.h) */
+_Static_assert(offsetof(kpnp_wval, bytes) == offsetof(kpnp_wval, v) + KPNP_LAYOUT_SIZE(kpnp_wval, v), "kpnp_wval: bytes follows v");
+KPNP_LAYOUT_ENDS_AT(kpnp_wval, bytes);
+/* kpnp_fielddef (include/kpnp/codec/class.h) */
+_Static_assert(offsetof(kpnp_fielddef, size) == 0u, "kpnp_fielddef: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_fielddef, size) == 4u, "kpnp_fielddef: size is 32 bits");
+_Static_assert(offsetof(kpnp_fielddef, pad) == offsetof(kpnp_fielddef, size) + KPNP_LAYOUT_SIZE(kpnp_fielddef, size), "kpnp_fielddef: pad follows size");
+_Static_assert(offsetof(kpnp_fielddef, form) == offsetof(kpnp_fielddef, pad) + KPNP_LAYOUT_SIZE(kpnp_fielddef, pad), "kpnp_fielddef: form follows pad");
+_Static_assert(offsetof(kpnp_fielddef, enc) == offsetof(kpnp_fielddef, form) + KPNP_LAYOUT_SIZE(kpnp_fielddef, form), "kpnp_fielddef: enc follows form");
+_Static_assert(offsetof(kpnp_fielddef, param) == offsetof(kpnp_fielddef, enc) + KPNP_LAYOUT_SIZE(kpnp_fielddef, enc), "kpnp_fielddef: param follows enc");
+_Static_assert(offsetof(kpnp_fielddef, flags) == offsetof(kpnp_fielddef, param) + KPNP_LAYOUT_SIZE(kpnp_fielddef, param), "kpnp_fielddef: flags follows param");
+_Static_assert(offsetof(kpnp_fielddef, name) == offsetof(kpnp_fielddef, flags) + KPNP_LAYOUT_SIZE(kpnp_fielddef, flags), "kpnp_fielddef: name follows flags");
+_Static_assert(offsetof(kpnp_fielddef, pad_end) == offsetof(kpnp_fielddef, name) + KPNP_LAYOUT_SIZE(kpnp_fielddef, name), "kpnp_fielddef: pad_end follows name");
+KPNP_LAYOUT_ENDS_AT(kpnp_fielddef, pad_end);
+/* kpnp_classdef (include/kpnp/codec/class.h) */
+_Static_assert(offsetof(kpnp_classdef, size) == 0u, "kpnp_classdef: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_classdef, size) == 4u, "kpnp_classdef: size is 32 bits");
+_Static_assert(offsetof(kpnp_classdef, id) == offsetof(kpnp_classdef, size) + KPNP_LAYOUT_SIZE(kpnp_classdef, size), "kpnp_classdef: id follows size");
+_Static_assert(offsetof(kpnp_classdef, kind) == offsetof(kpnp_classdef, id) + KPNP_LAYOUT_SIZE(kpnp_classdef, id), "kpnp_classdef: kind follows id");
+_Static_assert(offsetof(kpnp_classdef, rate) == offsetof(kpnp_classdef, kind) + KPNP_LAYOUT_SIZE(kpnp_classdef, kind), "kpnp_classdef: rate follows kind");
+_Static_assert(offsetof(kpnp_classdef, fields) == offsetof(kpnp_classdef, rate) + KPNP_LAYOUT_SIZE(kpnp_classdef, rate), "kpnp_classdef: fields follows rate");
+_Static_assert(offsetof(kpnp_classdef, field_count) == offsetof(kpnp_classdef, fields) + KPNP_LAYOUT_SIZE(kpnp_classdef, fields), "kpnp_classdef: field_count follows fields");
+_Static_assert(offsetof(kpnp_classdef, name) == offsetof(kpnp_classdef, field_count) + KPNP_LAYOUT_SIZE(kpnp_classdef, field_count), "kpnp_classdef: name follows field_count");
+_Static_assert(offsetof(kpnp_classdef, pad) == offsetof(kpnp_classdef, name) + KPNP_LAYOUT_SIZE(kpnp_classdef, name), "kpnp_classdef: pad follows name");
+KPNP_LAYOUT_ENDS_AT(kpnp_classdef, pad);
+/* kpnp_tabledef (include/kpnp/codec/class.h) */
+_Static_assert(offsetof(kpnp_tabledef, size) == 0u, "kpnp_tabledef: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_tabledef, size) == 4u, "kpnp_tabledef: size is 32 bits");
+_Static_assert(offsetof(kpnp_tabledef, id) == offsetof(kpnp_tabledef, size) + KPNP_LAYOUT_SIZE(kpnp_tabledef, size), "kpnp_tabledef: id follows size");
+_Static_assert(offsetof(kpnp_tabledef, entries) == offsetof(kpnp_tabledef, id) + KPNP_LAYOUT_SIZE(kpnp_tabledef, id), "kpnp_tabledef: entries follows id");
+_Static_assert(offsetof(kpnp_tabledef, length) == offsetof(kpnp_tabledef, entries) + KPNP_LAYOUT_SIZE(kpnp_tabledef, entries), "kpnp_tabledef: length follows entries");
+_Static_assert(offsetof(kpnp_tabledef, name) == offsetof(kpnp_tabledef, length) + KPNP_LAYOUT_SIZE(kpnp_tabledef, length), "kpnp_tabledef: name follows length");
+_Static_assert(offsetof(kpnp_tabledef, pad) == offsetof(kpnp_tabledef, name) + KPNP_LAYOUT_SIZE(kpnp_tabledef, name), "kpnp_tabledef: pad follows name");
+KPNP_LAYOUT_ENDS_AT(kpnp_tabledef, pad);
+/* kpnp_table_env (include/kpnp/codec/class.h) */
+_Static_assert(offsetof(kpnp_table_env, size) == 0u, "kpnp_table_env: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_table_env, size) == 4u, "kpnp_table_env: size is 32 bits");
+_Static_assert(offsetof(kpnp_table_env, pad) == offsetof(kpnp_table_env, size) + KPNP_LAYOUT_SIZE(kpnp_table_env, size), "kpnp_table_env: pad follows size");
+_Static_assert(offsetof(kpnp_table_env, user) == offsetof(kpnp_table_env, pad) + KPNP_LAYOUT_SIZE(kpnp_table_env, pad), "kpnp_table_env: user follows pad");
+_Static_assert(offsetof(kpnp_table_env, table_of) == offsetof(kpnp_table_env, user) + KPNP_LAYOUT_SIZE(kpnp_table_env, user), "kpnp_table_env: table_of follows user");
+KPNP_LAYOUT_ENDS_AT(kpnp_table_env, table_of);
+/* kpnp_param_view (include/kpnp/codec/control.h) */
+_Static_assert(offsetof(kpnp_param_view, size) == 0u, "kpnp_param_view: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_param_view, size) == 4u, "kpnp_param_view: size is 32 bits");
+_Static_assert(offsetof(kpnp_param_view, pad) == offsetof(kpnp_param_view, size) + KPNP_LAYOUT_SIZE(kpnp_param_view, size), "kpnp_param_view: pad follows size");
+_Static_assert(offsetof(kpnp_param_view, id) == offsetof(kpnp_param_view, pad) + KPNP_LAYOUT_SIZE(kpnp_param_view, pad), "kpnp_param_view: id follows pad");
+_Static_assert(offsetof(kpnp_param_view, value) == offsetof(kpnp_param_view, id) + KPNP_LAYOUT_SIZE(kpnp_param_view, id), "kpnp_param_view: value follows id");
+KPNP_LAYOUT_ENDS_AT(kpnp_param_view, value);
+/* kpnp_param_iter (include/kpnp/codec/control.h) */
+_Static_assert(offsetof(kpnp_param_iter, size) == 0u, "kpnp_param_iter: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_param_iter, size) == 4u, "kpnp_param_iter: size is 32 bits");
+_Static_assert(offsetof(kpnp_param_iter, pad) == offsetof(kpnp_param_iter, size) + KPNP_LAYOUT_SIZE(kpnp_param_iter, size), "kpnp_param_iter: pad follows size");
+_Static_assert(offsetof(kpnp_param_iter, rest) == offsetof(kpnp_param_iter, pad) + KPNP_LAYOUT_SIZE(kpnp_param_iter, pad), "kpnp_param_iter: rest follows pad");
+KPNP_LAYOUT_ENDS_AT(kpnp_param_iter, rest);
+/* kpnp_ext_view (include/kpnp/codec/control.h) */
+_Static_assert(offsetof(kpnp_ext_view, size) == 0u, "kpnp_ext_view: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_ext_view, size) == 4u, "kpnp_ext_view: size is 32 bits");
+_Static_assert(offsetof(kpnp_ext_view, name_ok) == offsetof(kpnp_ext_view, size) + KPNP_LAYOUT_SIZE(kpnp_ext_view, size), "kpnp_ext_view: name_ok follows size");
+_Static_assert(offsetof(kpnp_ext_view, base) == offsetof(kpnp_ext_view, name_ok) + KPNP_LAYOUT_SIZE(kpnp_ext_view, name_ok), "kpnp_ext_view: base follows name_ok");
+_Static_assert(offsetof(kpnp_ext_view, name) == offsetof(kpnp_ext_view, base) + KPNP_LAYOUT_SIZE(kpnp_ext_view, base), "kpnp_ext_view: name follows base");
+_Static_assert(offsetof(kpnp_ext_view, bytes) == offsetof(kpnp_ext_view, name) + KPNP_LAYOUT_SIZE(kpnp_ext_view, name), "kpnp_ext_view: bytes follows name");
+KPNP_LAYOUT_ENDS_AT(kpnp_ext_view, bytes);
+/* kpnp_hello (include/kpnp/codec/control.h) */
+_Static_assert(offsetof(kpnp_hello, size) == 0u, "kpnp_hello: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_hello, size) == 4u, "kpnp_hello: size is 32 bits");
+_Static_assert(offsetof(kpnp_hello, offered_count) == offsetof(kpnp_hello, size) + KPNP_LAYOUT_SIZE(kpnp_hello, size), "kpnp_hello: offered_count follows size");
+_Static_assert(offsetof(kpnp_hello, present) == offsetof(kpnp_hello, offered_count) + KPNP_LAYOUT_SIZE(kpnp_hello, offered_count), "kpnp_hello: present follows offered_count");
+_Static_assert(offsetof(kpnp_hello, mtu) == offsetof(kpnp_hello, present) + KPNP_LAYOUT_SIZE(kpnp_hello, present), "kpnp_hello: mtu follows present");
+_Static_assert(offsetof(kpnp_hello, rate) == offsetof(kpnp_hello, mtu) + KPNP_LAYOUT_SIZE(kpnp_hello, mtu), "kpnp_hello: rate follows mtu");
+_Static_assert(offsetof(kpnp_hello, window) == offsetof(kpnp_hello, rate) + KPNP_LAYOUT_SIZE(kpnp_hello, rate), "kpnp_hello: window follows rate");
+_Static_assert(offsetof(kpnp_hello, max_message) == offsetof(kpnp_hello, window) + KPNP_LAYOUT_SIZE(kpnp_hello, window), "kpnp_hello: max_message follows window");
+_Static_assert(offsetof(kpnp_hello, max_entities) == offsetof(kpnp_hello, max_message) + KPNP_LAYOUT_SIZE(kpnp_hello, max_message), "kpnp_hello: max_entities follows max_message");
+_Static_assert(offsetof(kpnp_hello, max_classes) == offsetof(kpnp_hello, max_entities) + KPNP_LAYOUT_SIZE(kpnp_hello, max_entities), "kpnp_hello: max_classes follows max_entities");
+_Static_assert(offsetof(kpnp_hello, max_table_bytes) == offsetof(kpnp_hello, max_classes) + KPNP_LAYOUT_SIZE(kpnp_hello, max_classes), "kpnp_hello: max_table_bytes follows max_classes");
+_Static_assert(offsetof(kpnp_hello, max_table_entries) == offsetof(kpnp_hello, max_table_bytes) + KPNP_LAYOUT_SIZE(kpnp_hello, max_table_bytes), "kpnp_hello: max_table_entries follows max_table_bytes");
+_Static_assert(offsetof(kpnp_hello, snap_usec) == offsetof(kpnp_hello, max_table_entries) + KPNP_LAYOUT_SIZE(kpnp_hello, max_table_entries), "kpnp_hello: snap_usec follows max_table_entries");
+_Static_assert(offsetof(kpnp_hello, max_tables) == offsetof(kpnp_hello, snap_usec) + KPNP_LAYOUT_SIZE(kpnp_hello, snap_usec), "kpnp_hello: max_tables follows snap_usec");
+_Static_assert(offsetof(kpnp_hello, history) == offsetof(kpnp_hello, max_tables) + KPNP_LAYOUT_SIZE(kpnp_hello, max_tables), "kpnp_hello: history follows max_tables");
+_Static_assert(offsetof(kpnp_hello, max_parts) == offsetof(kpnp_hello, history) + KPNP_LAYOUT_SIZE(kpnp_hello, history), "kpnp_hello: max_parts follows history");
+_Static_assert(offsetof(kpnp_hello, max_manifest) == offsetof(kpnp_hello, max_parts) + KPNP_LAYOUT_SIZE(kpnp_hello, max_parts), "kpnp_hello: max_manifest follows max_parts");
+_Static_assert(offsetof(kpnp_hello, ack_delay) == offsetof(kpnp_hello, max_manifest) + KPNP_LAYOUT_SIZE(kpnp_hello, max_manifest), "kpnp_hello: ack_delay follows max_manifest");
+_Static_assert(offsetof(kpnp_hello, reserved_id) == offsetof(kpnp_hello, ack_delay) + KPNP_LAYOUT_SIZE(kpnp_hello, ack_delay), "kpnp_hello: reserved_id follows ack_delay");
+_Static_assert(offsetof(kpnp_hello, software) == offsetof(kpnp_hello, reserved_id) + KPNP_LAYOUT_SIZE(kpnp_hello, reserved_id), "kpnp_hello: software follows reserved_id");
+_Static_assert(offsetof(kpnp_hello, body) == offsetof(kpnp_hello, software) + KPNP_LAYOUT_SIZE(kpnp_hello, software), "kpnp_hello: body follows software");
+_Static_assert(offsetof(kpnp_hello, ext) == offsetof(kpnp_hello, body) + KPNP_LAYOUT_SIZE(kpnp_hello, body), "kpnp_hello: ext follows body");
+_Static_assert(offsetof(kpnp_hello, ext_count) == offsetof(kpnp_hello, ext) + KPNP_LAYOUT_SIZE(kpnp_hello, ext), "kpnp_hello: ext_count follows ext");
+_Static_assert(offsetof(kpnp_hello, offered) == offsetof(kpnp_hello, ext_count) + KPNP_LAYOUT_SIZE(kpnp_hello, ext_count), "kpnp_hello: offered follows ext_count");
+KPNP_LAYOUT_ENDS_AT(kpnp_hello, offered);
+/* kpnp_param (include/kpnp/codec/control.h) */
+_Static_assert(offsetof(kpnp_param, size) == 0u, "kpnp_param: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_param, size) == 4u, "kpnp_param: size is 32 bits");
+_Static_assert(offsetof(kpnp_param, pad) == offsetof(kpnp_param, size) + KPNP_LAYOUT_SIZE(kpnp_param, size), "kpnp_param: pad follows size");
+_Static_assert(offsetof(kpnp_param, present) == offsetof(kpnp_param, pad) + KPNP_LAYOUT_SIZE(kpnp_param, pad), "kpnp_param: present follows pad");
+_Static_assert(offsetof(kpnp_param, rate) == offsetof(kpnp_param, present) + KPNP_LAYOUT_SIZE(kpnp_param, present), "kpnp_param: rate follows present");
+_Static_assert(offsetof(kpnp_param, snap_usec) == offsetof(kpnp_param, rate) + KPNP_LAYOUT_SIZE(kpnp_param, rate), "kpnp_param: snap_usec follows rate");
+KPNP_LAYOUT_ENDS_AT(kpnp_param, snap_usec);
+/* kpnp_close (include/kpnp/codec/control.h) */
+_Static_assert(offsetof(kpnp_close, size) == 0u, "kpnp_close: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_close, size) == 4u, "kpnp_close: size is 32 bits");
+_Static_assert(offsetof(kpnp_close, pad) == offsetof(kpnp_close, size) + KPNP_LAYOUT_SIZE(kpnp_close, size), "kpnp_close: pad follows size");
+_Static_assert(offsetof(kpnp_close, reason) == offsetof(kpnp_close, pad) + KPNP_LAYOUT_SIZE(kpnp_close, pad), "kpnp_close: reason follows pad");
+_Static_assert(offsetof(kpnp_close, text) == offsetof(kpnp_close, reason) + KPNP_LAYOUT_SIZE(kpnp_close, reason), "kpnp_close: text follows reason");
+KPNP_LAYOUT_ENDS_AT(kpnp_close, text);
+/* kpnp_stream (include/kpnp/codec/control.h) */
+_Static_assert(offsetof(kpnp_stream, size) == 0u, "kpnp_stream: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_stream, size) == 4u, "kpnp_stream: size is 32 bits");
+_Static_assert(offsetof(kpnp_stream, stream) == offsetof(kpnp_stream, size) + KPNP_LAYOUT_SIZE(kpnp_stream, size), "kpnp_stream: stream follows size");
+_Static_assert(offsetof(kpnp_stream, offset) == offsetof(kpnp_stream, stream) + KPNP_LAYOUT_SIZE(kpnp_stream, stream), "kpnp_stream: offset follows stream");
+_Static_assert(offsetof(kpnp_stream, data) == offsetof(kpnp_stream, offset) + KPNP_LAYOUT_SIZE(kpnp_stream, offset), "kpnp_stream: data follows offset");
+KPNP_LAYOUT_ENDS_AT(kpnp_stream, data);
+/* kpnp_command (include/kpnp/codec/control.h) */
+_Static_assert(offsetof(kpnp_command, size) == 0u, "kpnp_command: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_command, size) == 4u, "kpnp_command: size is 32 bits");
+_Static_assert(offsetof(kpnp_command, pad) == offsetof(kpnp_command, size) + KPNP_LAYOUT_SIZE(kpnp_command, size), "kpnp_command: pad follows size");
+_Static_assert(offsetof(kpnp_command, after) == offsetof(kpnp_command, pad) + KPNP_LAYOUT_SIZE(kpnp_command, pad), "kpnp_command: after follows pad");
+_Static_assert(offsetof(kpnp_command, text) == offsetof(kpnp_command, after) + KPNP_LAYOUT_SIZE(kpnp_command, after), "kpnp_command: text follows after");
+KPNP_LAYOUT_ENDS_AT(kpnp_command, text);
+/* kpnp_level (include/kpnp/codec/decl.h) */
+_Static_assert(offsetof(kpnp_level, size) == 0u, "kpnp_level: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_level, size) == 4u, "kpnp_level: size is 32 bits");
+_Static_assert(offsetof(kpnp_level, player) == offsetof(kpnp_level, size) + KPNP_LAYOUT_SIZE(kpnp_level, size), "kpnp_level: player follows size");
+_Static_assert(offsetof(kpnp_level, serial) == offsetof(kpnp_level, player) + KPNP_LAYOUT_SIZE(kpnp_level, player), "kpnp_level: serial follows player");
+_Static_assert(offsetof(kpnp_level, flags) == offsetof(kpnp_level, serial) + KPNP_LAYOUT_SIZE(kpnp_level, serial), "kpnp_level: flags follows serial");
+_Static_assert(offsetof(kpnp_level, tick_usec) == offsetof(kpnp_level, flags) + KPNP_LAYOUT_SIZE(kpnp_level, flags), "kpnp_level: tick_usec follows flags");
+_Static_assert(offsetof(kpnp_level, map) == offsetof(kpnp_level, tick_usec) + KPNP_LAYOUT_SIZE(kpnp_level, tick_usec), "kpnp_level: map follows tick_usec");
+_Static_assert(offsetof(kpnp_level, title) == offsetof(kpnp_level, map) + KPNP_LAYOUT_SIZE(kpnp_level, map), "kpnp_level: title follows map");
+_Static_assert(offsetof(kpnp_level, move_id) == offsetof(kpnp_level, title) + KPNP_LAYOUT_SIZE(kpnp_level, title), "kpnp_level: move_id follows title");
+_Static_assert(offsetof(kpnp_level, game) == offsetof(kpnp_level, move_id) + KPNP_LAYOUT_SIZE(kpnp_level, move_id), "kpnp_level: game follows move_id");
+_Static_assert(offsetof(kpnp_level, movement) == offsetof(kpnp_level, game) + KPNP_LAYOUT_SIZE(kpnp_level, game), "kpnp_level: movement follows game");
+_Static_assert(offsetof(kpnp_level, pad) == offsetof(kpnp_level, movement) + KPNP_LAYOUT_SIZE(kpnp_level, movement), "kpnp_level: pad follows movement");
+KPNP_LAYOUT_ENDS_AT(kpnp_level, pad);
+/* kpnp_manifest_item (include/kpnp/codec/decl.h) */
+_Static_assert(offsetof(kpnp_manifest_item, size) == 0u, "kpnp_manifest_item: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_manifest_item, size) == 4u, "kpnp_manifest_item: size is 32 bits");
+_Static_assert(offsetof(kpnp_manifest_item, pad) == offsetof(kpnp_manifest_item, size) + KPNP_LAYOUT_SIZE(kpnp_manifest_item, size), "kpnp_manifest_item: pad follows size");
+_Static_assert(offsetof(kpnp_manifest_item, file_size) == offsetof(kpnp_manifest_item, pad) + KPNP_LAYOUT_SIZE(kpnp_manifest_item, pad), "kpnp_manifest_item: file_size follows pad");
+_Static_assert(offsetof(kpnp_manifest_item, flags) == offsetof(kpnp_manifest_item, file_size) + KPNP_LAYOUT_SIZE(kpnp_manifest_item, file_size), "kpnp_manifest_item: flags follows file_size");
+_Static_assert(offsetof(kpnp_manifest_item, hash) == offsetof(kpnp_manifest_item, flags) + KPNP_LAYOUT_SIZE(kpnp_manifest_item, flags), "kpnp_manifest_item: hash follows flags");
+_Static_assert(offsetof(kpnp_manifest_item, path) == offsetof(kpnp_manifest_item, hash) + KPNP_LAYOUT_SIZE(kpnp_manifest_item, hash), "kpnp_manifest_item: path follows hash");
+_Static_assert(offsetof(kpnp_manifest_item, pad_end) == offsetof(kpnp_manifest_item, path) + KPNP_LAYOUT_SIZE(kpnp_manifest_item, path), "kpnp_manifest_item: pad_end follows path");
+KPNP_LAYOUT_ENDS_AT(kpnp_manifest_item, pad_end);
+/* kpnp_manifest_iter (include/kpnp/codec/decl.h) */
+_Static_assert(offsetof(kpnp_manifest_iter, size) == 0u, "kpnp_manifest_iter: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_manifest_iter, size) == 4u, "kpnp_manifest_iter: size is 32 bits");
+_Static_assert(offsetof(kpnp_manifest_iter, pad) == offsetof(kpnp_manifest_iter, size) + KPNP_LAYOUT_SIZE(kpnp_manifest_iter, size), "kpnp_manifest_iter: pad follows size");
+_Static_assert(offsetof(kpnp_manifest_iter, left) == offsetof(kpnp_manifest_iter, pad) + KPNP_LAYOUT_SIZE(kpnp_manifest_iter, pad), "kpnp_manifest_iter: left follows pad");
+_Static_assert(offsetof(kpnp_manifest_iter, rest) == offsetof(kpnp_manifest_iter, left) + KPNP_LAYOUT_SIZE(kpnp_manifest_iter, left), "kpnp_manifest_iter: rest follows left");
+KPNP_LAYOUT_ENDS_AT(kpnp_manifest_iter, rest);
+/* kpnp_tableset (include/kpnp/codec/decl.h) */
+_Static_assert(offsetof(kpnp_tableset, size) == 0u, "kpnp_tableset: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_tableset, size) == 4u, "kpnp_tableset: size is 32 bits");
+_Static_assert(offsetof(kpnp_tableset, table) == offsetof(kpnp_tableset, size) + KPNP_LAYOUT_SIZE(kpnp_tableset, size), "kpnp_tableset: table follows size");
+_Static_assert(offsetof(kpnp_tableset, index) == offsetof(kpnp_tableset, table) + KPNP_LAYOUT_SIZE(kpnp_tableset, table), "kpnp_tableset: index follows table");
+_Static_assert(offsetof(kpnp_tableset, value) == offsetof(kpnp_tableset, index) + KPNP_LAYOUT_SIZE(kpnp_tableset, index), "kpnp_tableset: value follows index");
+KPNP_LAYOUT_ENDS_AT(kpnp_tableset, value);
+/* kpnp_baseline_item (include/kpnp/codec/decl.h) */
+_Static_assert(offsetof(kpnp_baseline_item, size) == 0u, "kpnp_baseline_item: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_baseline_item, size) == 4u, "kpnp_baseline_item: size is 32 bits");
+_Static_assert(offsetof(kpnp_baseline_item, entity) == offsetof(kpnp_baseline_item, size) + KPNP_LAYOUT_SIZE(kpnp_baseline_item, size), "kpnp_baseline_item: entity follows size");
+_Static_assert(offsetof(kpnp_baseline_item, cls) == offsetof(kpnp_baseline_item, entity) + KPNP_LAYOUT_SIZE(kpnp_baseline_item, entity), "kpnp_baseline_item: cls follows entity");
+_Static_assert(offsetof(kpnp_baseline_item, row) == offsetof(kpnp_baseline_item, cls) + KPNP_LAYOUT_SIZE(kpnp_baseline_item, cls), "kpnp_baseline_item: row follows cls");
+KPNP_LAYOUT_ENDS_AT(kpnp_baseline_item, row);
+/* kpnp_decl_set (include/kpnp/codec/decl.h) */
+_Static_assert(offsetof(kpnp_decl_set, size) == 0u, "kpnp_decl_set: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_decl_set, size) == 4u, "kpnp_decl_set: size is 32 bits");
+_Static_assert(offsetof(kpnp_decl_set, pad) == offsetof(kpnp_decl_set, size) + KPNP_LAYOUT_SIZE(kpnp_decl_set, size), "kpnp_decl_set: pad follows size");
+_Static_assert(offsetof(kpnp_decl_set, max_message) == offsetof(kpnp_decl_set, pad) + KPNP_LAYOUT_SIZE(kpnp_decl_set, pad), "kpnp_decl_set: max_message follows pad");
+_Static_assert(offsetof(kpnp_decl_set, max_manifest) == offsetof(kpnp_decl_set, max_message) + KPNP_LAYOUT_SIZE(kpnp_decl_set, max_message), "kpnp_decl_set: max_manifest follows max_message");
+_Static_assert(offsetof(kpnp_decl_set, level) == offsetof(kpnp_decl_set, max_manifest) + KPNP_LAYOUT_SIZE(kpnp_decl_set, max_manifest), "kpnp_decl_set: level follows max_manifest");
+_Static_assert(offsetof(kpnp_decl_set, user) == offsetof(kpnp_decl_set, level) + KPNP_LAYOUT_SIZE(kpnp_decl_set, level), "kpnp_decl_set: user follows level");
+_Static_assert(offsetof(kpnp_decl_set, manifest_count) == offsetof(kpnp_decl_set, user) + KPNP_LAYOUT_SIZE(kpnp_decl_set, user), "kpnp_decl_set: manifest_count follows user");
+_Static_assert(offsetof(kpnp_decl_set, table_count) == offsetof(kpnp_decl_set, manifest_count) + KPNP_LAYOUT_SIZE(kpnp_decl_set, manifest_count), "kpnp_decl_set: table_count follows manifest_count");
+_Static_assert(offsetof(kpnp_decl_set, value_count) == offsetof(kpnp_decl_set, table_count) + KPNP_LAYOUT_SIZE(kpnp_decl_set, table_count), "kpnp_decl_set: value_count follows table_count");
+_Static_assert(offsetof(kpnp_decl_set, class_count) == offsetof(kpnp_decl_set, value_count) + KPNP_LAYOUT_SIZE(kpnp_decl_set, value_count), "kpnp_decl_set: class_count follows value_count");
+_Static_assert(offsetof(kpnp_decl_set, baseline_count) == offsetof(kpnp_decl_set, class_count) + KPNP_LAYOUT_SIZE(kpnp_decl_set, class_count), "kpnp_decl_set: baseline_count follows class_count");
+_Static_assert(offsetof(kpnp_decl_set, manifest_at) == offsetof(kpnp_decl_set, baseline_count) + KPNP_LAYOUT_SIZE(kpnp_decl_set, baseline_count), "kpnp_decl_set: manifest_at follows baseline_count");
+_Static_assert(offsetof(kpnp_decl_set, table_at) == offsetof(kpnp_decl_set, manifest_at) + KPNP_LAYOUT_SIZE(kpnp_decl_set, manifest_at), "kpnp_decl_set: table_at follows manifest_at");
+_Static_assert(offsetof(kpnp_decl_set, value_at) == offsetof(kpnp_decl_set, table_at) + KPNP_LAYOUT_SIZE(kpnp_decl_set, table_at), "kpnp_decl_set: value_at follows table_at");
+_Static_assert(offsetof(kpnp_decl_set, class_at) == offsetof(kpnp_decl_set, value_at) + KPNP_LAYOUT_SIZE(kpnp_decl_set, value_at), "kpnp_decl_set: class_at follows value_at");
+_Static_assert(offsetof(kpnp_decl_set, baseline_at) == offsetof(kpnp_decl_set, class_at) + KPNP_LAYOUT_SIZE(kpnp_decl_set, class_at), "kpnp_decl_set: baseline_at follows class_at");
+KPNP_LAYOUT_ENDS_AT(kpnp_decl_set, baseline_at);
+/* kpnp_decl_cursor (include/kpnp/codec/decl.h) */
+_Static_assert(offsetof(kpnp_decl_cursor, size) == 0u, "kpnp_decl_cursor: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_decl_cursor, size) == 4u, "kpnp_decl_cursor: size is 32 bits");
+_Static_assert(offsetof(kpnp_decl_cursor, phase) == offsetof(kpnp_decl_cursor, size) + KPNP_LAYOUT_SIZE(kpnp_decl_cursor, size), "kpnp_decl_cursor: phase follows size");
+_Static_assert(offsetof(kpnp_decl_cursor, next) == offsetof(kpnp_decl_cursor, phase) + KPNP_LAYOUT_SIZE(kpnp_decl_cursor, phase), "kpnp_decl_cursor: next follows phase");
+KPNP_LAYOUT_ENDS_AT(kpnp_decl_cursor, next);
+/* kpnp_demo_record (include/kpnp/codec/demofmt.h) */
+_Static_assert(offsetof(kpnp_demo_record, size) == 0u, "kpnp_demo_record: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_demo_record, size) == 4u, "kpnp_demo_record: size is 32 bits");
+_Static_assert(offsetof(kpnp_demo_record, pad) == offsetof(kpnp_demo_record, size) + KPNP_LAYOUT_SIZE(kpnp_demo_record, size), "kpnp_demo_record: pad follows size");
+_Static_assert(offsetof(kpnp_demo_record, kind) == offsetof(kpnp_demo_record, pad) + KPNP_LAYOUT_SIZE(kpnp_demo_record, pad), "kpnp_demo_record: kind follows pad");
+_Static_assert(offsetof(kpnp_demo_record, time_us) == offsetof(kpnp_demo_record, kind) + KPNP_LAYOUT_SIZE(kpnp_demo_record, kind), "kpnp_demo_record: time_us follows kind");
+_Static_assert(offsetof(kpnp_demo_record, body) == offsetof(kpnp_demo_record, time_us) + KPNP_LAYOUT_SIZE(kpnp_demo_record, time_us), "kpnp_demo_record: body follows time_us");
+KPNP_LAYOUT_ENDS_AT(kpnp_demo_record, body);
+/* kpnp_demo_iter (include/kpnp/codec/demofmt.h) */
+_Static_assert(offsetof(kpnp_demo_iter, size) == 0u, "kpnp_demo_iter: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_demo_iter, size) == 4u, "kpnp_demo_iter: size is 32 bits");
+_Static_assert(offsetof(kpnp_demo_iter, end) == offsetof(kpnp_demo_iter, size) + KPNP_LAYOUT_SIZE(kpnp_demo_iter, size), "kpnp_demo_iter: end follows size");
+_Static_assert(offsetof(kpnp_demo_iter, count) == offsetof(kpnp_demo_iter, end) + KPNP_LAYOUT_SIZE(kpnp_demo_iter, end), "kpnp_demo_iter: count follows end");
+_Static_assert(offsetof(kpnp_demo_iter, rest) == offsetof(kpnp_demo_iter, count) + KPNP_LAYOUT_SIZE(kpnp_demo_iter, count), "kpnp_demo_iter: rest follows count");
+KPNP_LAYOUT_ENDS_AT(kpnp_demo_iter, rest);
 /* kpnp_msg_view (include/kpnp/codec/frame.h) */
 _Static_assert(offsetof(kpnp_msg_view, size) == 0u, "kpnp_msg_view: size is the first member");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_msg_view, size) == 4u, "kpnp_msg_view: size is 32 bits");
@@ -124,6 +332,114 @@ _Static_assert(KPNP_LAYOUT_SIZE(kpnp_split_iter, size) == 4u, "kpnp_split_iter: 
 _Static_assert(offsetof(kpnp_split_iter, pad) == offsetof(kpnp_split_iter, size) + KPNP_LAYOUT_SIZE(kpnp_split_iter, size), "kpnp_split_iter: pad follows size");
 _Static_assert(offsetof(kpnp_split_iter, rest) == offsetof(kpnp_split_iter, pad) + KPNP_LAYOUT_SIZE(kpnp_split_iter, pad), "kpnp_split_iter: rest follows pad");
 KPNP_LAYOUT_ENDS_AT(kpnp_split_iter, rest);
+/* kpnp_versions (include/kpnp/codec/negotiate.h) */
+_Static_assert(offsetof(kpnp_versions, size) == 0u, "kpnp_versions: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_versions, size) == 4u, "kpnp_versions: size is 32 bits");
+_Static_assert(offsetof(kpnp_versions, count) == offsetof(kpnp_versions, size) + KPNP_LAYOUT_SIZE(kpnp_versions, size), "kpnp_versions: count follows size");
+_Static_assert(offsetof(kpnp_versions, v) == offsetof(kpnp_versions, count) + KPNP_LAYOUT_SIZE(kpnp_versions, count), "kpnp_versions: v follows count");
+KPNP_LAYOUT_ENDS_AT(kpnp_versions, v);
+/* kpnp_answer_read (include/kpnp/codec/negotiate.h) */
+_Static_assert(offsetof(kpnp_answer_read, size) == 0u, "kpnp_answer_read: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_answer_read, size) == 4u, "kpnp_answer_read: size is 32 bits");
+_Static_assert(offsetof(kpnp_answer_read, kind) == offsetof(kpnp_answer_read, size) + KPNP_LAYOUT_SIZE(kpnp_answer_read, size), "kpnp_answer_read: kind follows size");
+_Static_assert(offsetof(kpnp_answer_read, conn) == offsetof(kpnp_answer_read, kind) + KPNP_LAYOUT_SIZE(kpnp_answer_read, kind), "kpnp_answer_read: conn follows kind");
+_Static_assert(offsetof(kpnp_answer_read, version) == offsetof(kpnp_answer_read, conn) + KPNP_LAYOUT_SIZE(kpnp_answer_read, conn), "kpnp_answer_read: version follows conn");
+KPNP_LAYOUT_ENDS_AT(kpnp_answer_read, version);
+/* kpnp_snap_head (include/kpnp/codec/payload.h) */
+_Static_assert(offsetof(kpnp_snap_head, size) == 0u, "kpnp_snap_head: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_snap_head, size) == 4u, "kpnp_snap_head: size is 32 bits");
+_Static_assert(offsetof(kpnp_snap_head, pad) == offsetof(kpnp_snap_head, size) + KPNP_LAYOUT_SIZE(kpnp_snap_head, size), "kpnp_snap_head: pad follows size");
+_Static_assert(offsetof(kpnp_snap_head, level) == offsetof(kpnp_snap_head, pad) + KPNP_LAYOUT_SIZE(kpnp_snap_head, pad), "kpnp_snap_head: level follows pad");
+_Static_assert(offsetof(kpnp_snap_head, number) == offsetof(kpnp_snap_head, level) + KPNP_LAYOUT_SIZE(kpnp_snap_head, level), "kpnp_snap_head: number follows level");
+_Static_assert(offsetof(kpnp_snap_head, base) == offsetof(kpnp_snap_head, number) + KPNP_LAYOUT_SIZE(kpnp_snap_head, number), "kpnp_snap_head: base follows number");
+_Static_assert(offsetof(kpnp_snap_head, tick) == offsetof(kpnp_snap_head, base) + KPNP_LAYOUT_SIZE(kpnp_snap_head, base), "kpnp_snap_head: tick follows base");
+_Static_assert(offsetof(kpnp_snap_head, pf) == offsetof(kpnp_snap_head, tick) + KPNP_LAYOUT_SIZE(kpnp_snap_head, tick), "kpnp_snap_head: pf follows tick");
+_Static_assert(offsetof(kpnp_snap_head, input) == offsetof(kpnp_snap_head, pf) + KPNP_LAYOUT_SIZE(kpnp_snap_head, pf), "kpnp_snap_head: input follows pf");
+_Static_assert(offsetof(kpnp_snap_head, vis) == offsetof(kpnp_snap_head, input) + KPNP_LAYOUT_SIZE(kpnp_snap_head, input), "kpnp_snap_head: vis follows input");
+KPNP_LAYOUT_ENDS_AT(kpnp_snap_head, vis);
+/* kpnp_event_head (include/kpnp/codec/payload.h) */
+_Static_assert(offsetof(kpnp_event_head, size) == 0u, "kpnp_event_head: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_event_head, size) == 4u, "kpnp_event_head: size is 32 bits");
+_Static_assert(offsetof(kpnp_event_head, pad) == offsetof(kpnp_event_head, size) + KPNP_LAYOUT_SIZE(kpnp_event_head, size), "kpnp_event_head: pad follows size");
+_Static_assert(offsetof(kpnp_event_head, level) == offsetof(kpnp_event_head, pad) + KPNP_LAYOUT_SIZE(kpnp_event_head, pad), "kpnp_event_head: level follows pad");
+_Static_assert(offsetof(kpnp_event_head, tick) == offsetof(kpnp_event_head, level) + KPNP_LAYOUT_SIZE(kpnp_event_head, level), "kpnp_event_head: tick follows level");
+KPNP_LAYOUT_ENDS_AT(kpnp_event_head, tick);
+/* kpnp_input_head (include/kpnp/codec/payload.h) */
+_Static_assert(offsetof(kpnp_input_head, size) == 0u, "kpnp_input_head: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_input_head, size) == 4u, "kpnp_input_head: size is 32 bits");
+_Static_assert(offsetof(kpnp_input_head, pad) == offsetof(kpnp_input_head, size) + KPNP_LAYOUT_SIZE(kpnp_input_head, size), "kpnp_input_head: pad follows size");
+_Static_assert(offsetof(kpnp_input_head, level) == offsetof(kpnp_input_head, pad) + KPNP_LAYOUT_SIZE(kpnp_input_head, pad), "kpnp_input_head: level follows pad");
+_Static_assert(offsetof(kpnp_input_head, snap) == offsetof(kpnp_input_head, level) + KPNP_LAYOUT_SIZE(kpnp_input_head, level), "kpnp_input_head: snap follows level");
+_Static_assert(offsetof(kpnp_input_head, newest) == offsetof(kpnp_input_head, snap) + KPNP_LAYOUT_SIZE(kpnp_input_head, snap), "kpnp_input_head: newest follows snap");
+_Static_assert(offsetof(kpnp_input_head, count) == offsetof(kpnp_input_head, newest) + KPNP_LAYOUT_SIZE(kpnp_input_head, newest), "kpnp_input_head: count follows newest");
+KPNP_LAYOUT_ENDS_AT(kpnp_input_head, count);
+/* kpnp_cevent_head (include/kpnp/codec/payload.h) */
+_Static_assert(offsetof(kpnp_cevent_head, size) == 0u, "kpnp_cevent_head: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_cevent_head, size) == 4u, "kpnp_cevent_head: size is 32 bits");
+_Static_assert(offsetof(kpnp_cevent_head, pad) == offsetof(kpnp_cevent_head, size) + KPNP_LAYOUT_SIZE(kpnp_cevent_head, size), "kpnp_cevent_head: pad follows size");
+_Static_assert(offsetof(kpnp_cevent_head, level) == offsetof(kpnp_cevent_head, pad) + KPNP_LAYOUT_SIZE(kpnp_cevent_head, pad), "kpnp_cevent_head: level follows pad");
+_Static_assert(offsetof(kpnp_cevent_head, after) == offsetof(kpnp_cevent_head, level) + KPNP_LAYOUT_SIZE(kpnp_cevent_head, level), "kpnp_cevent_head: after follows level");
+KPNP_LAYOUT_ENDS_AT(kpnp_cevent_head, after);
+/* kpnp_body_iter (include/kpnp/codec/payload.h) */
+_Static_assert(offsetof(kpnp_body_iter, size) == 0u, "kpnp_body_iter: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_body_iter, size) == 4u, "kpnp_body_iter: size is 32 bits");
+_Static_assert(offsetof(kpnp_body_iter, pad) == offsetof(kpnp_body_iter, size) + KPNP_LAYOUT_SIZE(kpnp_body_iter, size), "kpnp_body_iter: pad follows size");
+_Static_assert(offsetof(kpnp_body_iter, rest) == offsetof(kpnp_body_iter, pad) + KPNP_LAYOUT_SIZE(kpnp_body_iter, pad), "kpnp_body_iter: rest follows pad");
+_Static_assert(offsetof(kpnp_body_iter, prev) == offsetof(kpnp_body_iter, rest) + KPNP_LAYOUT_SIZE(kpnp_body_iter, rest), "kpnp_body_iter: prev follows rest");
+_Static_assert(offsetof(kpnp_body_iter, player_next) == offsetof(kpnp_body_iter, prev) + KPNP_LAYOUT_SIZE(kpnp_body_iter, prev), "kpnp_body_iter: player_next follows prev");
+_Static_assert(offsetof(kpnp_body_iter, left) == offsetof(kpnp_body_iter, player_next) + KPNP_LAYOUT_SIZE(kpnp_body_iter, player_next), "kpnp_body_iter: left follows player_next");
+_Static_assert(offsetof(kpnp_body_iter, read) == offsetof(kpnp_body_iter, left) + KPNP_LAYOUT_SIZE(kpnp_body_iter, left), "kpnp_body_iter: read follows left");
+KPNP_LAYOUT_ENDS_AT(kpnp_body_iter, read);
+/* kpnp_body_writer (include/kpnp/codec/payload.h) */
+_Static_assert(offsetof(kpnp_body_writer, size) == 0u, "kpnp_body_writer: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_body_writer, size) == 4u, "kpnp_body_writer: size is 32 bits");
+_Static_assert(offsetof(kpnp_body_writer, prev) == offsetof(kpnp_body_writer, size) + KPNP_LAYOUT_SIZE(kpnp_body_writer, size), "kpnp_body_writer: prev follows size");
+_Static_assert(offsetof(kpnp_body_writer, buf) == offsetof(kpnp_body_writer, prev) + KPNP_LAYOUT_SIZE(kpnp_body_writer, prev), "kpnp_body_writer: buf follows prev");
+_Static_assert(offsetof(kpnp_body_writer, len) == offsetof(kpnp_body_writer, buf) + KPNP_LAYOUT_SIZE(kpnp_body_writer, buf), "kpnp_body_writer: len follows buf");
+_Static_assert(offsetof(kpnp_body_writer, pf_at) == offsetof(kpnp_body_writer, len) + KPNP_LAYOUT_SIZE(kpnp_body_writer, len), "kpnp_body_writer: pf_at follows len");
+_Static_assert(offsetof(kpnp_body_writer, shape) == offsetof(kpnp_body_writer, pf_at) + KPNP_LAYOUT_SIZE(kpnp_body_writer, pf_at), "kpnp_body_writer: shape follows pf_at");
+_Static_assert(offsetof(kpnp_body_writer, left) == offsetof(kpnp_body_writer, shape) + KPNP_LAYOUT_SIZE(kpnp_body_writer, shape), "kpnp_body_writer: left follows shape");
+KPNP_LAYOUT_ENDS_AT(kpnp_body_writer, left);
+/* kpnp_filereq (include/kpnp/codec/payload.h) */
+_Static_assert(offsetof(kpnp_filereq, size) == 0u, "kpnp_filereq: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_filereq, size) == 4u, "kpnp_filereq: size is 32 bits");
+_Static_assert(offsetof(kpnp_filereq, pad) == offsetof(kpnp_filereq, size) + KPNP_LAYOUT_SIZE(kpnp_filereq, size), "kpnp_filereq: pad follows size");
+_Static_assert(offsetof(kpnp_filereq, serial) == offsetof(kpnp_filereq, pad) + KPNP_LAYOUT_SIZE(kpnp_filereq, pad), "kpnp_filereq: serial follows pad");
+_Static_assert(offsetof(kpnp_filereq, entry) == offsetof(kpnp_filereq, serial) + KPNP_LAYOUT_SIZE(kpnp_filereq, serial), "kpnp_filereq: entry follows serial");
+_Static_assert(offsetof(kpnp_filereq, offset) == offsetof(kpnp_filereq, entry) + KPNP_LAYOUT_SIZE(kpnp_filereq, entry), "kpnp_filereq: offset follows entry");
+KPNP_LAYOUT_ENDS_AT(kpnp_filereq, offset);
+/* kpnp_filedata (include/kpnp/codec/payload.h) */
+_Static_assert(offsetof(kpnp_filedata, size) == 0u, "kpnp_filedata: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_filedata, size) == 4u, "kpnp_filedata: size is 32 bits");
+_Static_assert(offsetof(kpnp_filedata, pad) == offsetof(kpnp_filedata, size) + KPNP_LAYOUT_SIZE(kpnp_filedata, size), "kpnp_filedata: pad follows size");
+_Static_assert(offsetof(kpnp_filedata, serial) == offsetof(kpnp_filedata, pad) + KPNP_LAYOUT_SIZE(kpnp_filedata, pad), "kpnp_filedata: serial follows pad");
+_Static_assert(offsetof(kpnp_filedata, entry) == offsetof(kpnp_filedata, serial) + KPNP_LAYOUT_SIZE(kpnp_filedata, serial), "kpnp_filedata: entry follows serial");
+_Static_assert(offsetof(kpnp_filedata, offset) == offsetof(kpnp_filedata, entry) + KPNP_LAYOUT_SIZE(kpnp_filedata, entry), "kpnp_filedata: offset follows entry");
+_Static_assert(offsetof(kpnp_filedata, status) == offsetof(kpnp_filedata, offset) + KPNP_LAYOUT_SIZE(kpnp_filedata, offset), "kpnp_filedata: status follows offset");
+_Static_assert(offsetof(kpnp_filedata, data) == offsetof(kpnp_filedata, status) + KPNP_LAYOUT_SIZE(kpnp_filedata, status), "kpnp_filedata: data follows status");
+KPNP_LAYOUT_ENDS_AT(kpnp_filedata, data);
+/* kpnp_record (include/kpnp/codec/record.h) */
+_Static_assert(offsetof(kpnp_record, size) == 0u, "kpnp_record: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_record, size) == 4u, "kpnp_record: size is 32 bits");
+_Static_assert(offsetof(kpnp_record, shape) == offsetof(kpnp_record, size) + KPNP_LAYOUT_SIZE(kpnp_record, size), "kpnp_record: shape follows size");
+_Static_assert(offsetof(kpnp_record, step) == offsetof(kpnp_record, shape) + KPNP_LAYOUT_SIZE(kpnp_record, shape), "kpnp_record: step follows shape");
+_Static_assert(offsetof(kpnp_record, ref) == offsetof(kpnp_record, step) + KPNP_LAYOUT_SIZE(kpnp_record, step), "kpnp_record: ref follows step");
+_Static_assert(offsetof(kpnp_record, head) == offsetof(kpnp_record, ref) + KPNP_LAYOUT_SIZE(kpnp_record, ref), "kpnp_record: head follows ref");
+_Static_assert(offsetof(kpnp_record, entity) == offsetof(kpnp_record, head) + KPNP_LAYOUT_SIZE(kpnp_record, head), "kpnp_record: entity follows head");
+_Static_assert(offsetof(kpnp_record, class_id) == offsetof(kpnp_record, entity) + KPNP_LAYOUT_SIZE(kpnp_record, entity), "kpnp_record: class_id follows entity");
+_Static_assert(offsetof(kpnp_record, start) == offsetof(kpnp_record, class_id) + KPNP_LAYOUT_SIZE(kpnp_record, class_id), "kpnp_record: start follows class_id");
+_Static_assert(offsetof(kpnp_record, pad) == offsetof(kpnp_record, start) + KPNP_LAYOUT_SIZE(kpnp_record, start), "kpnp_record: pad follows start");
+KPNP_LAYOUT_ENDS_AT(kpnp_record, pad);
+/* kpnp_rec_ctx (include/kpnp/codec/record.h) */
+_Static_assert(offsetof(kpnp_rec_ctx, size) == 0u, "kpnp_rec_ctx: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_rec_ctx, size) == 4u, "kpnp_rec_ctx: size is 32 bits");
+_Static_assert(offsetof(kpnp_rec_ctx, pad) == offsetof(kpnp_rec_ctx, size) + KPNP_LAYOUT_SIZE(kpnp_rec_ctx, size), "kpnp_rec_ctx: pad follows size");
+_Static_assert(offsetof(kpnp_rec_ctx, max_entities) == offsetof(kpnp_rec_ctx, pad) + KPNP_LAYOUT_SIZE(kpnp_rec_ctx, pad), "kpnp_rec_ctx: max_entities follows pad");
+_Static_assert(offsetof(kpnp_rec_ctx, user) == offsetof(kpnp_rec_ctx, max_entities) + KPNP_LAYOUT_SIZE(kpnp_rec_ctx, max_entities), "kpnp_rec_ctx: user follows max_entities");
+_Static_assert(offsetof(kpnp_rec_ctx, class_of) == offsetof(kpnp_rec_ctx, user) + KPNP_LAYOUT_SIZE(kpnp_rec_ctx, user), "kpnp_rec_ctx: class_of follows user");
+_Static_assert(offsetof(kpnp_rec_ctx, start_of) == offsetof(kpnp_rec_ctx, class_of) + KPNP_LAYOUT_SIZE(kpnp_rec_ctx, class_of), "kpnp_rec_ctx: start_of follows class_of");
+_Static_assert(offsetof(kpnp_rec_ctx, input_class) == offsetof(kpnp_rec_ctx, start_of) + KPNP_LAYOUT_SIZE(kpnp_rec_ctx, start_of), "kpnp_rec_ctx: input_class follows start_of");
+KPNP_LAYOUT_ENDS_AT(kpnp_rec_ctx, input_class);
 /* kpnp_addr (include/kpnp/kpnp.h) */
 _Static_assert(offsetof(kpnp_addr, size) == 0u, "kpnp_addr: size is the first member");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_addr, size) == 4u, "kpnp_addr: size is 32 bits");
@@ -685,6 +1001,8 @@ KPNP_LAYOUT_ENDS_AT(kpnp_span, n);
 /* kpnp_mspan (include/kpnp/types.h) */
 _Static_assert(offsetof(kpnp_mspan, n) == offsetof(kpnp_mspan, p) + KPNP_LAYOUT_SIZE(kpnp_mspan, p), "kpnp_mspan: n follows p");
 KPNP_LAYOUT_ENDS_AT(kpnp_mspan, n);
+/* kpnp_bits (include/kpnp/types.h) */
+KPNP_LAYOUT_ENDS_AT(kpnp_bits, w);
 /* kpnp_name (include/kpnp/types.h) */
 _Static_assert(offsetof(kpnp_name, text) == offsetof(kpnp_name, len) + KPNP_LAYOUT_SIZE(kpnp_name, len), "kpnp_name: text follows len");
 KPNP_LAYOUT_ENDS_AT(kpnp_name, text);

@@ -1,0 +1,1787 @@
+{
+ "schema": 1,
+ "file": "core/record.txt",
+ "setups": [],
+ "vectors": [
+  {
+   "name": "record-entity-step-from-base",
+   "section": [
+    "8.2"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "028402181F",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "entity 7 moved 1.5 units along x (+12 eighths) and is at frame 31; the record before it in the part was for entity 5; the class is declared by the example (field 0 origin.x, field 6 frame) and the base holds zero in every field, since A.2 gives no base values",
+   "origin": "a2",
+   "value": {
+    "step": {
+     "u": "2"
+    },
+    "head": {
+     "set": [
+      2,
+      8
+     ]
+    },
+    "row": {
+     "origin.x": {
+      "s": "12"
+     },
+     "frame": {
+      "u": "31"
+     }
+    },
+    "entity": {
+     "u": "7"
+    },
+    "class": {
+     "u": "6"
+    },
+    "start": {
+     "sym": "base"
+    },
+    "sent": {
+     "origin.x": {
+      "s": "12"
+     },
+     "frame": {
+      "u": "31"
+     }
+    }
+   },
+   "start": {
+    "prev": {
+     "u": "5"
+    },
+    "start_class": {
+     "u": "6"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "02",
+     "note": "step: 7 - 5"
+    },
+    {
+     "bytes": "8402",
+     "note": "head: bits 2 and 8 set (fields 0 and 6)"
+    },
+    {
+     "bytes": "18",
+     "note": "origin.x: +12 eighths, zigzag 24"
+    },
+    {
+     "bytes": "1F",
+     "note": "frame: 31"
+    }
+   ]
+  },
+  {
+   "name": "record-entity-from-baseline",
+   "section": [
+    "8.2",
+    "8.5"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "05860103081F",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "entity 5 is the first record of its part; its \"ref\" is 3, class 1 starting from the baseline of entity 5 (origin 800, 40, 96, modelindex 1), so origin.x +4 makes 804 and frame is 31",
+   "origin": "hand",
+   "value": {
+    "step": {
+     "u": "5"
+    },
+    "head": {
+     "set": [
+      1,
+      2,
+      7
+     ]
+    },
+    "ref": {
+     "u": "3"
+    },
+    "class": {
+     "u": "1"
+    },
+    "row": {
+     "origin.x": {
+      "s": "804"
+     },
+     "frame": {
+      "u": "31"
+     }
+    },
+    "entity": {
+     "u": "5"
+    },
+    "start": {
+     "sym": "baseline"
+    },
+    "sent": {
+     "origin.x": {
+      "s": "4"
+     },
+     "frame": {
+      "u": "31"
+     }
+    }
+   },
+   "start": {
+    "prev": {
+     "u": "0"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "05",
+     "note": "step: entity 5"
+    },
+    {
+     "bytes": "8601",
+     "note": "head: bits 1, 2 and 7 (ref, fields 0 and 5)"
+    },
+    {
+     "bytes": "03",
+     "note": "ref: class 1, from its baseline"
+    },
+    {
+     "bytes": "08",
+     "note": "origin.x: +4 eighths"
+    },
+    {
+     "bytes": "1F",
+     "note": "frame: 31"
+    }
+   ]
+  },
+  {
+   "name": "record-entity-from-zero",
+   "section": [
+    "8.2"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "04CE02028019A001020000C03F",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "entity 9 follows entity 5 in its part (step 4); its \"ref\" is 2, class 1 from zero in every field",
+   "origin": "hand",
+   "value": {
+    "step": {
+     "u": "4"
+    },
+    "head": {
+     "set": [
+      1,
+      2,
+      3,
+      6,
+      8
+     ]
+    },
+    "ref": {
+     "u": "2"
+    },
+    "class": {
+     "u": "1"
+    },
+    "row": {
+     "origin.x": {
+      "s": "1600"
+     },
+     "origin.y": {
+      "s": "80"
+     },
+     "modelindex": {
+      "u": "2"
+     },
+     "scale": {
+      "f32": "3FC00000"
+     }
+    },
+    "entity": {
+     "u": "9"
+    },
+    "start": {
+     "sym": "zero"
+    },
+    "sent": {
+     "origin.x": {
+      "s": "1600"
+     },
+     "origin.y": {
+      "s": "80"
+     },
+     "modelindex": {
+      "u": "2"
+     },
+     "scale": {
+      "f32": "3FC00000"
+     }
+    }
+   },
+   "start": {
+    "prev": {
+     "u": "5"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "04",
+     "note": "step: 9 - 5"
+    },
+    {
+     "bytes": "CE02",
+     "note": "head: bits 1, 2, 3, 6 and 8 (ref, fields 0, 1, 4 and 6)"
+    },
+    {
+     "bytes": "02",
+     "note": "ref: class 1, from zero"
+    },
+    {
+     "bytes": "8019",
+     "note": "origin.x: +1600"
+    },
+    {
+     "bytes": "A001",
+     "note": "origin.y: +80"
+    },
+    {
+     "bytes": "02",
+     "note": "modelindex: 2"
+    },
+    {
+     "bytes": "0000C03F",
+     "note": "scale: 1.5"
+    }
+   ]
+  },
+  {
+   "name": "record-entity-removal",
+   "section": [
+    "8.2"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "0501",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "entity 5, which the base holds as class 1, is removed: head bit 0 and nothing after it",
+   "origin": "hand",
+   "value": {
+    "step": {
+     "u": "5"
+    },
+    "head": {
+     "set": [
+      0
+     ]
+    },
+    "entity": {
+     "u": "5"
+    }
+   },
+   "start": {
+    "prev": {
+     "u": "0"
+    },
+    "start_class": {
+     "u": "1"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "05",
+     "note": "step: entity 5"
+    },
+    {
+     "bytes": "01",
+     "note": "head: bit 0, the entity is removed"
+    }
+   ]
+  },
+  {
+   "name": "record-entity-from-base-keeps-class",
+   "section": [
+    "8.2"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "080410",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a record without head bit 1 for entity 8, which the base holds as class 1 with origin.x 800: it keeps the class and the other values of the base, and origin.x +8 makes 808",
+   "origin": "hand",
+   "value": {
+    "step": {
+     "u": "8"
+    },
+    "head": {
+     "set": [
+      2
+     ]
+    },
+    "row": {
+     "origin.x": {
+      "s": "808"
+     }
+    },
+    "entity": {
+     "u": "8"
+    },
+    "class": {
+     "u": "1"
+    },
+    "start": {
+     "sym": "base"
+    },
+    "sent": {
+     "origin.x": {
+      "s": "8"
+     }
+    }
+   },
+   "start": {
+    "prev": {
+     "u": "0"
+    },
+    "start_class": {
+     "u": "1"
+    },
+    "start": {
+     "origin.x": {
+      "s": "800"
+     },
+     "origin.y": {
+      "s": "40"
+     }
+    }
+   },
+   "layout": [
+    {
+     "bytes": "08",
+     "note": "step: entity 8"
+    },
+    {
+     "bytes": "04",
+     "note": "head: bit 2 (field 0)"
+    },
+    {
+     "bytes": "10",
+     "note": "origin.x: +8 eighths"
+    }
+   ]
+  },
+  {
+   "name": "record-player-from-zero",
+   "section": [
+    "8.2"
+   ],
+   "kind": "record",
+   "type": "player",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "7E04C00C50C0018080025A",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the player record of snapshot 1 on its own: \"ref\" 4 is class 2 from zero in every field",
+   "origin": "hand",
+   "value": {
+    "head": {
+     "set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "ref": {
+     "u": "4"
+    },
+    "class": {
+     "u": "2"
+    },
+    "row": {
+     "pm.origin.x": {
+      "s": "800"
+     },
+     "pm.origin.y": {
+      "s": "40"
+     },
+     "pm.origin.z": {
+      "s": "96"
+     },
+     "viewangles.y": {
+      "s": "16384"
+     },
+     "fov": {
+      "u": "90"
+     }
+    },
+    "start": {
+     "sym": "zero"
+    },
+    "sent": {
+     "pm.origin.x": {
+      "s": "800"
+     },
+     "pm.origin.y": {
+      "s": "40"
+     },
+     "pm.origin.z": {
+      "s": "96"
+     },
+     "viewangles.y": {
+      "s": "16384"
+     },
+     "fov": {
+      "u": "90"
+     }
+    }
+   },
+   "layout": [
+    {
+     "bytes": "7E",
+     "note": "head: bits 1 to 6 (ref, fields 0 to 4)"
+    },
+    {
+     "bytes": "04",
+     "note": "ref: class 2, from zero"
+    },
+    {
+     "bytes": "C00C",
+     "note": "pm.origin.x: +800"
+    },
+    {
+     "bytes": "50",
+     "note": "pm.origin.y: +40"
+    },
+    {
+     "bytes": "C001",
+     "note": "pm.origin.z: +96"
+    },
+    {
+     "bytes": "808002",
+     "note": "viewangles.y: +16384, a quarter turn"
+    },
+    {
+     "bytes": "5A",
+     "note": "fov: 90"
+    }
+   ]
+  },
+  {
+   "name": "record-player-from-base",
+   "section": [
+    "8.2"
+   ],
+   "kind": "record",
+   "type": "player",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "0410",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a player record without head bit 1 starts from the base's player record and keeps its class: pm.origin.x +8 on 800 makes 808",
+   "origin": "hand",
+   "value": {
+    "head": {
+     "set": [
+      2
+     ]
+    },
+    "class": {
+     "u": "2"
+    },
+    "row": {
+     "pm.origin.x": {
+      "s": "808"
+     }
+    },
+    "start": {
+     "sym": "base"
+    },
+    "sent": {
+     "pm.origin.x": {
+      "s": "8"
+     }
+    }
+   },
+   "start": {
+    "start_class": {
+     "u": "2"
+    },
+    "start": {
+     "pm.origin.x": {
+      "s": "800"
+     },
+     "pm.origin.y": {
+      "s": "40"
+     },
+     "pm.origin.z": {
+      "s": "96"
+     },
+     "viewangles.y": {
+      "s": "16384"
+     },
+     "fov": {
+      "u": "90"
+     }
+    }
+   },
+   "layout": [
+    {
+     "bytes": "04",
+     "note": "head: bit 2 (field 0)"
+    },
+    {
+     "bytes": "10",
+     "note": "pm.origin.x: +8 eighths"
+    }
+   ]
+  },
+  {
+   "name": "record-player-unchanged",
+   "section": [
+    "8.2"
+   ],
+   "kind": "record",
+   "type": "player",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "00",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a player record with an empty head: nothing is present and every field keeps its value in the base",
+   "origin": "hand",
+   "value": {
+    "head": {
+     "set": []
+    },
+    "class": {
+     "u": "2"
+    },
+    "start": {
+     "sym": "base"
+    }
+   },
+   "start": {
+    "start_class": {
+     "u": "2"
+    },
+    "start": {
+     "pm.origin.x": {
+      "s": "800"
+     },
+     "pm.origin.y": {
+      "s": "40"
+     },
+     "pm.origin.z": {
+      "s": "96"
+     },
+     "viewangles.y": {
+      "s": "16384"
+     },
+     "fov": {
+      "u": "90"
+     }
+    }
+   },
+   "layout": [
+    {
+     "bytes": "00",
+     "note": "head: nothing present"
+    }
+   ]
+  },
+  {
+   "name": "record-event-defaults",
+   "section": [
+    "9.1",
+    "7.4"
+   ],
+   "kind": "record",
+   "type": "event",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "031C010502",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "an event of class 3 with index 1, entity 5 and channel 2; volume and attenuation are absent, so they hold their defaults 255 and 64",
+   "origin": "hand",
+   "value": {
+    "class": {
+     "u": "3"
+    },
+    "head": {
+     "set": [
+      2,
+      3,
+      4
+     ]
+    },
+    "row": {
+     "index": {
+      "u": "1"
+     },
+     "entity": {
+      "u": "5"
+     },
+     "channel": {
+      "u": "2"
+     }
+    },
+    "start": {
+     "sym": "default"
+    },
+    "sent": {
+     "index": {
+      "u": "1"
+     },
+     "entity": {
+      "u": "5"
+     },
+     "channel": {
+      "u": "2"
+     }
+    }
+   },
+   "layout": [
+    {
+     "bytes": "03",
+     "note": "class 3"
+    },
+    {
+     "bytes": "1C",
+     "note": "head: bits 2, 3 and 4 (fields 0, 1 and 2)"
+    },
+    {
+     "bytes": "01",
+     "note": "index: 1"
+    },
+    {
+     "bytes": "05",
+     "note": "entity: 5"
+    },
+    {
+     "bytes": "02",
+     "note": "channel: 2"
+    }
+   ]
+  },
+  {
+   "name": "record-event-cmd",
+   "section": [
+    "9.1",
+    "7.4"
+   ],
+   "kind": "record",
+   "type": "event",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "033E0C020101CB01",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "an event with cmd 12 and volume -102 sent at divisor 255 on the default 255, which is 153",
+   "origin": "hand",
+   "value": {
+    "class": {
+     "u": "3"
+    },
+    "head": {
+     "set": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ]
+    },
+    "cmd": {
+     "u": "12"
+    },
+    "row": {
+     "index": {
+      "u": "2"
+     },
+     "entity": {
+      "u": "1"
+     },
+     "channel": {
+      "u": "1"
+     },
+     "volume": {
+      "s": "153"
+     }
+    },
+    "start": {
+     "sym": "default"
+    },
+    "sent": {
+     "index": {
+      "u": "2"
+     },
+     "entity": {
+      "u": "1"
+     },
+     "channel": {
+      "u": "1"
+     },
+     "volume": {
+      "s": "-102"
+     }
+    }
+   },
+   "layout": [
+    {
+     "bytes": "03",
+     "note": "class 3"
+    },
+    {
+     "bytes": "3E",
+     "note": "head: bits 1 to 5 (cmd, fields 0 to 3)"
+    },
+    {
+     "bytes": "0C",
+     "note": "cmd: 12"
+    },
+    {
+     "bytes": "02",
+     "note": "index: 2"
+    },
+    {
+     "bytes": "01",
+     "note": "entity: 1"
+    },
+    {
+     "bytes": "01",
+     "note": "channel: 1"
+    },
+    {
+     "bytes": "CB01",
+     "note": "volume: -102"
+    }
+   ]
+  },
+  {
+   "name": "record-cevent-hello",
+   "section": [
+    "9.5"
+   ],
+   "kind": "record",
+   "type": "cevent",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "050C03026F6B",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a client event of class 5 with MYMOD_version 3 and MYMOD_data \"ok\"",
+   "origin": "hand",
+   "value": {
+    "class": {
+     "u": "5"
+    },
+    "head": {
+     "set": [
+      2,
+      3
+     ]
+    },
+    "row": {
+     "MYMOD_version": {
+      "u": "3"
+     },
+     "MYMOD_data": {
+      "hex": "6F6B"
+     }
+    },
+    "start": {
+     "sym": "zero"
+    },
+    "sent": {
+     "MYMOD_version": {
+      "u": "3"
+     },
+     "MYMOD_data": {
+      "hex": "6F6B"
+     }
+    }
+   },
+   "layout": [
+    {
+     "bytes": "05",
+     "note": "class 5"
+    },
+    {
+     "bytes": "0C",
+     "note": "head: bits 2 and 3 (fields 0 and 1)"
+    },
+    {
+     "bytes": "03",
+     "note": "MYMOD_version: 3"
+    },
+    {
+     "bytes": "026F6B",
+     "note": "MYMOD_data: 2 bytes \"ok\""
+    }
+   ]
+  },
+  {
+   "name": "record-command-first",
+   "section": [
+    "10"
+   ],
+   "kind": "record",
+   "type": "command",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "2C3201C801",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the first command of an INPUT starts from zero in every field: msec 50, buttons 1, forwardmove +100",
+   "origin": "hand",
+   "value": {
+    "head": {
+     "set": [
+      2,
+      3,
+      5
+     ]
+    },
+    "class": {
+     "u": "4"
+    },
+    "row": {
+     "msec": {
+      "u": "50"
+     },
+     "buttons": {
+      "u": "1"
+     },
+     "forwardmove": {
+      "s": "100"
+     }
+    },
+    "start": {
+     "sym": "zero"
+    },
+    "sent": {
+     "msec": {
+      "u": "50"
+     },
+     "buttons": {
+      "u": "1"
+     },
+     "forwardmove": {
+      "s": "100"
+     }
+    }
+   },
+   "layout": [
+    {
+     "bytes": "2C",
+     "note": "head: bits 2, 3 and 5 (fields 0, 1 and 3)"
+    },
+    {
+     "bytes": "32",
+     "note": "msec: 50"
+    },
+    {
+     "bytes": "01",
+     "note": "buttons: 1"
+    },
+    {
+     "bytes": "C801",
+     "note": "forwardmove: +100"
+    }
+   ]
+  },
+  {
+   "name": "record-command-after-one",
+   "section": [
+    "10"
+   ],
+   "kind": "record",
+   "type": "command",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "108001",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a command that follows the first one above: its start is that command, and angles.y +64 is all it sends",
+   "origin": "hand",
+   "value": {
+    "head": {
+     "set": [
+      4
+     ]
+    },
+    "class": {
+     "u": "4"
+    },
+    "row": {
+     "angles.y": {
+      "s": "64"
+     }
+    },
+    "start": {
+     "sym": "previous"
+    },
+    "sent": {
+     "angles.y": {
+      "s": "64"
+     }
+    }
+   },
+   "start": {
+    "start": {
+     "msec": {
+      "u": "50"
+     },
+     "buttons": {
+      "u": "1"
+     },
+     "forwardmove": {
+      "s": "100"
+     }
+    }
+   },
+   "layout": [
+    {
+     "bytes": "10",
+     "note": "head: bit 4 (field 2)"
+    },
+    {
+     "bytes": "8001",
+     "note": "angles.y: +64"
+    }
+   ]
+  },
+  {
+   "name": "record-baseline-entity-5",
+   "section": [
+    "8.5"
+   ],
+   "kind": "record",
+   "type": "baseline",
+   "from": "server",
+   "uses": "a2-classes",
+   "bytes": "05015CC00C50C00101",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the baseline of entity 5, class 1, from zero in every field: origin 800, 40 and 96, modelindex 1",
+   "origin": "hand",
+   "value": {
+    "entity": {
+     "u": "5"
+    },
+    "class": {
+     "u": "1"
+    },
+    "head": {
+     "set": [
+      2,
+      3,
+      4,
+      6
+     ]
+    },
+    "row": {
+     "origin.x": {
+      "s": "800"
+     },
+     "origin.y": {
+      "s": "40"
+     },
+     "origin.z": {
+      "s": "96"
+     },
+     "modelindex": {
+      "u": "1"
+     }
+    },
+    "start": {
+     "sym": "zero"
+    },
+    "sent": {
+     "origin.x": {
+      "s": "800"
+     },
+     "origin.y": {
+      "s": "40"
+     },
+     "origin.z": {
+      "s": "96"
+     },
+     "modelindex": {
+      "u": "1"
+     }
+    }
+   },
+   "layout": [
+    {
+     "bytes": "05",
+     "note": "entity 5"
+    },
+    {
+     "bytes": "01",
+     "note": "class 1"
+    },
+    {
+     "bytes": "5C",
+     "note": "head: bits 2, 3, 4 and 6 (fields 0, 1, 2 and 4)"
+    },
+    {
+     "bytes": "C00C",
+     "note": "origin.x: +800"
+    },
+    {
+     "bytes": "50",
+     "note": "origin.y: +40"
+    },
+    {
+     "bytes": "C001",
+     "note": "origin.z: +96"
+    },
+    {
+     "bytes": "01",
+     "note": "modelindex: 1"
+    }
+   ]
+  },
+  {
+   "name": "record-reject-removal-with-ref",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-002"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "050302",
+   "outcome": "close 1",
+   "why": "head bit 0 (removal) together with bit 1",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    },
+    "start_class": {
+     "u": "1"
+    }
+   }
+  },
+  {
+   "name": "record-reject-removal-with-field",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-002"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "0505",
+   "outcome": "close 1",
+   "why": "head bit 0 together with bit 2",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    },
+    "start_class": {
+     "u": "1"
+    }
+   }
+  },
+  {
+   "name": "record-reject-bit-beyond-fields",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-003"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "01820802",
+   "outcome": "close 1",
+   "why": "class 1 has 8 fields, so the last head bit is 9; this head sets bit 10",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    }
+   }
+  },
+  {
+   "name": "record-reject-bit-beyond-fields-from-base",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-003"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "078004",
+   "outcome": "close 1",
+   "why": "entity 7 is held as class 6 with 7 fields, so the last head bit is 8; this head sets bit 9",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    },
+    "start_class": {
+     "u": "6"
+    }
+   }
+  },
+  {
+   "name": "record-reject-player-bit-beyond-fields",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-003"
+   ],
+   "kind": "record",
+   "type": "player",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "820104",
+   "outcome": "close 1",
+   "why": "class 2 has 5 fields, so the last head bit is 6; this head sets bit 7",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-event-bit-beyond-fields",
+   "section": [
+    "9.1"
+   ],
+   "req": [
+    "REQ-EVENT-006"
+   ],
+   "kind": "record",
+   "type": "event",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "038001",
+   "outcome": "close 1",
+   "why": "class 3 has 5 fields, so the last head bit is 6; this head sets bit 7",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-cevent-bit-beyond-fields",
+   "section": [
+    "9.5"
+   ],
+   "req": [
+    "REQ-CEVENT-007"
+   ],
+   "kind": "record",
+   "type": "cevent",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "0510",
+   "outcome": "close 1",
+   "why": "class 5 has 2 fields, so the last head bit is 3; this head sets bit 4",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-entity-class-undeclared",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-004"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "0102C601",
+   "outcome": "close 1",
+   "why": "the \"ref\" 198 is class 99, which is not declared",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    }
+   }
+  },
+  {
+   "name": "record-reject-entity-class-wrong-kind",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-004"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "010204",
+   "outcome": "close 1",
+   "why": "the \"ref\" 4 is class 2, a player class, in an entity record",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    }
+   }
+  },
+  {
+   "name": "record-reject-entity-class-zero",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-004"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "010200",
+   "outcome": "close 1",
+   "why": "the \"ref\" 0 is class 0, which no level declares",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    }
+   }
+  },
+  {
+   "name": "record-reject-event-class-undeclared",
+   "section": [
+    "9.1"
+   ],
+   "req": [
+    "REQ-EVENT-004"
+   ],
+   "kind": "record",
+   "type": "event",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "0900",
+   "outcome": "close 1",
+   "why": "class 9 is not declared",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-event-class-wrong-kind",
+   "section": [
+    "9.1"
+   ],
+   "req": [
+    "REQ-EVENT-004"
+   ],
+   "kind": "record",
+   "type": "event",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "0100",
+   "outcome": "close 1",
+   "why": "class 1 is an entity class, not of kind 3",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-cevent-class-wrong-kind",
+   "section": [
+    "9.5"
+   ],
+   "req": [
+    "REQ-CEVENT-005"
+   ],
+   "kind": "record",
+   "type": "cevent",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "0300",
+   "outcome": "close 1",
+   "why": "class 3 is an event class, not of kind 5",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-cevent-class-undeclared",
+   "section": [
+    "9.5"
+   ],
+   "req": [
+    "REQ-CEVENT-005"
+   ],
+   "kind": "record",
+   "type": "cevent",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "0900",
+   "outcome": "close 1",
+   "why": "class 9 is not declared",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-baseline-not-held",
+   "section": [
+    "8.2",
+    "8.5"
+   ],
+   "req": [
+    "REQ-RECORD-005"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "090203",
+   "outcome": "close 1",
+   "why": "entity 9 has no baseline, and the \"ref\" 3 starts from one",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    }
+   }
+  },
+  {
+   "name": "record-reject-baseline-of-another-class",
+   "section": [
+    "8.2",
+    "8.5"
+   ],
+   "req": [
+    "REQ-RECORD-005"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "05020D",
+   "outcome": "close 1",
+   "why": "entity 5 has a baseline of class 1; the \"ref\" 13 asks for one of class 6",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    }
+   }
+  },
+  {
+   "name": "record-reject-player-ref-odd",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-006"
+   ],
+   "kind": "record",
+   "type": "player",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "0205",
+   "outcome": "close 1",
+   "why": "the \"ref\" of a player record is 5, which starts from a baseline",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-step-zero",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-007"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "000202",
+   "outcome": "close 1",
+   "why": "a step of zero",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    }
+   }
+  },
+  {
+   "name": "record-reject-step-zero-after-record",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-007"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "000202",
+   "outcome": "close 1",
+   "why": "a step of zero after another record of the part",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "5"
+    }
+   }
+  },
+  {
+   "name": "record-reject-no-ref-not-in-base",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-008"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "0A00",
+   "outcome": "close 1",
+   "why": "no head bit 1 for entity 10, which the base does not hold",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    },
+    "start_class": {
+     "none": true
+    }
+   }
+  },
+  {
+   "name": "record-reject-removal-not-in-base",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-008"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "0A01",
+   "outcome": "close 1",
+   "why": "the removal of entity 10, which the base does not hold",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    },
+    "start_class": {
+     "none": true
+    }
+   }
+  },
+  {
+   "name": "record-reject-player-no-base",
+   "section": [
+    "8.2"
+   ],
+   "req": [
+    "REQ-RECORD-009"
+   ],
+   "kind": "record",
+   "type": "player",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "00",
+   "outcome": "close 1",
+   "why": "a player record without head bit 1 when the base holds no player record",
+   "origin": "hand",
+   "start": {
+    "start_class": {
+     "none": true
+    }
+   }
+  },
+  {
+   "name": "record-reject-player-bit-0",
+   "section": [
+    "8.2"
+   ],
+   "kind": "record",
+   "type": "player",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "01",
+   "outcome": "close 1",
+   "why": "a player record has no head bit 0 (the reading taken: a protocol error)",
+   "origin": "hand",
+   "start": {
+    "start_class": {
+     "u": "2"
+    }
+   }
+  },
+  {
+   "name": "record-reject-event-bit-0",
+   "section": [
+    "9.1"
+   ],
+   "req": [
+    "REQ-EVENT-005"
+   ],
+   "kind": "record",
+   "type": "event",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "0301",
+   "outcome": "close 1",
+   "why": "head bit 0 of an event record",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-cevent-bit-0",
+   "section": [
+    "9.5"
+   ],
+   "req": [
+    "REQ-CEVENT-006"
+   ],
+   "kind": "record",
+   "type": "cevent",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "0501",
+   "outcome": "close 1",
+   "why": "head bit 0 of a client event record",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-cevent-bit-1",
+   "section": [
+    "9.5"
+   ],
+   "req": [
+    "REQ-CEVENT-006"
+   ],
+   "kind": "record",
+   "type": "cevent",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "050201",
+   "outcome": "close 1",
+   "why": "head bit 1 of a client event record",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-command-bit-0",
+   "section": [
+    "10"
+   ],
+   "req": [
+    "REQ-INPUT-011"
+   ],
+   "kind": "record",
+   "type": "command",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "01",
+   "outcome": "close 1",
+   "why": "head bit 0 of a command",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-command-bit-1",
+   "section": [
+    "10"
+   ],
+   "req": [
+    "REQ-INPUT-011"
+   ],
+   "kind": "record",
+   "type": "command",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "02",
+   "outcome": "close 1",
+   "why": "head bit 1 of a command",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-entity-at-limit",
+   "section": [
+    "8.2",
+    "7.6"
+   ],
+   "req": [
+    "REQ-LIMIT-007"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "80100202",
+   "outcome": "close 1",
+   "why": "entity 2048 is at the client's max_entities (2048)",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    }
+   }
+  },
+  {
+   "name": "record-reject-volume-above-range",
+   "section": [
+    "7.4",
+    "9.1"
+   ],
+   "req": [
+    "REQ-FNAME-025"
+   ],
+   "kind": "record",
+   "type": "event",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "0320FE03",
+   "outcome": "close 1",
+   "why": "volume is registered with the range 0 to 1, which at divisor 255 is 0 to 255; +255 sent on the default 255 makes 510",
+   "origin": "hand",
+   "layout": [
+    {
+     "bytes": "03",
+     "note": "class 3"
+    },
+    {
+     "bytes": "20",
+     "note": "head: bit 5 (field 3, volume)"
+    },
+    {
+     "bytes": "FE03",
+     "note": "volume: +255"
+    }
+   ]
+  },
+  {
+   "name": "record-reject-entity-field-at-limit",
+   "section": [
+    "7.3",
+    "9.1"
+   ],
+   "req": [
+    "REQ-FORM-002"
+   ],
+   "kind": "record",
+   "type": "event",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "03088010",
+   "outcome": "close 1",
+   "why": "the entity field has encoding 5, and 2048 is at the client's max_entities (2048)",
+   "origin": "hand",
+   "layout": [
+    {
+     "bytes": "03",
+     "note": "class 3"
+    },
+    {
+     "bytes": "08",
+     "note": "head: bit 3 (field 1, entity)"
+    },
+    {
+     "bytes": "8010",
+     "note": "entity: 2048"
+    }
+   ]
+  },
+  {
+   "name": "record-reject-baseline-entity-zero",
+   "section": [
+    "8.5"
+   ],
+   "kind": "record",
+   "type": "baseline",
+   "from": "server",
+   "uses": "a2-classes",
+   "bytes": "000100",
+   "outcome": "close 1",
+   "why": "a baseline for entity number zero",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-baseline-class-wrong-kind",
+   "section": [
+    "8.5"
+   ],
+   "kind": "record",
+   "type": "baseline",
+   "from": "server",
+   "uses": "a2-classes",
+   "bytes": "050200",
+   "outcome": "close 1",
+   "why": "a baseline of class 2, which is not of kind 1",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-baseline-head-bit-1",
+   "section": [
+    "8.5"
+   ],
+   "kind": "record",
+   "type": "baseline",
+   "from": "server",
+   "uses": "a2-classes",
+   "bytes": "05010202",
+   "outcome": "close 1",
+   "why": "a baseline whose head has bit 1",
+   "origin": "hand"
+  },
+  {
+   "name": "record-reject-modelindex-past-table",
+   "section": [
+    "7.3",
+    "8.2"
+   ],
+   "req": [
+    "REQ-FORM-001"
+   ],
+   "kind": "record",
+   "type": "entity",
+   "from": "server",
+   "uses": "a2-entity7",
+   "bytes": "01420208",
+   "outcome": "close 1",
+   "why": "modelindex 8 is at the end of the table of 8 entries (encoding 4)",
+   "origin": "hand",
+   "start": {
+    "prev": {
+     "u": "0"
+    }
+   }
+  }
+ ]
+}

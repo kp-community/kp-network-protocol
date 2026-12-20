@@ -1,0 +1,13 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.decl_write", "case": "a2_sequence_read_back", "level": "L2", "covers": ["msg:LEVEL", "msg:MANIFEST", "msg:TABLEDEF", "msg:CLASSDEF", "msg:TABLESET", "msg:BASELINE", "api:kpnp_decl_cursor_init", "api:kpnp_decl_write_next"], "presets": "all", "reference": null},
+  {"test": "unit.decl_write", "case": "empty_lists", "level": "L2", "covers": ["api:kpnp_decl_write_next"], "presets": "all", "reference": null},
+  {"test": "unit.decl_write", "case": "cursor_checks", "level": "L2", "covers": ["api:kpnp_decl_write_next"], "presets": "all", "reference": null},
+  {"test": "unit.decl_write", "case": "window_every_size", "level": "L2", "covers": ["api:kpnp_decl_write_next"], "presets": "all", "reference": null},
+  {"test": "unit.decl_write", "case": "manifest_split_300", "level": "L2", "covers": ["msg:MANIFEST", "api:kpnp_decl_write_next"], "presets": "all", "reference": null},
+  {"test": "unit.decl_write", "case": "manifest_limit", "level": "L2", "covers": ["REQ-MANIFEST-006", "api:kpnp_decl_write_next"], "presets": "all", "reference": null},
+  {"test": "unit.decl_write", "case": "over_max_message", "level": "L2", "covers": ["api:kpnp_decl_write_next"], "presets": "all", "reference": null},
+  {"test": "unit.decl_write", "case": "accessor_errors", "level": "L2", "covers": ["api:kpnp_decl_write_next"], "presets": "all", "reference": null},
+  {"test": "unit.decl_write", "case": "accessor_says_empty", "level": "L2", "covers": ["api:kpnp_decl_write_next"], "presets": "all", "reference": null},
+  {"test": "unit.decl_write", "case": "random_sets_any_window", "level": "L2", "covers": ["api:kpnp_decl_write_next"], "presets": "all", "reference": null}
+]}

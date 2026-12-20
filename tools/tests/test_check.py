@@ -13,6 +13,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -946,6 +947,10 @@ class Tiers(Case):
         self.assertEqual(check.run_fuzz(passed, 5, "Linux", {})[0].status, "ok")  # nothing registered yet
         touch(os.path.join(self.root, "fuzz", "cmake", "reader.cmake"))
         self.assertEqual(check.run_fuzz(passed, 5, "Linux", {})[0].status, "FAILED")  # registered, not built
+        touch(
+            os.path.join(self.root, "fuzz", "cmake", "ab.cmake"),
+            "kpnp_add_fuzz(NAME a SOURCES a.c)\nkpnp_add_fuzz(\n\tNAME b SOURCES b.c)\n",
+        )
         barrier = threading.Barrier(2, timeout=10)
 
         def execute(command, name, **kwargs):
@@ -955,6 +960,49 @@ class Tiers(Case):
         with mock.patch.object(check, "execute", side_effect=execute):
             steps = check.run_fuzz(passed, 5, "Linux", {}, ["fuzz_a", "fuzz_b"], "t")
         self.assertEqual([s.name for s in steps], ["fuzz fuzz_a", "fuzz fuzz_b"])
+
+    def test_fuzzing_runs_only_the_targets_the_tree_registers(self):
+        passed = [Step("clang-fuzz", "ok")]
+        touch(
+            os.path.join(self.root, "fuzz", "cmake", "a.cmake"),
+            "# kpnp_add_fuzz(NAME c)\nkpnp_add_fuzz(NAME a SOURCES fuzz_a.c)\n",
+        )
+        self.assertEqual(check.fuzz_targets(), {"fuzz_a"})
+        ran = []
+
+        def execute(command, name, **kwargs):
+            ran.append(name)
+            return Step(name, "ok")
+
+        folder = os.path.join(self.root, *check.FUZZ_BIN.split("/"))
+        for name in ("fuzz_a", "fuzz_later", "fuzz_a.o"):
+            touch(os.path.join(folder, name))
+        with mock.patch.object(check, "execute", side_effect=execute):
+            from_tree = check.run_fuzz(passed, 5, "Linux", {})
+            from_list = check.run_fuzz(passed, 5, "Linux", {}, ["fuzz_later", "fuzz_a"], "t")
+        self.assertEqual([s.name for s in from_tree], ["fuzz fuzz_a"])
+        self.assertEqual([s.name for s in from_list], ["fuzz fuzz_a"])
+        self.assertEqual(ran, ["fuzz fuzz_a", "fuzz fuzz_a"])
+
+    def test_the_fuzz_target_parser(self):
+        cmake = os.path.join(self.root, "fuzz", "cmake")
+        touch(
+            os.path.join(cmake, "forms.cmake"),
+            "#[[ kpnp_add_fuzz(NAME dead) ]]\n#[=[\nkpnp_add_fuzz(NAME dead2)\n]=]\n"
+            'kpnp_add_fuzz(NAME "quoted" SOURCES q.c)\n'
+            "kpnp_add_fuzz(SOURCES s.c CORPUS c.txt NAME 'single' LABELS x)\n"
+            "kpnp_add_fuzz(NAME plain-1 SOURCES p.c)\n",
+        )
+        self.assertEqual(check.fuzz_targets(), {"fuzz_quoted", "fuzz_single", "fuzz_plain-1"})
+        touch(os.path.join(cmake, "nameless.cmake"), "kpnp_add_fuzz(SOURCES n.c)\n")
+        with self.assertRaises(ValueError):
+            check.fuzz_targets()
+        step = check.run_fuzz([Step("clang-fuzz", "ok")], 5, "Linux", {})[0]
+        self.assertEqual(step.status, "FAILED")
+        os.remove(os.path.join(cmake, "nameless.cmake"))
+        step = check.run_fuzz([Step("clang-fuzz", "ok")], 5, "Linux", {}, ["fuzz_quoted"], "t")[0]
+        self.assertEqual(step.status, "FAILED")  # registered targets with no binary
+        self.assertIn("fuzz_single", step.detail)
 
     def test_the_fuzz_script(self):
         tree = "$HOME/.cache/kpnp-build/0123456789ab/clang-fuzz-Linux"
@@ -1191,20 +1239,82 @@ class Lanes(Case):
     def test_an_interrupt_waits_for_the_lanes_before_it_goes_on(self):
         """main releases the locks after run_all raised: every lane thread must have ended by then."""
         ended = []
+        started = threading.Barrier(3, timeout=30)  # both lanes and the interrupting thread: nothing is cut before it
+
+        def lane(r, opts):
+            started.wait()
+            while not check_proc.cancelled():
+                time.sleep(0.01)
+            time.sleep(0.3)  # a lane takes a moment to notice: run_all must wait for it, not for this delay
+            ended.append(r.step)
+            return [Step(r.step, "ok")]
+
+        def interrupt():
+            started.wait()  # both lanes run: a lane still queued is cancelled by run_all, and never ends
+            _thread.interrupt_main()
+
+        thread = threading.Thread(target=interrupt)
+        thread.start()
+        self.addCleanup(thread.join)
+        with mock.patch.object(check, "run_lane", side_effect=lane), self.assertRaises(KeyboardInterrupt):
+            check.run_all(self.runs[:2], check.Options())
+        self.assertEqual(sorted(ended), ["a", "b"])  # when run_all raised, both lanes had ended
+
+    def test_a_second_interrupt_still_waits_for_the_lanes(self):
+        """A Ctrl-C while run_all already waits for the stopped lanes must not cut that wait short."""
+        ended = []
+        started = threading.Barrier(3, timeout=30)
+        both_sent = threading.Event()
+
+        def lane(r, opts):
+            started.wait()
+            while not check_proc.cancelled():
+                time.sleep(0.01)
+            both_sent.wait(30)  # the second interrupt comes while this lane still runs
+            time.sleep(0.3)
+            ended.append(r.step)
+            return [Step(r.step, "ok")]
+
+        def interrupt():
+            started.wait()
+            _thread.interrupt_main()
+            while not check_proc.cancelled():
+                time.sleep(0.01)
+            _thread.interrupt_main()
+            both_sent.set()
+
+        handler = signal.getsignal(signal.SIGINT)
+        thread = threading.Thread(target=interrupt)
+        thread.start()
+        self.addCleanup(thread.join)
+        with mock.patch.object(check, "run_lane", side_effect=lane), self.assertRaises(KeyboardInterrupt):
+            check.run_all(self.runs[:2], check.Options())
+        self.assertEqual(sorted(ended), ["a", "b"])
+        self.assertIs(signal.getsignal(signal.SIGINT), handler)  # the handler of before is back
+
+    def test_an_interrupt_while_the_lanes_are_handed_out_waits_for_them(self):
+        """A Ctrl-C inside ThreadPoolExecutor.submit (where a worker may have started before the pool notes it)."""
+        ended = []
 
         def lane(r, opts):
             while not check_proc.cancelled():
                 time.sleep(0.01)
-            time.sleep(0.3)  # a lane takes a moment to notice
+            time.sleep(0.3)
             ended.append(r.step)
             return [Step(r.step, "ok")]
 
-        timer = threading.Timer(0.5, _thread.interrupt_main)
-        timer.start()
-        self.addCleanup(timer.cancel)
-        with mock.patch.object(check, "run_lane", side_effect=lane), self.assertRaises(KeyboardInterrupt):
+        class Pool(check.ThreadPoolExecutor):
+            def submit(self, *args, **kwargs):
+                future = super().submit(*args, **kwargs)
+                if args[1].step == "b":  # the last lane handed out (both are in the pool)
+                    _thread.interrupt_main()
+                    time.sleep(0.1)  # the main thread sees the interrupt here, inside submit
+                return future
+
+        lanes = mock.patch.object(check, "run_lane", side_effect=lane)
+        with lanes, mock.patch.object(check, "ThreadPoolExecutor", Pool), self.assertRaises(KeyboardInterrupt):
             check.run_all(self.runs[:2], check.Options())
-        self.assertEqual(sorted(ended), ["a", "b"])  # when run_all raised, both lanes had ended
+        self.assertEqual(sorted(ended), ["a", "b"])
 
 
 class ProcessTree(Case):
