@@ -300,9 +300,8 @@ typedef struct kpnp_outgoing {
    Cannot hold, on a client. A client (or a demo player) that reads a CLASSDEF it cannot hold applies the rest of
    the datagram, delivers a KPNP_CEV_DIAGNOSTIC event with the code KPNP_E_CANNOT_HOLD, and steps over the records
    of that class; kpnp_client_datagram returns KPNP_OK. The engine closes the connection (kpnp_client_close) with
-   the reason of its choice: the close reason for a declaration the protocol allows that the receiver cannot hold
-   awaits the RFC, and the library does not invent one. Any other real or integer field bound to an integer member
-   (one with no registered range, or of form 1) is judged by value when it is decoded: a value, converted when the
+   KPNP_CLOSE_CANNOT_HOLD, the reason 5.6 gives a client that cannot hold what the protocol allows. Any other real
+   or integer field bound to an integer member (one with no registered range, or of form 1) is judged by value when it is decoded: a value, converted when the
    scales differ, that does not fit the member is the same outcome, a KPNP_CEV_DIAGNOSTIC with KPNP_E_CANNOT_HOLD,
    and the snapshot or event that holds it is not delivered. It is not a protocol error, and the value is never
    truncated. */

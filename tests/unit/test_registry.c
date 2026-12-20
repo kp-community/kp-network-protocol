@@ -302,7 +302,7 @@ typedef struct value_row {
 static const value_row value_rows[] = {
 	{ KPNP_SPACE_CLOSE, 0, NULL }, { KPNP_SPACE_CLOSE, 1, NULL }, { KPNP_SPACE_CLOSE, 2, NULL },
 	{ KPNP_SPACE_CLOSE, 3, NULL }, { KPNP_SPACE_CLOSE, 4, NULL }, { KPNP_SPACE_CLOSE, 5, NULL },
-	{ KPNP_SPACE_CLOSE, 6, NULL },
+	{ KPNP_SPACE_CLOSE, 6, NULL }, { KPNP_SPACE_CLOSE, 7, NULL },
 	{ KPNP_SPACE_DEMO_KIND, 1, NULL }, { KPNP_SPACE_DEMO_KIND, 2, NULL }, { KPNP_SPACE_DEMO_KIND, 3, NULL },
 	{ KPNP_SPACE_DEMO_KIND, 4, NULL }, { KPNP_SPACE_DEMO_KIND, 5, NULL },
 	{ KPNP_SPACE_GAMEDATA_ITEM, 1, NULL }, { KPNP_SPACE_GAMEDATA_ITEM, 2, NULL },
@@ -357,9 +357,9 @@ static void value_spaces(void)
 
 static void value_lookups(void)
 {
-	TEST_CHECK(kpnp_reg_value_at(KPNP_SPACE_CLOSE, 7) == NULL);
+	TEST_CHECK(kpnp_reg_value_at(KPNP_SPACE_CLOSE, 8) == NULL);
 	/* a value is found in its own space only */
-	TEST_CHECK(kpnp_reg_value_find(KPNP_SPACE_CLOSE, 7) == NULL);
+	TEST_CHECK(kpnp_reg_value_find(KPNP_SPACE_CLOSE, 8) == NULL);
 	TEST_CHECK(kpnp_reg_value_find(KPNP_SPACE_PROTO_VERSION, 2) == NULL);
 	TEST_CHECK(kpnp_reg_value_find(KPNP_SPACE_DEMO_KIND, 0) == NULL);
 	TEST_CHECK(kpnp_reg_value_find(KPNP_SPACE_FORM, 3) == NULL);

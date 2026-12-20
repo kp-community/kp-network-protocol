@@ -8,9 +8,8 @@ Names (6.1), extension names (the ABNF of 4.7), game directories (7.1) and manif
 lengths at each limit, go through names_cli; each result is compared with what the expressions say. Python's re
 is an implementation separate from the C parsers.
 
-12.5, REQ-CHECK-002 reads "COM or LPT followed by a digit". A stem that is COM or LPT, a digit and more (COM10,
-com1x) is a question the RFC leaves open, so a path whose only reason to be refused could be such a stem is not
-asserted either way.
+12.5, REQ-CHECK-010 reads "COM or LPT followed by one digit from 0 to 9". A stem that is COM or LPT, a digit and
+more (COM10, com1x) passes; a path whose only reason to be refused could be such a stem is not asserted here.
 """
 
 import random

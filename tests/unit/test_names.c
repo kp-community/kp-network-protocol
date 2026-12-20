@@ -228,8 +228,8 @@ static void path_check_accept(void)
 		TEST_CHECK_(kpnp_path_check(&m, &p) == KPNP_OK, "%s", good[i]);
 		TEST_CHECK_(p.len == strlen(good[i]) && strcmp(p.text, good[i]) == 0, "%s kept", good[i]);
 	}
-	/* 12.5, REQ-CHECK-002: "COM or LPT followed by a digit" is read as exactly one digit; longer runs such as
-	   COM10, and stems such as com1x, are not asserted either way, because the RFC leaves the question open. */
+	/* 12.5, REQ-CHECK-010: COM or LPT followed by one digit from 0 to 9; longer runs such as COM10, and stems such
+	   as com1x, are not asserted here. */
 }
 
 static void path_check_refuse(void)

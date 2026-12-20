@@ -575,13 +575,13 @@ static void range_connections(fixture *v)
 	INVALID(kpnp_client_class_field(api_client(), kpnp_class_id_of(KPNP_CLASS_NUM_MAX + 1u), 0u, &v->finfo));
 }
 
-/* 5.6, 4.7: reasons 0 to 6 and the numbers of an extension's block, from 64; a text of at most
+/* 5.6, 4.7: reasons 0 to 7 and the numbers of an extension's block, from 64; a text of at most
    KPNP_CLOSE_TEXT_MAX bytes. The bounds are this test's own. */
 static void range_close(void)
 {
 	static char longest[KPNP_CLOSE_TEXT_MAX + 2u];
-	kpnp_close_reason last = kpnp_close_reason_of(KPNP_CLOSE_RESTART);
-	kpnp_close_reason beyond = kpnp_close_reason_of(KPNP_CLOSE_RESTART + 1u);
+	kpnp_close_reason last = kpnp_close_reason_of(KPNP_CLOSE_CANNOT_HOLD);
+	kpnp_close_reason beyond = kpnp_close_reason_of(KPNP_CLOSE_CANNOT_HOLD + 1u);
 	kpnp_close_reason core_end = kpnp_close_reason_of(KPNP_EXT_BASE_MIN - 1u);
 	kpnp_close_reason ext = kpnp_close_reason_of(KPNP_EXT_BASE_MIN + 3u);
 

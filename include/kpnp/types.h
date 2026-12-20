@@ -169,6 +169,7 @@ KPNP_API const char *kpnp_result_name(kpnp_result r);
 #define KPNP_CLOSE_REMOVED 4u               /* removed by the server (kicked or banned) */
 #define KPNP_CLOSE_FILE 5u                  /* a file could not be supplied or verified */
 #define KPNP_CLOSE_RESTART 6u               /* the server is restarting: connect again */
+#define KPNP_CLOSE_CANNOT_HOLD 7u           /* the client cannot hold what the level declares */
 
 /* Flag bits of the declarations, as the varints of the wire carry them; a receiver ignores bits it does not know. */
 #define KPNP_LEVEL_DEMO 1u                  /* 7.1 bit 0: the level is a demo or attract loop */

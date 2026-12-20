@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -09
+Category: Standards Track                                      Draft -10
 Updates: none                                              December 2026
 
 
@@ -371,8 +371,9 @@ Table of Contents
    Examples: "kpnp=1", "kpnp=2,1".
 
    The word lists the KPNP versions the client implements, the one it
-   prefers first.  A client MUST NOT list a version twice.  This
-   document defines version 1.
+   prefers first.  A client MUST NOT list a version twice.  A server
+   reads a word that lists a version twice as if the version were listed
+   once, at its first place.  This document defines version 1.
 
    The client MUST send the protocol number 32 in the connect request,
    and MUST send the challenge request and every other part of the
@@ -396,17 +397,18 @@ Table of Contents
    Section 4.2.
 
    The line of a connect request is the bytes after the four bytes of
-   all ones up to the first line feed, zero byte or byte 0xFF, or to
-   the end of the datagram when it holds none of them.  A server
-   looks for the word among the arguments of that line, found by the
-   argument split (Section 4.1.1), from the fifth onward.  The
-   protocol number is the first argument and the user information
-   string the fourth; the command name "connect" is not counted.  The
-   first argument that begins with "kpnp=" is the word; the server
-   MUST ignore any later one.  A server MUST treat a word that does
-   not match the grammar as if it were absent: the client is then a
-   protocol 32 client.  A word after "//", or after a line feed, a
-   zero byte or a byte 0xFF, is therefore not found.
+   all ones up to the first line feed, zero byte or byte 0xFF, or to the
+   end of the datagram when it holds none of them.  A server looks for
+   the word among the arguments of that line, found by the argument
+   split (Section 4.1.1), from the fifth onward.  The protocol number is
+   the first argument and the user information string the fourth; the
+   command name "connect" is not counted.  The first argument that
+   begins with "kpnp=" is the word; the server MUST ignore any later
+   one.  The prefix is matched in lower case, as the grammar gives it.
+   A server MUST treat a word that does not match the grammar as if it
+   were absent: the client is then a protocol 32 client.  A word after
+   "//", or after a line feed, a zero byte or a byte 0xFF, is therefore
+   not found.
 
    A KPNP client MUST NOT send a byte from 0x80 to 0xFE in a connect
    request outside the double quotes of the user information string,
@@ -451,10 +453,12 @@ Table of Contents
    protocol 32 followed by two tokens and nothing else:
 
      accept-line   = %s"client_connect" SP %s"kpnp=" version
-                     SP %s"cid=" 8lhex [LF]
+                     SP %s"cid=" 8lhex
      lhex          = DIGIT / %x61-66        ; lower case only
 
-   Example: "client_connect kpnp=1 cid=5e01c2a7".
+   Example: "client_connect kpnp=1 cid=5e01c2a7".  A server MUST NOT
+   send a line feed after the identifier; a client accepts the line with
+   or without one (Section 4.3).
 
    The second token is the connection identifier: a 32-bit number
    written as eight hexadecimal digits, most significant digit first.
@@ -485,7 +489,10 @@ Table of Contents
 4.3.  Fallback and Refusal
 
    A KPNP client that sent the connect word reads the server's answer
-   as follows.
+   as follows.  The line of the answer is its text up to the first
+   line feed, zero byte or byte 0xFF, as Section 4.1 defines the line
+   of a connect request, and its words are the arguments that the
+   argument split (Section 4.1.1) finds in that line.
 
    1.  The first word is "client_connect" and no later word begins
        with "kpnp=" or "cid=".  The client MUST continue as a protocol
@@ -541,9 +548,14 @@ Table of Contents
 
    A protocol 32 client shows the text and, as [P32] has it, asks
    again after a few seconds; the server answers each request in the
-   same way.  A KPNP client that receives a refusal listing no version
-   it implements SHOULD stop the attempt and tell the user, because
-   asking again cannot succeed.
+   same way.  A KPNP client recognises a refusal-end with or without
+   its final line feed.  A KPNP client that receives a refusal listing
+   no version it implements SHOULD stop the attempt and tell the user,
+   because asking again cannot succeed.  A KPNP client that left the
+   word out because of the limit of Section 4.1, and receives a
+   refusal, SHOULD likewise stop and tell the user why the word was
+   not sent, because asking again with the same request cannot
+   succeed either.
 
 4.4.  Loss During the Exchange
 
@@ -590,7 +602,9 @@ Table of Contents
    does not know, and one that the table below marks for the other
    side only.  A parameter that is absent has its default.  A second
    parameter with the same identifier, other than identifier 10, is a
-   protocol error.
+   protocol error.  This holds for every identifier, those the
+   receiver ignores included; the receiver does not check the value of
+   a parameter it ignores.
 
      Id  Name               From    Value            Default
      --  -----------------  ------  ---------------  ---------
@@ -619,11 +633,13 @@ Table of Contents
    says which of them a PARAM message carries, and from whom.
 
    offered:  From the client: every version it listed in the connect
-      word, in the same order, as varints that fill the value.  From
-      the server: the one version in use.  Each side MUST send this
-      parameter.  A side that finds it absent, or different from what
-      it sent or received in Sections 4.1 and 4.2, MUST treat that as
-      a protocol error.
+      word, one to eight, in the same order, as varints that fill the
+      value.  From the server: the one version in use.  Each side MUST
+      send this parameter.  A side that finds it absent, or different
+      from what it sent or received in Sections 4.1 and 4.2, MUST treat
+      that as a protocol error.  The client sends the versions as it
+      wrote them in the word; the server compares them with the list it
+      read from the word, a repeated version counted once.
 
    mtu:  The largest datagram, as a count of UDP payload bytes, that
       the sender of the parameter accepts.  From 576 to 1392.  The
@@ -645,7 +661,8 @@ Table of Contents
 
    max_message:  The longest message body the sender of the parameter
       accepts inside a stream.  At least 4096, so that a HELLO always
-      fits.
+      fits.  Whether "rate", "window" and "max_message" have an upper
+      bound is an open issue (Appendix B).
 
    max_entities, max_classes, max_tables, max_table_entries,
    max_table_bytes, max_manifest:  What the client can hold
@@ -661,10 +678,12 @@ Table of Contents
    ext:  One extension (Section 4.7): a base (varint), the name as a
       string, and then bytes to which the extension's own definition
       gives a meaning; they are empty unless that definition says
-      otherwise.  Sent once for each extension.  A server MUST ignore
-      an "ext" parameter from a client whose name does not match the
-      syntax of Section 4.7, and the base in any "ext" parameter from
-      a client.
+      otherwise.  Sent once for each extension.  A server MUST ignore an
+      "ext" parameter from a client whose name does not match the syntax
+      of Section 4.7, and the base in any "ext" parameter from a client.
+      A name longer than 63 bytes does not match that syntax.  The name
+      is a string, so a zero byte in it is a protocol error before its
+      syntax is considered.
 
    snap_usec:  The interval between snapshots that the client would
       like, in microseconds; zero asks for one each tick.  From 0 to
@@ -720,17 +739,22 @@ Table of Contents
    snap_usec (12):  From the client: replaces the interval it would
       like.  From the server: the interval the server uses for this
       client from the next snapshot on.  The server MUST use a whole
-      number of ticks of the level.
+      number of ticks of the level.  The range that Section 4.5 gives
+      is that of the client's value; the server's value has no upper
+      bound, since a whole number of ticks can pass one second.
 
    A receiver MUST ignore any other parameter in a PARAM.  Two
    parameters with the same identifier in one PARAM are a protocol
-   error.  A "rate" below 2500 is read as 2500, as in a HELLO.  A
-   "snap_usec" from the server is never zero, and a client reads one
-   that is zero, or not a whole number of ticks, as the next whole
-   number of ticks above it.  The server MUST send a PARAM with
-   "snap_usec" before the first snapshot of a connection and whenever
-   the interval it uses changes, a change of tick length at a level
-   change included.  A snapshot after a change needs no special
+   error.  The test covers every identifier.  A PARAM body longer than
+   4096 bytes is a protocol error, as a HELLO body is.  A "rate" below
+   2500 is read as 2500, as in a HELLO.  A "snap_usec" from the server
+   is never zero, and a client reads one that is zero, or not a whole
+   number of ticks, as the next whole number of ticks above it.  A
+   client that has read no LEVEL has no tick length to apply: it keeps
+   the value as sent until it reads one.  The server MUST send a PARAM
+   with "snap_usec" before the first snapshot of a connection and
+   whenever the interval it uses changes, a change of tick length at a
+   level change included.  A snapshot after a change needs no special
    treatment, because snapshot numbers do not depend on the interval
    (Section 8.1).
 
@@ -768,15 +792,17 @@ Table of Contents
    during a connection.
 
    An extension numbers what it adds from a block of 32 numbers.  The
-   server chooses the block for each active extension that needs one
-   and sends its first number, the base, in the "ext" parameter.  The
-   server MUST choose a base that is a multiple of 32 and at least 64,
-   and MUST NOT give two extensions the same base; a base that breaks
-   these rules is a protocol error.  An extension that adds no
-   numbered thing has a base of zero, and any number of extensions
-   can have that base.  The definition of an extension gives each
-   thing it adds an offset from 0 to 31, and the same block serves
-   four spaces:
+   server chooses the block for each active extension that needs one and
+   sends its first number, the base, in the "ext" parameter.  The server
+   MUST choose a base that is a multiple of 32 and at least 64, and MUST
+   NOT give two extensions the same base; a base that breaks these rules
+   is a protocol error.  An extension that adds no numbered thing has a
+   base of zero, and any number of extensions can have that base.  A
+   client ignores a well-formed base other than zero that the server
+   gives such an extension; a base of zero for an extension that needs a
+   block is a protocol error.  The definition of an extension gives each
+   thing it adds an offset from 0 to 31, and the same block serves four
+   spaces:
 
    o  message types, where the number is base plus offset for both
       sides, and an odd offset marks a type a receiver cannot skip
@@ -1072,7 +1098,10 @@ Table of Contents
    rest of the body and can be empty.  A sender MUST NOT send a text
    longer than 255 bytes; a receiver shows at most the first 255 and
    closes all the same, since a fault in a CLOSE has nothing left to
-   end.
+   end.  For the same reason a zero byte in the text is not an error:
+   the receiver shows the text up to its first zero byte.  A receiver
+   reads the reason of a CLOSE whose body does not hold a well-formed
+   reason as reason 1, and does not answer.
 
      Reason  Meaning
      ------  --------------------------------------------------
@@ -1083,6 +1112,7 @@ Table of Contents
         4    removed by the server (kicked or banned)
         5    a file could not be supplied or verified
         6    the server is restarting: connect again
+        7    the client cannot hold what the level declares
 
    A client that receives reason 6 SHOULD repeat the connect exchange
    from the challenge request after a short wait, because the server
@@ -1090,6 +1120,17 @@ Table of Contents
    clients back (Section 11.3).  A client MUST NOT connect again by
    itself after any other reason.  It reads a reason it does not know
    as reason 1, and so does not connect again after one.
+
+   A client sends reason 7 when the server declares or sends, within the
+   rules of this document, something that the client cannot hold or hand
+   to the code that uses it, such as a form 2 field longer than the
+   client keeps.  It does not send reason 1 there, because the server
+   has broken no rule, and it does not send reason 2, which is the
+   server's answer to limits that the client stated.  A client MUST NOT
+   send reason 7 for a declaration that Section 7.4 requires it to
+   accept, or for anything within the limits it stated in its HELLO.  A
+   client whose movement code works at another divisor than an exact
+   field does not close: it does not predict (Section 7.1).
 
    CLOSE is not acknowledged.  The sender SHOULD send it in three
    datagrams, because a single one can be lost and the peer would then
@@ -1116,6 +1157,8 @@ Table of Contents
    zigzag.  Sums and differences of field values are taken modulo
    2^64.
 
+   Level serials, snapshot numbers and command numbers do not wrap.
+
    A bit string is sent in the same seven-bit groups as a varint, but
    can be longer than 64 bits.  Bit 0 is the least significant bit of
    the first byte.  Bits that are not sent are zero.  A sender MUST
@@ -1131,16 +1174,23 @@ Table of Contents
    [RFC3629]; a receiver that shows a text replaces what it cannot
    decode and does not treat it as an error.
 
+   Four texts carry no length of their own: the "software" parameter,
+   which fills its value (Section 4.5), and the texts of CLOSE,
+   COMMAND and USERINFO, which are the rest of their bodies
+   (Sections 5.6 and 10).  Each is the bytes it runs over and is
+   otherwise a string, so a zero byte in it is a protocol error,
+   except in CLOSE (Section 5.6).
+
    A name is a string of 1 to 63 bytes that begins with a letter and
    holds only A-Z, a-z, 0-9, "_" and ".".  Names are compared byte for
-   byte.
+   byte.  A name that breaks this rule is a protocol error.
 
    A malformed varint or bit string in the type or length of a message
    that lies directly in a datagram makes the datagram one that
    Section 5.1 discards; so does one that the end of the datagram cuts
    short.  Anywhere else a malformed one is a protocol error.  In a
-   stream, a varint that the bytes delivered so far cut short is not
-   malformed: the receiver waits for the rest.
+   stream, a varint or a message body that the bytes delivered so far
+   cut short is not malformed: the receiver waits for the rest.
 
 6.2.  Framing
 
@@ -1159,14 +1209,19 @@ Table of Contents
    then acknowledged would lose the stream bytes of its other half
    for good.
 
-   A sender MUST NOT send inside a stream a message whose body is
-   longer than the receiver's "max_message".  A longer one is a
-   protocol error.
+   A sender MUST NOT send inside a stream a message whose body is longer
+   than the receiver's "max_message".  A longer one is a protocol error.
+   The receiver finds it as soon as it has read the length, without
+   waiting for the body.
 
-   A receiver MUST take each field of a body from the bytes of that
-   body only.  A body that ends before a field the receiver needs is a
-   protocol error.  What a receiver does with bytes that remain after
-   the fields it knows depends on the kind of body.  The table of
+   A receiver MUST take each field of a body from the bytes of that body
+   only.  A body that ends before a field the receiver needs is a
+   protocol error.  A message that a receiver discards or ignores
+   without error, by its serial (Section 6.5) or by the other fields
+   that this document names for the purpose (Sections 8.3 and 12.3), is
+   not read beyond those fields, so a fault in the rest of its body is
+   not a protocol error.  What a receiver does with bytes that remain
+   after the fields it knows depends on the kind of body.  The table of
    Section 6.5 gives the kind of each core message type, and a message
    type that an extension defines says which kind its body is:
 
@@ -1235,16 +1290,19 @@ Table of Contents
    receiver's "window" parameter.  For the sender, let U be the lowest
    offset of the stream that it has not seen acknowledged.  The sender
    MUST NOT send a byte whose offset is U + W or more.  For the
-   receiver, let D be the number of bytes of the stream delivered,
-   which is also the lowest offset not yet delivered.  The receiver
-   MUST accept and hold every byte whose offset is below D + W, in
-   whatever order it arrives, and MUST accept bytes it already holds
-   without any effect.  Every byte below U has been acknowledged and
-   so received, hence D is never below U and a sender that keeps its
-   rule never passes the receiver's bound.  A STREAM message with a
-   byte at offset D + W or beyond is therefore a protocol error; the
-   receiver MUST NOT drop it silently, because its datagram is
-   acknowledged and the bytes would never come again.
+   receiver, let D be the number of bytes of the stream delivered, which
+   is also the lowest offset not yet delivered.  The receiver MUST
+   accept and hold every byte whose offset is below D + W, in whatever
+   order it arrives, and MUST accept bytes it already holds without any
+   effect.  It does not compare them with what it holds.  Every byte
+   below U has been acknowledged and so received, hence D is never below
+   U and a sender that keeps its rule never passes the receiver's bound.
+   A STREAM message with a byte at offset D + W or beyond is therefore a
+   protocol error; the receiver MUST NOT drop it silently, because its
+   datagram is acknowledged and the bytes would never come again.  A
+   STREAM message whose last byte would lie beyond offset 2^64 - 1 is a
+   protocol error as well.  A STREAM message with no byte carries
+   nothing, and is accepted at any offset.
 
    A receiver reads each message of a stream as soon as its bytes are
    delivered.  It MUST NOT make the acceptance of stream bytes depend
@@ -1302,9 +1360,12 @@ Table of Contents
    in a datagram (SNAP, EVENT, LEGACY, GAMEDATA), and the client's INPUT
    and CEVENT, begin with the serial of the level they belong to
    (Section 7.1).  A receiver MUST discard, without error, such a
-   message whose serial is not that of its current level.  A datagram of
-   the level before that arrives late, after a level change, is thus
-   never read against the declarations of the next level.
+   message whose serial is not that of its current level.  It reads the
+   serial before anything else in the body.  No level has the serial
+   zero, so before the first LEVEL a receiver discards every such
+   message, whatever its serial.  A datagram of the level before that
+   arrives late, after a level change, is thus never read against the
+   declarations of the next level.
 
 7.  Declarations
 
@@ -1327,16 +1388,18 @@ Table of Contents
      movement   name     the name of the level's movement code
      move_id    byte run the identity of that code; can be empty
 
-   A receiver MUST ignore flag bits it does not know.  A serial that
-   is not one more than the serial before, a "tick_usec" outside its
-   range, or a "player" at or above the client's "max_entities" is a
-   protocol error.  The game directory is 1 to 63 bytes from the set
-   A-Z, a-z, 0-9, "_" and "-"; the map name is at most 63 bytes, the
-   title at most 255 and "move_id" at most 64; anything else is a
-   protocol error.  A client that makes a file path from the map name
-   applies the path checks of Section 12.5 to it.  The server MUST
-   send the same game directory in every LEVEL of a connection; a
-   change of game directory is a restart (Section 11.3).
+   A receiver MUST ignore flag bits it does not know.  A serial that is
+   not one more than the serial before, a "tick_usec" outside its range,
+   or a "player" at or above the client's "max_entities" is a protocol
+   error.  The game directory is 1 to 63 bytes from the set A-Z, a-z,
+   0-9, "_" and "-"; the map name is at most 63 bytes, the title at most
+   255 and "move_id" at most 64; anything else is a protocol error.  The
+   map name can be empty, and its bytes are any but zero.  A client that
+   makes a file path from the map name applies the path checks of
+   Section 12.5 to it.  The server MUST send the same game directory in
+   every LEVEL of a connection; a change of game directory is a restart
+   (Section 11.3).  A LEVEL with another game directory is a protocol
+   error.
 
    "movement" names the movement code that the server runs for the
    players of this level.  Names follow the rule of Section 7.4.  The
@@ -1423,19 +1486,19 @@ Table of Contents
 
    A server MUST declare a class before it sends a record of it, and a
    table before a class with a field that refers to it.  A server MUST
-   NOT send in a datagram a record of a class until every byte of
-   stream 0 up to the end of its CLASSDEF has been acknowledged; a
-   record of a class the client has not been given is a protocol
-   error.  The following are also protocol errors: a class number
-   declared twice in one level; two classes with the same name in one
-   level; two fields of one class with the same name; a second class
-   of kind 4 in a level; a class number of zero; a "rate" of zero in a
-   class of kind 5.  A client checks a declaration when it reads the
-   CLASSDEF, not when a record first uses it.  A server MUST declare
-   one class of kind 4 and at least one of kind 2 before READY
-   (Section 11.1); a READY without them is a protocol error.  A
-   server MAY declare further classes of kinds 1, 2, 3 and 5 at any
-   time during a level.
+   NOT send in a datagram a record of a class until every byte of stream
+   0 up to the end of its CLASSDEF has been acknowledged; a record of a
+   class the client has not been given is a protocol error.  The
+   following are also protocol errors: a class number declared twice in
+   one level; two classes with the same name in one level; two fields of
+   one class with the same name; a second class of kind 4 in a level; a
+   class number of zero; a class number above 65535; a field count above
+   255; a "rate" of zero in a class of kind 5.  A client checks a
+   declaration when it reads the CLASSDEF, not when a record first uses
+   it.  A server MUST declare one class of kind 4 and at least one of
+   kind 2 before READY (Section 11.1); a READY without them is a
+   protocol error.  A server MAY declare further classes of kinds 1, 2,
+   3 and 5 at any time during a level.
 
    The server declares every class, and a class name under a prefix
    belongs to the holder of that prefix (Section 7.4).  Because a name
@@ -1450,6 +1513,11 @@ Table of Contents
    A record of an unknown kind never appears in a core message, so a
    client stores a class of a kind it does not know and otherwise
    ignores it.
+
+   A class whose registered name the server declares with a kind
+   other than the one the registry gives is not an error.  Its fields
+   are those of the kind declared: a field name registered for
+   another kind is unknown in it (Section 7.4).
 
 7.3.  Field Forms and Encodings
 
@@ -1496,26 +1564,34 @@ Table of Contents
       from -M/2 to M/2 - 1; half a turn is sent as -M/2.  The receiver
       takes (start + value) modulo M and accepts any value.
 
-   Encoding 4:  Zero means "none"; another value V refers to index V
-      of the table (Section 7.5).  A value at or beyond the table's
-      "entries" is a protocol error.  Index 0 of a table can hold a
-      value, which tools and the game's own code can read, but no
-      field can refer to it; the model, sound and image tables of a
-      classic level leave it empty, as protocol 32 does.
+   Encoding 4:  Zero means "none"; another value V refers to index V of
+      the table (Section 7.5).  A value at or beyond the table's
+      "entries" is a protocol error.  Zero is never such a value: it
+      means "none" even in a table of no entries.  Index 0 of a table
+      can hold a value, which tools and the game's own code can read,
+      but no field can refer to it; the model, sound and image tables of
+      a classic level leave it empty, as protocol 32 does.
 
    Encoding 5:  Zero means "no entity".  A value at or above the
       client's "max_entities" is a protocol error.  A sender sends a
       param of 0, and a receiver ignores the param.
 
    A greatest length of zero is valid for form 2; every value is then
-   empty.
+   empty.  A value of encoding 1 is a text (Section 6.1), so a zero
+   byte in it is a protocol error.
 
-   A client holds a form 0 value as 64 bits.  Encodings 0, 4 and 5
-   read them as an unsigned number; encodings 1, 2 and 3 read them as
-   a two's complement number.  A form 1 value can be any 32 bits; a
-   client reads one that is not a finite number as zero where the
-   registry gives the field the type "real" or "angle", and hands it
-   on unchanged in an exact field (Section 7.4).
+   Encodings 0, 1, 4 and 5 of form 0, and forms 1 and 2, send the
+   value itself, which replaces the start value bit for bit; only
+   encodings 2 and 3 send a difference from it.  A field with a
+   registered default is read as Section 7.4 says.
+
+   A client holds a form 0 value as 64 bits.  Encodings 0, 4 and 5 read
+   them as an unsigned number; encodings 1, 2 and 3 read them as a two's
+   complement number.  A form 1 value can be any 32 bits; a client reads
+   one that is not a finite number as zero where the registry gives the
+   field the type "real" or "angle", and hands it on unchanged in an
+   exact field (Section 7.4).  A server reads the values of a client
+   event in the same way.
 
    Encodings are numbered separately in each form: encoding 0 of form
    0 and encoding 0 of form 2 are different things.  A receiver that
@@ -1570,9 +1646,12 @@ Table of Contents
      bytes    form 2, encoding 0 or 1, with the layout the registry
               gives
 
-   A field with a registered name that is declared in a form and
-   encoding this document defines, but not one its type allows, is a
-   protocol error; so is an index field whose table has another name.
+   An angle declared as a real takes any declaration that the type real
+   accepts, and its value is in degrees.  A field with a registered name
+   that is declared in a form and encoding this document defines, but
+   not one its type allows, is a protocol error; so is an index field
+   whose table has another name.  An integer field declared with a
+   divisor other than zero is a protocol error as well.
 
    The values of a field that are protocol errors are closed by this
    document and the registry: an index at or beyond the table's
@@ -1583,43 +1662,50 @@ Table of Contents
    protocol error on account of its meaning.  A client ignores bits it
    does not know in a field the registry describes as a set of flags.
 
-   The registry gives some fields of event classes a default other
-   than zero.  The value of such a field is its default plus the
-   value sent, so the field has its default when it is absent.
-   Registered defaults, and the ends of registered ranges, are whole
-   numbers.  For a field of form 0, let d be its divisor, or 1 when
-   the divisor is zero.  The default is added to the integer of the
-   field as default * d, modulo 2^64 as Section 6.1 takes sums, and
-   the result is read as Section 7.3 reads a form 0 value of the
-   field's encoding.  For a field of form 1, the default is added in
-   IEEE 754 binary32 arithmetic [IEEE754], rounding to nearest with
-   ties to even, after a value that is not a finite number has been
-   read as zero.
+   The registry gives some fields of event classes a default other than
+   zero.  The value of such a field is its default plus the value sent,
+   so the field has its default when it is absent.  This holds whatever
+   the field's encoding.  Registered defaults, and the ends of
+   registered ranges, are whole numbers.  For a field of form 0, let d
+   be its divisor, or 1 when the divisor is zero.  The default is added
+   to the integer of the field as default * d, modulo 2^64 as
+   Section 6.1 takes sums, and the result is read as Section 7.3 reads a
+   form 0 value of the field's encoding.  For a field of form 1, the
+   default is added in IEEE 754 binary32 arithmetic [IEEE754], rounding
+   to nearest with ties to even, after a value that is not a finite
+   number has been read as zero.  A field of form 1
+   with no registered default takes the value sent, bit for bit
+   (Section 7.3).
 
    A range includes both its ends.  A field of form 0 whose registry
    entry states the range min to max is in range when its integer I,
    the default added, satisfies min * d <= I <= max * d, compared as
    exact integers.  A field of form 1 is in range when its binary32
    value, the default added, lies from min to max.  Appendix A.2 has
-   an example.
+   an example.  A receiver judges a value in this order: a value of
+   form 1 that is not a finite number is read as zero where
+   Section 7.3 says so, the default is added, and the range is then
+   checked.  A value that is not a finite number in an exact field,
+   which is handed on unchanged, lies outside any stated range.
 
-   Fields that take part in movement prediction are exact.  Every
-   field of an input class is exact, and so is every field of a
-   player class that the server declares with flags bit 0.  The value
-   of an exact field on the wire is the value that the server's
-   movement code holds: for form 0 the integer itself, at the divisor
-   at which that code works, and for forms 1 and 2 the bytes.  The
-   client's movement code starts from that value, bit for bit.  A
-   server MUST set flags bit 0 on every field of a player class that
-   its movement code reads or writes, the fields whose registered
-   names begin with "pm." among them, and MUST NOT round, narrow or
-   rescale the value of an exact field on the way.  A client MUST NOT
-   pass the value of an exact field through a float, or through any
-   other step that can change it, before its movement code has it.
-   The mark is on the field and not in the name, so movement state
-   that a mod adds under its prefix is carried exactly in the same
-   way.  A level run by a classic module declares its exact fields as
-   Section 14.3 lists.
+   Fields that take part in movement prediction are exact.  Every field
+   of an input class is exact, and so is every field of a player class
+   that the server declares with flags bit 0.  The value of an exact
+   field on the wire is the value that the server's movement code holds:
+   for form 0 the integer itself, at the divisor at which that code
+   works, and for forms 1 and 2 the bytes.  The client's movement code
+   starts from that value, bit for bit.  A server MUST set flags bit 0
+   on every field of a player class that its movement code reads or
+   writes, the fields whose registered names begin with "pm." among
+   them, and MUST NOT round, narrow or rescale the value of an exact
+   field on the way.  A client does not reject a player class in which
+   such a field lacks the mark, since it cannot know which fields the
+   server's movement code uses.  A client MUST NOT pass the value of an
+   exact field through a float, or through any other step that can
+   change it, before its movement code has it.  The mark is on the field
+   and not in the name, so movement state that a mod adds under its
+   prefix is carried exactly in the same way.  A level run by a classic
+   module declares its exact fields as Section 14.3 lists.
 
    A value that changes how a player moves during play, such as a
    speed limit or a boost that lasts two seconds, is an exact field of
@@ -1659,6 +1745,8 @@ Table of Contents
    Table names follow the rule for field names in Section 7.4.  A
    client stores a table whose name it does not know, so that fields
    which refer to it can be shown by tools, and otherwise ignores it.
+   A table can have no entries, and two tables of one level can have
+   the same name, since a field refers to a table by its number.
 
    The following are protocol errors: a table number declared twice
    in one level, or zero; a TABLESET for a table that was not
@@ -1679,6 +1767,9 @@ Table of Contents
 
    o  let the bytes of all the table values that are set at one time
       pass "max_table_bytes".
+
+   Every class counts against "max_classes", whatever its kind, a kind
+   the client does not know included.
 
    A server whose level cannot be served within a client's limits
    closes that connection with reason 2, at the start of the level
@@ -1716,15 +1807,18 @@ Table of Contents
 
    Snapshot numbers are per connection.  The first snapshot of a
    connection has number 1 and each later one adds one, across level
-   changes.  They count snapshots sent to this client, not ticks, so a
-   client that is sent every second tick sees numbers that rise by one
-   and ticks that rise by two.
+   changes.  A SNAP numbered 0 is a protocol error.  They count
+   snapshots sent to this client, not ticks, so a client that is sent
+   every second tick sees numbers that rise by one and ticks that rise
+   by two.
 
    The "input" field and the player record belong together: the
    record states the player as the server had it after it applied the
    command numbered "input" and before it applied any later one.  A
    client that predicts starts from the record and runs its later
-   commands.
+   commands.  Part 0 carries the player record even when the LEVEL
+   names no player (Section 7.1); the record then describes the
+   client's view.
 
    The "vis" bits have the meaning of the area bits of [P32] and can
    be of any length.  An empty "vis" in a snapshot with a base means
@@ -1762,20 +1856,22 @@ Table of Contents
    used in a record.
 
    A player record has the same form without "step".  Its head bit 0
-   is zero, and its "ref" never refers to a baseline.
+   is zero, and its "ref" never refers to a baseline.  A player record
+   without head bit 1 starts from the player record of the base and
+   keeps its class.
 
    Each value is coded by the form and encoding of its field, against
    the field's start value.  A field whose bit is not set keeps its
    start value.
 
-   The following are protocol errors: head bit 0 together with any
-   other bit; a head bit beyond the fields of the class; a class
-   number that is not declared or is of the wrong kind; a "ref" that
-   refers to a baseline the client does not hold for that entity and
-   class; a "ref" in a player record that refers to a baseline; a
-   "step" of zero; a record without head bit 1, or a removal, for an
-   entity the base does not hold; a player record without head bit 1
-   in a snapshot with no base.
+   The following are protocol errors: head bit 0 together with any other
+   bit; head bit 0 in a player record; a head bit beyond the fields of
+   the class; a class number that is not declared or is of the wrong
+   kind; a "ref" that refers to a baseline the client does not hold for
+   that entity and class; a "ref" in a player record that refers to a
+   baseline; a "step" of zero; a record without head bit 1, or a
+   removal, for an entity the base does not hold; a player record
+   without head bit 1 in a snapshot with no base.
 
 8.3.  Delta Base and Acknowledgement
 
@@ -1783,7 +1879,9 @@ Table of Contents
    that the client holds complete.  The "base" field names it.  When
    "base" is zero there is no base: an entity that has no record in
    the snapshot does not exist for the client, and every record
-   carries head bit 1.
+   carries head bit 1.  A "base" that is not below the snapshot's
+   number names no snapshot, so the SNAP is one whose base the client
+   does not hold.
 
    With a base, an entity that has no record in the snapshot is as the
    base has it, and a record without head bit 1 starts from the
@@ -1803,7 +1901,8 @@ Table of Contents
    message of the current level numbered more than "history" above
    it.  A client discards a SNAP whose base it does not hold; it keeps
    acknowledging what it holds, and the server's next base follows
-   from that.
+   from that.  Such a SNAP has no other effect: it does not count as
+   a part that has arrived (Section 8.4).
 
    A client that needs a snapshot with no base, for instance when it
    starts recording a demo, sends zero as the acknowledged number in
@@ -1840,7 +1939,9 @@ Table of Contents
    has seen.  Parts of one snapshot that differ in base or tick, two
    parts with the same part number, a part numbered above the one
    marked last, and parts whose entity numbers are not in the order of
-   their part numbers, are a protocol error.
+   their part numbers, are a protocol error.  A part that arrives
+   again after its snapshot is complete is the second of two parts
+   with the same part number.
 
    A record is never split.  A server MUST be able to place the
    player record and "vis" in part 0, and any one entity record in a
@@ -1943,7 +2044,13 @@ Table of Contents
    encoding 0 or 1 its greatest length and the varint of that length.
    A receiver therefore knows how large a record of each class can be
    before one arrives, unless the class has a form 2 field of an
-   encoding the receiver does not know (Section 7.3).
+   encoding the receiver does not know (Section 7.3).  The records of
+   the other kinds have the same sum over their fields, with their own
+   fixed parts in place of the class number and "cmd": ten bytes of
+   "step", 37 of head and ten of "ref" for an entity record
+   (Section 8.2); 37 of head and ten of "ref" for a player record; 37
+   of head for a command (Section 10).  A class of a kind the receiver
+   does not know has no such bound.
 
    A mod that sends bytes of its own making declares an event class
    under its prefix with a field of form 2 and encoding 0.  The
@@ -1993,7 +2100,8 @@ Table of Contents
    client's connection with reason 0, and when it is 10 with reason 6,
    which is what those two messages make a protocol 32 client do.
    When it is another number that the table does not list, the server
-   MUST NOT send the unit.
+   MUST NOT send the unit.  A send call that hands over no byte makes
+   no unit, and the server sends nothing for it.
 
    A LEGACY body holds one or more units, each unchanged, in the order
    of their send calls.  A server SHOULD join into one LEGACY the
@@ -2060,8 +2168,11 @@ Table of Contents
    body that ends inside a message, is a protocol error.
 
    The numbers a GAMEDATA body can hold, the server's test of each
-   unit (here of its first item), the joining of units, and the choice
-   between datagram and stream, are those of Section 9.2.  A server
+   unit, the joining of units, and the choice between datagram and
+   stream, are those of Section 9.2.  The test is made on the byte
+   that protocol 32 would have written first: for a first item of kind
+   1, 2 or 3, the low eight bits of its integer.  A unit whose first
+   item is of another kind, or that has no item, is not sent.  A server
    MAY use GAMEDATA on an open level too.  It SHOULD use LEGACY there,
    because every item is a byte longer than the value protocol 32
    sends for it.
@@ -2130,7 +2241,8 @@ Table of Contents
    a head whose bits 0 and 1 are zero, and the values; the start value
    of every field is zero.  A record of a class that is not declared
    or is not of kind 5, a head that breaks these rules, or a head bit
-   beyond the fields of the class is a protocol error.
+   beyond the fields of the class is a protocol error.  A CEVENT body
+   with no record is valid and has no effect.
 
    The client sends CEVENT inside stream 0 when the event has to
    arrive, and directly in a datagram when it can be lost.  It can
@@ -2196,20 +2308,22 @@ Table of Contents
    (Section 16), so that two mods never mean different things by one
    bit.
 
-   Command numbers are per connection, from 1, one for each command
-   the client creates, across level changes.  The client SHOULD repeat
-   the two commands before the newest in every INPUT, because a lost
+   Command numbers are per connection, from 1, one for each command the
+   client creates, across level changes.  The client SHOULD repeat the
+   two commands before the newest in every INPUT, because a lost
    datagram would otherwise lose a movement step.  The server MUST NOT
-   apply a command twice or out of order; it ignores a command
-   numbered at or below the newest it has applied, and reports the
-   newest it has applied in the "input" field of its snapshots.  What
-   a server does about commands that never arrive, and how much
-   movement time it lets a client claim, are its own policy.
+   apply a command twice or out of order; it ignores a command numbered
+   at or below the newest it has applied, and reports the newest it has
+   applied in the "input" field of its snapshots.  A "newest" lower than
+   in an earlier INPUT is therefore not an error.  What a server does
+   about commands that never arrive, and how much movement time it lets
+   a client claim, are its own policy.
 
    An INPUT with a count of zero acknowledges a snapshot and carries
    no command.  Before it has sent ENTER for a level (Section 11.1) a
    client sends only such INPUT messages for it, and a server ignores
-   the commands of an INPUT that arrives before the ENTER.  The server
+   the commands of an INPUT that arrives before the ENTER, after it
+   has read and checked them as in any INPUT.  The server
    MUST discard an INPUT whose serial is not that of the last LEVEL it
    sent to the client.
 
@@ -2217,14 +2331,17 @@ Table of Contents
    COMMAND is "after" (varint), the number of the newest command the
    client had created when the console command was issued, or 0, and
    then the text of one console command for the server, at most 1023
-   bytes.  The body of USERINFO is the user information string, at
-   most 511 bytes.  Both texts have the meaning that [P32] gives the
-   corresponding client messages; a longer one is a protocol error.
-   The commands that drive the sign-on of protocol 32 ("new",
-   "configstrings", "baselines", "begin", and the download commands)
-   have no meaning in KPNP: a client MUST NOT send them and a server
-   MUST ignore them and not pass them to the game module.  A server
-   MAY limit how many COMMAND messages it accepts in a second.
+   bytes.  The body of USERINFO is the user information string, at most
+   511 bytes.  Both texts have the meaning that [P32] gives the
+   corresponding client messages; a longer one is a protocol error.  The
+   commands that drive the sign-on and the file transfer of protocol 32
+   ("new", "configstrings", "baselines", "begin", "download", "nextdl",
+   "download5" and "nextdl2") have no meaning in KPNP: a client MUST NOT
+   send them and a server MUST ignore them and not pass them to the game
+   module.  A console command is one of them when its first word by the
+   argument split (Section 4.1.1) is one of these words exactly, letter
+   case included, as a protocol 32 server compares them.  A server MAY
+   limit how many COMMAND messages it accepts in a second.
 
    A protocol 32 client sends its console commands and its movement
    commands in one packet, and the server acts on them in the order
@@ -2258,21 +2375,22 @@ Table of Contents
        send commands.
 
    The server sends the messages of step 1 without waiting for the
-   client.  A server SHOULD send the manifest first, because the
-   client can then fetch files while the rest arrives.  The server
-   MUST NOT send SNAP, or any EVENT, LEGACY or GAMEDATA directly in a
-   datagram, for a level before it has received ENTER with the serial
-   of that level; what the game module sends reliably to a client in
-   that time travels in stream 0 after READY, as it reaches a
-   protocol 32 client that is still loading.  What the game module
-   sends unreliably to a client in that time is not sent, as protocol
-   32 does not send it to a client that has not begun.  A client MUST
-   NOT send ENTER for a level before it has read the READY of that
-   level.  The server MUST ignore an ENTER with another serial, and an
-   ENTER with the right serial that arrives before the server has sent
-   READY is a protocol error.  A client MUST ignore a READY with a
-   serial other than that of its current level.  How long a server
-   waits for an ENTER is its own policy, within Section 5.6.
+   client.  A server SHOULD send the manifest first, because the client
+   can then fetch files while the rest arrives.  The server MUST NOT
+   send SNAP, or any EVENT, LEGACY or GAMEDATA directly in a datagram,
+   for a level before it has received ENTER with the serial of that
+   level; what the game module sends reliably to a client in that time
+   travels in stream 0 after READY, as it reaches a protocol 32 client
+   that is still loading.  What the game module sends unreliably to a
+   client in that time is not sent, as protocol 32 does not send it to a
+   client that has not begun.  A client MUST NOT send ENTER for a level
+   before it has read the READY of that level.  The server MUST ignore
+   an ENTER with another serial, and an ENTER with the right serial that
+   arrives before the server has sent READY is a protocol error.  A
+   client MUST ignore a READY with a serial other than that of its
+   current level.  It tests the serial before the classes that
+   Section 7.2 requires before READY.  How long a server waits for an
+   ENTER is its own policy, within Section 5.6.
 
    A classic module is told that the client has begun, by the call of
    [GAMEAPI] that protocol 32 makes for the client's "begin", when the
@@ -2325,8 +2443,9 @@ Table of Contents
    Entries are numbered from zero across all the MANIFEST messages of a
    level, in the order sent.  A receiver MUST ignore flag bits it does
    not know.  A size of zero is valid.  A path longer than 127 bytes is
-   a protocol error.  The manifest says two separate things: what the
-   level's files are, by their hashes, and which of them this server
+   a protocol error.  An empty path is valid here; the checks of
+   Section 12.5 refuse it.  The manifest says two separate things: what
+   the level's files are, by their hashes, and which of them this server
    hands out itself.  A server that hands out nothing can still list its
    map, so that a client can tell whether it has the same one.
 
@@ -2334,8 +2453,9 @@ Table of Contents
    other file the level's tables name, because a client can fetch and
    verify only what is listed.  The server MUST NOT send MANIFEST
    bodies that together pass the client's "max_manifest" in one level,
-   nor two entries whose paths are equal when letter case is ignored;
-   both are protocol errors.
+   nor two entries whose paths are equal when the case of ASCII
+   letters is ignored; both are protocol errors.  Bytes from 0x80 up
+   are compared as they are.
 
 12.2.  The Client's Store
 
@@ -2381,11 +2501,12 @@ Table of Contents
 
    The server sends the file from the offset asked for to its end, in
    order, each FILEDATA continuing where the one before ended.  The
-   client knows the transfer is complete from the size in the
-   manifest.  A status other than 0 ends the transfer; a client reads
-   a status it does not know as 1.  A FILEDATA with status 0 and no
-   data is valid and has no effect.  The server answers with status 1
-   a request for an entry whose flags bit 1 is not set.
+   client knows the transfer is complete from the size in the manifest.
+   A FILEDATA whose data is longer than 16384 bytes is a protocol error.
+   A status other than 0 ends the transfer; a client reads a status it
+   does not know as 1.  A FILEDATA with status 0 and no data is valid
+   and has no effect.  The server answers with status 1 a request for an
+   entry whose flags bit 1 is not set.
 
    A FILEREQ replaces the one before: the server completes the
    FILEDATA message it has begun to place in the stream and places no
@@ -2416,9 +2537,13 @@ Table of Contents
      urls       varint   how many base URLs follow, 1 to 4
      url        string   each at most 255 bytes
 
-   A base URL [RFC3986] begins with "https://" or "http://", ends with
-   "/", and has no user information, query or fragment.  A client MUST
-   ignore one that is not of this form.
+   A count of base URLs outside 1 to 4 is a protocol error.  A base
+   URL [RFC3986] begins with "https://" or "http://", in lower case,
+   ends with "/", and has no user information, query or fragment.  A
+   client MUST ignore one that is not of this form.  The test is made
+   on the bytes: a URL has user information when an "@" comes before
+   the first "/" after the scheme, and a query or a fragment when it
+   holds a "?" or a "#".
 
    The client MAY fetch the content of any manifest entry with an HTTP
    GET request [RFC9110] for a base URL followed by the 64 lower-case
@@ -2465,8 +2590,8 @@ Table of Contents
 
    o  No part of the path, taken up to its first "." and without
       regard to letter case, is CON, PRN, AUX, NUL, or COM or LPT
-      followed by a digit, because some systems give those names to
-      devices.
+      followed by one digit from 0 to 9, because some systems give
+      those names to devices.
 
    o  The path's file type is on the client's own list of content
       types.  A client MUST NOT have on that list programs,
@@ -2523,7 +2648,13 @@ Table of Contents
 
    A reader MUST skip a record of a kind it does not know.  A file
    that ends without a record of kind 5, or inside a record, is played
-   up to its last whole record.
+   up to its last whole record.  A record header with a malformed
+   varint ends the file in the same way; a reader can report it apart
+   from a file that is cut short.  A record of kind 5 ends play
+   whatever its body, and a reader ignores anything after it.  A
+   reader refuses a file that does not begin with the signature, whose
+   first record has a time other than 0, or whose first two records
+   are not one of kind 1 and then one of kind 2.
 
    A demo holds one record of kind 1 and then one of kind 2 before any
    other, and then the LEVEL, MANIFEST, CLASSDEF, TABLEDEF, TABLESET and
@@ -2535,7 +2666,8 @@ Table of Contents
    itself from what it holds, with the table values as they are at that
    moment, and obtains a snapshot with no base as Section 8.3 describes.
    A recorder writes a SNAP only if the client held its snapshot
-   complete; file transfers are not recorded.  The manifest is kept
+   complete (when it writes one that arrived in parts is an open issue,
+   Appendix B); file transfers are not recorded.  The manifest is kept
    because its hashes say exactly which files the recording was made
    with.  What the client itself sent (INPUT, COMMAND, CEVENT) is not
    recorded.
@@ -2559,7 +2691,18 @@ Table of Contents
 
    A program that reads a demo MUST apply to it every check this
    document requires of a client reading the same messages from a
-   server.
+   server.  It applies the client limits of the record of kind 1.  A
+   fault that would be a protocol error on a connection ends play there.
+   A message of a record of kind 3 is in stream 0, and one of kind 4 is
+   directly in a datagram, for the rule of Section 6.5 on where a
+   message can travel; STREAM and PAD are in neither.
+
+   A reader starts with no current level.  It takes the serial of the
+   first LEVEL as current, whatever it is other than zero, and the
+   number of the first SNAP as it stands: a recording can start after
+   a level change, and the rules of Sections 7.1 and 8.1 on the first
+   serial and the first snapshot number are rules of a connection.
+   Later LEVEL and SNAP messages of the demo follow those rules.
 
 14.  Backward Compatibility
 
@@ -2655,8 +2798,12 @@ Table of Contents
    angles, the gun angles and the gun offset; divisor 8192 for the z
    of the view offset (protocol 32 sends it as a 16-bit angle, unlike
    x and y), which holds protocol 32's step of 360/65536 exactly, as
-   45; divisor 255 for the blend; divisor 1 for the field
-   of view.
+   45; divisor 255 for the blend; divisor 1 for the field of view.
+
+   A server that fills a field of form 0 from a float SHOULD cut the
+   scaled value toward zero to an integer, as protocol 32 does, because
+   a KPNP client and a protocol 32 client of one level then see the same
+   state.
 
    A classic module has the ranges of protocol 32 built into it: its
    movement state holds a position as 16 bits at one eighth of a unit
@@ -2821,12 +2968,12 @@ Table of Contents
 
 16.  Registry Considerations
 
-   This document creates the KPNP registry, kept as a plain-text file
-   in the same repository as the extension registry of [KPRFC2].  An
-   entry in any of its parts records the value or name, its meaning or
-   a pointer to the document that defines it, the defining party, and
-   the date it was added.  A value or name is never reused or
-   redefined.
+   This document creates the KPNP registry, kept as a plain-text file in
+   the same repository as the extension registry of [KPRFC2].  Until
+   that file exists, the lists of this section are the registry.  An
+   entry in any of its parts records the value or name, its meaning or a
+   pointer to the document that defines it, the defining party, and the
+   date it was added.  A value or name is never reused or redefined.
 
    The policy for every part is the same.  Values and names that this
    document reserves for the project (protocol versions, message
@@ -2903,8 +3050,9 @@ Table of Contents
       bytes:    parts, lighting
 
    The field "event" is not state.  Its start value is zero in every
-   record, whatever the base holds, and a value in a snapshot means
-   that the event happens once, when the client first uses that
+   record, whatever the base holds, and an entity that has no record
+   in a snapshot has the value zero in it.  A value in a snapshot
+   means that the event happens once, when the client first uses that
    snapshot.  A server that sends a client fewer snapshots than ticks
    sends in each snapshot the newest event since the one before.
 
@@ -2965,8 +3113,11 @@ Table of Contents
    of a second, become one signed value.
 
    The value of a "parts" or "lighting" field is the run of bytes that
-   [P32] sends for the same data in an entity or player update.  Those
-   layouts are not yet written out in the registry (Appendix B).
+   [P32] sends for the same data in an entity or player update.  A
+   receiver checks such a value against its greatest length
+   (Section 7.3) and nothing else; what the bytes mean is as [P32] gives
+   it.  Those layouts are not yet written out in the registry (Appendix
+   B).
 
    Recommended field order (Section 7.2).  The orders for the entity
    and player classes are those in which the fields were most often
@@ -3009,18 +3160,21 @@ Table of Contents
       For each word in order, the client adds ".wav" to a name that
       holds no ".", and plays that sound once if the name then passes
       the path checks of Section 12.5; a name that fails them is not
-      played and the others still are.  A "play" with no further word
-      plays nothing.
+      played and the others still are.  An empty word, or one that ends
+      with "/", is not played.  A "play" with no further word plays
+      nothing.
 
-   cmd:  "cmd" and a text.  A "cmd" with no further word by the
-      argument split (Section 4.1.1) sends nothing.  Otherwise the
-      text is the bytes of the command after the first word, without
-      the separator bytes that precede and follow it; double quotes
-      and every other byte are kept as they are, and nothing is
-      expanded.  The client sends the text to the server as a COMMAND
-      (Section 10).  A text longer than the 1023 bytes that COMMAND
-      can carry makes the command a discarded one (Section 9.4), and
-      nothing is sent.  Appendix A.2 has examples.
+   cmd:  "cmd" and a text.  A "cmd" with no further word by the argument
+      split (Section 4.1.1) sends nothing.  Otherwise the text is the
+      bytes of the command after the first word, without the separator
+      bytes that precede and follow it; double quotes and every other
+      byte are kept as they are, and nothing is expanded.  The client
+      sends the text to the server as a COMMAND (Section 10).  A text
+      that Section 10 counts as a sign-on command of protocol 32, which
+      a client does not send, makes the command a discarded one
+      (Section 9.4), and nothing is sent.  A text longer than the 1023
+      bytes that COMMAND can carry makes the command a discarded one
+      (Section 9.4), and nothing is sent.  Appendix A.2 has examples.
 
    disconnect:  "disconnect", and any further words, which the client
       ignores.  The client closes the connection with reason 0.
@@ -3185,13 +3339,14 @@ A.1.  Exchanges
 
 A.2.  Test Vectors
 
-   The vectors below were produced by an encoder written from this
-   text and read back by a decoder written from it.  Bytes are in
-   hexadecimal.  Message bodies are shown without their type and
-   length unless the vector says "message".  Where a vector holds a
-   protocol version it holds 1, whose varint is 01.  Positions and
-   angles in the descriptions are the integers on the wire: eighths of
-   a unit, and 65536ths of a turn.
+   The vectors below were produced by an encoder written from this text
+   and read back by a decoder written from it.  Bytes are in
+   hexadecimal.  Message bodies are shown without their type and length
+   unless the vector says "message"; a demo record of kind 3 or 4 holds
+   whole messages, types and lengths included (Section 13).  Where a
+   vector holds a protocol version it holds 1, whose varint is 01.
+   Positions and angles in the descriptions are the integers on the
+   wire: eighths of a unit, and 65536ths of a turn.
 
    A connect request with the connect word is the four bytes FF FF FF
    FF, the text below, and a line feed, 58 bytes in all:
@@ -3234,7 +3389,9 @@ A.2.  Test Vectors
 
    The connect request, the refusal and the stuffed-text examples
    were worked out by hand from the text and not yet read back by a
-   decoder.
+   decoder.  The CLASSDEF bodies of classes 3 and 4 and the TABLEDEF
+   body of table 2 below were worked out by hand from the
+   descriptions of those classes.
 
    Varints:
 
@@ -3322,7 +3479,8 @@ A.2.  Test Vectors
    2), entity (encoding 5), channel (encoding 0), volume (encoding 1,
    divisor 255), attenuation (encoding 1, divisor 64).  Class 4,
    "kp.usercmd": msec, buttons (encoding 0), angles.y (encoding 3, 16
-   bits), forwardmove (encoding 1).  Class 5, "MYMOD_hello", a client
+   bits), forwardmove (encoding 1), every field exact, as in any input
+   class (Section 7.4).  Class 5, "MYMOD_hello", a client
    event class with a rate of 2: MYMOD_version (encoding 0),
    MYMOD_data (form 2, encoding 0, greatest length 16).
 
@@ -3349,6 +3507,23 @@ A.2.  Test Vectors
      0C 76 69 65 77 61 6E 67 6C 65 73 2E 79 00 03 10 00
      03 66 6F 76 00 00 00 00
 
+   The CLASSDEF body of class 3:
+
+     03 03 08 6B 70 2E 73 6F 75 6E 64 00 05
+     05 69 6E 64 65 78 00 04 02 00
+     06 65 6E 74 69 74 79 00 05 00 00
+     07 63 68 61 6E 6E 65 6C 00 00 00 00
+     06 76 6F 6C 75 6D 65 00 01 FF 01 00
+     0B 61 74 74 65 6E 75 61 74 69 6F 6E 00 01 40 00
+
+   The CLASSDEF body of class 4, whose fields all carry flags 1:
+
+     04 04 0A 6B 70 2E 75 73 65 72 63 6D 64 00 04
+     04 6D 73 65 63 00 00 00 01
+     07 62 75 74 74 6F 6E 73 00 00 00 01
+     08 61 6E 67 6C 65 73 2E 79 00 03 10 01
+     0B 66 6F 72 77 61 72 64 6D 6F 76 65 00 01 00 01
+
    The CLASSDEF body of class 5:
 
      05 05 0B 4D 59 4D 4F 44 5F 68 65 6C 6C 6F 02 02
@@ -3360,6 +3535,11 @@ A.2.  Test Vectors
 
      01 09 6B 70 2E 6D 6F 64 65 6C 73 08 3F
      01 01 6D 6F 64 65 6C 73 2F 61 6B 2E 6D 64 33
+
+   The TABLEDEF body of table 2, "kp.sounds", 8 entries, length 63,
+   to which the field "index" of class 3 refers:
+
+     02 09 6B 70 2E 73 6F 75 6E 64 73 08 3F
 
    A BASELINE body: entity 5, class 1, origin 800, 40 and 96 (100, 5
    and 12 units), modelindex 1.  The head 5C has bits 2, 3, 4 and 6:
@@ -3451,7 +3631,9 @@ A.2.  Test Vectors
    A FILEREQ body for entry 0 of level 1 from offset 0 is 01 00 00.
 
    A demo with the two HELLO bodies above, the LEVEL above, and an
-   end record one second later:
+   end record one second later.  The record of kind 3 holds the whole
+   LEVEL message: 0B and 21 are its type and length, 11 and 33,
+   followed by the 33 bytes of the body:
 
      4B 50 4E 50 0D 0A 1A 0A
      01 00 2D (the 45 bytes of the client's HELLO body)
@@ -4137,6 +4319,114 @@ Appendix B.  Open Issues
          Recommendation: keep it, because a cut command can mean
          something other than what the server sent.
 
+   B.41. A close reason for what a client cannot hold.  Section 5.6
+         adds reason 7, which a client sends when the server declares or
+         sends, within the rules of this document, something the client
+         cannot hold or hand to its own code, such as a form 2 field
+         longer than the client keeps.  A client does not send it for a
+         declaration that Section 7.4 requires it to accept, or for
+         anything within the limits it stated.  The alternatives are
+         reason 1, which says that the server broke a rule when it did
+         not, and reason 2, which is the server's answer to limits the
+         client stated.
+         Recommendation: keep reason 7, because each of the others
+         would tell the user and the server operator something false.
+
+   B.42. Upper bounds of "rate", "window" and "max_message".
+         Section 4.5 gives the client's limits the upper bound
+         4294967295, so that a receiver checks a value without a
+         second look, but states none for these three, so any value a
+         varint holds is valid.  Should they have the same bound?
+         Affects Section 4.5; the body is not yet changed.
+         Recommendation: give them the bound 4294967295, for the
+         reason the client's limits have one; no deployment needs
+         more of any of them.
+
+   B.43. The size of a PARAM body.  Section 4.6 makes a PARAM body
+         longer than 4096 bytes a protocol error, as a HELLO body is,
+         so that a receiver can test every identifier for a duplicate
+         with bounded work.  The alternatives are no bound below
+         "max_message", or a bound on how many identifiers a receiver
+         tests, which could refuse a valid body.
+         Recommendation: keep the bound, because a PARAM carries two
+         parameters that this document defines and 4096 bytes leave
+         room for many more.
+
+   B.44. The server's "snap_usec".  Section 4.6 gives the server's
+         value no upper bound: it is a whole number of ticks, which can
+         pass the one second that bounds the client's wish.  The
+         alternatives are a bound in ticks, such as 255, which cannot
+         be checked before the first LEVEL, and a fixed bound of
+         4294967295 microseconds, which can.
+         Recommendation: the fixed bound of 4294967295 microseconds,
+         as B.42 recommends for the other values, so that a client that
+         rounds the value up to whole ticks cannot overflow.  The body
+         keeps the value unbounded until the owner answers.
+
+   B.45. The sign-on commands a client does not send.  Section 10
+         names them ("new", "configstrings", "baselines", "begin" and
+         the download commands "download", "nextdl", "download5" and
+         "nextdl2"); a console command is one of them when its first
+         word is one of these words exactly, as protocol 32 servers
+         compare them; and Section 16 discards a "cmd" whose text is
+         one of them, so that a server's stuffed text cannot make a
+         client send what Section 10 forbids.  Two questions: should
+         the match also ignore the case of ASCII letters, which no
+         protocol 32 server does; and should "cmd" send such a text
+         after all and leave the server to ignore it.
+         Recommendation: keep the exact match, because a word that a
+         protocol 32 server would not take for a sign-on command is an
+         ordinary command there too, and keep the discard.
+
+   B.46. A demo that breaks its own structure.  Section 13 refuses a
+         file that does not begin with the signature, whose first
+         record has a time other than 0, or whose first two records
+         are not one of kind 1 and then one of kind 2; a malformed
+         record header ends the file as a cut does.  The alternative
+         is to play whatever whole records the file holds.  A separate
+         question is the first time: a reader can ignore it, so
+         refusing a file for it gains nothing.
+         Recommendation: keep the refusals for the signature and the
+         two HELLO records, because without those records a reader
+         cannot know the limits or the extensions it has to apply
+         (Section 13), and a malformed header at the end of a file is
+         what an interrupted recording leaves.  Drop the refusal for a
+         first time other than 0; the body keeps it until the owner
+         answers.
+
+   B.47. Recording a snapshot that arrives in parts.  Section 13 has a
+         recorder write a SNAP only when the client held its snapshot
+         complete, and a record of kind 4 holds the messages of one
+         datagram.  When the parts arrive in several datagrams, the
+         text does not say when the recorder writes their records:
+         holding back the records of those datagrams until the
+         snapshot is complete, or writing each datagram at once
+         without its SNAP and the parts later.  The two give different
+         times and contents.  Affects Section 13.
+         Recommendation: hold back the records of the datagrams that
+         carry parts of a snapshot until it is complete, then write
+         them in the order received; when the snapshot is dropped
+         incomplete, write them without their SNAP messages.  A reader
+         is not affected either way.
+
+   B.48. Device names with the digit 0.  Section 12.5 refuses a path
+         part that is COM or LPT followed by any one digit, 0 to 9.
+         The alternative is the digits 1 to 9 only, the names that
+         every system that reserves them uses.
+         Recommendation: keep 0 to 9, because some systems reserve
+         COM0 and LPT0 too, and a server loses nothing by not using
+         those names.
+
+   B.49. A snapshot's base at or above its own number.  Section 8.3
+         reads a "base" field that is not below the snapshot's number
+         as naming a snapshot the client does not hold, so the SNAP is
+         discarded without error.  The alternative is a protocol error,
+         as for a SNAP numbered 0 (Section 8.1).
+         Recommendation: keep the discard, the more tolerant reading:
+         such a field is the same fault as a base the client has
+         dropped, the client loses one snapshot and goes on
+         acknowledging, and no conforming server sends one.
+
 Appendix C.  Change Log
 
    Draft -00 (2026-12-15): first draft for owner review.
@@ -4508,3 +4798,150 @@ Appendix C.  Change Log
       words, the closed list of value errors, registered words that
       act only with the words their entry takes, the end of a
       connect request's line, and a "cmd" text that is too long.
+
+   Draft -10 (2026-12-20): rulings on the points that the
+   implementation of the codecs, a second codec written from the text
+   alone and the comparison of the two left open.  No test vector of
+   Draft -09 changes; three bodies are added in A.2.
+
+   o  Section 4.1: a server reads a word that lists a version twice as
+   if it were listed once; the prefix "kpnp=" is matched in lower case.
+   Section 4.5 says what "offered" is compared with.
+
+   o  Section 4.2: the accept-line has no final line feed, and a server
+   does not send one; a client accepts the line with or without one.
+
+   o  Section 4.3: the client reads the answer's line up to the first
+      line feed, zero byte or byte 0xFF and cuts it into words by the
+      argument split; a refusal-end is recognised without its final
+      line feed; a client that left the word out because of the
+      544-byte limit stops on a refusal as well.  The exact rule for
+      shortening a refusal's text is not restored: Draft -09 removed
+      it, and a client reads only the refusal-end.
+
+   o  Section 4.5: the test for a repeated parameter covers every
+      identifier, ignored ones included, without checking their
+      values; "offered" from a client holds one to eight versions;
+      whether "rate", "window" and "max_message" have an upper bound
+      is left open; an "ext" name longer than 63 bytes does not match
+      the syntax, and a zero byte in it is a protocol error.
+
+   o  Section 4.6: the range of Section 4.5 applies to the client's
+      "snap_usec" only, and the server's has no upper bound; a
+      client that has read no LEVEL keeps the server's value as sent;
+      duplicates are tested for every identifier, and a PARAM body
+      longer than 4096 bytes is a protocol error.
+
+   o  Section 4.7: a client ignores a well-formed non-zero base for an
+      extension that adds no numbered thing; a zero base for one that
+      needs a block is a protocol error.
+
+   o  Section 5.6: a zero byte in the text of CLOSE ends what is shown
+   and is not an error; a CLOSE without a well-formed reason is read as
+   reason 1; close reason 7, for a client that cannot hold what a level
+   declares, never for what Section 7.4 requires it to accept or for
+   what is within its stated limits.
+
+   o  Section 6.1: level serials, snapshot numbers and command
+      numbers do not wrap; the four texts that carry no length are
+      strings, so a zero byte in them is a protocol error, except in
+      CLOSE; a name that breaks the rule of names is a protocol error;
+      a message body cut short in a stream is waited for, as a varint
+      is.
+
+   o  Section 6.2: "max_message" is tested on the length; a message
+      that is discarded or ignored without error is not read beyond
+      the fields that decide it.
+
+   o  Section 6.4: resent stream bytes are not compared; a STREAM
+      message that reaches past offset 2^64 - 1 is a protocol error;
+      an empty STREAM message is accepted at any offset.
+
+   o  Section 6.5: the serial is read first; before the first LEVEL
+      every level-prefixed message is discarded.
+
+   o  Section 7.1: the map name can be empty and holds any byte but
+      zero; a LEVEL with another game directory is a protocol error.
+
+   o  Section 7.2: a class number above 65535 and a field count above
+      255 are protocol errors; a registered class name declared with
+      another kind is not an error, and its fields are those of the
+      declared kind.
+
+   o  Section 7.3: encoding 4 value zero is valid in a table of no
+      entries; a text value of form 2 holds no zero byte; which
+      encodings replace the start value and which are differences; the
+      reading of a value that is not a finite number applies to a
+      server as to a client.
+
+   o  Section 7.4: an angle declared as a real takes any declaration of
+      the type real; an integer field with a divisor other than zero is
+      a protocol error; a default is added whatever the encoding; a form
+      1 field without a default takes the value sent; the order in which
+      a value is judged, and a value that is not a finite number in an
+      exact field; a client does not reject a player class whose
+      movement field lacks the exact mark.
+
+   o  Section 7.5: a table can have no entries, and two tables can
+      have one name.  Section 7.6: every class counts against
+      "max_classes", whatever its kind.
+
+   o  Section 8.1: a SNAP numbered 0 is a protocol error; part 0 holds
+      the player record when the level names no player.  Section 8.2:
+      head bit 0 in a player record is a protocol error; a player record
+      without head bit 1 starts from the base's player record and keeps
+      its class.  Section 8.3: a "base" that is not below the snapshot's
+      number names a base the client does not hold; a SNAP discarded for
+      its base has no other effect.  Section 8.4: a part that arrives
+      again after its snapshot is complete is a repeated part.
+
+   o  Section 9.1: the greatest size of entity, player and input
+      records, and none for a kind the receiver does not know.
+      Section 9.2: a send call with no byte makes no unit.
+      Section 9.3: the server's test of a GAMEDATA unit is made on
+      the byte protocol 32 would have written first.  Section 9.5: a
+      CEVENT body with no record is valid.
+
+   o  Section 10: a lower "newest" is not an error; the commands of an
+   INPUT before
+      ENTER are read and checked; the download commands of protocol 32
+      are named, and a console command is a sign-on command when its
+      first word is one of the named words exactly.
+      Section 11.1: the serial of READY is tested first.
+
+   o  Section 12.1: paths are compared with the case of ASCII letters
+      ignored; an empty path is valid in MANIFEST.  Section 12.3: data
+      longer than 16384 bytes is a protocol error.  Section 12.4: a
+      count of base URLs outside 1 to 4 is a protocol error; the scheme
+      is matched in lower case and the URL tested on its bytes.
+      Section 12.5: COM and LPT are followed by exactly one digit, 0 to
+      9 (COM10 passes).
+
+   o  Section 13: a malformed record header ends the file as a cut
+      does; kind 5 ends play whatever its body, and what follows it is
+      ignored; a reader refuses a file without the signature, with a
+      first time other than 0, or without the two HELLO records first;
+      the limits of the record of kind 1 apply, a fault ends play, and
+      Section 6.5 says where a recorded message can be; a reader takes
+      the first serial and the first snapshot number as they stand.
+      When a snapshot in parts is recorded is left open.
+
+   o  Section 14.3: a server that fills a field from a float cuts the
+   value toward zero, as protocol 32 does.
+
+   o  Section 16: the lists of this section are the registry until its
+      file exists; an entity without a record has "event" zero; a
+      "parts" or "lighting" value is checked against its greatest length
+      only, and their bytes are as [P32] gives them; "play" does not
+      play an empty word or one that ends with "/"; a "cmd" whose text
+      is a sign-on command is discarded.
+
+   o  Appendix A.2: the CLASSDEF bodies of classes 3 and 4 and the
+      TABLEDEF body of table 2; class 4's fields are exact; the demo
+      example says that a record of kind 3 holds the LEVEL message
+      with its type and length.
+
+   o  Appendix B: B.41 to B.49 added for the owner to confirm or
+      reverse; B.42 and B.47 are questions the body leaves open, and
+      B.44, B.45 and B.46 also ask questions beside the choice the
+      body makes.

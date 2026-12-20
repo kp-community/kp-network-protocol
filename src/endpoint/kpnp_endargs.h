@@ -535,12 +535,12 @@ static inline kpnp_result kpnp_args_file_answer(const kpnp_file_answer *a)
 	return KPNP_OK;
 }
 
-/* 5.6, 4.7: a reason this document defines (0 to KPNP_CLOSE_RESTART) or a number of an extension's block (from
+/* 5.6, 4.7: a reason this document defines (0 to KPNP_CLOSE_CANNOT_HOLD) or a number of an extension's block (from
    KPNP_EXT_BASE_MIN; whether it lies in the block of an extension active on the connection is the connection's to
    judge, and one that does not is KPNP_E_INVALID there), and a text of at most KPNP_CLOSE_TEXT_MAX bytes. */
 static inline bool kpnp_args_close(kpnp_close_reason reason, const char *text)
 {
-	bool known = reason.v <= KPNP_CLOSE_RESTART || reason.v >= KPNP_EXT_BASE_MIN;
+	bool known = reason.v <= KPNP_CLOSE_CANNOT_HOLD || reason.v >= KPNP_EXT_BASE_MIN;
 
 	return known && kpnp_arg_text(text, 0u, KPNP_CLOSE_TEXT_MAX);
 }

@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-09",
- "source_sha256": "e4c298e33791501f503b92add490f89800f4e45e047bce1403339d8804314ecc",
+ "draft": "-10",
+ "source_sha256": "6b41fcf2658f9a16f5faa1a50c257ef418c267fc3c19c33c4ba00cbd68f0a3a2",
  "messages": [
   {
    "type": 0,
@@ -580,6 +580,12 @@
    "value": 6,
    "name": null,
    "meaning": "the server is restarting: connect again",
+   "section": "5.6"
+  },
+  {
+   "value": 7,
+   "name": null,
+   "meaning": "the client cannot hold what the level declares",
    "section": "5.6"
   }
  ],
@@ -2558,13 +2564,13 @@
    {
     "name": "play",
     "takes": "any number of further words, each a sound name",
-    "action": "\"play\" and any number of further words, each a sound name. For each word in order, the client adds \".wav\" to a name that holds no \".\", and plays that sound once if the name then passes the path checks of Section 12.5; a name that fails them is not played and the others still are. A \"play\" with no further word plays nothing.",
+    "action": "\"play\" and any number of further words, each a sound name. For each word in order, the client adds \".wav\" to a name that holds no \".\", and plays that sound once if the name then passes the path checks of Section 12.5; a name that fails them is not played and the others still are. An empty word, or one that ends with \"/\", is not played. A \"play\" with no further word plays nothing.",
     "section": "16"
    },
    {
     "name": "cmd",
     "takes": "a text",
-    "action": "\"cmd\" and a text. A \"cmd\" with no further word by the argument split (Section 4.1.1) sends nothing. Otherwise the text is the bytes of the command after the first word, without the separator bytes that precede and follow it; double quotes and every other byte are kept as they are, and nothing is expanded. The client sends the text to the server as a COMMAND (Section 10). A text longer than the 1023 bytes that COMMAND can carry makes the command a discarded one (Section 9.4), and nothing is sent. Appendix A.2 has examples.",
+    "action": "\"cmd\" and a text. A \"cmd\" with no further word by the argument split (Section 4.1.1) sends nothing. Otherwise the text is the bytes of the command after the first word, without the separator bytes that precede and follow it; double quotes and every other byte are kept as they are, and nothing is expanded. The client sends the text to the server as a COMMAND (Section 10). A text that Section 10 counts as a sign-on command of protocol 32, which a client does not send, makes the command a discarded one (Section 9.4), and nothing is sent. A text longer than the 1023 bytes that COMMAND can carry makes the command a discarded one (Section 9.4), and nothing is sent. Appendix A.2 has examples.",
     "section": "16"
    },
    {
