@@ -5,22 +5,6 @@
 #include "endpoint/kpnp_endargs.h"
 #include "kpnp/kpnp.h"
 
-/* 4.7: the extensions the client offers: a name of at most KPNP_EXT_NAME_MAX bytes and the parameter's bytes. */
-static kpnp_result check_ext_offers(const kpnp_ext_offer *ext, size_t n)
-{
-	kpnp_result r = kpnp_arg_array(ext, n, sizeof *ext, sizeof *ext);
-	size_t i;
-
-	for (i = 0u; i < n && r == KPNP_OK; i++) {
-		kpnp_ext_offer one;
-
-		kpnp_arg_load(&one, sizeof one, kpnp_arg_elem(ext, i));
-		if (one.pad != 0u || !kpnp_arg_text(one.name, 1u, KPNP_EXT_NAME_MAX) || !kpnp_span_valid(one.bytes)) {
-			r = KPNP_E_INVALID;
-		}
-	}
-	return r;
-}
 
 /* 4.1: 1 to KPNP_CONNECT_VERSIONS_MAX versions, each from 1 to KPNP_PROTO_VER_MAX. */
 static bool versions_ok(const kpnp_proto_ver *v, size_t n)
@@ -46,13 +30,13 @@ static kpnp_result check_config(const kpnp_client_config *cfg)
 		r = kpnp_args_limits(cfg->limits, KPNP_ARGS_CLIENT);
 	}
 	if (r == KPNP_OK) {
-		r = kpnp_args_ports(&cfg->alloc, &cfg->random);
+		r = kpnp_args_ports(cfg->alloc, cfg->random, true);
 	}
 	if (r == KPNP_OK) {
 		r = kpnp_args_arena(cfg->limits, cfg->level_arena_budget);
 	}
 	if (r == KPNP_OK) {
-		r = check_ext_offers(cfg->ext, cfg->ext_count);
+		r = kpnp_args_ext_offers(cfg->ext, cfg->ext_count);
 	}
 	if (r != KPNP_OK) {
 		return r;
@@ -85,7 +69,10 @@ static kpnp_result check_cevent_out(const kpnp_cevent_out *e)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	return (!kpnp_arg_class(e->cls) || !kpnp_arg_flag(e->reliable)) ? KPNP_E_INVALID : KPNP_OK;
+	if (!kpnp_arg_class(e->cls) || !kpnp_arg_flag(e->reliable) || e->pad != 0u) {
+		return KPNP_E_INVALID;
+	}
+	return KPNP_OK;
 }
 
 /* 4.1 */
@@ -152,6 +139,16 @@ kpnp_result kpnp_client_datagram(kpnp_client *c, kpnp_span d, kpnp_time_us now)
 	return KPNP_E_NOT_IMPLEMENTED;
 }
 
+/* 7.2 */
+kpnp_result kpnp_client_class_field(const kpnp_client *c, kpnp_class_id cls, size_t index, kpnp_field_info *out)
+{
+	(void)index;
+	if (c == NULL || out == NULL) {
+		return KPNP_E_INVALID;
+	}
+	return kpnp_arg_stub(kpnp_args_field_info(cls, out));
+}
+
 /* 11.1: the serial of a level, never zero. */
 kpnp_result kpnp_client_enter(kpnp_client *c, kpnp_level_serial s)
 {
@@ -208,14 +205,13 @@ kpnp_result kpnp_client_param(kpnp_client *c, const kpnp_param_change *p)
 	return kpnp_arg_stub(kpnp_args_param(p, false));
 }
 
-/* 12.2 */
-kpnp_result kpnp_client_file_have(kpnp_client *c, const kpnp_file_ref *f, bool have)
+/* 12.2, 12.3 */
+kpnp_result kpnp_client_file_answer(kpnp_client *c, const kpnp_file_answer *a)
 {
-	(void)have;
-	if (c == NULL || f == NULL) {
+	if (c == NULL || a == NULL) {
 		return KPNP_E_INVALID;
 	}
-	return kpnp_arg_stub(kpnp_args_file_ref(f));
+	return kpnp_arg_stub(kpnp_args_file_answer(a));
 }
 
 /* 12.4 */

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Checks the triangle subjects of libkpnp: the fragments in tests/subjects (see tests/subjects/README.md).
 
-    python tools/check_subjects.py [DIR] [--root ROOT] [--build BUILD_DIR ...]
+    python tools/check_subjects.py [DIR] [--root ROOT] [--build BUILD_DIR ...] [--not-run TEST,TEST,...]
 
 DIR is the folder of fragments (default: tests/subjects under ROOT); ROOT is the repository (default: the one this
 script is in). Every *.json file of DIR is a fragment. The check fails (exit status 1) when:
@@ -20,7 +20,8 @@ script is in). Every *.json file of DIR is a fragment. The check fails (exit sta
   - with --build, a subject whose presets include the tree's preset (the tree is build/<preset>-<host>) names a
     test the tree does not register, or a case that is not in the tree's junit/<test>.xml (so the tests must have
     run there). The registered tests are read from the CTestTestfile files (what "ctest -N" lists), so that nothing
-    is run and no earlier test log is overwritten.
+    is run and no earlier test log is overwritten. The tests named by --not-run (those a quick check leaves out)
+    must still be registered, but their cases need no junit file.
 
 Axis prefixes: msg param close enc record tb port negotiation primitive type rule api tool. An id never carries an
 "axis:" prefix. Exit status 2 when a folder or a data file cannot be read. Standard library only.
@@ -230,8 +231,9 @@ def id_problem(item, context):
     return None
 
 
-def check_builds(subject, builds, add):
-    """With --build: the test is registered, and the case is in junit/<test>.xml, in every tree it applies to."""
+def check_builds(subject, builds, add, not_run=frozenset()):
+    """With --build: the test is registered, and the case is in junit/<test>.xml, in every tree it applies to; a
+    test in NOT_RUN was left out of this run, so its junit file is not looked for."""
     test, case = subject["test"], subject["case"]
     for build in builds:
         if not preset_applies(subject["presets"], build["preset"]):
@@ -239,7 +241,7 @@ def check_builds(subject, builds, add):
         if test not in build["tests"]:
             add(f"test {test} is not registered by the build tree {build['path']}")
             continue
-        if case is None:
+        if case is None or test in not_run:
             continue
         cases = junit_cases(build["path"], test)
         if cases is None:
@@ -272,7 +274,7 @@ def check_subject(subject, context, add):
     check_presets(subject, context["presets"], add)
     check_reference(subject, add)
     if good_test and good_case:
-        check_builds(subject, context["builds"], add)
+        check_builds(subject, context["builds"], add, context["not_run"])
 
 
 def duplicate_key(subject):
@@ -342,7 +344,7 @@ def junit_cases(build, test):
     return cases
 
 
-def validate(directory, root=DEFAULT_ROOT, builds=()):
+def validate(directory, root=DEFAULT_ROOT, builds=(), not_run=frozenset()):
     """(findings, number of subjects) for the fragments of DIRECTORY; the findings are strings, none when good."""
     findings, trees = [], []
     for build in builds:
@@ -356,6 +358,7 @@ def validate(directory, root=DEFAULT_ROOT, builds=()):
         "requirements": requirement_status(root),
         "presets": preset_names(root),
         "builds": trees,
+        "not_run": frozenset(not_run),
     }
     seen, count = {}, 0
     for name, data, error in load_fragments(directory):
@@ -373,10 +376,17 @@ def main(argv=None):
     parser.add_argument("directory", nargs="?", help="the folder of fragments (default: tests/subjects under ROOT)")
     parser.add_argument("--root", default=DEFAULT_ROOT, help="the repository (default: the one this script is in)")
     parser.add_argument("--build", action="append", default=[], help="a build tree whose tests must exist (repeatable)")
+    parser.add_argument(
+        "--not-run",
+        default="",
+        metavar="TEST,TEST,...",
+        help="tests this run of the tests left out (a comma-separated list): no junit file is needed for their cases",
+    )
     args = parser.parse_args(argv)
+    not_run = {name for name in args.not_run.split(",") if name}
     directory = args.directory or os.path.join(args.root, "tests", "subjects")
     try:
-        findings, count = validate(directory, args.root, args.build)
+        findings, count = validate(directory, args.root, args.build, not_run)
     except DataError as err:
         print(f"check_subjects: {err}", file=sys.stderr)
         return 2

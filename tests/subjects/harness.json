@@ -1,11 +1,13 @@
 {"schema": 1,
  "subjects": [
   {"test": "tools.model", "case": null, "level": "L2",
-   "covers": ["rule:R0", "rule:R1", "rule:R2", "rule:R3", "rule:R4", "rule:R5", "rule:R6", "rule:R7", "rule:R8",
+   "covers": ["rule:R0", "rule:R1", "rule:R2", "rule:R3", "rule:R4", "rule:R5", "rule:R6", "rule:R7", "rule:R8", "rule:R9",
               "tool:check_model"],
    "presets": "all", "reference": null},
   {"test": "tools.check", "case": null, "level": "L2",
    "covers": ["tool:check"], "presets": "all", "reference": null},
   {"test": "tools.subjects", "case": null, "level": "L2",
-   "covers": ["tool:check_subjects"], "presets": "all", "reference": null}
+   "covers": ["tool:check_subjects"], "presets": "all", "reference": null},
+  {"test": "tools.layout", "case": null, "level": "L2",
+   "covers": ["tool:gen_layout_asserts", "rule:R6"], "presets": "all", "reference": null}
  ]}

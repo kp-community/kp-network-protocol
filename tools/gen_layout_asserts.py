@@ -5,11 +5,15 @@
     python tools/gen_layout_asserts.py --check [ROOT]    exit 1 when the committed file is not what this writes
 
 Every struct with a body under ROOT/include/kpnp (nested structs of unions too) gets a _Static_assert for each
-member after its first: the member starts where the one before it ends, on whatever target compiles the file. A
-struct that is not a value type of tools/model.json also gets one that its first member is a 32-bit size at offset
-zero. A struct whose last member is a pad is refused: kpnp/kpnp.h allows no pad at the end of a struct. The file
-also lists the server and client event kinds (KPNP_SEV_*, KPNP_CEV_*, without the _LAST markers), so that a test
-of the kinds cannot miss one. The headers are read with the scanner of tools/check_model.py.
+member after its first: the member starts where the one before it ends, on whatever target compiles the file; and
+one that the struct ends where its last member ends (KPNP_LAYOUT_ENDS_AT for a struct of its own, the same sum taken
+from the nested struct's offset for one inside another), so that no struct has padding the caller cannot see. A
+union inside a struct gets one that its size is the size of one of its members. A struct that is not a value type
+of tools/model.json also gets one that its first member is a 32-bit size at offset zero. A pad has one of two names
+(kpnp/kpnp.h, Layout): pad for the first pad of a struct body and pad_end for a second; any other member whose name
+holds "pad" is refused, as is a pad_end without a pad before it or a third pad. The file also lists the
+server and client event kinds (KPNP_SEV_*, KPNP_CEV_*), so that a test of the kinds cannot miss one. The headers
+are read with the scanner of tools/check_model.py.
 
 Exit status: 0 written (or current), 1 stale or a struct the rules refuse, 2 when the inputs cannot be read.
 """
@@ -85,28 +89,61 @@ def records_of(text, header):
     return found
 
 
-def check_tail(record, members, path):
-    if members and members[-1].nested is None and members[-1].name.startswith("pad"):
-        where = f"{record.header}:{record.line}"
-        raise LayoutError(f"{where}: {record.type}{path}: a pad at the end of a struct")
+def end_assert(record, members, path):
+    """The struct, or the nested struct at path ('u.level.'), ends where its last member ends."""
+    t, last = record.type, path + members[-1].name
+    if not path:
+        return f"KPNP_LAYOUT_ENDS_AT({t}, {last});"
+    whole = path[:-1]
+    return (
+        f"_Static_assert(KPNP_LAYOUT_SIZE({t}, {whole}) == offsetof({t}, {last}) + KPNP_LAYOUT_SIZE({t}, {last}) - "
+        f'offsetof({t}, {whole}), "{t}: {whole} ends where {last} ends");'
+    )
+
+
+def union_assert(record, members, path):
+    """The union at path ('u.') is as large as one of its members: nothing follows the largest."""
+    t, whole = record.type, path[:-1]
+    sizes = " || ".join(f"KPNP_LAYOUT_SIZE({t}, {whole}) == KPNP_LAYOUT_SIZE({t}, {path}{m.name})" for m in members)
+    return f'_Static_assert({sizes}, "{t}: {whole} is as large as one of its members");'
 
 
 def asserts_for(record, members, path, kind):
     """The asserts for one struct body (path: the designator of the body inside the record, '' at the top)."""
     lines = []
+    if kind == "union" and members:
+        lines.append(union_assert(record, members, path))
     if kind == "struct":
-        check_tail(record, members, path)
         for before, member in itertools.pairwise(members):
             a, b = path + before.name, path + member.name
             lines.append(
                 f"_Static_assert(offsetof({record.type}, {b}) == offsetof({record.type}, {a}) + "
                 f'KPNP_LAYOUT_SIZE({record.type}, {a}), "{record.type}: {b} follows {a}");'
             )
+        if members:
+            lines.append(end_assert(record, members, path))
     for member in members:
         if member.nested:
             nested_kind, nested = member.nested
             lines += asserts_for(record, nested, f"{path}{member.name}.", nested_kind)
     return lines
+
+
+PAD_NAMES = ("pad", "pad_end")
+
+
+def check_pads(record, members, path):
+    """The pads of one struct body (path: its designator, '' at the top) are pad and then pad_end."""
+    pads = [m.name for m in members if "pad" in m.name.lower()]
+    where = f"{record.header}:{record.line}: {record.type} {path}".rstrip()
+    for name in pads:
+        if name not in PAD_NAMES:
+            raise LayoutError(f"{where}: pad member {name!r}: a pad is named pad, or pad_end for a second")
+    if pads not in ([], ["pad"], ["pad", "pad_end"]):
+        raise LayoutError(f"{where}: pads {pads}: pad comes first, pad_end second, and there are at most two")
+    for member in members:
+        if member.nested:
+            check_pads(record, member.nested[1], f"{path}{member.name}.")
 
 
 def size_first(record):
@@ -129,7 +166,7 @@ def headers(root):
 
 
 def event_kinds(text, prefix):
-    return [k for k in KIND_RE.findall(text) if k.startswith(prefix) and not k.endswith("_LAST")]
+    return [k for k in KIND_RE.findall(text) if k.startswith(prefix)]
 
 
 def generate(root, value_types):
@@ -140,6 +177,7 @@ def generate(root, value_types):
         includes.append(f'#include "{rel}"')
         kinds_text += "\n".join(split_views(text).parse) + "\n"
         for record in records_of(text, "include/" + rel):
+            check_pads(record, record.members, "")
             lines = [] if record.type in value_types else size_first(record)
             lines += asserts_for(record, record.members, "", "struct")
             if lines:
@@ -150,7 +188,8 @@ def generate(root, value_types):
     head = [
         "/* SPDX-License-Identifier: GPL-2.0-or-later */",
         "/* Written by tools/gen_layout_asserts.py from the public headers; do not edit (a test fails when it is not",
-        "   what the script writes). Each member of a public struct starts where the one before it ends. */",
+        "   what the script writes). Each member of a public struct starts where the one before it ends, and each",
+        "   struct ends where its last member ends. */",
         "",
         "#ifndef KPNP_TEST_LAYOUT_ASSERTS_H",
         "#define KPNP_TEST_LAYOUT_ASSERTS_H",
@@ -158,6 +197,9 @@ def generate(root, value_types):
         *includes,
         "",
         "#define KPNP_LAYOUT_SIZE(T, m) sizeof(((T *)0)->m)",
+        "/* T has no padding after its last member m; nocompile.tail_padding shows it fails on a struct that has. */",
+        "#define KPNP_LAYOUT_ENDS_AT(T, m) \\",
+        '\t_Static_assert(sizeof(T) == offsetof(T, m) + KPNP_LAYOUT_SIZE(T, m), #T ": ends where " #m " ends")',
         f"#define KPNP_LAYOUT_STRUCTS {count}u",
         "#define KPNP_LAYOUT_SEV_KINDS {" + ", ".join(sev) + "}",
         "#define KPNP_LAYOUT_CEV_KINDS {" + ", ".join(cev) + "}",

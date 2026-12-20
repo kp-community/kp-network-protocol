@@ -4,6 +4,12 @@
 # Tests that run `cmake --build` build in the top-level tree (CMAKE_BINARY_DIR) and share the RESOURCE_LOCK
 # build_tree, so that two such builds never run in one tree at once.
 
+# kpnp_prebuild: every object the header and must-not-compile tests build, one `cmake --build` each, in one target.
+# tools/check.py builds it after the default target with ninja's -k 0 (keep going), so that those tests find their
+# objects built and only check that the build has nothing to do; an object that does not compile fails its own test,
+# with its message, as it always did. The target is not part of the default build.
+add_custom_target(kpnp_prebuild)
+
 # kpnp_add_test(NAME <ctest-name> SOURCES <files> LABELS <labels> [INTERNAL] [LINK <targets>])
 # Builds t_<name with . as _> from the sources and links kpnp, or kpnp_internal with INTERNAL (white-box tests of
 # functions the library does not export), and the LINK targets (test support libraries). Sources are relative to
@@ -47,6 +53,7 @@ function(kpnp_add_nocompile)
 	target_compile_definitions(${breach} PRIVATE KPNP_NC_BREACH)
 	# the breach is meant not to compile, so it stays out of compile_commands.json and the analysers that read it
 	set_target_properties(${breach} PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
+	add_dependencies(kpnp_prebuild ${ctl})
 	foreach(tgt ${ctl} ${breach})
 		target_link_libraries(${tgt} PRIVATE kpnp)
 		set_target_properties(${tgt} PROPERTIES
@@ -116,6 +123,7 @@ function(kpnp_add_header_check)
 		kpnp_target_flags(${tgt})
 		# a generated unit of two includes: nothing in it for the analysers that read compile_commands.json
 		set_target_properties(${tgt} PROPERTIES COMPILE_WARNING_AS_ERROR ON EXPORT_COMPILE_COMMANDS OFF)
+		add_dependencies(kpnp_prebuild ${tgt})
 		add_test(NAME ${test} COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target ${tgt})
 		set_tests_properties(${test} PROPERTIES LABELS "api;${T_LABELS}" TIMEOUT 120 RESOURCE_LOCK build_tree)
 	endforeach()

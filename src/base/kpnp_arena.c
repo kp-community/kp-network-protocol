@@ -48,15 +48,15 @@ static bool align_ok(size_t align)
    first block. */
 static size_t chunk_floor(const kpnp_arena *a, const uint8_t *chunk)
 {
-	return chunk == a->first_base ? 0u : RECORD_BYTES;
+	return chunk == a->rsv_first_base ? 0u : RECORD_BYTES;
 }
 
 static bool arena_ready(const kpnp_arena *a)
 {
-	return a != NULL && a->ready != 0u;
+	return a != NULL && a->rsv_ready != 0u;
 }
 
-/* The sizes of a, cfg and the source, then the configuration itself. */
+/* The sizes of a, cfg and the source, then the configuration itself, pads included. */
 static kpnp_result check_config(const kpnp_arena *a, const kpnp_arena_config *cfg)
 {
 	kpnp_result r = kpnp_check_size(a->size, sizeof(kpnp_arena), sizeof(kpnp_arena));
@@ -70,11 +70,13 @@ static kpnp_result check_config(const kpnp_arena *a, const kpnp_arena_config *cf
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (cfg->first.p == NULL && cfg->first.n != 0u) {
+	if (cfg->pad != 0u || (cfg->first.p == NULL && cfg->first.n != 0u)) {
 		return KPNP_E_INVALID;
 	}
 	if (cfg->source != NULL) {
-		if (cfg->source->take == NULL || cfg->source->give_back == NULL || cfg->first.n > cfg->budget) {
+		const kpnp_chunk_source *src = cfg->source;
+
+		if (src->pad != 0u || src->take == NULL || src->give_back == NULL || cfg->first.n > cfg->budget) {
 			return KPNP_E_INVALID;
 		}
 	}
@@ -96,23 +98,25 @@ kpnp_result kpnp_arena_init(kpnp_arena *a, const kpnp_arena_config *cfg)
 	memset(a, 0, sizeof *a);
 	a->size = (uint32_t)sizeof *a;
 	if (cfg->source != NULL) {
-		a->source = *cfg->source;
-		a->budget = cfg->budget;
-		a->chunk_bytes = cfg->chunk_bytes;
+		a->rsv_ctx = cfg->source->ctx;
+		a->rsv_take = cfg->source->take;
+		a->rsv_give_back = cfg->source->give_back;
+		a->rsv_budget = cfg->budget;
+		a->rsv_chunk_bytes = cfg->chunk_bytes;
 	}
-	a->held = cfg->first.n;
-	a->first_base = cfg->first.p;
-	a->first_len = cfg->first.n;
-	a->cur_base = cfg->first.p;
-	a->cur_len = cfg->first.n;
-	a->ready = 1u;
+	a->rsv_held = cfg->first.n;
+	a->rsv_first_base = cfg->first.p;
+	a->rsv_first_len = cfg->first.n;
+	a->rsv_cur_base = cfg->first.p;
+	a->rsv_cur_len = cfg->first.n;
+	a->rsv_ready = 1u;
 	return KPNP_OK;
 }
 
 /* Bytes handed out so far, padding included. */
 static size_t used_now(const kpnp_arena *a)
 {
-	return a->used_before + (a->cur_off - chunk_floor(a, a->cur_base));
+	return a->rsv_used_before + (a->rsv_cur_off - chunk_floor(a, a->rsv_cur_base));
 }
 
 /* Puts the block in the current chunk when it fits there. */
@@ -123,18 +127,18 @@ static bool place(kpnp_arena *a, size_t bytes, size_t align, void **out)
 	size_t pad;
 	size_t off_align;
 
-	if (a->cur_base == NULL) {
+	if (a->rsv_cur_base == NULL) {
 		return false;
 	}
-	start = a->cur_base + a->cur_off;
-	left = a->cur_len - a->cur_off;
+	start = a->rsv_cur_base + a->rsv_cur_off;
+	left = a->rsv_cur_len - a->rsv_cur_off;
 	off_align = (uintptr_t)start & (align - 1u);
 	pad = off_align == 0u ? 0u : align - off_align;
 	if (pad > left || bytes > left - pad) {
 		return false;
 	}
 	memset(start + pad, 0, bytes);
-	a->cur_off += pad + bytes;
+	a->rsv_cur_off += pad + bytes;
 	*out = start + pad;
 	return true;
 }
@@ -144,7 +148,7 @@ static bool place(kpnp_arena *a, size_t bytes, size_t align, void **out)
 static bool chunk_request(const kpnp_arena *a, size_t bytes, size_t align, size_t *want)
 {
 	size_t need;
-	size_t room = a->budget - a->held;
+	size_t room = a->rsv_budget - a->rsv_held;
 
 	if (bytes > SIZE_MAX - RECORD_BYTES - (align - 1u)) {
 		return false;
@@ -153,7 +157,7 @@ static bool chunk_request(const kpnp_arena *a, size_t bytes, size_t align, size_
 	if (need > room) {
 		return false;
 	}
-	*want = a->chunk_bytes > need && a->chunk_bytes <= room ? a->chunk_bytes : need;
+	*want = a->rsv_chunk_bytes > need && a->rsv_chunk_bytes <= room ? a->rsv_chunk_bytes : need;
 	return true;
 }
 
@@ -164,26 +168,26 @@ static bool grow(kpnp_arena *a, size_t bytes, size_t align)
 	kpnp_mspan span;
 	chunk_record rec;
 
-	if (a->source.take == NULL || !chunk_request(a, bytes, align, &want)) {
+	if (a->rsv_take == NULL || !chunk_request(a, bytes, align, &want)) {
 		return false;
 	}
-	span = a->source.take(a->source.ctx, want);
+	span = a->rsv_take(a->rsv_ctx, want);
 	if (span.p == NULL || span.n == 0u) {
 		return false;
 	}
-	if (span.n < want || span.n > a->budget - a->held) {
-		a->source.give_back(a->source.ctx, span);
+	if (span.n < want || span.n > a->rsv_budget - a->rsv_held) {
+		a->rsv_give_back(a->rsv_ctx, span);
 		return false;
 	}
-	rec.prev = a->cur_base;
+	rec.prev = a->rsv_cur_base;
 	rec.len = span.n;
 	rec.used_before = used_now(a);
 	record_write(span.p, &rec);
-	a->held += span.n;
-	a->used_before = rec.used_before;
-	a->cur_base = span.p;
-	a->cur_len = span.n;
-	a->cur_off = RECORD_BYTES;
+	a->rsv_held += span.n;
+	a->rsv_used_before = rec.used_before;
+	a->rsv_cur_base = span.p;
+	a->rsv_cur_len = span.n;
+	a->rsv_cur_off = RECORD_BYTES;
 	return true;
 }
 
@@ -223,9 +227,9 @@ kpnp_arena_mark kpnp_arena_mark_now(const kpnp_arena *a)
 	m.chunk = NULL;
 	m.used = 0u;
 	if (arena_ready(a)) {
-		m.gen = a->gen;
-		m.chunk = a->cur_base;
-		m.used = a->cur_off;
+		m.gen = a->rsv_gen;
+		m.chunk = a->rsv_cur_base;
+		m.used = a->rsv_cur_off;
 	}
 	return m;
 }
@@ -242,9 +246,9 @@ static void describe(const kpnp_arena *a, const uint8_t *chunk, chunk_info *info
 {
 	chunk_record rec;
 
-	if (chunk == a->first_base) {
+	if (chunk == a->rsv_first_base) {
 		info->prev = NULL;
-		info->len = a->first_len;
+		info->len = a->rsv_first_len;
 		info->used_before = 0u;
 		return;
 	}
@@ -257,12 +261,12 @@ static void describe(const kpnp_arena *a, const uint8_t *chunk, chunk_info *info
 /* Finds the chunk that starts at target in the chain from the current one back to the first block. */
 static bool find_chunk(const kpnp_arena *a, const uint8_t *target, chunk_info *info)
 {
-	const uint8_t *p = a->cur_base;
-	size_t from_here = a->held; /* the lengths of p and of the chunks after it */
+	const uint8_t *p = a->rsv_cur_base;
+	size_t from_here = a->rsv_held; /* the lengths of p and of the chunks after it */
 
 	describe(a, p, info);
 	while (p != target) {
-		if (p == a->first_base) {
+		if (p == a->rsv_first_base) {
 			return false;
 		}
 		from_here -= info->len;
@@ -277,10 +281,11 @@ static bool find_chunk(const kpnp_arena *a, const uint8_t *target, chunk_info *i
 static uint64_t last_cut_below(const kpnp_arena *a, size_t pos)
 {
 	uint64_t gen = 0u;
+	size_t cuts = (size_t)a->rsv_cuts;
 	size_t i;
 
-	for (i = 0; i < a->cuts && a->cut_pos[i] < pos; i++) {
-		gen = a->cut_gen[i];
+	for (i = 0; i < cuts && a->rsv_cut_pos[i] < pos; i++) {
+		gen = a->rsv_cut_gen[i];
 	}
 	return gen;
 }
@@ -289,23 +294,24 @@ static uint64_t last_cut_below(const kpnp_arena *a, size_t pos)
    there is no room. gen counts in 64 bits, which no number of rewinds reaches. */
 static void keep_cut(kpnp_arena *a, size_t pos)
 {
+	size_t cuts = (size_t)a->rsv_cuts;
 	size_t i;
 
-	a->gen++;
-	while (a->cuts > 0u && a->cut_pos[a->cuts - 1u] >= pos) {
-		a->cuts--;
+	a->rsv_gen++;
+	while (cuts > 0u && a->rsv_cut_pos[cuts - 1u] >= pos) {
+		cuts--;
 	}
-	if (a->cuts == KPNP_ARENA_CUTS) {
-		a->cut_gen[0] = a->cut_gen[1];
+	if (cuts == KPNP_ARENA_CUTS) {
+		a->rsv_cut_gen[0] = a->rsv_cut_gen[1];
 		for (i = 1; i + 1u < KPNP_ARENA_CUTS; i++) {
-			a->cut_gen[i] = a->cut_gen[i + 1u];
-			a->cut_pos[i] = a->cut_pos[i + 1u];
+			a->rsv_cut_gen[i] = a->rsv_cut_gen[i + 1u];
+			a->rsv_cut_pos[i] = a->rsv_cut_pos[i + 1u];
 		}
-		a->cuts--;
+		cuts--;
 	}
-	a->cut_gen[a->cuts] = a->gen;
-	a->cut_pos[a->cuts] = pos;
-	a->cuts++;
+	a->rsv_cut_gen[cuts] = a->rsv_gen;
+	a->rsv_cut_pos[cuts] = pos;
+	a->rsv_cuts = (uint64_t)cuts + 1u;
 }
 
 /* Whether the mark is valid by the rule of kpnp_arena_rewind; info then describes its chunk. */
@@ -313,10 +319,10 @@ static bool mark_valid(const kpnp_arena *a, kpnp_arena_mark m, chunk_info *info)
 {
 	const uint8_t *chunk = m.chunk;
 
-	if (m.gen > a->gen || !find_chunk(a, chunk, info)) {
+	if (m.gen > a->rsv_gen || !find_chunk(a, chunk, info)) {
 		return false;
 	}
-	if (m.used < chunk_floor(a, chunk) || m.used > info->len || (chunk == a->cur_base && m.used > a->cur_off)) {
+	if (m.used < chunk_floor(a, chunk) || m.used > info->len || (chunk == a->rsv_cur_base && m.used > a->rsv_cur_off)) {
 		return false;
 	}
 	return last_cut_below(a, info->held_before + m.used) <= m.gen;
@@ -327,21 +333,21 @@ static void pop_chunk(kpnp_arena *a)
 {
 	chunk_record rec;
 
-	record_read(a->cur_base, &rec);
-	a->source.give_back(a->source.ctx, kpnp_mspan_of(a->cur_base, rec.len));
-	a->held -= rec.len;
-	a->cur_base = rec.prev;
+	record_read(a->rsv_cur_base, &rec);
+	a->rsv_give_back(a->rsv_ctx, kpnp_mspan_of(a->rsv_cur_base, rec.len));
+	a->rsv_held -= rec.len;
+	a->rsv_cur_base = rec.prev;
 }
 
 /* Back to offset off of the chunk that info describes, which is in the chain. */
 static void rewind_to(kpnp_arena *a, const uint8_t *chunk, size_t off, const chunk_info *info)
 {
-	while (a->cur_base != chunk) {
+	while (a->rsv_cur_base != chunk) {
 		pop_chunk(a);
 	}
-	a->cur_len = info->len;
-	a->used_before = info->used_before;
-	a->cur_off = off;
+	a->rsv_cur_len = info->len;
+	a->rsv_used_before = info->used_before;
+	a->rsv_cur_off = off;
 	keep_cut(a, info->held_before + off);
 }
 
@@ -371,9 +377,9 @@ void kpnp_arena_reset(kpnp_arena *a)
 	if (!arena_ready(a)) {
 		return;
 	}
-	describe(a, a->first_base, &info);
+	describe(a, a->rsv_first_base, &info);
 	info.held_before = 0u;
-	rewind_to(a, a->first_base, 0u, &info);
+	rewind_to(a, a->rsv_first_base, 0u, &info);
 }
 
 /* 7.1 */
@@ -381,7 +387,7 @@ void kpnp_arena_release(kpnp_arena *a)
 {
 	if (arena_ready(a)) {
 		kpnp_arena_reset(a);
-		a->ready = 0u;
+		a->rsv_ready = 0u;
 	}
 }
 
@@ -394,5 +400,5 @@ size_t kpnp_arena_used(const kpnp_arena *a)
 /* Bytes of chunks held. */
 size_t kpnp_arena_held(const kpnp_arena *a)
 {
-	return arena_ready(a) ? a->held : 0u;
+	return arena_ready(a) ? a->rsv_held : 0u;
 }

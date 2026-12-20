@@ -1,25 +1,82 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The one check command of libkpnp.
 
-    python tools/check.py [--quick] [--presets a,b] [--fuzz-seconds N]
+    python tools/check.py [--tier static|quick|full] [--presets a,b] [--fuzz-seconds N] [--jobs N] [--ctest-jobs N]
+    python tools/check.py times | where | stamp [REV] | clean-wsl [--all]
 
-Steps, in order:
+With no command it runs the checks. The commands only read or tidy: "times" prints the last run against the median
+of earlier ones, "where" the build tree of every preset step, "stamp" whether a full check passed on the tree of REV
+(default HEAD; exit status 0 or 1), "clean-wsl" deletes this checkout's WSL build trees (--all: also those of
+checkouts that are gone).
+
+Tiers. full (the default) is everything below: use it before reporting work done and before every merge. quick is
+for checking while working: every lane but the tools steps, with the fuzz run left out (the fuzz targets are still
+built and their smoke tests run) and the tests labelled slow (unit.sha256_long, 1.5 GiB of hashing) left out of
+ctest. It becomes full by itself when a build file (CMakeLists.txt, *.cmake, CMakePresets.json), cmake/, fuzz/,
+tools/ or code split by system (<name>_win32.c, <name>_posix.c) changed, in the working tree or on this branch since
+main, and when git cannot say what changed (--no-escalate keeps it quick). static is the model, subjects and style
+checks only. --presets names the steps to run (tier "subset"). Every tier but full says "not a merge check". A full
+run that passed on a clean checkout is stamped in the history with the checkout's tree id.
+
+Steps. model, subjects and ruff run first, one after another (about a second); then the lanes run at once, the
+longest first (by the history's medians), and the table shows their steps in this order:
   model     tools/check_model.py; its R5 and R7 review lists are printed every time and written, with the
             findings, to build/model-check.json
   subjects  tools/check_subjects.py on tests/subjects; again after each preset step that passed, with --build on
-            that step's tree (build/<preset>-<host>), as the step "subjects <step>"
+            that step's tree, as the step "subjects <step>"
   ruff      "ruff check" and "ruff format --check" on tools/, with the rule set below
-  presets   the workflow preset (configure, build, test) of every preset in CMakePresets.json; on Windows a preset
-            that also runs on Linux runs a second time in WSL, as the step wsl-<name>
-  metrics   the function metrics script on the compile_commands.json of the clang preset's build, when the clang
-            preset ran and passed in this run
-  fuzz      each fuzz_<name> binary of build/clang-fuzz-Linux/bin for --fuzz-seconds (default 30), when the
-            clang-fuzz preset ran and passed in this run: its smoke driver t_fuzz_<name>_smoke first writes the
-            seeds of fuzz/corpus/<name>/seeds.txt as a corpus to build/clang-fuzz-Linux/fuzz-corpus/<name>, which
+  tools     the tests of tools/tests (python -m unittest) once with the host's Python, with KPNP_TEST_TMP a fresh
+            folder in the system temp; on Windows again with WSL's python3 as the step wsl-tools (in a linked
+            worktree the real-tree cases get KPNP_GIT_DIR and KPNP_GIT_WORK_TREE, which check_model.py passes to
+            git for that checkout: WSL's git cannot follow a worktree's .git file). The step fails when a test
+            module of tools/tests ran no test. The tools.* ctest tests stay registered (a plain ctest runs them)
+            but the presets' ctest runs leave them out (-LE "^tools$"): they test Python code, which no compiler
+            of a preset changes
+  presets   every preset in CMakePresets.json, as three phases (configure, build, test: cmake --preset, cmake
+            --build --preset, ctest --preset --parallel N); on Windows a preset that also runs on Linux runs a
+            second time in WSL, as the step wsl-<name>. N is --ctest-jobs: 8 when one or two preset steps run,
+            else 4. The build phase also builds the target kpnp_prebuild with ninja's -k 0, so that the header and
+            must-not-compile tests find their objects built; a failure there is that test's, not the build's. A
+            WSL step is one wsl command running one script (build/check-logs/<step>.sh) that does the three phases
+            and the subjects check and reports each phase's time (see check_wsl.py). Its build tree is in the WSL
+            file system, not under build/ on the Windows drive (file operations there cost several times as much):
+            ~/.cache/kpnp-build/<key>/<preset>-Linux, <key> being the first 12 hex digits of the SHA-1 of this
+            checkout's real path, so that every checkout and worktree has its own trees. The key's folder holds a
+            ROOT file naming the checkout, and the trees of checkouts that no longer exist are deleted at the
+            start of a check (only when their drive is mounted). The sources are still read from the Windows
+            drive, so messages name the real files
+  metrics   the function metrics script on the compile_commands.json of the clang preset's build, in the clang lane
+            when the clang preset passed
+  fuzz      each fuzz_<name> binary of the clang-fuzz tree's bin folder for --fuzz-seconds (default 30), at once,
+            in the clang-fuzz lane when the clang-fuzz preset passed: its smoke driver t_fuzz_<name>_smoke first
+            writes the seeds of fuzz/corpus/<name>/seeds.txt as a corpus to <tree>/fuzz-corpus/<name>, which
             libFuzzer then starts from (and adds to), with -max_len=4096 and the dictionary fuzz/dict/<name>.txt
             when there is one
---quick runs the model and subjects steps only (the subjects check without a tree); --presets runs the named steps
-only (metrics and fuzzing follow the clang and clang-fuzz steps). Nothing here opens a socket.
+--jobs N runs at most N lanes at once (--jobs 1 gives one lane after another). The CMake fragment folders
+(cmake/src, tests/cmake, fuzz/cmake) are read when the tree is configured, which every check does: after adding a
+file to one, configure again (cmake --preset <name>) before building by hand.
+
+Locks. A check that builds takes two locks, held by the operating system (they die with the process, so a crashed
+check leaves nothing stale; see check_lock.py): one for this checkout's build/ folder, which is never waited for
+(a second check of the same checkout is refused, exit status 4), and the machine's, at %LOCALAPPDATA%\\kpnp\\check.lock
+(~/.local/state/kpnp/check.lock elsewhere), which queues checks in the order they asked, with a line every 15 s
+saying who is ahead. A check waits at most --wait-timeout seconds (default 1800) and then exits with status 3;
+waiting for N-1 checks costs the sum of their run times. --no-wait skips the machine's lock (to overlap on
+purpose) but never the tree's. A static run takes no lock.
+
+Stopping. Every command runs in a process tree that dies with check.py (check_proc.py); WSL steps run in a process
+group inside WSL that check.py kills when it is interrupted, and whatever a check that was killed hard left there is
+killed when the next check of the checkout starts. Once a check is stopped no command starts any more.
+
+Times and logs: every step and every phase is timed. The table has a time column and ends with the wall time and
+whether the build trees were new ("cold") or already there ("warm"). The run is written to build/check-times.json
+(steps, phases, the slowest tests, the time spent waiting for the lock, the lanes and ctest jobs used) and appended
+to <state>/check-history.jsonl, where <state> is %LOCALAPPDATA%\\kpnp (Windows) or ~/.local/state/kpnp;
+KPNP_STATE_DIR overrides it. "times" marks a step slower than the median of the 10 runs before it (same host, tier
+and warmth) by more than 25 % and 5 s. Each step's commands and their whole output are in
+build/check-logs/<step>.log; a failed step prints its last lines, the failed tests and the command to repeat the
+failed phase. The junit files of the test programs (<tree>/junit/*.xml) are deleted before every ctest run, so that
+the subjects check never reads one from an earlier run.
 
 Results: "ok"; "FAILED" (the step failed, or could not start because a variable or a tool is missing: the reason
 is given); "skipped" only when this kind of host cannot run the step at all (the MSVC presets and the WSL runs on
@@ -44,18 +101,29 @@ Environment variables (the script names no path of its own):
                          <other host's files> --build-dir build/clang-<host>" (the fixture trees of tools/tests are
                          test data, not part of a build; files named <name>_win32.c or <name>_posix.c belong to one
                          host, and the other host's are not in this host's build)
+    KPNP_STATE_DIR       where the history is kept (default: see above)
 """
 
 import argparse
+import datetime
 import json
 import ntpath
 import os
 import platform
+import re
 import shutil
+import statistics
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 from collections import namedtuple
+from concurrent.futures import ThreadPoolExecutor, wait
+
+import check_lock
+import check_proc
+import check_wsl
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TOOLS)
@@ -70,13 +138,50 @@ METRICS_ARGS = ["--tidy", "--exclude", "^tools/tests/fixtures/"]
 # this host's compile database, so the metrics step leaves it out.
 OTHER_HOST_FILES = {"Windows": r"_posix\.c$", "Linux": r"_win32\.c$"}
 FUZZ_PREFIX = "fuzz_"
-FUZZ_BIN = "build/clang-fuzz-Linux/bin"
-FUZZ_CORPUS = "build/clang-fuzz-Linux/fuzz-corpus"
+FUZZ_TREE = "build/clang-fuzz-Linux"
+FUZZ_BIN = FUZZ_TREE + "/bin"
 FUZZ_MAX_LEN = 4096
+FUZZ_SECONDS = 30  # per fuzz binary (--fuzz-seconds)
+LOG_DIR = os.path.join(*check_proc.LOG_DIR.split("/"))
+TIMES_JSON = os.path.join("build", "check-times.json")
+HISTORY = "check-history.jsonl"
+PHASES = ("configure", "build", "test")
+PREBUILD_TARGET = "kpnp_prebuild"  # see the CMake file that defines it, cmake/kpnp_testing.cmake
+CTEST_JOBS = 8  # tests ctest runs at once in one preset step when one or two steps run (--ctest-jobs)
+CTEST_JOBS_MANY = 4  # ... when more run at once: they share the machine
+WAIT_TIMEOUT = 1800  # seconds a check waits for the machine's lock (--wait-timeout)
+LOCK_NAME = "check.lock"
+TOOLS_STEP, WSL_TOOLS_STEP = "tools", "wsl-tools"
+TOOLS_TESTS = "tools/tests"
+LABEL_TOOLS, LABEL_SLOW = "tools", "slow"
+ONLY_TOOLS = f"^{LABEL_TOOLS}$"  # ctest -LE: anchored, so that no other label that holds the word is left out
+ONLY_SLOW = f"^{LABEL_SLOW}$"
+SKIP_LABELS = f"^({LABEL_TOOLS}|{LABEL_SLOW})$"  # the quick tier also leaves out the tests labelled slow
+TIERS = ("static", "quick", "full")
+# what makes a quick check a full one: a build file, the presets, cmake/, fuzz/, tools/ or code split by system
+ESCALATE_RE = re.compile(
+    r"(^|/)CMakeLists\.txt$|\.cmake$|^CMakePresets\.json$|^cmake/|^fuzz/|^tools/|_(win32|posix)\.[ch]$"
+    r"|/(win32|posix|platform)/"
+)
+# seconds a lane takes, to start the longest first when the history has no run of it yet
+DEFAULT_SECONDS = {
+    "clang-fuzz": 90,
+    "clang-asan": 60,
+    "gcc-shared": 55,
+    "wsl-clang": 55,
+    "wsl-gcc": 55,
+    "wsl-tools": 55,
+}
+SLOW_COUNT = 5
+HISTORY_MEDIAN = 10  # "times" compares with the median of this many earlier runs
+SLOWER_RATIO, SLOWER_SECONDS = 1.25, 5.0  # "times" marks a step slower by more than 25 % and 5 s
+TEST_LINE_RE = re.compile(r"Test\s+#\d+:\s+(\S+)\s+\.+.*?([\d.]+) sec")
+FAILED_LINE_RE = re.compile(r"^\s*\d+ - (\S+) \((.+?)\)\s*$", re.M)
 
-Step = namedtuple("Step", "name status detail seconds", defaults=("", 0.0))
+# phases: {"configure": seconds, ...} of a preset step; slowest: [[test, seconds], ...]; cold: its tree was new
+Step = namedtuple("Step", "name status detail seconds phases slowest cold", defaults=("", 0.0, None, None, None))
 Preset = namedtuple("Preset", "name host arch compiler")  # host: "Windows", "Linux" or None for both
-Run = namedtuple("Run", "step preset launch")  # launch: "msvc", "wsl" or "native"
+Run = namedtuple("Run", "step preset launch")  # launch: "msvc", "wsl", "native", "tools" or "wsl-tools"
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -134,6 +239,15 @@ def plan_runs(presets, host=None):
     return runs
 
 
+def plan_tools(host=None):
+    """The steps that run the tests of tools/tests: once with the host's Python (tools), and on a Windows host
+    once more with WSL's (wsl-tools). They are not part of any preset step's ctest run (see phase_args)."""
+    runs = [Run(TOOLS_STEP, None, TOOLS_STEP)]
+    if (host or HOST) == "Windows":
+        runs.append(Run(WSL_TOOLS_STEP, None, WSL_TOOLS_STEP))
+    return runs
+
+
 def host_arch():
     machine = platform.machine().lower()
     return {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(machine, "x86")
@@ -164,76 +278,312 @@ def missing_for(run, env=None):
         if clang and run.preset.compiler != "cl" and not os.path.isfile(clang):
             return f"KPNP_CLANG names no file: {clang}"
         return ""
-    if run.launch == "wsl":
-        if not env.get("KPNP_WSL_DISTRO"):
-            return "KPNP_WSL_DISTRO is not set"
-        if not shutil.which("wsl"):
-            return "wsl is not on PATH"
+    if run.launch in ("wsl", WSL_TOOLS_STEP):
+        return check_wsl.missing(env)
+    if run.launch == TOOLS_STEP:
         return ""
     if not shutil.which("cmake"):
         return "cmake is not on PATH"
     return ""
 
 
-def wsl_root(path=None):
-    """A Windows path as WSL sees it (the repository root by default)."""
-    path = path or ROOT
-    drive, rest = ntpath.splitdrive(path)
-    if not drive:
-        return path.replace("\\", "/")
-    tail = rest.replace("\\", "/")
-    return f"/mnt/{drive[0].lower()}{tail}"
+def replace_preset(argv, preset, replacement):
+    """ARGV with its "--preset", PRESET pair replaced by the words REPLACEMENT."""
+    out, i = [], 0
+    while i < len(argv):
+        if argv[i] == "--preset" and argv[i + 1] == preset:
+            out += replacement
+            i += 2
+        else:
+            out.append(argv[i])
+            i += 1
+    return out
 
 
-def wsl_argv(distro, command):
-    return ["wsl", "-d", distro, "--cd", wsl_root(), "--", *command]
+def phase_args(preset, phase, ctest_jobs=CTEST_JOBS, skip_slow=False):
+    """The cmake or ctest command line of one phase of a preset step. The tests labelled tools are not run here:
+    the tools steps run them once for the whole check (see run_tools); with skip_slow the tests labelled slow are
+    left out too. ctest runs ctest_jobs tests at once; the tests that build in the tree share a resource lock, and
+    no test writes a path another test writes."""
+    labels = SKIP_LABELS if skip_slow else ONLY_TOOLS
+    return {
+        "configure": ["cmake", "--preset", preset],
+        "build": ["cmake", "--build", "--preset", preset],
+        "prebuild": ["cmake", "--build", "--preset", preset, "--target", PREBUILD_TARGET, "--", "-k", "0"],
+        "test": ["ctest", "--preset", preset, "--parallel", str(ctest_jobs), "-LE", labels],
+    }[phase]
 
 
-def preset_command(run, env=None):
-    """(command, shell) that runs the step's workflow preset."""
+def wsl_commands(preset, ctest_jobs, skip_slow):
+    """The command line of each phase of a WSL step, for check_wsl.lane_lines: the tree is named, not the preset
+    (with a preset ctest runs the preset's own tree, and ignores --test-dir)."""
+    tree = [check_wsl.TREE]
+    commands = {p: phase_args(preset, p, ctest_jobs, skip_slow) for p in (*PHASES, "prebuild")}
+    commands["configure"] = [*commands["configure"], "-B", check_wsl.TREE]
+    for phase in ("build", "prebuild"):
+        commands[phase] = replace_preset(commands[phase], preset, tree)
+    # the settings of the test presets: output on failure, an empty selection is an error
+    commands["test"] = replace_preset(
+        commands["test"], preset, ["--test-dir", check_wsl.TREE, "--output-on-failure", "--no-tests=error"]
+    )
+    return commands
+
+
+def cmd_quote(arg):
+    """One argument for a cmd.exe command line: in double quotes when it holds anything cmd reads."""
+    return f'"{arg}"' if re.search(r'[\s^&|<>()%!"]', arg) else arg
+
+
+def launch_command(run, argv, env=None):
+    """(command, shell) that runs ARGV (a cmake or ctest command line) of a step that is not launched in WSL (see
+    run_wsl_lane): in the MSVC environment, or as it is on the host."""
     env = os.environ if env is None else env
-    cmake = ["cmake", "--workflow", "--preset", run.preset.name]
-    if run.launch == "wsl":
-        return wsl_argv(env["KPNP_WSL_DISTRO"], cmake), False
     if run.launch == "native":
-        return cmake, False
+        return argv, False
     arch = run.preset.arch or host_arch()
     setup = f'"{env["KPNP_MSVC_ENV"]}"' + ("" if arch == "x86" else " " + arch)
     clang = env.get("KPNP_CLANG")
     if clang and run.preset.compiler != "cl":
         setup += f' && set "PATH={ntpath.dirname(clang)};%PATH%"'
-    return f"{setup} && {' '.join(cmake)}", True
+    return f"{setup} && {' '.join(cmd_quote(a) for a in argv)}", True
+
+
+def wsl_command(env, name, lines):
+    """The wsl command that runs the bash script LINES (written as build/check-logs/<name>.sh) in a process group
+    of its own."""
+    return check_wsl.command(env, ROOT, check_wsl.script(ROOT, name, lines), own_group=True)
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Steps
+# Logs and steps
 
 
-def execute(argv, name, shell=False):
-    """Run a command in the repository root; its output is kept for the table's detail when it fails."""
-    start = time.monotonic()
-    try:
-        proc = subprocess.run(
-            argv, cwd=ROOT, shell=shell, capture_output=True, text=True, check=False, errors="replace"
-        )
-    except OSError as err:
-        return Step(name, "FAILED", str(err))
-    seconds = time.monotonic() - start
-    if proc.returncode == 0:
-        return Step(name, "ok", "", seconds)
-    tail = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-25:])
-    return Step(name, "FAILED", f"exit {proc.returncode}\n{tail}", seconds)
+def state_dir():
+    """The machine's folder for what outlives one check (the history): %LOCALAPPDATA%\\kpnp on Windows,
+    $XDG_STATE_HOME/kpnp (~/.local/state/kpnp) elsewhere; KPNP_STATE_DIR overrides both."""
+    override = os.environ.get("KPNP_STATE_DIR")
+    if override:
+        return override
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    else:
+        base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "kpnp")
 
 
-def run_preset(run, host=None, env=None):
-    why = cannot_run(run, host)
+def lane_log(step, root=None):
+    """The log file of a step: build/check-logs/<step>.log (every command of the step, with its output)."""
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", step)
+    return os.path.join(root or ROOT, LOG_DIR, name + ".log")
+
+
+def reset_log(step):
+    """Start a step's log afresh and give its path."""
+    path = lane_log(step)
+    if os.path.exists(path):
+        os.remove(path)
+    return path
+
+
+def execute(argv, name, shell=False, log=None):
+    """Run a command in the repository root, as the step NAME; the output goes to the step's log, and its tail
+    to the table's detail when it fails."""
+    log = log or reset_log(name)
+    result = check_proc.run(argv, log=log, shell=shell, cwd=ROOT)
+    if result.returncode is None:
+        return Step(name, "FAILED", result.text)
+    if result.returncode == 0:
+        return Step(name, "ok", "", result.seconds)
+    tail = check_proc.tail(result.text)
+    return Step(name, "FAILED", f"exit {result.returncode}\n{tail}", result.seconds)
+
+
+def slowest_tests(text, count=SLOW_COUNT):
+    """[[test, seconds], ...] for the slowest tests in ctest's output, slowest first."""
+    seen = {m.group(1): float(m.group(2)) for m in TEST_LINE_RE.finditer(text)}
+    return [[name, secs] for name, secs in sorted(seen.items(), key=lambda kv: -kv[1])[:count]]
+
+
+def failed_tests(text):
+    """The tests ctest lists under "The following tests FAILED:"."""
+    _, found, tail = text.partition("The following tests FAILED:")
+    return [f"{m.group(1)} ({m.group(2)})" for m in FAILED_LINE_RE.finditer(tail)] if found else []
+
+
+def clear_junit(tree):
+    """Delete the junit files of an earlier ctest run, so that no later check reads one this run did not write (a
+    test left out of this run, or a file from another tier)."""
+    folder = os.path.join(tree, "junit")
+    if os.path.isdir(folder):
+        for name in os.listdir(folder):
+            if name.endswith(".xml"):
+                os.remove(os.path.join(folder, name))
+
+
+def failure_detail(phase, result, shown):
+    """The table's detail for a phase that failed: its last lines, the failed tests and a command to repeat it."""
+    lines = [f"{phase} exit {result.returncode}", check_proc.tail(result.text)]
+    failed = failed_tests(result.text)
+    if failed:
+        lines.append("failed tests: " + ", ".join(failed))
+    lines.append("reproduce: " + shown)
+    return "\n".join(lines)
+
+
+def slow_tests(run, env, log):
+    """The tests the quick tier does not run (those labelled slow), listed by ctest -N."""
+    command, shell = launch_command(run, ["ctest", "--preset", run.preset.name, "-N", "-L", ONLY_SLOW], env)
+    result = check_proc.run(command, log=log, shell=shell, cwd=ROOT)
+    return re.findall(r"Test\s+#\d+:\s+(\S+)", result.text) if result.returncode == 0 else []
+
+
+def run_preset(run, host=None, env=None, ctest_jobs=CTEST_JOBS, skip_slow=False):
+    """One preset step: configure, build and test as separate commands, each timed. Returns (the step, the tests
+    this run left out beyond those labelled tools: the subjects check must not look for their junit files)."""
+    why = cannot_run(run, host) or missing_for(run, env)
     if why:
-        return Step(run.step, "skipped", why)
+        return Step(run.step, "skipped" if cannot_run(run, host) else "FAILED", why), []
+    log = reset_log(run.step)
+    tree = os.path.join(ROOT, build_dir(run, host))
+    cold = not os.path.isfile(os.path.join(tree, "CMakeCache.txt"))
+    phases, slowest, not_run = {}, None, []
+
+    def step(status, detail=""):
+        return Step(run.step, status, detail, sum(phases.values()), phases, slowest, cold), not_run
+
+    for phase in PHASES:
+        check_proc.raise_if_cancelled()
+        if phase == "test":
+            clear_junit(tree)
+            if skip_slow:
+                not_run = slow_tests(run, env, log)
+        command, shell = launch_command(run, phase_args(run.preset.name, phase, ctest_jobs, skip_slow), env)
+        result = check_proc.run(command, log=log, shell=shell, cwd=ROOT)
+        phases[phase] = round(result.seconds, 2)
+        if result.returncode is None:
+            slowest = None
+            return step("FAILED", result.text)
+        if result.returncode != 0:
+            slowest = None
+            return step("FAILED", failure_detail(phase, result, command if shell else " ".join(command)))
+        if phase == "build":
+            command, shell = launch_command(run, phase_args(run.preset.name, "prebuild"), env)
+            phases[phase] = round(phases[phase] + check_proc.run(command, log=log, shell=shell, cwd=ROOT).seconds, 2)
+        if phase == "test":
+            slowest = slowest_tests(result.text)
+    return step("ok")
+
+
+def tools_unittest_argv(python):
+    return [python, "-m", "unittest", "discover", "-v", "-s", TOOLS_TESTS, "-p", "test_*.py"]
+
+
+def tools_ran(text, root=None):
+    """'' when the unittest output says that every test module of tools/tests ran a test and the run passed, else
+    what is wrong."""
+    folder = os.path.join(root or ROOT, *TOOLS_TESTS.split("/"))
+    modules = (
+        sorted(n[:-3] for n in os.listdir(folder) if re.fullmatch(r"test_\w+\.py", n)) if os.path.isdir(folder) else []
+    )
+    ran = re.search(r"^Ran (\d+) tests? in", text, re.M)
+    if not ran or int(ran.group(1)) == 0:
+        return "no test ran"
+    if not re.search(r"^OK\b", text, re.M):
+        return "the tests did not pass"
+    missing = [m for m in modules if not re.search(rf"\({re.escape(m)}\.[^)]*\) \.\.\. ok", text)]
+    return f"no test of {', '.join(missing)} passed" if missing else ""
+
+
+def remove_tree(path):
+    """shutil.rmtree that also removes what git made read-only."""
+
+    def writable(func, target, _excinfo):
+        os.chmod(target, 0o700)
+        func(target)
+
+    shutil.rmtree(path, onerror=writable)
+
+
+def run_tools(run, env=None):
+    """The tool tests of tools/tests, with the host's Python (tools) or WSL's (wsl-tools). KPNP_BUILD_DIR is not
+    set, so the case that reads a build tree skips: the subjects pass after each preset step runs the same command
+    on every tree."""
+    env = os.environ if env is None else env
     why = missing_for(run, env)
     if why:
         return Step(run.step, "FAILED", why)
-    command, shell = preset_command(run, env)
-    return execute(command, run.step, shell)
+    log = reset_log(run.step)
+    tmp = child_env = None
+    try:
+        if run.launch == WSL_TOOLS_STEP:
+            command = wsl_command(env, run.step, check_wsl.tools_lines(ROOT, run.step, tools_unittest_argv("python3")))
+        else:
+            tmp = tempfile.mkdtemp(prefix="kpnp-tools-")
+            child_env = {k: v for k, v in os.environ.items() if k != "KPNP_BUILD_DIR"}
+            child_env.update(KPNP_TEST_TMP=tmp, PYTHONDONTWRITEBYTECODE="1")
+            command = tools_unittest_argv(sys.executable)
+        result = check_proc.run(command, log=log, cwd=ROOT, env=child_env)
+    finally:
+        if tmp:
+            remove_tree(tmp)
+    phases = {"test": round(result.seconds, 2)}
+    shown = " ".join(command)
+    if result.returncode is None:
+        return Step(run.step, "FAILED", result.text, result.seconds, phases)
+    if result.returncode != 0:
+        return Step(run.step, "FAILED", failure_detail("test", result, shown), result.seconds, phases)
+    problem = tools_ran(result.text)
+    if problem:
+        return Step(run.step, "FAILED", f"{problem}\nreproduce: {shown}", result.seconds, phases)
+    return Step(run.step, "ok", "", result.seconds, phases)
+
+
+def wsl_lane_steps(run, result, shown):
+    """[the preset step, its subjects step (when the phases before it passed)] from one WSL step's run. The
+    seconds of the preset step are the whole command's less the subjects check; the phases are the script's own."""
+    phases, cold, _ = check_wsl.lane_markers(result.text)
+    times = {name: round(secs, 2) for name, (_, secs) in phases.items() if name in PHASES}
+    subjects_seconds = phases.get("subjects", (0, 0.0))[1]
+    total = max(result.seconds - subjects_seconds, sum(times.values()))
+    for name in PHASES:
+        if name not in phases or phases[name][0] != 0:
+            output = check_wsl.phase_output(result.text, name) if name in phases else result.text
+            failed = check_proc.Result(phases[name][0] if name in phases else result.returncode, 0, output)
+            return [Step(run.step, "FAILED", failure_detail(name, failed, shown), total, times, None, cold)]
+    slowest = slowest_tests(check_wsl.phase_output(result.text, "test"))
+    steps = [Step(run.step, "ok", "", total, times, slowest, cold)]
+    name = "subjects " + run.step
+    if "subjects" not in phases:
+        steps.append(Step(name, "FAILED", failure_detail("subjects", result, shown)))
+    elif phases["subjects"][0] != 0:
+        out = check_proc.Result(
+            phases["subjects"][0], subjects_seconds, check_wsl.phase_output(result.text, "subjects")
+        )
+        steps.append(Step(name, "FAILED", failure_detail("subjects", out, shown), subjects_seconds))
+    else:
+        steps.append(Step(name, "ok", "", subjects_seconds, {"subjects": round(subjects_seconds, 2)}))
+    return steps
+
+
+def run_wsl_lane(run, env=None, ctest_jobs=CTEST_JOBS, skip_slow=False):
+    """A preset step that runs in WSL, as one script (see check_wsl.lane_lines); returns (steps, fuzz binaries)."""
+    why = missing_for(run, env)
+    if why:
+        return [Step(run.step, "FAILED", why)], []
+    env = os.environ if env is None else env
+    log = reset_log(run.step)
+    lines = check_wsl.lane_lines(
+        ROOT,
+        run.step,
+        run.preset.name,
+        wsl_commands(run.preset.name, ctest_jobs, skip_slow),
+        ONLY_SLOW if skip_slow else None,
+    )
+    command = wsl_command(env, run.step, lines)
+    result = check_proc.run(command, log=log, cwd=ROOT)
+    if result.returncode is None:
+        return [Step(run.step, "FAILED", result.text)], []
+    return wsl_lane_steps(run, result, " ".join(command)), check_wsl.lane_markers(result.text)[2]
 
 
 def run_model():
@@ -257,23 +607,22 @@ def run_model():
 
 
 def build_dir(run, host=None):
-    """The build tree of a preset step, relative to the root: build/<preset>-<host>, the host being the one that
-    configured it (WSL runs configure on Linux)."""
-    if run.launch == "wsl":
-        system = "Linux"
-    elif run.launch == "msvc":
-        system = "Windows"
-    else:
-        system = host or HOST
+    """The build tree of a preset step on this host, relative to the root: build/<preset>-<host>. (A WSL step's
+    tree is in the WSL file system: check_wsl.tree_expr.)"""
+    system = "Windows" if run.launch == "msvc" else host or HOST
     return os.path.join("build", f"{run.preset.name}-{system}")
 
 
-def run_subjects(build=None, name="subjects"):
-    """The subjects check; with a build tree, also every test and case against that tree."""
+def run_subjects(build=None, name="subjects", not_run=()):
+    """The subjects check; with a build tree, also every test and case against that tree, but for the tests NOT_RUN
+    (those this tier left out, which wrote no junit file)."""
     argv = [sys.executable, SUBJECTS]
     if build:
         argv += ["--build", os.path.join(ROOT, build)]
-    return execute(argv, name)
+    if not_run:
+        argv += ["--not-run", ",".join(not_run)]
+    step = execute(argv, name)
+    return step._replace(phases={"subjects": round(step.seconds, 2)})
 
 
 def run_ruff():
@@ -307,11 +656,11 @@ def run_metrics(steps, host=None, env=None):
         return Step("metrics", "FAILED", "KPNP_METRICS_SCRIPT is not set")
     if not os.path.isfile(script):
         return Step("metrics", "FAILED", f"KPNP_METRICS_SCRIPT names no file: {script}")
-    build_dir = "build/clang-" + (host or HOST)
-    if not os.path.isfile(os.path.join(ROOT, build_dir, "compile_commands.json")):
-        return Step("metrics", "FAILED", "no compile_commands.json in " + build_dir)
+    tree = "build/clang-" + (host or HOST)
+    if not os.path.isfile(os.path.join(ROOT, tree, "compile_commands.json")):
+        return Step("metrics", "FAILED", "no compile_commands.json in " + tree)
     other = ["--exclude", OTHER_HOST_FILES[host or HOST]]
-    return execute([sys.executable, script, *METRICS_ARGS, *other, "--build-dir", build_dir], "metrics")
+    return execute([sys.executable, script, *METRICS_ARGS, *other, "--build-dir", tree], "metrics")
 
 
 def fuzz_binaries(folder):
@@ -330,90 +679,527 @@ def fuzz_registered():
     return os.path.isdir(folder) and any(n.endswith(".cmake") for n in os.listdir(folder))
 
 
-def fuzz_commands(name, seconds, root=None):
-    """The two commands of the fuzz binary `name`, run in the root: its smoke driver writes the seed corpus into the
-    build tree, then libFuzzer runs over that corpus (and the dictionary, when the target has one)."""
+def fuzz_lines(name, seconds, tree, root=None, prefix=()):
+    """The bash script that fuzzes the binary `name` of the build tree TREE (a bash expression), run in the root:
+    its smoke driver writes the seed corpus into the tree, then libFuzzer runs over that corpus (and the
+    dictionary, when the target has one). PREFIX lines come first."""
     root = root or ROOT
     target = name[len(FUZZ_PREFIX) :]
-    corpus = f"{FUZZ_CORPUS}/{target}"
-    write = [f"./{FUZZ_BIN}/t_{name}_smoke", "--write-corpus", corpus, f"fuzz/corpus/{target}/seeds.txt"]
-    run = [f"./{FUZZ_BIN}/{name}", f"-max_total_time={seconds}", f"-max_len={FUZZ_MAX_LEN}"]
+    corpus = f'"$tree/fuzz-corpus/{target}"'
+    run = f'"$tree/bin/{name}" -max_total_time={seconds} -max_len={FUZZ_MAX_LEN}'
     dictionary = f"fuzz/dict/{target}.txt"
     if os.path.isfile(os.path.join(root, *dictionary.split("/"))):
-        run.append(f"-dict={dictionary}")
-    return write, [*run, corpus]
+        run += f" -dict={dictionary}"
+    return [
+        *prefix,
+        "set -e",
+        f'tree="{tree}"',
+        f"mkdir -p {corpus}",
+        f'"$tree/bin/t_{name}_smoke" --write-corpus {corpus} fuzz/corpus/{target}/seeds.txt',
+        f"{run} {corpus}",
+    ]
 
 
-def run_fuzz(steps, seconds, host=None, env=None):
+def run_fuzz(steps, seconds, host=None, env=None, binaries=None, tree=FUZZ_TREE):
+    """The fuzz step of every fuzz_<name> binary of the clang-fuzz tree TREE. BINARIES names them when the step ran
+    in WSL (the step's script listed them); on a Linux host they are read from the tree."""
     env = os.environ if env is None else env
     stop = gate(steps, "clang-fuzz", "fuzz")
     if stop:
         return [stop]
-    binaries = fuzz_binaries(os.path.join(ROOT, *FUZZ_BIN.split("/")))
+    if binaries is None:
+        binaries = fuzz_binaries(os.path.join(ROOT, *FUZZ_BIN.split("/")))
     if not binaries:
         if fuzz_registered():
-            return [Step("fuzz", "FAILED", f"fuzz targets are registered but {FUZZ_BIN} has no fuzz_* binary")]
+            return [Step("fuzz", "FAILED", f"fuzz targets are registered but the tree has no fuzz_* binary ({tree})")]
         return [Step("fuzz", "ok", "no fuzz target is registered yet (fuzz/cmake/ is empty)")]
-    out = []
-    for name in binaries:
-        os.makedirs(os.path.join(ROOT, *FUZZ_CORPUS.split("/"), name[len(FUZZ_PREFIX) :]), exist_ok=True)
-        commands = fuzz_commands(name, seconds)
+
+    def fuzz_one(name):
         if (host or HOST) == "Windows":
-            commands = [wsl_argv(env["KPNP_WSL_DISTRO"], c) for c in commands]
-        step = execute(commands[0], "fuzz " + name)
-        if step.status == "ok":
-            step = execute(commands[1], "fuzz " + name)
-        out.append(step)
+            prefix = [*check_wsl.group_lines(ROOT, "fuzz-" + name), "trap 'rm -f \"$pidfile\"' EXIT"]
+            command = wsl_command(env, "fuzz-" + name, fuzz_lines(name, seconds, tree, prefix=prefix))
+        else:
+            command = ["bash", check_wsl.script(ROOT, "fuzz-" + name, fuzz_lines(name, seconds, tree))]
+        return execute(command, "fuzz " + name)
+
+    with ThreadPoolExecutor(max_workers=len(binaries)) as pool:  # each binary is its own process, a fixed time
+        return list(pool.map(fuzz_one, binaries))
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Timing records
+
+
+def git_run(*args, raw=False):
+    """The output of a git command in the root (stripped, unless RAW), or None when git is not there or the command
+    fails."""
+    try:
+        proc = subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout if raw else proc.stdout.strip()
+
+
+def checkout_state():
+    """{"head", "tree", "clean"} of the checkout now: its commit, the tree of that commit, and whether the working
+    tree has no change. A part git cannot say is '' (and clean is False)."""
+    status = git_run("status", "--porcelain")
+    return {
+        "head": git_run("rev-parse", "HEAD") or "",
+        "tree": git_run("rev-parse", "HEAD^{tree}") or "",
+        "clean": status == "",
+    }
+
+
+def build_record(steps, started, wall, tier, state=None, root=None):
+    """The record of one run, as written to build/check-times.json and one line of the history. STATE is the
+    checkout's state (checkout_state) when the run began; the run is stamped clean only if it is still the state
+    when the run ended."""
+    cold = [s.cold for s in steps if s.cold is not None]
+    state = dict(state or checkout_state())
+    unchanged = checkout_state() == state
+    state["clean"] = bool(state["clean"]) and unchanged
+    return {
+        "started": datetime.datetime.fromtimestamp(started).isoformat(timespec="seconds"),
+        "root": root or ROOT,
+        **state,
+        "host": HOST,
+        "tier": tier,
+        "wall": round(wall, 1),
+        "warmth": "none" if not cold else "cold" if all(cold) else "warm" if not any(cold) else "mixed",
+        "ok": not any(s.status == "FAILED" for s in steps),
+        "steps": [
+            {
+                "name": s.name,
+                "status": s.status,
+                "seconds": round(s.seconds, 2),
+                "phases": s.phases or {},
+                "slowest": s.slowest or [],
+                "cold": s.cold,
+            }
+            for s in steps
+        ],
+    }
+
+
+def write_record(record, root=None):
+    """build/check-times.json (this checkout's last run) and a line of the machine's history."""
+    path = os.path.join(root or ROOT, TIMES_JSON)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(record, f, indent=1)
+        os.makedirs(state_dir(), exist_ok=True)
+        with open(os.path.join(state_dir(), HISTORY), "a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
+    except OSError as err:
+        print(f"check: cannot write the timing record: {err}", file=sys.stderr)
+
+
+def read_history(path=None):
+    """The history records, oldest first; a line that is not JSON is left out."""
+    path = path or os.path.join(state_dir(), HISTORY)
+    records = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    records.append(json.loads(line))
+                except ValueError:
+                    continue
+    except OSError:
+        pass
+    return records
+
+
+def compare_times(records, latest):
+    """[(step, latest seconds, median of earlier runs or None, slower)] for the steps of LATEST, against the median
+    of up to HISTORY_MEDIAN records before it with the same host, tier and warmth; slower is True when the step
+    took more than SLOWER_RATIO times the median and SLOWER_SECONDS more."""
+    same = [
+        r
+        for r in records
+        if r is not latest
+        and r["host"] == latest["host"]
+        and r["tier"] == latest["tier"]
+        and r.get("warmth") == latest.get("warmth")
+        and r.get("ok")
+    ][-HISTORY_MEDIAN:]
+    rows = []
+    for step in latest["steps"]:
+        before = [s["seconds"] for r in same for s in r["steps"] if s["name"] == step["name"] and s["status"] == "ok"]
+        median = statistics.median(before) if before else None
+        slower = (
+            median is not None and step["seconds"] > median * SLOWER_RATIO and step["seconds"] - median > SLOWER_SECONDS
+        )
+        rows.append((step["name"], step["seconds"], median, slower))
+    return rows
+
+
+def print_times(records):
+    if not records:
+        print("check: no history yet (run the check once)")
+        return 0
+    latest = records[-1]
+    rows = compare_times(records, latest)
+    where = f"{latest['started']} in {latest['root']} ({latest['tier']}, {latest.get('warmth')})"
+    print(f"last run {where}: {latest['wall']} s")
+    width = max(len(row[0]) for row in rows)
+    print(f"{'step':<{width}}  {'last':>7}  {'median':>7}")
+    for name, seconds, median, slower in rows:
+        shown = "-" if median is None else f"{median:.1f}"
+        print(f"{name:<{width}}  {seconds:7.1f}  {shown:>7}{'  SLOWER' if slower else ''}")
+    return 0
+
+
+def lane_seconds(record, lane):
+    """The seconds the lane LANE took in a history record: its step and the steps that follow it in the lane."""
+    names = {lane, "subjects " + lane}
+    if lane == "clang":
+        names.add("metrics")
+    parts = [
+        s["seconds"]
+        for s in record["steps"]
+        if s["status"] == "ok" and (s["name"] in names or (lane == "clang-fuzz" and s["name"].startswith("fuzz ")))
+    ]
+    return sum(parts) if parts else None
+
+
+def expected_seconds(records, steps):
+    """{lane: seconds} for the lanes in STEPS: the median of the last runs of this host in the history, else the
+    default (DEFAULT_SECONDS), else nothing."""
+    recent = [r for r in records if r.get("host") == HOST and r.get("ok")][-HISTORY_MEDIAN:]
+    out = {}
+    for lane in steps:
+        seen = [t for r in recent if (t := lane_seconds(r, lane)) is not None]
+        out[lane] = statistics.median(seen) if seen else DEFAULT_SECONDS.get(lane, 0)
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Tiers and what changed
+
+
+def changed_files(base="main"):
+    """The paths changed in the working tree (git status, renames and copies with their old paths too) and on this
+    branch since it left BASE; None when git cannot say."""
+    status = git_run("status", "--porcelain", "-z", "--untracked-files=all", raw=True)
+    if status is None:
+        return None
+    paths, fields, i = set(), status.split("\0"), 0
+    while i < len(fields):
+        entry = fields[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        paths.add(entry[3:])
+        if ("R" in entry[:2] or "C" in entry[:2]) and i < len(fields):
+            paths.add(fields[i])  # a rename or copy lists its old path in the next field
+            i += 1
+    if git_run("rev-parse", "--verify", "--quiet", base) is not None:
+        diff = git_run("diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD", raw=True)
+        if diff is None:
+            return None
+        paths.update(p for p in diff.split("\0") if p)
+    return sorted(p for p in paths if p)
+
+
+def escalation_reason(paths):
+    """Why a quick check must be a full one: the first changed path that says so, or that git could not say what
+    changed (PATHS is None); '' when it need not."""
+    if paths is None:
+        return "git could not say what changed"
+    path = next((p for p in paths if ESCALATE_RE.search(p)), "")
+    return f"{path} changed" if path else ""
+
+
+def stamp_record(records, tree):
+    """The latest history record of a full check that passed on a clean checkout of TREE, or None."""
+    found = [r for r in records if r.get("tier") == "full" and r.get("ok") and r.get("clean") and r.get("tree") == tree]
+    return found[-1] if found else None
+
+
+def print_stamp(rev):
+    """stamp: whether a full check passed on the tree of REV, as the history says."""
+    tree = git_run("rev-parse", f"{rev}^{{tree}}")
+    if not tree:
+        print(f"check: cannot read the tree of {rev}")
+        return 2
+    found = stamp_record(read_history(), tree)
+    if not found:
+        print(f"no passing full check recorded for tree {tree[:12]} ({rev}) on a clean checkout")
+        return 1
+    print(
+        f"full check passed for tree {tree[:12]} ({rev}) at {found['started']} in {found['wall']} s on {found['host']}"
+    )
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Running everything
 
 
 def print_table(steps):
     width = max([len(s.name) for s in steps] + [4])
-    print(f"{'step':<{width}}  {'result':<8}  detail")
+    print(f"{'step':<{width}}  {'result':<8}  {'time':>6}  detail")
     for s in steps:
         first, _, rest = s.detail.partition("\n")
-        first = first or (f"{s.seconds:.0f}s" if s.seconds else "")
-        print(f"{s.name:<{width}}  {s.status:<8}  {first}")
+        seconds = f"{s.seconds:.1f}s" if s.seconds else ""
+        print(f"{s.name:<{width}}  {s.status:<8}  {seconds:>6}  {first}")
         if rest:
             print("\n".join("    " + line for line in rest.splitlines()))
 
 
-def run_all(runs, fuzz_seconds):
-    """The preset steps, each one that passed followed by the subjects check on its tree, then metrics (after
-    clang) and fuzzing (after clang-fuzz) when those were chosen."""
-    steps = []
-    for r in runs:
-        steps.append(run_preset(r))
-        if steps[-1].status == "ok":
-            steps.append(run_subjects(build_dir(r), "subjects " + r.step))
-    names = {r.step for r in runs}
-    if "clang" in names:
+class Options:
+    """What a run of the lanes is told: how many tests ctest runs at once, how long to fuzz, how many lanes run at
+    once (None: all), the tier, and how long each lane is expected to take (to start the longest first)."""
+
+    def __init__(self, ctest_jobs=CTEST_JOBS, fuzz_seconds=FUZZ_SECONDS, jobs=None, tier="full", expected=None):
+        self.ctest_jobs = ctest_jobs
+        self.fuzz_seconds = fuzz_seconds
+        self.jobs = jobs
+        self.tier = tier
+        self.expected = expected or {}
+        self.skip_slow = tier == "quick"
+        self.fuzz = tier != "quick"  # the quick tier builds the fuzz targets and runs their smoke tests, not libFuzzer
+
+
+def default_ctest_jobs(runs):
+    """8 tests at once when one or two preset steps run, 4 when more share the machine."""
+    return CTEST_JOBS if len([r for r in runs if r.preset is not None]) <= 2 else CTEST_JOBS_MANY
+
+
+def run_lane(r, opts):
+    """One lane: a preset step with its subjects check (and metrics after clang, fuzzing after clang-fuzz), or one
+    of the tools steps. Returns its steps in the order the table shows them."""
+    check_proc.raise_if_cancelled()
+    if r.launch in (TOOLS_STEP, WSL_TOOLS_STEP):
+        return [run_tools(r)]
+    fuzz = {}
+    if r.launch == "wsl":
+        steps, binaries = run_wsl_lane(r, None, opts.ctest_jobs, opts.skip_slow)
+        fuzz = {"binaries": binaries, "tree": check_wsl.tree_expr(r.preset.name, ROOT)}
+    else:
+        step, not_run = run_preset(r, ctest_jobs=opts.ctest_jobs, skip_slow=opts.skip_slow)
+        steps = [step]
+        if step.status == "ok":
+            check_proc.raise_if_cancelled()
+            steps.append(run_subjects(build_dir(r), "subjects " + r.step, not_run))
+    check_proc.raise_if_cancelled()
+    if r.step == "clang":
         steps.append(run_metrics(steps))
-    if "clang-fuzz" in names:
-        steps += run_fuzz(steps, fuzz_seconds)
+    if r.step == "clang-fuzz" and opts.fuzz:
+        steps += run_fuzz(steps, opts.fuzz_seconds, **fuzz)
     return steps
 
 
-def main(argv=None):
-    runs = plan_runs(load_presets(os.path.join(ROOT, "CMakePresets.json")))
+def run_lane_safely(r, opts, report=None):
+    """run_lane, with an error inside it (a bug of check.py, or the check being stopped) shown as the lane's
+    failure, not a lost thread."""
+    begin = time.monotonic()
+    try:
+        steps = run_lane(r, opts)
+    except check_proc.Cancelled:
+        steps = [Step(r.step, "FAILED", "the check was stopped")]
+    except Exception as err:
+        steps = [Step(r.step, "FAILED", f"check.py failed in this lane: {type(err).__name__}: {err}")]
+    if report:
+        report(r.step, steps, time.monotonic() - begin)
+    return steps
+
+
+def run_all(runs, opts=None, report=None):
+    """The lanes, at most opts.jobs at a time (the longest first); their steps, in the order of RUNS. REPORT is
+    called as each lane ends, with the step name, its steps and its seconds. When it is interrupted, the commands
+    are killed and every lane thread has ended before it raises."""
+    opts = opts or Options()
+    order = sorted(
+        range(len(runs)), key=lambda i: -opts.expected.get(runs[i].step, DEFAULT_SECONDS.get(runs[i].step, 0))
+    )
+    workers = max(1, min(opts.jobs or len(runs), len(runs)))
+    pool = ThreadPoolExecutor(max_workers=workers)
+    try:
+        futures = {i: pool.submit(run_lane_safely, runs[i], opts, report) for i in order}
+        pending = set(futures.values())
+        while pending:  # in turns, so that a Ctrl-C is seen: on Windows a wait without a time limit is not interrupted
+            _, pending = wait(pending, timeout=0.5)
+        results = {i: future.result() for i, future in futures.items()}
+    except BaseException:
+        check_proc.kill_all()
+        pool.shutdown(wait=True, cancel_futures=True)
+        raise
+    pool.shutdown()
+    return [step for i in range(len(runs)) for step in results[i]]
+
+
+_report_lock = threading.Lock()
+
+
+def report_lane(name, steps, seconds):
+    """A line on the screen when a lane ends, so that a minute of work is not silent."""
+    failed = [s.name for s in steps if s.status == "FAILED"]
+    with _report_lock:
+        print(f"  {name}: {'FAILED (' + ', '.join(failed) + ')' if failed else 'ok'} in {seconds:.0f} s", flush=True)
+
+
+def lock_checks(root, wait, timeout, announce=print):
+    """Take the locks of a check that builds: this tree's (never waited for: a second check of one checkout is a
+    mistake) and, unless WAIT is false, the machine's. Returns (locks to release, seconds waited, exit status or
+    None, message)."""
+    tree = check_lock.OsLock(os.path.join(root, "build", LOCK_NAME))
+    info = check_lock.holder_info(root)
+    if not tree.try_acquire(info):
+        who = check_lock.describe(check_lock.read_holder(tree.path))
+        return [], 0.0, check_lock.TREE_BUSY_EXIT, f"check: this checkout is already being checked by {who}"
+    if not wait:
+        return [tree], 0.0, None, ""
+    try:
+        machine, waited = check_lock.acquire(os.path.join(state_dir(), LOCK_NAME), info, timeout, announce=announce)
+    except check_lock.LockTimeout as err:
+        tree.release()
+        return [], 0.0, check_lock.LOCK_TIMEOUT_EXIT, f"check: {err}"
+    return [tree, machine], waited, None, ""
+
+
+def print_where(runs, env=None):
+    """where: the build tree of every preset step."""
+    env = os.environ if env is None else env
+    home = check_wsl.home(env, ROOT) if any(r.launch == "wsl" for r in runs) else "~"
+    for r in runs:
+        if r.launch in (TOOLS_STEP, WSL_TOOLS_STEP):
+            continue
+        if r.launch == "wsl":
+            shown = check_wsl.tree_expr(r.preset.name, ROOT).replace("$HOME", home)
+        else:
+            shown = os.path.join(ROOT, build_dir(r))
+        print(f"{r.step:<16} {shown}")
+    return 0
+
+
+def clean_wsl(env=None, everything=False):
+    """clean-wsl: delete this checkout's WSL build trees (and, with everything, those of checkouts that are gone)."""
+    status, lines = check_wsl.clean(os.environ if env is None else env, ROOT, everything)
+    print("\n".join(lines))
+    return status
+
+
+def build_parser(runs):
     parser = argparse.ArgumentParser(description="libkpnp checks: model, subjects, style, presets, metrics, fuzzing")
-    parser.add_argument("--quick", action="store_true", help="the model check and the subjects check only")
+    parser.add_argument(
+        "--tier",
+        choices=TIERS,
+        default="full",
+        help="static: the model, subjects and style checks only; quick: every lane but the tools steps, the fuzz "
+        "run and the slow tests, for checking while working (it becomes full when a build file, the presets, "
+        "cmake/, fuzz/, tools/ or platform code changed); full (default): everything, before a merge",
+    )
+    parser.add_argument(
+        "--no-escalate", action="store_true", help="keep the quick tier whatever changed (to measure it, or to bisect)"
+    )
     parser.add_argument(
         "--presets", help="comma-separated preset steps (default: all); known: " + ", ".join(r.step for r in runs)
     )
-    parser.add_argument("--fuzz-seconds", type=int, default=30, help="seconds per fuzz binary (default 30)")
+    parser.add_argument("--fuzz-seconds", type=int, default=FUZZ_SECONDS, help="seconds per fuzz binary")
+    parser.add_argument(
+        "--ctest-jobs", type=int, help="tests ctest runs at once in a step (default 8 for one or two steps, else 4)"
+    )
+    parser.add_argument("--jobs", type=int, help="steps that run at once (default: all; 1 runs them one by one)")
+    parser.add_argument(
+        "--no-wait",
+        action="store_true",
+        help="do not queue for the machine's lock: run at once, even beside another check (this checkout's own "
+        "lock still holds)",
+    )
+    parser.add_argument(
+        "--wait-timeout",
+        type=int,
+        default=WAIT_TIMEOUT,
+        help=f"seconds to wait for the machine's lock (default {WAIT_TIMEOUT}); exit status "
+        f"{check_lock.LOCK_TIMEOUT_EXIT} when it was not got, {check_lock.TREE_BUSY_EXIT} when this checkout is "
+        "already being checked",
+    )
+    commands = parser.add_subparsers(dest="command", metavar="[command]", help="none: run the checks")
+    commands.add_parser("times", help="print the last run against the median of earlier ones")
+    commands.add_parser("where", help="print the build tree of every preset step")
+    stamp = commands.add_parser("stamp", help="say whether a full check passed on the tree of REV (exit 0 or 1)")
+    stamp.add_argument("rev", nargs="?", default="HEAD")
+    clean = commands.add_parser("clean-wsl", help="delete this checkout's WSL build trees")
+    clean.add_argument("--all", action="store_true", help="also the trees of checkouts that are gone")
+    return parser
+
+
+def main(argv=None):
+    runs = plan_tools() + plan_runs(load_presets(os.path.join(ROOT, "CMakePresets.json")))
+    parser = build_parser(runs)
     args = parser.parse_args(argv)
+    if args.command == "times":
+        return print_times(read_history())
+    if args.command == "stamp":
+        return print_stamp(args.rev)
+    if args.command == "where":
+        return print_where(runs)
+    if args.command == "clean-wsl":
+        return clean_wsl(everything=args.all)
     if args.presets:
         wanted = args.presets.split(",")
         unknown = [n for n in wanted if n not in {r.step for r in runs}]
         if unknown:
             parser.error("unknown preset step(s): " + ", ".join(unknown))
         runs = [r for r in runs if r.step in wanted]
-    steps = [run_model(), run_subjects()]
-    if not args.quick:
-        steps += run_ruff()
-        steps += run_all(runs, args.fuzz_seconds)
+    tier = args.tier
+    if tier == "quick" and not args.no_escalate:
+        reason = escalation_reason(changed_files())
+        if reason:
+            tier = "full"
+            print(f"check: the quick tier became full: {reason}")
+    if tier == "quick" and not args.presets:
+        runs = [r for r in runs if r.launch not in (TOOLS_STEP, WSL_TOOLS_STEP)]  # a tools/ change would make it full
+    label = "subset" if args.presets and tier != "static" else tier
+    locks, waited = [], 0.0
+    check_proc.reset()
+    if tier != "static":
+        locks, waited, status, message = lock_checks(ROOT, not args.no_wait, args.wait_timeout)
+        if status is not None:
+            print(message, file=sys.stderr)
+            return status
+    why = check_proc.enter_job()
+    if why:
+        print(f"check: commands may outlive check.py if it is killed: {why}", file=sys.stderr)
+    opts = Options(
+        args.ctest_jobs or default_ctest_jobs(runs),
+        args.fuzz_seconds,
+        args.jobs,
+        tier,
+        expected_seconds(read_history(), [r.step for r in runs]),
+    )
+    started, begin = time.time(), time.monotonic()
+    before = checkout_state()
+    try:
+        steps = [run_model(), run_subjects()]
+        if tier != "static":
+            steps += run_ruff()
+            env = os.environ
+            if any(r.launch == "wsl" for r in runs) and not check_wsl.missing(env):
+                check_wsl.kill_lanes(env, ROOT)  # what a check of this checkout that was killed hard left
+                check_wsl.prune_cache(env, ROOT)  # the trees of checkouts that are gone
+                check_proc.on_kill(lambda: check_wsl.kill_lanes(env, ROOT))
+            steps += run_all(runs, opts, report_lane)
+    finally:
+        check_proc.kill_all()  # nothing a step started outlives the check (an interrupt, an error)
+        for lock in locks:
+            lock.release()
+        check_proc.reset()  # every lane thread has ended: a later check in this process may start commands
+    wall = time.monotonic() - begin
     print_table(steps)
+    record = build_record(steps, started, wall, label, before)
+    record.update(lock_wait=round(waited, 1), lanes=opts.jobs or len(runs), ctest_jobs=opts.ctest_jobs)
+    trees = "" if record["warmth"] == "none" else f"{record['warmth']} trees; "
+    note = "" if label == "full" else ": not a merge check"
+    print(f"wall {wall:.0f} s ({trees}tier {label}{note})")
+    if tier != "static":  # a one-second run says nothing, and the tool tests run it in the real tree
+        write_record(record)
     return 1 if any(s.status == "FAILED" for s in steps) else 0
 
 

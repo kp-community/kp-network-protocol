@@ -123,7 +123,7 @@ class Axes(unittest.TestCase):
         self.assertIn("input", axes["record"])
         self.assertNotIn("command", axes["record"])
         self.assertIn("text", axes["primitive"])
-        self.assertEqual(list(axes["rule"]), [f"R{n}" for n in range(9)])
+        self.assertEqual(list(axes["rule"]), [f"R{n}" for n in range(10)])
         self.assertIn("check_subjects", axes["tool"])
 
     def test_types_come_from_the_headers_only(self):
@@ -208,12 +208,14 @@ class Builds(unittest.TestCase):
         write(os.path.join(build, "junit", "unit.example.xml"), JUNIT)
         return build
 
-    def check(self, subjects, *builds):
+    def check(self, subjects, *builds, not_run=""):
         folder = scratch(self)
         write(os.path.join(folder, "f.json"), json.dumps({"schema": 1, "subjects": subjects}))
         args = [folder, "--root", ROOT]
         for build in builds:
             args += ["--build", build]
+        if not_run:
+            args += ["--not-run", not_run]
         return run(*args)
 
     def test_tests_are_read_from_the_test_files(self):
@@ -244,6 +246,18 @@ class Builds(unittest.TestCase):
         status, out = self.check([subject("tools.example", "case_a")], self.make_build())
         self.assertEqual(status, 1, out)
         self.assertIn("junit/tools.example.xml is missing", out)
+
+    def test_a_test_the_run_left_out_needs_no_junit_file_but_must_be_registered(self):
+        build = self.make_build()
+        status, out = self.check([subject("tools.example", "case_a")], build, not_run="tools.example")
+        self.assertEqual(status, 0, out)
+        status, out = self.check([subject("tools.example", "case_a")], build, not_run="unit.other,tools.example")
+        self.assertEqual(status, 0, out)
+        status, out = self.check([subject("unit.gone", "case_a")], build, not_run="unit.gone")
+        self.assertEqual(status, 1, out)
+        self.assertIn("unit.gone is not registered", out)
+        status, out = self.check([subject("unit.example", "case_c")], build, not_run="tools.example")
+        self.assertEqual(status, 1, out)  # a test that did run is still read
 
     def test_only_the_builds_of_the_subjects_presets(self):
         clang = self.make_build("clang-Windows")

@@ -38,39 +38,12 @@ _Static_assert(offsetof(kpnp_arena_config, source) == offsetof(kpnp_arena_config
 _Static_assert(sizeof(kpnp_arena_config) == offsetof(kpnp_arena_config, source) + sizeof(void *),
 	"config: nothing after source");
 
-_Static_assert(offsetof(kpnp_arena, ready) == offsetof(kpnp_arena, size) + sizeof(uint32_t),
-	"arena: ready follows size");
-_Static_assert(offsetof(kpnp_arena, gen) == offsetof(kpnp_arena, ready) + sizeof(uint32_t),
-	"arena: gen follows ready");
-_Static_assert(offsetof(kpnp_arena, cut_gen) == offsetof(kpnp_arena, gen) + sizeof(uint64_t),
-	"arena: cut_gen follows gen");
-_Static_assert(offsetof(kpnp_arena, source) == offsetof(kpnp_arena, cut_gen) + KPNP_ARENA_CUTS * sizeof(uint64_t),
-	"arena: source follows cut_gen");
-_Static_assert(offsetof(kpnp_arena, budget) == offsetof(kpnp_arena, source) + sizeof(kpnp_chunk_source),
-	"arena: budget follows source");
-_Static_assert(offsetof(kpnp_arena, chunk_bytes) == offsetof(kpnp_arena, budget) + sizeof(size_t),
-	"arena: chunk_bytes follows budget");
-_Static_assert(offsetof(kpnp_arena, held) == offsetof(kpnp_arena, chunk_bytes) + sizeof(size_t),
-	"arena: held follows chunk_bytes");
-_Static_assert(offsetof(kpnp_arena, first_base) == offsetof(kpnp_arena, held) + sizeof(size_t),
-	"arena: first_base follows held");
-_Static_assert(offsetof(kpnp_arena, first_len) == offsetof(kpnp_arena, first_base) + sizeof(void *),
-	"arena: first_len follows first_base");
-_Static_assert(offsetof(kpnp_arena, cur_base) == offsetof(kpnp_arena, first_len) + sizeof(size_t),
-	"arena: cur_base follows first_len");
-_Static_assert(offsetof(kpnp_arena, cur_len) == offsetof(kpnp_arena, cur_base) + sizeof(void *),
-	"arena: cur_len follows cur_base");
-_Static_assert(offsetof(kpnp_arena, cur_off) == offsetof(kpnp_arena, cur_len) + sizeof(size_t),
-	"arena: cur_off follows cur_len");
-_Static_assert(offsetof(kpnp_arena, used_before) == offsetof(kpnp_arena, cur_off) + sizeof(size_t),
-	"arena: used_before follows cur_off");
-_Static_assert(offsetof(kpnp_arena, cut_pos) == offsetof(kpnp_arena, used_before) + sizeof(size_t),
-	"arena: cut_pos follows used_before");
-_Static_assert(offsetof(kpnp_arena, cuts) == offsetof(kpnp_arena, cut_pos) + KPNP_ARENA_CUTS * sizeof(size_t),
-	"arena: cuts follows cut_pos");
-/* tail padding is allowed: on a 32-bit target the struct is rounded up to the alignment of its 64-bit members */
-_Static_assert(sizeof(kpnp_arena) - (offsetof(kpnp_arena, cuts) + sizeof(size_t)) < sizeof(uint64_t),
-	"arena: nothing but tail padding after cuts");
+/* Every member of the arena after size is reserved (rsv_); tests/api/layout_asserts.h places each one. Here: the
+   struct ends where its last member ends, on 32-bit and 64-bit targets alike. */
+_Static_assert(offsetof(kpnp_arena, rsv_ready) == offsetof(kpnp_arena, size) + sizeof(uint32_t),
+	"arena: rsv_ready follows size");
+_Static_assert(sizeof(kpnp_arena) == offsetof(kpnp_arena, rsv_cut_pos) + sizeof(size_t) * KPNP_ARENA_CUTS,
+	"arena: nothing after rsv_cut_pos");
 
 _Static_assert(offsetof(kpnp_arena_mark, chunk) == offsetof(kpnp_arena_mark, gen) + sizeof(uint64_t),
 	"mark: chunk follows gen");
@@ -521,6 +494,34 @@ static void init_arguments(void)
 	kpnp_arena_reset(NULL);
 	kpnp_arena_release(NULL);
 	TEST_CHECK(kpnp_arena_rewind(NULL, kpnp_arena_mark_now(NULL)) == KPNP_E_INVALID);
+	finish_source();
+}
+
+/* The pads of the configuration and of the source are zero: a pad that is not is refused, so that a later
+   version can give the room a meaning, and the arena is left as it was. */
+static void pads_must_be_zero(void)
+{
+	uint64_t storage[16];
+	kpnp_alloc_source cs;
+	kpnp_arena a;
+	kpnp_arena_config c;
+
+	start_source(&cs);
+	kpnp_test_arena_start(&a);
+	c = kpnp_test_arena_config(0, 0, kpnp_mspan_of(storage, sizeof storage), NULL);
+	c.pad = 1u;
+	TEST_CHECK(kpnp_arena_init(&a, &c) == KPNP_E_INVALID);
+	c.pad = 0u;
+	TEST_CHECK(kpnp_arena_init(&a, &c) == KPNP_OK);
+	kpnp_arena_release(&a);
+	kpnp_test_arena_start(&a);
+	c = kpnp_test_arena_config(1000, 100, kpnp_mspan_of(NULL, 0), &cs.source);
+	cs.source.pad = 1u;
+	TEST_CHECK(kpnp_arena_init(&a, &c) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_arena_held(&a) == 0u);
+	cs.source.pad = 0u;
+	TEST_CHECK(kpnp_arena_init(&a, &c) == KPNP_OK);
+	kpnp_arena_release(&a);
 	finish_source();
 }
 
@@ -998,6 +999,7 @@ TEST_LIST = {
 	{ "array_overflow", array_overflow },
 	{ "bad_size_member", bad_size_member },
 	{ "init_arguments", init_arguments },
+	{ "pads_must_be_zero", pads_must_be_zero },
 	{ "random_ops", random_ops },
 	{ NULL, NULL }
 };

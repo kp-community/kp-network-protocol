@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 kpnp_add_test(NAME unit.api SOURCES api/test_api.c LABELS "unit;api")
-foreach(header IN ITEMS kpnp.h ports.h codec.h codec/prim.h codec/header.h codec/frame.h codec/gamebytes.h)
+foreach(header IN ITEMS kpnp.h ports.h codec.h codec/prim.h codec/header.h codec/frame.h codec/gamebytes.h
+		codec/negotiate.h)
 	kpnp_add_header_check(HEADER kpnp/${header})
 endforeach()
 # the layout proof that unit.api compiles is what tools/gen_layout_asserts.py writes from the headers of today
@@ -15,3 +16,8 @@ if(KPNP_SHARED AND (MSVC OR NOT WIN32))
 		set_tests_properties(api.exports PROPERTIES ENVIRONMENT "NM=${CMAKE_NM}")
 	endif()
 endif()
+# the end assert the layout proof writes for every struct fails on a struct with padding after its last member
+kpnp_add_nocompile(NAME tail_padding SOURCE nocompile/nc_tail_padding.c LABELS "nocompile;api")
+foreach(tgt nc_tail_padding nc_tail_padding_control)
+	target_include_directories(${tgt} PRIVATE "${PROJECT_SOURCE_DIR}/tests/api")
+endforeach()

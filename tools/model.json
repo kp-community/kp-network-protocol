@@ -71,7 +71,7 @@
     "kpnp_table_id", "kpnp_table_ix", "kpnp_field_ix", "kpnp_entry_ix", "kpnp_file_off", "kpnp_msg_type",
     "kpnp_close_reason", "kpnp_rate", "kpnp_param_id", "kpnp_proto_ver", "kpnp_sha256", "kpnp_span", "kpnp_mspan", "kpnp_name",
     "kpnp_ext_name", "kpnp_gamedir", "kpnp_manifest_path", "kpnp_path", "kpnp_arena_mark", "kpnp_ev_closed",
-    "kpnp_ev_diag", "kpnp_ev_hello"
+    "kpnp_ev_diag", "kpnp_ev_hello", "kpnp_ev_param"
   ],
   "value_type_stems": {"kpnp_time_us": "time", "kpnp_dur_us": "dur"},
   "r7_reviewed": [

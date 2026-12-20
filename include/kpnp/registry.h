@@ -56,11 +56,11 @@ typedef enum kpnp_reg_place { KPNP_PLACE_D = 1, KPNP_PLACE_S0 = 2, KPNP_PLACE_S1
 /* 7.4: the type the registry gives a field name */
 typedef enum kpnp_field_type {
 	KPNP_FT_INTEGER = 1,
-	KPNP_FT_REAL,
-	KPNP_FT_ANGLE,
-	KPNP_FT_INDEX,
-	KPNP_FT_ENTITY,
-	KPNP_FT_BYTES
+	KPNP_FT_REAL = 2,
+	KPNP_FT_ANGLE = 3,
+	KPNP_FT_INDEX = 4,
+	KPNP_FT_ENTITY = 5,
+	KPNP_FT_BYTES = 6
 } kpnp_field_type;
 
 /* ---- core message types (6.5) ---- */
@@ -75,6 +75,7 @@ typedef enum kpnp_reg_body {
 	KPNP_BODY_NONE = 6        /* no meaning, ignored whole */
 } kpnp_reg_body;
 
+/* The entries follow the layout, flag and pad rules of kpnp/kpnp.h. */
 typedef struct kpnp_reg_msg {
 	uint32_t size;
 	uint32_t from;            /* kpnp_reg_from */
@@ -83,7 +84,8 @@ typedef struct kpnp_reg_msg {
 	const char *section;      /* the section that defines the message, for messages and reports */
 	uint32_t places;          /* kpnp_reg_place mask */
 	uint32_t body;            /* kpnp_reg_body: the Body column of 6.5 */
-	bool level_prefixed;      /* the body begins with the level serial (6.5) */
+	uint32_t level_prefixed;  /* 1: the body begins with the level serial (6.5) */
+	uint32_t pad;
 } kpnp_reg_msg;
 
 /* ---- HELLO parameters (4.5) ---- */
@@ -107,28 +109,28 @@ typedef struct kpnp_reg_param {
 	uint64_t max;
 	uint64_t read_floor;
 	const char *name;         /* "mtu" */
+	size_t max_bytes;
 	uint32_t value_kind;      /* kpnp_reg_pvalue */
 	uint32_t param_from;      /* kpnp_reg_from: who may send it in a PARAM (4.6); KPNP_FROM_NONE for most */
-	uint32_t max_bytes;
-	bool has_def;
-	bool has_min;
-	bool has_max;
-	bool has_read_floor;
-	bool has_max_bytes;
-	bool repeatable;          /* may appear more than once in a HELLO ("ext", 4.5) */
+	uint32_t has_def;
+	uint32_t has_min;
+	uint32_t has_max;
+	uint32_t has_read_floor;
+	uint32_t has_max_bytes;
+	uint32_t repeatable;      /* 1: may appear more than once in a HELLO ("ext", 4.5) */
 } kpnp_reg_param;
 
 /* ---- value spaces (5.6, 7.2, 7.3, 9.3, 13, 16) ---- */
 
 typedef enum kpnp_reg_space {
 	KPNP_SPACE_CLOSE = 1,     /* close reasons, 5.6 */
-	KPNP_SPACE_DEMO_KIND,     /* demo record kinds, 13 */
-	KPNP_SPACE_GAMEDATA_ITEM, /* GAMEDATA item kinds, 9.3 */
-	KPNP_SPACE_CLASS_KIND,    /* class kinds, 7.2 (the values of kpnp_class_kind) */
-	KPNP_SPACE_FIELD_FLAG,    /* field flag bits, 7.2 */
-	KPNP_SPACE_BUTTON_BIT,    /* bits of the "buttons" field, 16 */
-	KPNP_SPACE_PROTO_VERSION, /* protocol versions, 16 */
-	KPNP_SPACE_FORM           /* forms, 7.3 */
+	KPNP_SPACE_DEMO_KIND = 2,     /* demo record kinds, 13 */
+	KPNP_SPACE_GAMEDATA_ITEM = 3, /* GAMEDATA item kinds, 9.3 */
+	KPNP_SPACE_CLASS_KIND = 4,    /* class kinds, 7.2 (the values of kpnp_class_kind) */
+	KPNP_SPACE_FIELD_FLAG = 5,    /* field flag bits, 7.2 */
+	KPNP_SPACE_BUTTON_BIT = 6,    /* bits of the "buttons" field, 16 */
+	KPNP_SPACE_PROTO_VERSION = 7, /* protocol versions, 16 */
+	KPNP_SPACE_FORM = 8           /* forms, 7.3 */
 } kpnp_reg_space;
 
 /* value is the number on the wire (a bit number for flags and buttons); name is NULL where the specification gives
@@ -139,6 +141,7 @@ typedef struct kpnp_reg_value {
 	uint32_t pad;
 	uint64_t value;
 	const char *name;
+	size_t pad_end;
 } kpnp_reg_value;
 
 /* ---- encodings (7.3) ---- */
@@ -161,7 +164,8 @@ typedef struct kpnp_reg_encoding {
 	uint32_t param_kind;      /* kpnp_reg_eparam */
 	uint64_t param_min;
 	uint64_t param_max;
-	bool has_param_range;
+	uint32_t has_param_range;
+	uint32_t pad;
 } kpnp_reg_encoding;
 
 /* ---- names (7.4, 16) ---- */
@@ -169,10 +173,10 @@ typedef struct kpnp_reg_encoding {
 /* what a name entry names */
 typedef enum kpnp_reg_what {
 	KPNP_NAME_CLASS = 1,
-	KPNP_NAME_TABLE,
-	KPNP_NAME_FIELD,
-	KPNP_NAME_MOVEMENT,
-	KPNP_NAME_STUFF_WORD
+	KPNP_NAME_TABLE = 2,
+	KPNP_NAME_FIELD = 3,
+	KPNP_NAME_MOVEMENT = 4,
+	KPNP_NAME_STUFF_WORD = 5
 } kpnp_reg_what;
 
 /* 9.4, 16: the further words a stuffed-text word takes */
@@ -194,6 +198,9 @@ typedef enum kpnp_reg_takes {
 typedef struct kpnp_reg_name {
 	uint32_t size;
 	uint32_t what;            /* kpnp_reg_what */
+	const char *name;
+	const char *of_class;
+	const char *table;
 	uint32_t kind;            /* kpnp_class_kind */
 	uint32_t type;            /* kpnp_field_type */
 	uint32_t takes;           /* kpnp_reg_takes */
@@ -201,13 +208,11 @@ typedef struct kpnp_reg_name {
 	uint32_t default_den;
 	int32_t min;
 	int32_t max;
-	bool is_flags;
-	bool has_default;
-	bool has_min;
-	bool has_max;
-	const char *name;
-	const char *of_class;
-	const char *table;
+	uint32_t is_flags;
+	uint32_t has_default;
+	uint32_t has_min;
+	uint32_t has_max;
+	uint32_t pad;
 } kpnp_reg_name;
 
 /* ---- reading the registry ---- */

@@ -35,7 +35,7 @@ typedef struct order_entry {
 	const char *class_name;
 	const char *const *names;
 	size_t count;
-	bool rest_any_order;
+	uint32_t rest_any_order;
 } order_entry;
 
 /* 6.3, 4.5: the reserved message types and the reserved parameter identifiers */
@@ -383,7 +383,7 @@ const char *const *kpnp_reg_order(const char *class_name, size_t *count, bool *r
 		*count = found != NULL ? found->count : 0;
 	}
 	if (rest_any_order != NULL) {
-		*rest_any_order = found != NULL && found->rest_any_order;
+		*rest_any_order = found != NULL && found->rest_any_order != 0u;
 	}
 	return found != NULL ? found->names : NULL;
 }

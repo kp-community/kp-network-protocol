@@ -3,8 +3,8 @@
 
 #include "kpnp/types.h"
 
-/* Library interface; no section of the RFC applies. The switch has no default, so that a code added to kpnp_result
-   and not named here draws the compiler's warning about an unhandled enumeration value. */
+/* Library interface; no section of the RFC applies. Every code of kpnp/types.h has a case; tests/unit/test_types.c
+   names each code, so that one added to the header and not here fails there. */
 const char *kpnp_result_name(kpnp_result r)
 {
 	switch (r) {

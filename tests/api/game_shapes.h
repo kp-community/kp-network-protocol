@@ -246,11 +246,12 @@ enum { GS_EXACT = 1 };
 	                   sizeof(T) == GS_CT_SIZE(ct, cap), \
 	               "a bound member lies in its row, aligned, with the size its C type has");
 
-/* The field description a server declares, and the binding a client keeps, of one bound member. */
+/* The field description a server declares, and the binding a client keeps, of one bound member. A description
+   points to its binding (kpnp_field_desc.bind); the test links the two lists, which name the same members in the
+   same order, before it uses them. */
 #define GS_DESC(row, name, ct, T, off, count, stride, cap, sc, form, enc, param, flags) \
-	{sizeof(kpnp_field_desc), 0u, form, enc, param, flags, \
-	 {sizeof(kpnp_field_bind), ct, sc, name, off, count, stride, cap}},
+	{sizeof(kpnp_field_desc), 0u, form, enc, param, flags, NULL, 0u},
 #define GS_BIND(row, name, ct, T, off, count, stride, cap, sc, form, enc, param, flags) \
-	{sizeof(kpnp_field_bind), ct, sc, name, off, count, stride, cap},
+	{sizeof(kpnp_field_bind), ct, sc, name, off, count, stride, cap, 0u},
 
 #endif /* KPNP_TESTS_GAME_SHAPES_H */

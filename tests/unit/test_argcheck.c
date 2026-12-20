@@ -46,9 +46,9 @@ static void smaller_caller_strided(void)
 	}
 	TEST_CHECK(kpnp_arg_array(old, 3u, V1, NOW) == KPNP_OK);
 	for (i = 0u; i < 3u; i++) {
-		TEST_CHECK(kpnp_arg_elem(old, i) == (const void *)&old[i]);
+		TEST_CHECK(kpnp_strided_at(old, i) == (const void *)&old[i]);
 		memset(&got, 0xAB, sizeof got);
-		kpnp_arg_load(&got, sizeof got, kpnp_arg_elem(old, i));
+		kpnp_arg_load(&got, sizeof got, kpnp_strided_at(old, i));
 		TEST_CHECK(got.a == 10u + i && got.b == 20u + i);
 		TEST_CHECK_(got.c == 0u, "the member the caller's struct lacks reads as zero (element %u)", (unsigned)i);
 	}
@@ -62,7 +62,7 @@ static void same_size_strided(void)
 	now[0].size = (uint32_t)NOW;
 	now[1].size = (uint32_t)NOW;
 	TEST_CHECK(kpnp_arg_array(now, 2u, V1, NOW) == KPNP_OK);
-	TEST_CHECK(kpnp_arg_elem(now, 1u) == (const void *)&now[1]);
+	TEST_CHECK(kpnp_strided_at(now, 1u) == (const void *)&now[1]);
 }
 
 static void larger_caller_refused(void)

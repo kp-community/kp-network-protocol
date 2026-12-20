@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Where an arena gets more chunks. Set up by an endpoint over the caller's allocator; the lower levels never see
-   it. Set size to sizeof(kpnp_chunk_source). */
+   it. Set size to sizeof(kpnp_chunk_source) and pad to zero. */
 typedef struct kpnp_chunk_source {
 	uint32_t size;
 	uint32_t pad;
@@ -50,7 +50,7 @@ typedef struct kpnp_chunk_source {
 	void (*give_back)(void *ctx, kpnp_mspan chunk);
 } kpnp_chunk_source;
 
-/* Set size to sizeof(kpnp_arena_config). */
+/* Set size to sizeof(kpnp_arena_config) and pad to zero. */
 typedef struct kpnp_arena_config {
 	uint32_t size;
 	uint32_t pad;
@@ -63,25 +63,29 @@ typedef struct kpnp_arena_config {
 /* How many rewind points an arena remembers to judge a mark (kpnp_arena_rewind). */
 #define KPNP_ARENA_CUTS 16u
 
-/* The caller owns the storage and sets size to sizeof(kpnp_arena) before kpnp_arena_init; everything after it is
-   private. */
+/* The caller owns the storage and sets size to sizeof(kpnp_arena) before kpnp_arena_init. Every member after size is
+   reserved, as its prefix rsv_ says: it is the library's own state, which a caller never reads or writes. A later
+   version may add, remove or change reserved members; size tells the library which version the caller's storage
+   is. */
 typedef struct kpnp_arena {
 	uint32_t size;
-	uint32_t ready;
-	uint64_t gen;
-	uint64_t cut_gen[KPNP_ARENA_CUTS];
-	kpnp_chunk_source source;
-	size_t budget;
-	size_t chunk_bytes;
-	size_t held;
-	uint8_t *first_base;
-	size_t first_len;
-	uint8_t *cur_base;
-	size_t cur_len;
-	size_t cur_off;
-	size_t used_before;
-	size_t cut_pos[KPNP_ARENA_CUTS];
-	size_t cuts;
+	uint32_t rsv_ready;
+	uint64_t rsv_gen;
+	uint64_t rsv_cuts;
+	uint64_t rsv_cut_gen[KPNP_ARENA_CUTS];
+	void *rsv_ctx;
+	kpnp_mspan (*rsv_take)(void *ctx, size_t min_bytes);
+	void (*rsv_give_back)(void *ctx, kpnp_mspan chunk);
+	size_t rsv_budget;
+	size_t rsv_chunk_bytes;
+	size_t rsv_held;
+	uint8_t *rsv_first_base;
+	size_t rsv_first_len;
+	uint8_t *rsv_cur_base;
+	size_t rsv_cur_len;
+	size_t rsv_cur_off;
+	size_t rsv_used_before;
+	size_t rsv_cut_pos[KPNP_ARENA_CUTS];
 } kpnp_arena;
 
 /* A point in an arena: the generation (how many rewinds and resets the arena had made when the mark was taken),
@@ -92,8 +96,9 @@ typedef struct kpnp_arena_mark {
 	size_t used;
 } kpnp_arena_mark;
 
-/* 7.1: KPNP_E_INVALID for a NULL argument, a source without take or give_back, a first block that is a NULL
-   pointer with a length, or a first block larger than the budget when there is a source; KPNP_E_STRUCT_SIZE for
+/* 7.1: KPNP_E_INVALID for a NULL argument, a pad of cfg or the source that is not zero, a source without take or
+   give_back, a first block that is a NULL pointer with a length, or a first block larger than the budget when
+   there is a source; KPNP_E_STRUCT_SIZE for
    a size member of a, cfg or the source that the library does not accept. An arena that holds chunks must be
    released before it is initialised again. */
 KPNP_API kpnp_result kpnp_arena_init(kpnp_arena *a, const kpnp_arena_config *cfg);

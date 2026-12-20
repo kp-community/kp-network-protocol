@@ -23,15 +23,8 @@ static inline uint32_t kpnp_arg_size_of(const void *s)
 	return size;
 }
 
-/* Element i of an array of versioned structs: at base + i * the first element's size (kpnp/kpnp.h states the
-   rule). The array has passed kpnp_arg_array. */
-static inline const void *kpnp_arg_elem(const void *base, size_t i)
-{
-	return (const unsigned char *)base + i * (size_t)kpnp_arg_size_of(base);
-}
-
 /* An array of n versioned structs: NULL only when n is 0; the first element's size accepted by kpnp_check_size;
-   every later element of the same size. */
+   every later element of the same size. Its elements are then read with kpnp_strided_at (kpnp/types.h). */
 static inline kpnp_result kpnp_arg_array(const void *base, size_t n, size_t v1_size, size_t now_size)
 {
 	uint32_t stride;
@@ -47,7 +40,7 @@ static inline kpnp_result kpnp_arg_array(const void *base, size_t n, size_t v1_s
 	stride = kpnp_arg_size_of(base);
 	r = kpnp_check_size(stride, v1_size, now_size);
 	for (i = 1u; i < n && r == KPNP_OK; i++) {
-		if (kpnp_arg_size_of(kpnp_arg_elem(base, i)) != stride) {
+		if (kpnp_arg_size_of(kpnp_strided_at(base, i)) != stride) {
 			r = KPNP_E_STRUCT_SIZE;
 		}
 	}

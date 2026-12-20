@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Model check for libkpnp: the structure rules R0 to R8 and the licence lines, read from tools/model.json.
+"""Model check for libkpnp: the structure rules R0 to R9 and the licence lines, read from tools/model.json.
 
     python tools/check_model.py ROOT [--json OUT] [--model FILE]
 
@@ -18,6 +18,8 @@ removed):
   R6    a public struct (nested named structs too) whose first member is not "uint32_t size" (value types are
         listed in the model); a value type of the model that a header under src/ declares (value types are
         public). A value type no header declares yet is listed, not a finding
+  R9    an include whose path is spelled with other upper and lower case than the file on disk (a build on a
+        case-insensitive file system finds it, a case-sensitive one does not: no build here may depend on that)
   SPDX  a tracked file whose name ends in an entry of "spdx_scan" (less the prefixes of "spdx_exempt") and whose
         first three lines lack the licence the model gives its path
   R8    an id or term of the private notes in a tracked file (every file "git ls-files" gives under the root,
@@ -113,7 +115,7 @@ ATTRIBUTES = ("__attribute__", "__declspec", "_Alignas", "alignas")
 FUNC_FOLLOWERS = (None, ";", ",", "{", "{}")
 NOT_RETURN_TYPE = ("static", "inline", "extern", "const", "KPNP_API")
 API_MARK = "KPNP_API"
-RULES = ("R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8")  # the structure rules this check knows
+RULES = ("R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9")  # the structure rules this check knows
 
 
 class Model:
@@ -799,6 +801,7 @@ class Checker:
         self.model = model
         self.root = root
         self.findings = []
+        self.listings = {}  # folder -> its entries, for disk_path
         self.r5_calls = []  # (name, file, line, caller component)
         self.r7 = []
         self.r7_reviewed_used = set()
@@ -809,8 +812,42 @@ class Checker:
     def add(self, rule, path, line, message):
         self.findings.append(Finding(rule, path, line, message))
 
+    def disk_path(self, rel):
+        """REL as the file system spells it (the case of every folder and file name), found without regard to case;
+        None when there is no such file. The folder listings are kept: a tree has a few hundred includes."""
+        current, spelled = self.root, []
+        for part in rel.split("/"):
+            if current not in self.listings:
+                try:
+                    self.listings[current] = os.listdir(current)
+                except OSError:
+                    return None
+            names = self.listings[current]
+            found = part if part in names else next((n for n in names if n.lower() == part.lower()), None)
+            if found is None:
+                return None
+            spelled.append(found)
+            current = os.path.join(current, found)
+        return "/".join(spelled) if os.path.isfile(current) else None
+
     def exists(self, rel):
-        return os.path.isfile(os.path.join(self.root, rel))
+        return self.disk_path(rel) is not None
+
+    def check_include_case(self, path, line, inc):
+        """R9: the include's path as the file system spells it, for the first place the include can name."""
+        if inc.startswith("kpnp/"):
+            candidates = [posixpath.normpath("include/" + inc)]
+        else:
+            candidates = [
+                posixpath.normpath(posixpath.join(posixpath.dirname(path), inc)),
+                posixpath.normpath("src/" + inc),
+            ]
+        for cand in candidates:
+            actual = self.disk_path(cand)
+            if actual is not None:
+                if actual != cand:
+                    self.add("R9", path, line, f"include of {inc}: the file is {actual}, spelled with other case")
+                return
 
     # R1, R2 (headers), R4 ------------------------------------------------------------------------------------
     def check_includes(self, path, level, comp, views):
@@ -818,6 +855,8 @@ class Checker:
         for line, operand in views.bad_includes:
             self.add("R4", path, line, f'include of {operand}: the operand is not a literal <...> or "..."')
         for line, bracket, inc in views.includes:
+            if inc not in BANNED_INCLUDES and inc not in self.model.std_includes:
+                self.check_include_case(path, line, inc)
             if inc in BANNED_INCLUDES:
                 self.add("R2", path, line, f"include of {inc}")
             elif inc.startswith("kpnp/"):
@@ -1011,10 +1050,21 @@ def source_files(root, scan_roots):
     return sorted(found)
 
 
+def git_env(root):
+    """The environment for git in ROOT, or None for the process's own. KPNP_GIT_DIR and KPNP_GIT_WORK_TREE name a
+    checkout's git directory and work tree when git cannot find the directory from the folder (a linked worktree
+    seen from WSL: its .git file names a Windows path); they apply to that checkout only, so that the git commands
+    of a test's own fixture repositories are left alone."""
+    git_dir, work_tree = os.environ.get("KPNP_GIT_DIR"), os.environ.get("KPNP_GIT_WORK_TREE")
+    if git_dir and work_tree and os.path.realpath(work_tree) == os.path.realpath(root):
+        return {**os.environ, "GIT_DIR": git_dir, "GIT_WORK_TREE": work_tree}
+    return None
+
+
 def run_git(root, *args):
     """The output of a git command in the root, as text; stops the run when git cannot be run or fails."""
     try:
-        proc = subprocess.run(["git", "-C", root, *args], capture_output=True, check=False)
+        proc = subprocess.run(["git", "-C", root, *args], capture_output=True, check=False, env=git_env(root))
     except OSError as err:
         raise SystemExit(f"check_model: cannot run git: {err}") from None
     if proc.returncode != 0:
@@ -1133,7 +1183,7 @@ def public_declarations(root):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="libkpnp model check (rules R0 to R8, licence lines)")
+    parser = argparse.ArgumentParser(description="libkpnp model check (rules R0 to R9, licence lines)")
     parser.add_argument("root", help="the repository root (or a tree shaped like it)")
     parser.add_argument("--json", metavar="OUT", help="also write the findings and lists as JSON")
     parser.add_argument("--model", metavar="FILE", help="the model file (default: model.json beside this script)")

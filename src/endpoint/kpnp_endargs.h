@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Checks of the kpnp/kpnp.h structs that more than one endpoint takes: limits, ports, bindings, outgoing
-   datagrams, snapshot reads, parameter changes, file references and closes. Each refuses NULL and misuse with
-   KPNP_E_INVALID and a size member it does not accept with KPNP_E_STRUCT_SIZE, as kpnp/kpnp.h states, and writes
-   nothing. The generic checks they build on are in base/kpnp_argcheck.h. */
+/* Checks of the kpnp/kpnp.h structs that more than one endpoint takes: limits, ports, extension offers, bindings,
+   outgoing datagrams, snapshot reads, field lists, parameter changes, file references and answers, and closes.
+   Each refuses NULL and misuse with KPNP_E_INVALID and a size member it does not accept with KPNP_E_STRUCT_SIZE,
+   as kpnp/kpnp.h states, and writes nothing. The generic checks they build on are in base/kpnp_argcheck.h. */
 
 #ifndef KPNP_ENDARGS_H
 #define KPNP_ENDARGS_H
@@ -19,17 +19,19 @@
 /* Who states a kpnp_limits (kpnp/kpnp.h, kpnp_limits). */
 typedef enum kpnp_args_side { KPNP_ARGS_SERVER, KPNP_ARGS_CLIENT, KPNP_ARGS_PLAYER } kpnp_args_side;
 
-/* 4.5: the members both sides send, each in its range. The rate has no range of its own: a receiver reads a value
-   below 2500 as 2500. */
+/* 4.5: the members both sides send, each in its range; ack_delay is a whole number of milliseconds. The rate has no
+   range of its own: a receiver reads a value below 2500 as 2500. */
 static inline bool kpnp_args_both_ok(const kpnp_limits *l)
 {
+	uint64_t ms = l->ack_delay.v / 1000u;
+
 	return l->mtu >= KPNP_MTU_MIN && l->mtu <= KPNP_MTU_MAX && l->window >= KPNP_WINDOW_MIN &&
-	       l->max_message >= KPNP_MAX_MESSAGE_MIN && l->ack_delay_ms <= KPNP_ACK_DELAY_PARAM_MAX;
+	       l->max_message >= KPNP_MAX_MESSAGE_MIN && l->ack_delay.v % 1000u == 0u && ms <= KPNP_ACK_DELAY_PARAM_MAX;
 }
 
 static inline bool kpnp_args_both_zero(const kpnp_limits *l)
 {
-	return l->mtu == 0u && l->rate.v == 0u && l->window == 0u && l->max_message == 0u && l->ack_delay_ms == 0u;
+	return l->mtu == 0u && l->rate.v == 0u && l->window == 0u && l->max_message == 0u && l->ack_delay.v == 0u;
 }
 
 /* 4.5: 1 to KPNP_CLIENT_LIMIT_MAX. */
@@ -45,7 +47,7 @@ static inline bool kpnp_args_client_ok(const kpnp_limits *l)
 	            kpnp_args_cap_ok(l->max_tables) && kpnp_args_cap_ok(l->max_table_entries) &&
 	            kpnp_args_cap_ok(l->max_table_bytes) && kpnp_args_cap_ok(l->max_manifest);
 
-	return caps && l->snap_usec <= KPNP_SNAP_USEC_MAX && l->history >= KPNP_HISTORY_MIN &&
+	return caps && l->snap_interval.v <= KPNP_SNAP_USEC_MAX && l->history >= KPNP_HISTORY_MIN &&
 	       l->history <= KPNP_HISTORY_MAX && l->max_parts >= 1u && l->max_parts <= KPNP_MAX_PARTS_MAX;
 }
 
@@ -54,7 +56,7 @@ static inline bool kpnp_args_client_ok(const kpnp_limits *l)
 static inline bool kpnp_args_server_caps_ok(const kpnp_limits *l)
 {
 	bool zero = l->max_entities == 0u && l->max_classes == 0u && l->max_tables == 0u &&
-	            l->max_table_entries == 0u && l->snap_usec == 0u && l->history == 0u && l->max_parts == 0u;
+	            l->max_table_entries == 0u && l->snap_interval.v == 0u && l->history == 0u && l->max_parts == 0u;
 
 	return zero && l->max_table_bytes >= 1u && l->max_manifest >= 1u;
 }
@@ -94,10 +96,16 @@ static inline kpnp_result kpnp_args_arena(const kpnp_limits *l, size_t level_are
 	return (uint64_t)level_arena_budget >= need ? KPNP_OK : KPNP_E_INVALID;
 }
 
-/* The ports of a configuration: sizes first, then pads and the functions the library will call. r NULL: the
-   configuration has no random port (the demo player). */
-static inline kpnp_result kpnp_args_ports(const kpnp_allocator *a, const kpnp_random *r)
+/* The ports of a configuration, which it points to: present, sizes first, then pads and the functions the library
+   will call. need_random false: the configuration has no random port (the demo player), and r is not read. */
+static inline kpnp_result kpnp_args_ports(const kpnp_allocator *a, const kpnp_random *r, bool need_random)
 {
+	if (a == NULL || (need_random && r == NULL)) {
+		return KPNP_E_INVALID;
+	}
+	if (!need_random) {
+		r = NULL;
+	}
 	if (kpnp_check_size(a->size, sizeof *a, sizeof *a) != KPNP_OK) {
 		return KPNP_E_STRUCT_SIZE;
 	}
@@ -175,8 +183,8 @@ static inline bool kpnp_args_array_ok(const kpnp_field_bind *f)
 }
 
 /* One field binding, alone: a known C type, a name of 1 to KPNP_NAME_MAX bytes, a BYTES member with room, a scale
-   only on an integer member, and an array as kpnp_args_array_ok has it. Where it lies in its row is the class's
-   check (kpnp_args_class_fields). */
+   only on an integer member, a zero pad, and an array as kpnp_args_array_ok has it. Where it lies in its row is the
+   class's check (kpnp_args_class_fields). */
 static inline kpnp_result kpnp_args_field_bind(const kpnp_field_bind *f)
 {
 	kpnp_result r = kpnp_check_size(f->size, sizeof *f, sizeof *f);
@@ -187,7 +195,8 @@ static inline kpnp_result kpnp_args_field_bind(const kpnp_field_bind *f)
 	if (kpnp_args_elem_size(f) == 0u || f->count == 0u || !kpnp_arg_text(f->name, 1u, KPNP_NAME_MAX)) {
 		return KPNP_E_INVALID;
 	}
-	if ((f->ctype == KPNP_CT_BYTES && f->capacity == 0u) || (f->scale != 0u && !kpnp_args_int_member(f))) {
+	if ((f->ctype == KPNP_CT_BYTES && f->capacity == 0u) || (f->scale != 0u && !kpnp_args_int_member(f)) ||
+	    f->pad != 0u) {
 		return KPNP_E_INVALID;
 	}
 	return kpnp_args_array_ok(f) ? KPNP_OK : KPNP_E_INVALID;
@@ -201,7 +210,7 @@ static inline kpnp_result kpnp_args_field_binds(const kpnp_field_bind *f, size_t
 	for (i = 0u; i < n && r == KPNP_OK; i++) {
 		kpnp_field_bind one;
 
-		kpnp_arg_load(&one, sizeof one, kpnp_arg_elem(f, i));
+		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(f, i));
 		r = kpnp_args_field_bind(&one);
 	}
 	return r;
@@ -209,18 +218,25 @@ static inline kpnp_result kpnp_args_field_binds(const kpnp_field_bind *f, size_t
 
 /* ---- the bindings of one class together ---- */
 
-/* The bindings of one class in the caller's array: n elements from base, strided by the first one's size, with the
-   binding at byte at of each (0 for an array of kpnp_field_bind, the offset of bind for kpnp_field_desc). Every
-   element has passed its own check. */
+/* The bindings of one class in the caller's array: n elements from base, strided by the first one's size. Each is a
+   kpnp_field_bind, or with descs set a kpnp_field_desc whose bind points to one. Every element, and every binding
+   a description points to, has passed its own check. */
 typedef struct kpnp_args_binds {
 	const void *base;
 	size_t n;
-	size_t at;
+	bool descs;
 } kpnp_args_binds;
 
 static inline void kpnp_args_bind_at(const kpnp_args_binds *s, size_t i, kpnp_field_bind *out)
 {
-	kpnp_arg_load(out, sizeof *out, (const unsigned char *)kpnp_arg_elem(s->base, i) + s->at);
+	if (s->descs) {
+		kpnp_field_desc d;
+
+		kpnp_arg_load(&d, sizeof d, kpnp_strided_at(s->base, i));
+		kpnp_arg_load(out, sizeof *out, d.bind);
+	} else {
+		kpnp_arg_load(out, sizeof *out, kpnp_strided_at(s->base, i));
+	}
 }
 
 /* Every byte of every element of the binding lies inside a row of row_size bytes; computed without overflow. */
@@ -392,61 +408,63 @@ static inline bool kpnp_args_range_holds(const kpnp_class_desc *c, const kpnp_fi
 	return true;
 }
 
-/* 7.4: every field of an input class is exact, and every field of a player class declared with flags bit 0. */
+/* 7.4: every field of an input class is exact, and every field of a player class declared with KPNP_FIELD_EXACT. */
 static inline bool kpnp_args_exact(const kpnp_class_desc *c, const kpnp_field_desc *d)
 {
-	return c->kind == KPNP_KIND_INPUT || (c->kind == KPNP_KIND_PLAYER && (d->flags & 1u) != 0u);
+	return c->kind == KPNP_KIND_INPUT || (c->kind == KPNP_KIND_PLAYER && (d->flags & KPNP_FIELD_EXACT) != 0u);
 }
 
-/* Form 0, encodings 0 to 3, in an integer member: an exact field only at the declared scale; an angle at 1 to the
+/* Form 0, encodings 0 to 3, in an integer member b: an exact field only at the declared scale; an angle at 1 to the
    member's width in bits; a field with a registered range only where the member holds all of it. */
-static inline bool kpnp_args_int_holds(const kpnp_class_desc *c, const kpnp_field_desc *d)
+static inline bool kpnp_args_int_holds(const kpnp_class_desc *c, const kpnp_field_desc *d, const kpnp_field_bind *b)
 {
 	bool exact = kpnp_args_exact(c, d);
 	uint64_t declared = d->param == 0u ? 1u : d->param;
-	uint64_t scale = d->bind.scale == 0u ? 1u : d->bind.scale;
+	uint64_t scale = b->scale == 0u ? 1u : b->scale;
 
 	if (d->enc == 3u) {
-		return d->bind.scale != 0u && d->bind.scale <= kpnp_args_bits(&d->bind) &&
-		       (!exact || d->bind.scale == d->param);
+		return b->scale != 0u && b->scale <= kpnp_args_bits(b) && (!exact || b->scale == d->param);
 	}
-	return (!exact || scale == declared) && kpnp_args_range_holds(c, &d->bind);
+	return (!exact || scale == declared) && kpnp_args_range_holds(c, b);
 }
 
-/* Form 0 in a member of any C type. Encodings 4 and 5 need an integer member at scale 0; an encoding this document
-   does not define is not judged here. */
-static inline bool kpnp_args_form0_holds(const kpnp_class_desc *c, const kpnp_field_desc *d)
+/* Form 0 in a member b of any C type. A float member holds encodings 0 to 3 of a field that is not exact, and an
+   angle of encoding 3 only in degrees (KPNP_CT_F32_DEG). Encodings 4 and 5 need an integer member at scale 0; an
+   encoding this document does not define is not judged here. */
+static inline bool kpnp_args_form0_holds(const kpnp_class_desc *c, const kpnp_field_desc *d, const kpnp_field_bind *b)
 {
 	bool exact = kpnp_args_exact(c, d);
 
 	if (d->enc > 5u) {
 		return true;
 	}
-	if (d->bind.ctype == KPNP_CT_BYTES) {
+	if (b->ctype == KPNP_CT_BYTES) {
 		return false;
 	}
-	if (!kpnp_args_int_member(&d->bind)) {
-		return d->enc <= 3u && !exact; /* 7.4: no float on the way of an exact value */
+	if (!kpnp_args_int_member(b)) {
+		/* 7.4: no float on the way of an exact value */
+		return d->enc <= 3u && !exact && (d->enc != 3u || b->ctype == KPNP_CT_F32_DEG);
 	}
 	if (d->enc >= 4u) {
-		return d->bind.scale == 0u;
+		return b->scale == 0u;
 	}
-	return kpnp_args_int_holds(c, d);
+	return kpnp_args_int_holds(c, d, b);
 }
 
-/* kpnp/kpnp.h, kpnp_field_bind: whether the binding of one field can hold it as the class declares it. What needs
+/* kpnp/kpnp.h, kpnp_field_bind: whether the binding b of one field can hold it as the class declares it. What needs
    the level (the entries of a table an index field refers to) or the client's limits (max_entities) is checked
    where they are known. */
-static inline kpnp_result kpnp_args_holds(const kpnp_class_desc *c, const kpnp_field_desc *d)
+static inline kpnp_result kpnp_args_holds(const kpnp_class_desc *c, const kpnp_field_desc *d,
+                                          const kpnp_field_bind *b)
 {
 	bool ok = true;
 
 	if (d->form == 0u) {
-		ok = kpnp_args_form0_holds(c, d);
+		ok = kpnp_args_form0_holds(c, d, b);
 	} else if (d->form == 1u && d->enc == 0u) {
-		ok = d->bind.ctype != KPNP_CT_BYTES && (!kpnp_args_int_member(&d->bind) || !kpnp_args_exact(c, d));
+		ok = b->ctype != KPNP_CT_BYTES && (!kpnp_args_int_member(b) || !kpnp_args_exact(c, d));
 	} else if (d->form == 2u && d->enc <= 1u) {
-		ok = d->bind.ctype == KPNP_CT_BYTES && d->param <= d->bind.capacity;
+		ok = b->ctype == KPNP_CT_BYTES && d->param <= b->capacity;
 	}
 	return ok ? KPNP_OK : KPNP_E_CANNOT_HOLD;
 }
@@ -476,7 +494,7 @@ static inline kpnp_result kpnp_args_class_bind(const kpnp_class_bind *b)
 
 		s.base = b->fields;
 		s.n = b->field_count;
-		s.at = 0u;
+		s.descs = false;
 		r = kpnp_args_class_fields(&s, b->row_size);
 	}
 	return r;
@@ -491,7 +509,7 @@ static inline kpnp_result kpnp_args_class_binds(const kpnp_class_bind *b, size_t
 	for (i = 0u; i < n && r == KPNP_OK; i++) {
 		kpnp_class_bind one;
 
-		kpnp_arg_load(&one, sizeof one, kpnp_arg_elem(b, i));
+		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(b, i));
 		r = kpnp_args_class_bind(&one);
 	}
 	return r;
@@ -536,10 +554,12 @@ static inline kpnp_result kpnp_args_param(const kpnp_param_change *p, bool from_
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (!kpnp_arg_flag(p->has_rate) || !kpnp_arg_flag(p->has_snap_usec) || (p->has_rate | p->has_snap_usec) == 0u) {
+	if (!kpnp_arg_flag(p->has_rate) || !kpnp_arg_flag(p->has_snap_interval) ||
+	    (p->has_rate | p->has_snap_interval) == 0u || p->pad != 0u) {
 		return KPNP_E_INVALID;
 	}
-	if (p->has_snap_usec != 0u && (p->snap_usec > KPNP_SNAP_USEC_MAX || (from_server && p->snap_usec == 0u))) {
+	if (p->has_snap_interval != 0u &&
+	    (p->snap_interval.v > KPNP_SNAP_USEC_MAX || (from_server && p->snap_interval.v == 0u))) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;
@@ -570,10 +590,58 @@ static inline kpnp_result kpnp_args_file_chunk(const kpnp_file_chunk *b)
 	return KPNP_OK;
 }
 
-/* 5.6: a reason this document defines and a text of at most KPNP_CLOSE_TEXT_MAX bytes. */
+/* 12.2-12.4: an answer to a file the client wants: an answer of the list, and an offset only with a fetch. Whether
+   the offset is within the entry's size, and how the entry can be fetched, is the level's to judge. */
+static inline kpnp_result kpnp_args_file_answer(const kpnp_file_answer *a)
+{
+	kpnp_result r = kpnp_check_size(a->size, sizeof *a, sizeof *a);
+
+	if (r != KPNP_OK) {
+		return r;
+	}
+	if (kpnp_level_serial_is_none(a->serial) || a->answer < KPNP_FILE_HAVE || a->answer > KPNP_FILE_SKIP ||
+	    a->pad != 0u || (a->answer != KPNP_FILE_FETCH && a->from.v != 0u)) {
+		return KPNP_E_INVALID;
+	}
+	return KPNP_OK;
+}
+
+/* 5.6, 4.7: a reason this document defines (0 to KPNP_CLOSE_RESTART) or a number of an extension's block (from
+   KPNP_EXT_BASE_MIN; whether it lies in the block of an extension active on the connection is the connection's to
+   judge, and one that does not is KPNP_E_INVALID there), and a text of at most KPNP_CLOSE_TEXT_MAX bytes. */
 static inline bool kpnp_args_close(kpnp_close_reason reason, const char *text)
 {
-	return reason.v <= KPNP_CLOSE_LAST && kpnp_arg_text(text, 0u, KPNP_CLOSE_TEXT_MAX);
+	bool known = reason.v <= KPNP_CLOSE_RESTART || reason.v >= KPNP_EXT_BASE_MIN;
+
+	return known && kpnp_arg_text(text, 0u, KPNP_CLOSE_TEXT_MAX);
+}
+
+/* 4.7: the extensions a side offers: a name of 1 to KPNP_EXT_NAME_MAX bytes and the bytes after it. Whether the name
+   has the syntax of 4.7 is judged when the HELLO is built. */
+static inline kpnp_result kpnp_args_ext_offers(const kpnp_ext_offer *ext, size_t n)
+{
+	kpnp_result r = kpnp_arg_array(ext, n, sizeof *ext, sizeof *ext);
+	size_t i;
+
+	for (i = 0u; i < n && r == KPNP_OK; i++) {
+		kpnp_ext_offer one;
+
+		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(ext, i));
+		if (one.pad != 0u || !kpnp_arg_text(one.name, 1u, KPNP_EXT_NAME_MAX) || !kpnp_span_valid(one.bytes)) {
+			r = KPNP_E_INVALID;
+		}
+	}
+	return r;
+}
+
+/* 7.2: a field of a class a client has read: the caller's struct for it, and an index (any value: past the last
+   field is KPNP_EMPTY). */
+static inline kpnp_result kpnp_args_field_info(kpnp_class_id cls, const kpnp_field_info *out)
+{
+	if (!kpnp_arg_class(cls)) {
+		return KPNP_E_INVALID;
+	}
+	return kpnp_check_size(out->size, sizeof *out, sizeof *out);
 }
 
 #endif /* KPNP_ENDARGS_H */

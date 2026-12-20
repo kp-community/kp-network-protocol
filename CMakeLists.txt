@@ -38,7 +38,7 @@ endif()
 
 # each component registers its sources in cmake/src/<component>.cmake
 set(KPNP_SOURCES "")
-file(GLOB KPNP_SOURCE_FRAGMENTS CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/cmake/src/*.cmake")
+file(GLOB KPNP_SOURCE_FRAGMENTS "${PROJECT_SOURCE_DIR}/cmake/src/*.cmake")
 list(SORT KPNP_SOURCE_FRAGMENTS)
 foreach(fragment IN LISTS KPNP_SOURCE_FRAGMENTS)
 	include("${fragment}")

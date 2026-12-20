@@ -109,14 +109,21 @@
     { "name": "clang-fuzz", "configurePreset": "clang-fuzz" }
   ],
   "testPresets": [
-    { "name": "msvc-x86", "configurePreset": "msvc-x86", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
-    { "name": "msvc-x64", "configurePreset": "msvc-x64", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
-    { "name": "msvc-x64-dll", "configurePreset": "msvc-x64-dll", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
-    { "name": "clang", "configurePreset": "clang", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
-    { "name": "gcc", "configurePreset": "gcc", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
-    { "name": "gcc-shared", "configurePreset": "gcc-shared", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
-    { "name": "clang-asan", "configurePreset": "clang-asan", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
-    { "name": "clang-fuzz", "configurePreset": "clang-fuzz", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } }
+    {
+      "name": "test-base",
+      "hidden": true,
+      "description": "What every test preset shares: failing output is shown, an empty selection is an error, and 8 tests run at once.",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "jobs": 8 }
+    },
+    { "name": "msvc-x86", "configurePreset": "msvc-x86", "inherits": "test-base" },
+    { "name": "msvc-x64", "configurePreset": "msvc-x64", "inherits": "test-base" },
+    { "name": "msvc-x64-dll", "configurePreset": "msvc-x64-dll", "inherits": "test-base" },
+    { "name": "clang", "configurePreset": "clang", "inherits": "test-base" },
+    { "name": "gcc", "configurePreset": "gcc", "inherits": "test-base" },
+    { "name": "gcc-shared", "configurePreset": "gcc-shared", "inherits": "test-base" },
+    { "name": "clang-asan", "configurePreset": "clang-asan", "inherits": "test-base" },
+    { "name": "clang-fuzz", "configurePreset": "clang-fuzz", "inherits": "test-base" }
   ],
   "workflowPresets": [
     { "name": "msvc-x86", "steps": [ { "type": "configure", "name": "msvc-x86" }, { "type": "build", "name": "msvc-x86" }, { "type": "test", "name": "msvc-x86" } ] },

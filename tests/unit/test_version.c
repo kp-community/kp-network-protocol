@@ -16,6 +16,7 @@ static void version_matches_macros(void)
 static void api_version(void)
 {
 	TEST_CHECK(kpnp_api_version() == KPNP_API_VERSION);
+	TEST_CHECK(kpnp_api_revision() == KPNP_API_REVISION);
 }
 
 _Static_assert(KPNP_API_VERSION >= 1u, "the interface version starts at 1");

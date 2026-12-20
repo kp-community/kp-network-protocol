@@ -1,0 +1,11 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.negotiate", "case": "separators", "level": "L2", "covers": ["REQ-ARGSPLIT-002", "REQ-ARGSPLIT-003", "REQ-ARGSPLIT-004", "REQ-ARGSPLIT-009", "api:kpnp_split_begin", "api:kpnp_split_next"], "presets": "all", "reference": null},
+  {"test": "unit.negotiate", "case": "comments", "level": "L2", "covers": ["REQ-ARGSPLIT-005", "api:kpnp_split_next"], "presets": "all", "reference": null},
+  {"test": "unit.negotiate", "case": "quotes", "level": "L2", "covers": ["REQ-ARGSPLIT-006", "REQ-ARGSPLIT-007", "REQ-ARGSPLIT-008", "REQ-ARGSPLIT-010", "api:kpnp_split_next"], "presets": "all", "reference": null},
+  {"test": "unit.negotiate", "case": "ordinary_bytes", "level": "L2", "covers": ["REQ-ARGSPLIT-011", "api:kpnp_split_next"], "presets": "all", "reference": null},
+  {"test": "unit.negotiate", "case": "comment_at_start", "level": "L2", "covers": ["REQ-ARGSPLIT-005", "api:kpnp_split_next"], "presets": "all", "reference": null},
+  {"test": "unit.negotiate", "case": "iterator_checks", "level": "L2", "covers": ["tb:TB7", "api:kpnp_split_begin", "api:kpnp_split_next"], "presets": "all", "reference": null},
+  {"test": "unit.negotiate", "case": "connect_lines", "level": "L2", "covers": ["REQ-CONNECT-016", "tb:TB7", "api:kpnp_connect_word_find"], "presets": "all", "reference": null},
+  {"test": "unit.negotiate", "case": "connect_words", "level": "L2", "covers": ["REQ-CONNECT-017", "REQ-CONNECT-008", "REQ-CONNECT-006", "REQ-CONNECT-018", "tb:TB7", "api:kpnp_connect_word_find"], "presets": "all", "reference": null}
+ ]}

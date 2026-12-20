@@ -15,6 +15,7 @@
   {"test": "unit.arena", "case": "array_overflow", "level": "L2", "covers": ["api:kpnp_arena_alloc_array"], "presets": "all", "reference": null},
   {"test": "unit.arena", "case": "bad_size_member", "level": "L2", "covers": ["api:kpnp_arena_init", "rule:R6"], "presets": "all", "reference": null},
   {"test": "unit.arena", "case": "init_arguments", "level": "L2", "covers": ["api:kpnp_arena_init", "tb:TB7"], "presets": "all", "reference": null},
+  {"test": "unit.arena", "case": "pads_must_be_zero", "level": "L2", "covers": ["api:kpnp_arena_init", "tb:TB7"], "presets": "all", "reference": null},
   {"test": "unit.arena", "case": "random_ops", "level": "L2", "covers": ["api:kpnp_arena_alloc", "api:kpnp_arena_mark_now", "api:kpnp_arena_rewind", "api:kpnp_arena_reset"], "presets": "all", "reference": null},
   {"test": "header.arena", "case": null, "level": "L2", "covers": ["api:kpnp_arena_init"], "presets": "all", "reference": null},
   {"test": "header_cxx.arena", "case": null, "level": "L2", "covers": ["api:kpnp_arena_init"], "presets": "all", "reference": null}

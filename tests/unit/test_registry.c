@@ -87,7 +87,7 @@ static void find_each_core_type(void)
 		TEST_CHECK_(m->from == (uint32_t)r->from, "%s: sender", r->name);
 		TEST_CHECK_(m->places == r->places, "%s: places", r->name);
 		TEST_CHECK_(m->body == (uint32_t)r->body, "%s: body kind %u", r->name, (unsigned)m->body);
-		TEST_CHECK_(m->level_prefixed == r->level_prefixed, "%s: level serial", r->name);
+		TEST_CHECK_((m->level_prefixed != 0u) == r->level_prefixed, "%s: level serial", r->name);
 		TEST_CHECK_(same_text(m->section, r->section), "%s: section %s", r->name, m->section);
 		TEST_CHECK(m->size == sizeof(kpnp_reg_msg));
 		TEST_CHECK(kpnp_msg_type_eq(m->type, kpnp_msg_type_of(r->type)));
@@ -196,13 +196,13 @@ static void check_param(const param_row *r, const kpnp_reg_param *p)
 {
 	TEST_CHECK_(strcmp(p->name, r->name) == 0, "id %u: %s", (unsigned)r->id, p->name);
 	TEST_CHECK_(p->from == (uint32_t)r->from && p->param_from == (uint32_t)r->param_from, "%s: senders", r->name);
-	TEST_CHECK_(p->value_kind == (uint32_t)r->value_kind && p->repeatable == r->repeatable, "%s: value", r->name);
-	TEST_CHECK_(p->has_def == r->has_def && (!r->has_def || p->def == r->def), "%s: default", r->name);
-	TEST_CHECK_(p->has_min == r->has_min && (!r->has_min || p->min == r->min), "%s: minimum", r->name);
-	TEST_CHECK_(p->has_max == r->has_max && (!r->has_max || p->max == r->max), "%s: maximum", r->name);
-	TEST_CHECK_(p->has_read_floor == r->has_floor && (!r->has_floor || p->read_floor == r->floor), "%s: floor",
+	TEST_CHECK_(p->value_kind == (uint32_t)r->value_kind && (p->repeatable != 0u) == r->repeatable, "%s: value", r->name);
+	TEST_CHECK_((p->has_def != 0u) == r->has_def && (!r->has_def || p->def == r->def), "%s: default", r->name);
+	TEST_CHECK_((p->has_min != 0u) == r->has_min && (!r->has_min || p->min == r->min), "%s: minimum", r->name);
+	TEST_CHECK_((p->has_max != 0u) == r->has_max && (!r->has_max || p->max == r->max), "%s: maximum", r->name);
+	TEST_CHECK_((p->has_read_floor != 0u) == r->has_floor && (!r->has_floor || p->read_floor == r->floor), "%s: floor",
 	            r->name);
-	TEST_CHECK_(p->has_max_bytes == r->has_max_bytes && (!r->has_max_bytes || p->max_bytes == r->max_bytes),
+	TEST_CHECK_((p->has_max_bytes != 0u) == r->has_max_bytes && (!r->has_max_bytes || p->max_bytes == r->max_bytes),
 	            "%s: length limit", r->name);
 	TEST_CHECK(p->size == sizeof(kpnp_reg_param));
 }
@@ -400,7 +400,7 @@ static void encodings_9(void)
 			continue;
 		}
 		TEST_CHECK(e->param_kind == (uint32_t)r->param_kind);
-		TEST_CHECK(e->has_param_range == r->has_range);
+		TEST_CHECK((e->has_param_range != 0u) == r->has_range);
 		TEST_CHECK(!r->has_range || (e->param_min == r->param_min && e->param_max == r->param_max));
 		TEST_CHECK(e->size == sizeof(kpnp_reg_encoding));
 		TEST_CHECK(kpnp_reg_encoding_at(i) == e);
@@ -555,7 +555,7 @@ static void check_field(const field_row *r, const kpnp_reg_name *n)
 {
 	TEST_CHECK_(n->kind == (uint32_t)r->kind && n->what == (uint32_t)KPNP_NAME_FIELD, "%s: kind", r->name);
 	TEST_CHECK_(n->type == (uint32_t)r->type, "%s (kind %d): type", r->name, (int)r->kind);
-	TEST_CHECK_(n->is_flags == r->is_flags, "%s (kind %d): flags", r->name, (int)r->kind);
+	TEST_CHECK_((n->is_flags != 0u) == r->is_flags, "%s (kind %d): flags", r->name, (int)r->kind);
 	TEST_CHECK_(same_text(n->table, r->table), "%s (kind %d): table", r->name, (int)r->kind);
 	TEST_CHECK_(same_text(n->of_class, r->of_class), "%s (kind %d): class", r->name, (int)r->kind);
 	TEST_CHECK(n->size == sizeof(kpnp_reg_name));
@@ -732,7 +732,7 @@ static void field_ranges(void)
 		const kpnp_reg_name *n = kpnp_reg_name_at(i);
 
 		ranged += n->has_min || n->has_max ? 1u : 0u;
-		TEST_CHECK_(n->has_min == n->has_max, "%s: a range has both ends", n->name);
+		TEST_CHECK_((n->has_min != 0u) == (n->has_max != 0u), "%s: a range has both ends", n->name);
 		TEST_CHECK_(n->what == (uint32_t)KPNP_NAME_FIELD || (!n->has_min && !n->has_max), "%s", n->name);
 	}
 	TEST_CHECK_(ranged == COUNT(ranges), "%u names with a range", (unsigned)ranged);

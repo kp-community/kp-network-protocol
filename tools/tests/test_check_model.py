@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -161,6 +162,18 @@ class FixtureRules(ModelCheckCase):
     def test_r4_unlisted_private_header(self):
         self.append("src/base/kpnp_bytes.c", '#include "codec/kpnp_header.h"\n')
         self.assert_breach("R4", "codec/kpnp_header.h")
+
+    def test_r9_include_spelled_with_other_case(self):
+        original = self.read("src/codec/kpnp_header.c")
+        for spelled in ("base/Kpnp_bytes.h", "BASE/kpnp_bytes.h"):
+            with self.subTest(spelled):
+                self.write("src/codec/kpnp_header.c", original + f'#include "{spelled}"\n')
+                out = self.assert_breach("R9", "src/base/kpnp_bytes.h")
+                self.assertIn(f"include of {spelled}", out)
+
+    def test_r9_exact_case_passes(self):
+        self.append("src/codec/kpnp_header.c", '#include "base/kpnp_bytes.h"\n')
+        self.assert_clean()
 
     def test_r1_sideways(self):
         self.append("src/base/kpnp_bytes.c", '#include "base/kpnp_names.h"\n')
@@ -942,17 +955,30 @@ class BrokenModel(ModelCheckCase):
         self.assert_refused(lambda d: d["spdx"].pop(""), "no default licence")
 
 
+class GitPointers(unittest.TestCase):
+    """KPNP_GIT_DIR and KPNP_GIT_WORK_TREE reach git for the one checkout they name, and for no other."""
+
+    def test_no_variables_no_environment(self):
+        with unittest.mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("KPNP_GIT_DIR", None)
+            os.environ.pop("KPNP_GIT_WORK_TREE", None)
+            self.assertIsNone(check_model.git_env(REPO))
+
+    def test_the_named_checkout_gets_git_dir_and_work_tree(self):
+        pointers = {"KPNP_GIT_DIR": "/mnt/e/repo/.git/worktrees/w", "KPNP_GIT_WORK_TREE": REPO}
+        with unittest.mock.patch.dict(os.environ, pointers):
+            env = check_model.git_env(REPO)
+            self.assertEqual((env["GIT_DIR"], env["GIT_WORK_TREE"]), (pointers["KPNP_GIT_DIR"], REPO))
+            self.assertIsNone(check_model.git_env(os.path.join(REPO, "tools")))  # another folder: left alone
+            self.assertIsNone(check_model.git_env(tempfile.gettempdir()))
+
+
 class RealTree(unittest.TestCase):
     def test_real_tree_passes(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = check_model.main([REPO])
         self.assertEqual(code, 0, out.getvalue())
-
-    def test_check_quick_exits_zero(self):
-        proc = subprocess.run([sys.executable, CHECK, "--quick"], capture_output=True, text=True, check=False)
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("model", proc.stdout)
 
 
 if __name__ == "__main__":

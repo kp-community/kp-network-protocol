@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The demo player (kpnp/kpnp.h). Until the stage that builds it, every function checks its arguments, size
-   members and pads and then returns KPNP_E_NOT_IMPLEMENTED. */
+   members and pads and then returns KPNP_E_NOT_IMPLEMENTED, and the player has no client to give. */
 
 #include "endpoint/kpnp_endargs.h"
 #include "kpnp/kpnp.h"
@@ -14,7 +14,7 @@ static kpnp_result check_config(const kpnp_demo_player_config *cfg)
 		r = kpnp_args_limits(cfg->limits, KPNP_ARGS_PLAYER);
 	}
 	if (r == KPNP_OK) {
-		r = kpnp_args_ports(&cfg->alloc, NULL);
+		r = kpnp_args_ports(cfg->alloc, NULL, false);
 	}
 	if (r == KPNP_OK) {
 		r = kpnp_args_arena(cfg->limits, cfg->level_arena_budget);
@@ -77,11 +77,9 @@ kpnp_result kpnp_demo_player_next_event(kpnp_demo_player *p, kpnp_client_event *
 	return kpnp_arg_stub(kpnp_check_size(ev->size, sizeof *ev, sizeof *ev));
 }
 
-/* 8.1 */
-kpnp_result kpnp_demo_player_snapshot_read(const kpnp_demo_player *p, kpnp_snap_num n, kpnp_rows_out *out)
+/* 13: the client inside the player. Until the stage that builds the player there is none. */
+const kpnp_client *kpnp_demo_player_client(const kpnp_demo_player *p)
 {
-	if (p == NULL || out == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(kpnp_args_snapshot_read(n, out));
+	(void)p;
+	return NULL;
 }

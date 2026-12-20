@@ -32,6 +32,7 @@
 #include "kpnp/codec/header.h"
 #include "kpnp/codec/frame.h"
 #include "kpnp/codec/gamebytes.h"
+#include "kpnp/codec/negotiate.h"
 
 #ifdef __cplusplus
 extern "C" {

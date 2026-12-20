@@ -5,17 +5,21 @@
 #include "base/kpnp_argcheck.h"
 #include "kpnp/codec/header.h"
 
-/* 5.1: what the header's bytes can hold: one byte of flags whose bit 0 says has_ack, and an ack delay of one
-   byte. A tool may write flags 5.1 forbids, for a vector a receiver must discard. */
+/* 5.1: what the header's bytes can hold: one byte of flags and an ack delay of one byte. Whether the acknowledgement
+   fields are written is KPNP_HEADER_ACK alone, so they are zero when it is clear. A tool may write flags 5.1
+   forbids, for a vector a receiver must discard. */
 static kpnp_result check_header(const kpnp_header *h)
 {
 	kpnp_result r = kpnp_check_size(h->size, sizeof *h, sizeof *h);
+	bool ack = (h->flags & KPNP_HEADER_ACK) != 0u;
 
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (h->flags > 0xFFu || !kpnp_arg_flag(h->has_ack) || h->has_ack != (h->flags & 1u) ||
-	    h->ack_delay_ms > KPNP_ACK_DELAY_MAX) {
+	if (h->flags > 0xFFu || h->ack_delay_ms > KPNP_ACK_DELAY_MAX) {
+		return KPNP_E_INVALID;
+	}
+	if (!ack && (h->ack.v != 0u || h->ack_bits != 0u || h->ack_delay_ms != 0u)) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;

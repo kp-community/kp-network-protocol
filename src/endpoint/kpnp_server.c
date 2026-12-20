@@ -3,10 +3,25 @@
    members and pads and then returns KPNP_E_NOT_IMPLEMENTED. */
 
 #include "endpoint/kpnp_endargs.h"
+#include "kpnp/codec/negotiate.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/registry.h"
 
-/* 4.8, 5.2: an address of a family this library knows; the size first. */
+/* An IPv4 address in its one form: ip[4] to ip[15] and scope_id zero (kpnp/kpnp.h, kpnp_addr). */
+static bool ipv4_canonical(const kpnp_addr *a)
+{
+	size_t i;
+
+	for (i = 4u; i < sizeof a->ip; i++) {
+		if (a->ip[i] != 0u) {
+			return false;
+		}
+	}
+	return a->scope_id == 0u;
+}
+
+/* 4.8, 5.2: an address of a family this library knows; the size first, a zero pad, and an IPv4 address in its one
+   form. */
 static kpnp_result check_addr(const kpnp_addr *a)
 {
 	kpnp_result r = kpnp_check_size(a->size, sizeof *a, sizeof *a);
@@ -14,10 +29,10 @@ static kpnp_result check_addr(const kpnp_addr *a)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (a->family != KPNP_AF_LOCAL && a->family != KPNP_AF_IPV4 && a->family != KPNP_AF_IPV6) {
+	if ((a->family != KPNP_AF_LOCAL && a->family != KPNP_AF_IPV4 && a->family != KPNP_AF_IPV6) || a->pad != 0u) {
 		return KPNP_E_INVALID;
 	}
-	return KPNP_OK;
+	return (a->family == KPNP_AF_IPV4 && !ipv4_canonical(a)) ? KPNP_E_INVALID : KPNP_OK;
 }
 
 static kpnp_result check_config(const kpnp_server_config *cfg)
@@ -28,10 +43,13 @@ static kpnp_result check_config(const kpnp_server_config *cfg)
 		r = kpnp_args_limits(cfg->limits, KPNP_ARGS_SERVER);
 	}
 	if (r == KPNP_OK) {
-		r = kpnp_args_ports(&cfg->alloc, &cfg->random);
+		r = kpnp_args_ports(cfg->alloc, cfg->random, true);
 	}
 	if (r == KPNP_OK) {
 		r = kpnp_args_arena(cfg->limits, cfg->level_arena_budget);
+	}
+	if (r == KPNP_OK) {
+		r = kpnp_args_ext_offers(cfg->ext, cfg->ext_count);
 	}
 	if (r != KPNP_OK) {
 		return r;
@@ -43,33 +61,34 @@ static kpnp_result check_config(const kpnp_server_config *cfg)
 	return KPNP_OK;
 }
 
-/* 4.1: every argument is text. */
-static bool argv_ok(const char *const *argv, size_t argc)
+/* 4.1: the request is a connectionless packet of protocol 32 (it begins with FF FF FF FF), whose line the library
+   can find; the connect word in it is looked for by the one argument split (kpnp/codec/negotiate.h). */
+static kpnp_result check_request(kpnp_span request)
 {
-	size_t i;
+	kpnp_span word;
+	kpnp_result r;
 
-	if (argv == NULL && argc != 0u) {
-		return false;
+	if (!kpnp_span_valid(request)) {
+		return KPNP_E_INVALID;
 	}
-	for (i = 0u; i < argc; i++) {
-		if (argv[i] == NULL) {
-			return false;
-		}
-	}
-	return true;
+	r = kpnp_connect_word_find(request, &word);
+	return (r == KPNP_OK || r == KPNP_EMPTY) ? KPNP_OK : KPNP_E_INVALID;
 }
 
 static kpnp_result check_connect_req(const kpnp_connect_req *q)
 {
 	kpnp_result r = kpnp_check_size(q->size, sizeof *q, sizeof *q);
 
+	if (r == KPNP_OK && q->from == NULL) {
+		r = KPNP_E_INVALID;
+	}
 	if (r == KPNP_OK) {
-		r = check_addr(&q->from);
+		r = check_addr(q->from);
 	}
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (!kpnp_arg_flag(q->level_open) || !argv_ok(q->argv, q->argc)) {
+	if (q->pad != 0u || check_request(q->request) != KPNP_OK) {
 		return KPNP_E_INVALID;
 	}
 	if (q->refusal_text != NULL && !kpnp_arg_text(q->refusal_text, 0u, KPNP_ANSWER_TEXT_MAX)) {
@@ -78,19 +97,19 @@ static kpnp_result check_connect_req(const kpnp_connect_req *q)
 	return KPNP_OK;
 }
 
-/* 7.2, 7.3: one field: its pad, a form this document defines (any other is a protocol error), a param in the
-   range 7.3 gives its encoding, and its binding alone. */
+/* 7.2, 7.3: one field: its pads, a form this document defines (any other is a protocol error), a param in the
+   range 7.3 gives its encoding, and the binding it points to, alone. */
 static kpnp_result check_field_desc(const kpnp_field_desc *f)
 {
 	const kpnp_reg_encoding *e = kpnp_reg_encoding_find(f->form, f->enc);
 
-	if (f->pad != 0u || f->form > 2u) {
+	if (f->pad != 0u || f->pad_end != 0u || f->form > 2u || f->bind == NULL) {
 		return KPNP_E_INVALID;
 	}
-	if (e != NULL && e->has_param_range && (f->param < e->param_min || f->param > e->param_max)) {
+	if (e != NULL && e->has_param_range != 0u && (f->param < e->param_min || f->param > e->param_max)) {
 		return KPNP_E_INVALID;
 	}
-	return kpnp_args_field_bind(&f->bind);
+	return kpnp_args_field_bind(f->bind);
 }
 
 static kpnp_result check_field_descs(const kpnp_field_desc *f, size_t n)
@@ -101,7 +120,7 @@ static kpnp_result check_field_descs(const kpnp_field_desc *f, size_t n)
 	for (i = 0u; i < n && r == KPNP_OK; i++) {
 		kpnp_field_desc one;
 
-		kpnp_arg_load(&one, sizeof one, kpnp_arg_elem(f, i));
+		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(f, i));
 		r = check_field_desc(&one);
 	}
 	return r;
@@ -116,9 +135,11 @@ static kpnp_result check_class_holds(const kpnp_class_desc *d)
 
 	for (i = 0u; i < d->field_count && r == KPNP_OK; i++) {
 		kpnp_field_desc one;
+		kpnp_field_bind bind;
 
-		kpnp_arg_load(&one, sizeof one, kpnp_arg_elem(d->fields, i));
-		r = kpnp_args_holds(d, &one);
+		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(d->fields, i));
+		kpnp_arg_load(&bind, sizeof bind, one.bind);
+		r = kpnp_args_holds(d, &one, &bind);
 	}
 	return r;
 }
@@ -141,7 +162,7 @@ static kpnp_result check_class_desc(const kpnp_class_desc *d)
 
 		b.base = d->fields;
 		b.n = d->field_count;
-		b.at = offsetof(kpnp_field_desc, bind);
+		b.descs = true;
 		r = kpnp_args_class_fields(&b, d->row_size); /* inside the row, no byte or name twice */
 	}
 	return r;
@@ -150,7 +171,7 @@ static kpnp_result check_class_desc(const kpnp_class_desc *d)
 /* 7.5 */
 static kpnp_result check_table_desc(const kpnp_table_desc *t)
 {
-	if (!kpnp_arg_table(t->id) || !kpnp_arg_text(t->name, 1u, KPNP_NAME_MAX)) {
+	if (!kpnp_arg_table(t->id) || !kpnp_arg_text(t->name, 1u, KPNP_NAME_MAX) || t->pad != 0u) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;
@@ -159,7 +180,7 @@ static kpnp_result check_table_desc(const kpnp_table_desc *t)
 /* 12.1 */
 static kpnp_result check_manifest_entry(const kpnp_manifest_entry *e)
 {
-	if (e->pad != 0u || !kpnp_arg_text(e->path, 1u, KPNP_PATH_MAX)) {
+	if (e->pad != 0u || e->pad_end != 0u || !kpnp_arg_text(e->path, 1u, KPNP_PATH_MAX)) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;
@@ -173,7 +194,7 @@ static kpnp_result check_level_desc(const kpnp_level_desc *d)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (d->pad != 0u || d->tick.v < KPNP_TICK_USEC_MIN || d->tick.v > KPNP_TICK_USEC_MAX) {
+	if (d->pad != 0u || d->tick_len.v < KPNP_TICK_USEC_MIN || d->tick_len.v > KPNP_TICK_USEC_MAX) {
 		return KPNP_E_INVALID;
 	}
 	if (!kpnp_arg_text(d->game, 1u, KPNP_GAMEDIR_MAX) || !kpnp_arg_text(d->map, 0u, KPNP_MAP_MAX) ||
@@ -208,7 +229,7 @@ static kpnp_result check_view(const kpnp_view *v)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (!kpnp_arg_class(v->player_class) || !kpnp_span_valid(v->vis) ||
+	if (!kpnp_arg_class(v->player_class) || !kpnp_span_valid(v->vis) || v->pad != 0u ||
 	    (v->visible == NULL && v->visible_count != 0u)) {
 		return KPNP_E_INVALID;
 	}
@@ -223,7 +244,10 @@ static kpnp_result check_event_out(const kpnp_event_out *e)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	return (!kpnp_arg_class(e->cls) || !kpnp_arg_flag(e->reliable)) ? KPNP_E_INVALID : KPNP_OK;
+	if (!kpnp_arg_class(e->cls) || !kpnp_arg_flag(e->reliable) || e->pad != 0u || e->pad_end != 0u) {
+		return KPNP_E_INVALID;
+	}
+	return KPNP_OK;
 }
 
 /* 9.2, 9.3 */
@@ -235,7 +259,7 @@ static kpnp_result check_game_bytes(const kpnp_game_bytes *g)
 		return r;
 	}
 	if (g->kind < KPNP_GB_LEGACY || g->kind > KPNP_GB_GAMEDATA || !kpnp_span_valid(g->unit) ||
-	    !kpnp_arg_flag(g->reliable)) {
+	    !kpnp_arg_flag(g->reliable) || g->pad != 0u) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;
@@ -321,13 +345,13 @@ kpnp_result kpnp_server_classes(kpnp_server *s, const kpnp_class_desc *c, size_t
 	for (i = 0u; i < n && r == KPNP_OK; i++) {
 		kpnp_class_desc one;
 
-		kpnp_arg_load(&one, sizeof one, kpnp_arg_elem(c, i));
+		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(c, i));
 		r = check_class_desc(&one);
 	}
 	for (i = 0u; i < n && r == KPNP_OK; i++) {
 		kpnp_class_desc one;
 
-		kpnp_arg_load(&one, sizeof one, kpnp_arg_elem(c, i));
+		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(c, i));
 		r = check_class_holds(&one);
 	}
 	return kpnp_arg_stub(r);
@@ -346,7 +370,7 @@ kpnp_result kpnp_server_tables(kpnp_server *s, const kpnp_table_desc *t, size_t 
 	for (i = 0u; i < n && r == KPNP_OK; i++) {
 		kpnp_table_desc one;
 
-		kpnp_arg_load(&one, sizeof one, kpnp_arg_elem(t, i));
+		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(t, i));
 		r = check_table_desc(&one);
 	}
 	return kpnp_arg_stub(r);
@@ -386,7 +410,7 @@ kpnp_result kpnp_server_manifest(kpnp_server *s, const kpnp_manifest_entry *e, s
 	for (i = 0u; i < n && r == KPNP_OK; i++) {
 		kpnp_manifest_entry one;
 
-		kpnp_arg_load(&one, sizeof one, kpnp_arg_elem(e, i));
+		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(e, i));
 		r = check_manifest_entry(&one);
 	}
 	return kpnp_arg_stub(r);
@@ -416,6 +440,16 @@ kpnp_result kpnp_server_snapshot(kpnp_server *s, kpnp_conn_id c, const kpnp_view
 		return KPNP_E_INVALID;
 	}
 	return kpnp_arg_stub(check_view(v));
+}
+
+/* 8.1, 4.6 */
+kpnp_result kpnp_server_snapshot_due(const kpnp_server *s, kpnp_conn_id c, kpnp_time_us now, bool *due)
+{
+	(void)now;
+	if (s == NULL || !kpnp_conn_id_valid(c) || due == NULL) {
+		return KPNP_E_INVALID;
+	}
+	return KPNP_E_NOT_IMPLEMENTED;
 }
 
 /* 9.1 */

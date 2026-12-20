@@ -37,21 +37,26 @@
 extern "C" {
 #endif
 
+/* The header's fields as the bytes carry them. flags is the first byte; its bit 0 (KPNP_HEADER_ACK) is the one
+   source of whether ack, ack_bits and ack_delay_ms are present, and they are zero when it is clear. ack_delay_ms
+   is the wire's byte, in milliseconds, 255 standing for 255 or more (5.3). */
+#define KPNP_HEADER_ACK 1u
+
 typedef struct kpnp_header {
 	uint32_t size;
 	uint32_t flags;
 	kpnp_conn_id conn;
-	kpnp_seq16 seq;
-	kpnp_seq16 ack;
-	uint32_t has_ack;
 	uint32_t ack_bits;
 	uint32_t ack_delay_ms;
+	kpnp_seq16 seq;
+	kpnp_seq16 ack;
 } kpnp_header;
 
 /* 5.1: reads the header at the start of d; *header_len is its length. sealing_active tells whether the connection
    seals its datagrams (the header is then followed by the seal). The caller sets h->size. */
 KPNP_API kpnp_result kpnp_header_decode(kpnp_span d, bool sealing_active, kpnp_header *h, size_t *header_len);
-/* 5.1: writes h at the start of out; *len is the bytes written. */
+/* 5.1: writes h at the start of out; *len is the bytes written. ack, ack_bits or ack_delay_ms not zero while
+   KPNP_HEADER_ACK is clear is KPNP_E_INVALID. */
 KPNP_API kpnp_result kpnp_header_encode(const kpnp_header *h, kpnp_mspan out, size_t *len);
 
 #ifdef __cplusplus

@@ -28,6 +28,7 @@ GS_USERCMD(GS_PROOF)
 GS_SOUND(GS_PROOF)
 GS_PLAYER_STATS(GS_PROOF)
 
+/* The descriptions as declared; their bind pointers are set where they are copied (reset, link). */
 static const kpnp_field_desc entity_descs[] = {GS_ENTITY(GS_DESC)};
 static const kpnp_field_bind entity_binds[] = {GS_ENTITY(GS_BIND)};
 static const kpnp_field_desc player_descs[] = {GS_PLAYER(GS_DESC)};
@@ -38,6 +39,16 @@ static const kpnp_field_desc sound_descs[] = {GS_SOUND(GS_DESC)};
 static const kpnp_field_bind sound_binds[] = {GS_SOUND(GS_BIND)};
 static const kpnp_field_desc stats_descs[] = {GS_PLAYER_STATS(GS_DESC)};
 static const kpnp_field_bind stats_binds[] = {GS_PLAYER_STATS(GS_BIND)};
+
+/* Points each of n descriptions to the binding at the same index. */
+static void link_binds(kpnp_field_desc *d, const kpnp_field_bind *b, size_t n)
+{
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		d[i].bind = &b[i];
+	}
+}
 
 /* The most bindings a class of this test has; the mutable copies below have room for them. */
 #define MAX_BINDS 64u
@@ -102,10 +113,11 @@ static void elem_name(const kpnp_field_bind *b, size_t i, char *out, size_t cap)
 
 typedef struct found {
 	const kpnp_field_desc *desc;
+	const kpnp_field_bind *bind;
 	unsigned times;
 } found;
 
-/* How often a shape binds the field of this name, and the description that does. */
+/* How often a shape binds the field of this name, and the description and binding that do. */
 static found find_field(const shape *s, const char *name)
 {
 	found f;
@@ -119,6 +131,7 @@ static found find_field(const shape *s, const char *name)
 			elem_name(&s->binds[i], e, buf, sizeof buf);
 			if (strcmp(buf, name) == 0) {
 				f.desc = &s->descs[i];
+				f.bind = &s->binds[i];
 				f.times++;
 			}
 		}
@@ -216,22 +229,22 @@ static bool table_matches(uint64_t number, const char *name)
 
 /* The binding's part of the question: a C type that suits the registered type, the table of an index field (7.4:
    the caller checks it), and the room of a bytes member. */
-static bool member_suits(const kpnp_reg_name *r, const kpnp_field_desc *d)
+static bool member_suits(const kpnp_reg_name *r, const kpnp_field_desc *d, const kpnp_field_bind *b)
 {
-	bool whole = is_integer_ctype(d->bind.ctype);
+	bool whole = is_integer_ctype(b->ctype);
 
 	switch (r->type) {
 	case KPNP_FT_INTEGER:
 	case KPNP_FT_ENTITY:
 		return whole;
 	case KPNP_FT_REAL:
-		return whole || d->bind.ctype == KPNP_CT_F32;
+		return whole || b->ctype == KPNP_CT_F32;
 	case KPNP_FT_ANGLE:
-		return whole || d->bind.ctype == KPNP_CT_F32_DEG;
+		return whole || b->ctype == KPNP_CT_F32_DEG;
 	case KPNP_FT_INDEX:
 		return whole && table_matches(d->param, r->table);
 	case KPNP_FT_BYTES:
-		return d->bind.ctype == KPNP_CT_BYTES && d->param <= d->bind.capacity;
+		return b->ctype == KPNP_CT_BYTES && d->param <= b->capacity;
 	default:
 		return false;
 	}
@@ -257,8 +270,8 @@ static void declarations_fit_the_registered_types(void)
 			TEST_CHECK_(kpnp_reg_type_accepts((kpnp_field_type)r->type, f.desc->form, f.desc->enc, f.desc->param),
 			            "%s: %s is declared form %u enc %u param %u", shapes[k].name, r->name, (unsigned)f.desc->form,
 			            (unsigned)f.desc->enc, (unsigned)f.desc->param);
-			TEST_CHECK_(member_suits(r, f.desc), "%s: %s is bound as C type %u", shapes[k].name, r->name,
-			            (unsigned)f.desc->bind.ctype);
+			TEST_CHECK_(member_suits(r, f.desc, f.bind), "%s: %s is bound as C type %u", shapes[k].name, r->name,
+			            (unsigned)f.bind->ctype);
 		}
 	}
 }
@@ -351,19 +364,19 @@ static void movement_state_is_held_as_it_is(void)
 
 		for (i = 0u; i < s->count; i++) {
 			const kpnp_field_desc *d = &s->descs[i];
+			const kpnp_field_bind *b = &s->binds[i];
 			bool movement = s->kind == KPNP_KIND_INPUT ||
-			                (s->kind == KPNP_KIND_PLAYER && strncmp(d->bind.name, "pm.", 3u) == 0);
+			                (s->kind == KPNP_KIND_PLAYER && strncmp(b->name, "pm.", 3u) == 0);
 			uint64_t declared = d->enc == GS_ENC_ANGLE || d->param != 0u ? d->param : 1u;
-			uint64_t held = d->bind.scale != 0u ? d->bind.scale : 1u;
+			uint64_t held = b->scale != 0u ? b->scale : 1u;
 
 			if (!movement) {
 				continue;
 			}
-			TEST_CHECK_(is_integer_ctype(d->bind.ctype) && held == declared,
-			            "%s %s: C type %u at scale %u, declared %u", s->name, d->bind.name, (unsigned)d->bind.ctype,
-			            (unsigned)d->bind.scale, (unsigned)d->param);
+			TEST_CHECK_(is_integer_ctype(b->ctype) && held == declared, "%s %s: C type %u at scale %u, declared %u",
+			            s->name, b->name, (unsigned)b->ctype, (unsigned)b->scale, (unsigned)d->param);
 			TEST_CHECK_(s->kind == KPNP_KIND_INPUT || (d->flags & GS_EXACT) != 0u, "%s is not marked exact",
-			            d->bind.name);
+			            b->name);
 		}
 	}
 }
@@ -447,7 +460,7 @@ static void bytes_members(void)
 	if (f.desc == NULL) {
 		return;
 	}
-	TEST_CHECK(f.desc->bind.ctype == KPNP_CT_BYTES && f.desc->bind.capacity == GS_BYTES_CAP);
+	TEST_CHECK(f.bind->ctype == KPNP_CT_BYTES && f.bind->capacity == GS_BYTES_CAP);
 	TEST_CHECK(f.desc->form == GS_FORM_BYTES && f.desc->enc == GS_ENC_BYTES && f.desc->param == GS_BYTES_CAP);
 }
 
@@ -473,6 +486,7 @@ static void reset(world *w)
 
 		memcpy(w->fd[k], s->descs, s->count * sizeof s->descs[0]);
 		memcpy(w->fb[k], s->binds, s->count * sizeof s->binds[0]);
+		link_binds(w->fd[k], w->fb[k], s->count);
 		w->cd[k].size = sizeof w->cd[k];
 		w->cd[k].id = kpnp_class_id_of(s->id);
 		w->cd[k].kind = s->kind;
@@ -486,19 +500,6 @@ static void reset(world *w)
 		w->cb[k].row_size = s->row_size;
 		w->cb[k].fields = w->fb[k];
 		w->cb[k].field_count = s->count;
-	}
-}
-
-/* The client's bindings, as changed by a test, become the bindings of the server's descriptions too. */
-static void sync(world *w)
-{
-	size_t k;
-	size_t i;
-
-	for (k = 0u; k < COUNT_OF(shapes); k++) {
-		for (i = 0u; i < shapes[k].count; i++) {
-			w->fd[k][i].bind = w->fb[k][i];
-		}
 	}
 }
 
@@ -559,7 +560,7 @@ static void array_of_structs_stride(void)
 	fb[COUNT_OF(stats_binds)].offset = offsetof(gs_player_stats, stat) + offsetof(gs_stat, shown);
 	fd[COUNT_OF(stats_descs)] = stats_descs[s];
 	fd[COUNT_OF(stats_descs)].enc = GS_ENC_UINT;
-	fd[COUNT_OF(stats_descs)].bind = fb[COUNT_OF(stats_binds)];
+	link_binds(fd, fb, COUNT_OF(fd));
 	memset(&cd, 0, sizeof cd);
 	cd.size = sizeof cd;
 	cd.id = kpnp_class_id_of(2u);
@@ -577,8 +578,7 @@ static void array_of_structs_stride(void)
 	PASSES(kpnp_server_classes(api_server(), &cd, 1u));
 	PASSES(kpnp_client_bind(api_client(), &cb, 1u));
 	/* the second array one byte lower, over the high byte of each value: refused */
-	fb[COUNT_OF(stats_binds)].offset -= 1u;
-	fd[COUNT_OF(stats_descs)].bind.offset -= 1u;
+	fb[COUNT_OF(stats_binds)].offset -= 1u; /* the description points to the same binding */
 	EXPECT(kpnp_server_classes(api_server(), &cd, 1u), KPNP_E_INVALID);
 	EXPECT(kpnp_client_bind(api_client(), &cb, 1u), KPNP_E_INVALID);
 }
@@ -602,7 +602,7 @@ static void arrays_are_strided_by_the_first_size(void)
 	w.fd[PLAYER][shapes[PLAYER].count - 1u].size = 0u; /* the last field description of one class */
 	EXPECT(server(&w), KPNP_E_STRUCT_SIZE);
 	reset(&w);
-	w.fd[PLAYER][2].bind.size = 0u; /* the binding nested in a description */
+	w.fb[PLAYER][2].size = 0u; /* the binding a description points to */
 	EXPECT(server(&w), KPNP_E_STRUCT_SIZE);
 	reset(&w);
 	w.fb[PLAYER][5].size -= 4u;
@@ -612,10 +612,10 @@ static void arrays_are_strided_by_the_first_size(void)
 	PASSES(client(&w));
 }
 
-/* A broken binding is refused by the server's declaration and by the client's binding alike. */
+/* A broken binding is refused by the server's declaration (whose descriptions point to the same bindings) and by
+   the client's binding alike. */
 static void refused(world *w, const char *what)
 {
-	sync(w);
 	TEST_CHECK_(server(w) == KPNP_E_INVALID, "server: %s", what);
 	TEST_CHECK_(client(w) == KPNP_E_INVALID, "client: %s", what);
 	reset(w);
@@ -690,7 +690,7 @@ static void the_scale_rule(void)
 
 	reset(&w);
 	i = at(&w, PLAYER, "pm.origin.x");
-	w.fd[PLAYER][i].bind.scale = 16u; /* exact, declared at divisor 8 */
+	w.fb[PLAYER][i].scale = 16u; /* exact, declared at divisor 8 */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 	w.fd[PLAYER][i].flags = 0u; /* the same field, not exact: converted */
 	PASSES(server(&w));
@@ -700,12 +700,12 @@ static void the_scale_rule(void)
 	PASSES(client(&w));
 	reset(&w);
 	i = at(&w, PLAYER, "pm.origin.x");
-	w.fd[PLAYER][i].bind.scale = 16u; /* a misuse in another class is reported before a binding that cannot hold */
+	w.fb[PLAYER][i].scale = 16u; /* a misuse in another class is reported before a binding that cannot hold */
 	w.cd[SOUND].rate = 1u;
 	EXPECT(server(&w), KPNP_E_INVALID);
 	reset(&w);
 	i = at(&w, USERCMD, "angles.y");
-	w.fd[USERCMD][i].bind.scale = 12u; /* an input field is exact whatever its flags (7.4) */
+	w.fb[USERCMD][i].scale = 12u; /* an input field is exact whatever its flags (7.4) */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 	reset(&w);
 	i = at(&w, PLAYER, "viewoffset.x");
@@ -713,8 +713,8 @@ static void the_scale_rule(void)
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 	reset(&w);
 	i = at(&w, ENTITY, "scale");
-	w.fd[ENTITY][i].bind.ctype = KPNP_CT_I32; /* a float of form 1 into an integer member at 1/100: converted */
-	w.fd[ENTITY][i].bind.scale = 100u;
+	w.fb[ENTITY][i].ctype = KPNP_CT_I32; /* a float of form 1 into an integer member at 1/100: converted */
+	w.fb[ENTITY][i].scale = 100u;
 	PASSES(server(&w));
 }
 
@@ -727,18 +727,44 @@ static void angles_in_integer_members(void)
 
 	reset(&w);
 	i = at(&w, ENTITY, "angles.x"); /* declared with 8 bits, not exact */
-	w.fd[ENTITY][i].bind.ctype = KPNP_CT_I8;
-	w.fd[ENTITY][i].bind.scale = 8u; /* the member's width */
+	w.fb[ENTITY][i].ctype = KPNP_CT_I8;
+	w.fb[ENTITY][i].scale = 8u; /* the member's width */
 	PASSES(server(&w));
-	w.fd[ENTITY][i].bind.ctype = KPNP_CT_I16; /* fewer bits than the width: sign-extended */
+	w.fb[ENTITY][i].ctype = KPNP_CT_I16; /* fewer bits than the width: sign-extended */
 	PASSES(server(&w));
-	w.fd[ENTITY][i].bind.scale = 16u; /* converted from 8 bits to 16 */
+	w.fb[ENTITY][i].scale = 16u; /* converted from 8 bits to 16 */
 	PASSES(server(&w));
-	w.fd[ENTITY][i].bind.ctype = KPNP_CT_I8; /* more bits than the member has */
+	w.fb[ENTITY][i].ctype = KPNP_CT_I8; /* more bits than the member has */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
-	w.fd[ENTITY][i].bind.ctype = KPNP_CT_I16;
-	w.fd[ENTITY][i].bind.scale = 0u; /* no scale for an angle */
+	w.fb[ENTITY][i].ctype = KPNP_CT_I16;
+	w.fb[ENTITY][i].scale = 0u; /* no scale for an angle */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
+}
+
+/* kpnp/kpnp.h, Float members: an angle of encoding 3 is held in degrees (KPNP_CT_F32_DEG), never in a plain
+   KPNP_CT_F32; a real field may be bound to either. */
+static void angles_in_float_members(void)
+{
+	world w;
+	size_t i;
+
+	reset(&w);
+	i = at(&w, ENTITY, "angles.y"); /* declared with 8 bits, bound in degrees */
+	PASSES(server(&w));
+	w.fb[ENTITY][i].ctype = KPNP_CT_F32; /* a plain float cannot hold an angle of encoding 3 */
+	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
+	reset(&w);
+	i = at(&w, ENTITY, "angles.y");
+	w.fd[ENTITY][i].form = GS_FORM_F32; /* the same angle sent as a real (7.4: in degrees) */
+	w.fd[ENTITY][i].enc = GS_ENC_F32;
+	w.fd[ENTITY][i].param = 0u;
+	PASSES(server(&w));
+	w.fb[ENTITY][i].ctype = KPNP_CT_F32;
+	PASSES(server(&w));
+	reset(&w);
+	i = at(&w, ENTITY, "origin.z"); /* a real field of form 0 in a member that holds degrees */
+	w.fb[ENTITY][i].ctype = KPNP_CT_F32_DEG;
+	PASSES(server(&w));
 }
 
 /* What a member cannot hold is judged when the class is declared (7.2, 7.4), never on a later value. */
@@ -753,20 +779,20 @@ static void narrow_members(void)
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 	reset(&w);
 	i = at(&w, SOUND, "volume"); /* registered from 0 to 1; declared at divisor 255 */
-	w.fd[SOUND][i].bind.ctype = KPNP_CT_U8;
-	w.fd[SOUND][i].bind.scale = 255u; /* 0 to 255 fits a byte */
+	w.fb[SOUND][i].ctype = KPNP_CT_U8;
+	w.fb[SOUND][i].scale = 255u; /* 0 to 255 fits a byte */
 	PASSES(server(&w));
-	w.fd[SOUND][i].bind.scale = 1000u; /* 0 to 1000 does not */
+	w.fb[SOUND][i].scale = 1000u; /* 0 to 1000 does not */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 	reset(&w);
 	i = at(&w, SOUND, "channel"); /* registered from 0 to 7 */
-	w.fd[SOUND][i].bind.ctype = KPNP_CT_I8;
+	w.fb[SOUND][i].ctype = KPNP_CT_I8;
 	PASSES(server(&w));
-	w.fd[SOUND][i].bind.scale = 32u; /* 0 to 224 is beyond a signed byte */
+	w.fb[SOUND][i].scale = 32u; /* 0 to 224 is beyond a signed byte */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 	reset(&w);
 	i = at(&w, ENTITY, "modelindex");
-	w.fd[ENTITY][i].bind.scale = 1u; /* an index has no scale */
+	w.fb[ENTITY][i].scale = 1u; /* an index has no scale */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 }
 
@@ -847,8 +873,7 @@ static void the_view_the_events_and_the_snapshot(void)
 	out.rows = ents;
 	out.row_stride = sizeof ents[0];
 	out.capacity = COUNT_OF(ents);
-	PASSES(kpnp_client_snapshot_read(api_client(), kpnp_snap_num_of(1u), &out));
-	PASSES(kpnp_demo_player_snapshot_read(api_demo(), kpnp_snap_num_of(1u), &out));
+	PASSES(kpnp_client_snapshot_read(api_client(), kpnp_snap_num_of(1u), &out)); /* a demo player's client too */
 }
 
 TEST_LIST = {
@@ -865,6 +890,7 @@ TEST_LIST = {
 	{"broken_bindings_are_refused", broken_bindings_are_refused},
 	{"the_scale_rule", the_scale_rule},
 	{"angles_in_integer_members", angles_in_integer_members},
+	{"angles_in_float_members", angles_in_float_members},
 	{"narrow_members", narrow_members},
 	{"rows_of_a_tick", rows_of_a_tick},
 	{"the_view_the_events_and_the_snapshot", the_view_the_events_and_the_snapshot},

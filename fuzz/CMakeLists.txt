@@ -39,7 +39,7 @@ function(kpnp_add_fuzz)
 	endforeach()
 endfunction()
 
-file(GLOB KPNP_FUZZ_FRAGMENTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/*.cmake")
+file(GLOB KPNP_FUZZ_FRAGMENTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/*.cmake")
 list(SORT KPNP_FUZZ_FRAGMENTS)
 foreach(fragment IN LISTS KPNP_FUZZ_FRAGMENTS)
 	include("${fragment}")

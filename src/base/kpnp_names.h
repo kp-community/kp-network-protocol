@@ -41,17 +41,13 @@ kpnp_result kpnp_manifest_path_parse(kpnp_span s, kpnp_manifest_path *out);
    ignored. 12.1: letters are folded for ASCII only (A-Z and a-z); bytes 0x80 and up are compared as they are. */
 kpnp_result kpnp_manifest_path_eq_nocase(const kpnp_manifest_path *a, const kpnp_manifest_path *b, bool *equal);
 
-/* 12.5 bullets 1 and 2, REQ-CHECK-001, REQ-CHECK-002: a manifest path that is relative, uses "/" between parts,
-   has no part that is empty, "." or ".." or that ends with ".", holds only A-Z, a-z, 0-9, "_", "-", "." and "/",
-   and has no part that, up to its first ".", is CON, PRN, AUX or NUL, or COM or LPT followed by a digit, in any
-   letter case. The empty path is refused with KPNP_E_RANGE (12.1 gives only an upper bound, and an empty path has
+/* kpnp_path_check (12.5 bullets 1 and 2, REQ-CHECK-001, REQ-CHECK-002) is defined here and declared, exported, in
+   kpnp/types.h. The empty path is refused with KPNP_E_RANGE (12.1 gives only an upper bound, and an empty path has
    no part), every other refusal with KPNP_E_MALFORMED.
    12.5, REQ-CHECK-002: "COM or LPT followed by a digit" is read as the RFC's words give it: the part up to its
    first "." is COM or LPT and one digit, 0 included (COM0 is refused). Whether a longer run such as COM10, or a
    stem such as com1x, is also meant is a question the RFC leaves open; this reading lets both pass, and no caller
-   or test relies on either answer. The checks of bullets 3 to 5 (content types, the temporary name, the size
-   limit) are the store's. */
-kpnp_result kpnp_path_check(const kpnp_manifest_path *m, kpnp_path *out);
+   or test relies on either answer. */
 
 /* 12.5: *out is the bytes after the last "." of the last part; empty (kpnp_span_of(NULL, 0)) when there is none.
    *out points into p. */

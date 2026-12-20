@@ -36,15 +36,24 @@ extern "C" {
 #define KPNP_VERSION_MINOR 1u
 #define KPNP_VERSION_PATCH 0u
 
-/* Raised on every incompatible change of the interface. A caller built against one header checks that the library
-   it runs with reports the same number. */
+/* The interface's two numbers. KPNP_API_VERSION is raised on every incompatible change of the interface (a member
+   moved or retyped, a function removed or given another meaning), and KPNP_API_REVISION is then set back to zero.
+   KPNP_API_REVISION is raised on every compatible addition (a function, a constant, a member at the end of a
+   versioned struct, an event kind). A caller works with a library whose kpnp_api_version() equals the
+   KPNP_API_VERSION it was built with and whose kpnp_api_revision() is at least the KPNP_API_REVISION it was built
+   with; it makes that check once at start-up (kpnp/kpnp.h). The numbers count from the first release: before it,
+   the interface changes without raising them. */
 #define KPNP_API_VERSION 1u
+#define KPNP_API_REVISION 0u
 
 /* The library's version: major << 16 | minor << 8 | patch. */
 KPNP_API uint32_t kpnp_version(void);
 
 /* The interface version the library was built with (KPNP_API_VERSION). */
 KPNP_API uint32_t kpnp_api_version(void);
+
+/* The interface revision the library was built with (KPNP_API_REVISION). */
+KPNP_API uint32_t kpnp_api_revision(void);
 
 #ifdef __cplusplus
 }

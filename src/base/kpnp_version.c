@@ -18,3 +18,9 @@ uint32_t kpnp_api_version(void)
 {
 	return KPNP_API_VERSION;
 }
+
+/* Library interface; no section of the RFC applies. */
+uint32_t kpnp_api_revision(void)
+{
+	return KPNP_API_REVISION;
+}
