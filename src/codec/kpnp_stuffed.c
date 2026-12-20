@@ -228,7 +228,7 @@ kpnp_result kpnp_stuffed_next(kpnp_stuffed_iter *it, kpnp_stuffed_cmd *out)
 	return KPNP_EMPTY;
 }
 
-/* 16 "play", REQ-REG-006, REQ-REG-014, B.36: an empty word, or one that ends with "/", is not played. Otherwise ".wav"
+/* 16 "play", REQ-REG-018, REQ-REG-014, B.36: an empty word, or one that ends with "/", is not played. Otherwise ".wav"
    is added to a name with no ".", then the checks of 12.5 decide. A name too long for a path, or any byte the path
    grammar refuses, is refused. */
 kpnp_result kpnp_stuffed_sound(kpnp_span word, kpnp_path *out)

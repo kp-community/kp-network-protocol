@@ -321,6 +321,61 @@ outcome: close 1
 origin: hand
 why: "max_manifest" 4294967296, above the most of 4294967295
 
+vector: hello-limits-2-32-less-1
+section: 4.5
+req: REQ-HELLO-022
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 03 05 FF*4 0F 04 05 FF*4 0F 05 05 FF*4 0F
+encode: exact
+outcome: accept
+origin: hand
+why: "rate", "window" and "max_message" at their most, 4294967295 (B.42)
+value:
+  params/0/id = 1
+  params/0/values/0 = 1
+  params/1/id = 3
+  params/1/value = 4294967295
+  params/2/id = 4
+  params/2/value = 4294967295
+  params/3/id = 5
+  params/3/value = 4294967295
+  present = {1,3,4,5}
+
+vector: hello-rate-2-32
+section: 4.5
+req: REQ-HELLO-022
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 03 05 80*4 10
+outcome: close 1
+origin: hand
+why: "rate" 4294967296, above the most of 4294967295 (B.42)
+
+vector: hello-window-2-32
+section: 4.5
+req: REQ-HELLO-022
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 04 05 80*4 10
+outcome: close 1
+origin: hand
+why: "window" 4294967296, above the most of 4294967295 (B.42)
+
+vector: hello-max-message-2-32
+section: 4.5
+req: REQ-HELLO-022
+kind: body
+type: HELLO
+from: client
+bytes: 01 01 01 05 05 80*4 10
+outcome: close 1
+origin: hand
+why: "max_message" 4294967296, above the most of 4294967295 (B.42)
+
 vector: hello-snap-usec-1000001
 section: 4.5
 req: REQ-HELLO-005
@@ -840,6 +895,17 @@ value:
   params/0/value = 1000000
   present = {12}
 
+vector: param-rate-2-32
+section: 4.6
+req: REQ-HELLO-022 REQ-PARAM-010
+kind: body
+type: PARAM
+from: client
+bytes: 03 05 80*4 10
+outcome: close 1
+origin: hand
+why: a PARAM "rate" of 4294967296, above the most of 4294967295, as in a HELLO
+
 vector: param-rate-below-2500
 section: 4.6
 req: REQ-HELLO-015
@@ -1171,7 +1237,7 @@ value:
 
 vector: close-reason-not-shortest
 section: 5.6
-req: REQ-INT-005 REQ-CLOSE-010
+req: REQ-INT-005 REQ-CLOSE-012
 kind: body
 type: CLOSE
 from: server
@@ -1185,7 +1251,7 @@ value:
 
 vector: close-bad-reason
 section: 5.6
-req: REQ-CLOSE-010
+req: REQ-CLOSE-012
 kind: body
 type: CLOSE
 from: client

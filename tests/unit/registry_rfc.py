@@ -2,6 +2,7 @@
 """py.registry_rfc: the tables file agrees with the specification's own text.
 
     python registry_rfc.py <kp-rfc-0003 text> <rfc-tables.json>
+    python registry_rfc.py --self-test     the forms of a parameter's bounds, read from sample texts
 
 The library's registry tables are generated from tests/data/rfc-tables.json (tools/gen_registry.py). This test is
 the second reading of that data: it parses the tables of KP-RFC 0003 directly from the text and compares, field by
@@ -165,16 +166,18 @@ def number(pattern, text):
 
 
 def param_bounds(text):
-    """min, max, read floor and length limit of a parameter, from its definition."""
-    rng = number(r"\b[Ff]rom (\d+) to (\d+)\.", text)
+    """min, max, read floor and length limit of a parameter, from its definition.  A range is "From X to Y." or
+    "From X, <a clause>, to Y."; a bound alone is "At least X" or "At most Y"."""
+    rng = number(r"\b[Ff]rom (\d+)(?:, [^.]*?,)? to (\d+)\.", text)
     least = number(r"\bAt least (\d+)\b", text)
+    most = number(r"\bAt most (\d+)\b", text)
     floor = number(r"\breads a value below (\d+) as (\d+)\.", text)
     longest = number(r"\bA value longer than (\d+) bytes is a protocol error\.", text)
     if floor and floor[0] != floor[1]:
         floor = None
     return {
         "min": rng[0] if rng else least[0] if least else None,
-        "max": rng[1] if rng else None,
+        "max": rng[1] if rng else most[0] if most else None,
         "read_floor": floor[0] if floor else None,
         "max_bytes": longest[0] if longest else None,
     }
@@ -530,7 +533,33 @@ def check(rfc, d):
     return out + rfc.problems
 
 
+BOUND_CASES = (
+    # (definition text, expected min, expected max): one case for each form param_bounds reads.
+    ("From 576 to 1392.", 576, 1392),
+    ("From 4096, so that a HELLO always fits, to 4294967295.", 4096, 4294967295),
+    ("At least 4096.", 4096, None),
+    ("A receiver reads a value below 2500 as 2500.  At most 4294967295.", None, 4294967295),
+    ("A short name of the sending program.", None, None),
+)
+
+
+def self_test():
+    """The forms of a parameter's bounds, each read from a sample text; returns the failures."""
+    out = []
+    for text, lo, hi in BOUND_CASES:
+        got = param_bounds(text)
+        if (got["min"], got["max"]) != (lo, hi):
+            out.append(f"param_bounds({text!r}): min {got['min']}, max {got['max']}; expected {lo}, {hi}")
+    return out
+
+
 def main(argv):
+    if len(argv) == 2 and argv[1] == "--self-test":
+        out = self_test()
+        for line in out:
+            print(line)
+        print(f"registry_rfc --self-test: {len(BOUND_CASES)} cases, {len(out)} failure(s)")
+        return 1 if out else 0
     if len(argv) != 3:
         print(__doc__)
         return 2

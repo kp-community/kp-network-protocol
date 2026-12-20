@@ -285,8 +285,8 @@ typedef struct range_row {
 
 static const range_row g_rows[] = {
 	{"mtu", 2u, BOTH, offsetof(kpnp_hello, mtu), 1200u, 576u, true, 1392u},
-	{"window", 4u, BOTH, offsetof(kpnp_hello, window), 65536u, 4096u, false, 0u},
-	{"max_message", 5u, BOTH, offsetof(kpnp_hello, max_message), 65536u, 4096u, false, 0u},
+	{"window", 4u, BOTH, offsetof(kpnp_hello, window), 65536u, 4096u, true, U32_MAX},
+	{"max_message", 5u, BOTH, offsetof(kpnp_hello, max_message), 65536u, 4096u, true, U32_MAX},
 	{"max_entities", 6u, CLIENT_ONLY, offsetof(kpnp_hello, max_entities), 2048u, 1u, true, U32_MAX},
 	{"max_classes", 7u, CLIENT_ONLY, offsetof(kpnp_hello, max_classes), 256u, 1u, true, U32_MAX},
 	{"max_table_bytes", 8u, CLIENT_ONLY, offsetof(kpnp_hello, max_table_bytes), 4194304u, 1u, true, U32_MAX},
@@ -297,7 +297,7 @@ static const range_row g_rows[] = {
 	{"max_parts", 16u, CLIENT_ONLY, offsetof(kpnp_hello, max_parts), 32u, 1u, true, 255u},
 	{"max_manifest", 17u, CLIENT_ONLY, offsetof(kpnp_hello, max_manifest), 1048576u, 1u, true, U32_MAX},
 	{"ack_delay", 18u, BOTH, offsetof(kpnp_hello, ack_delay), 25u, 0u, true, 100u},
-	{"rate", 3u, BOTH, offsetof(kpnp_hello, rate), 25000u, 0u, false, 0u},
+	{"rate", 3u, BOTH, offsetof(kpnp_hello, rate), 25000u, 0u, true, U32_MAX},
 };
 
 static uint64_t member_of(const kpnp_hello *h, const range_row *r)
@@ -369,26 +369,40 @@ static void hello_param_ranges(void)
 	}
 }
 
-/* 4.5, REQ-HELLO-005 (an open reading: the text gives "rate", "window" and "max_message" no upper bound): the largest
-   value a varint holds is read as it stands. */
-static void open_unbounded_limits(void)
+/* 4.5, REQ-HELLO-022 (B.42): "rate", "window" and "max_message" are at most 4294967295 from either side: 2^32 - 1
+   is read, 2^32 and the largest varint are range errors. */
+static void hello_limit_bounds(void)
 {
-	size_t i;
-	size_t s;
+	static const uint32_t ids[3] = {3u, 4u, 5u};
+	static const uint64_t values[3] = {U32_MAX, U32_MAX + 1u, UINT64_MAX};
 	const kpnp_reg_from sides[2] = {KPNP_FROM_CLIENT, KPNP_FROM_SERVER};
+	size_t i;
+	size_t k;
+	size_t s;
 
 	for (i = 0u; i < COUNT_OF(g_rows); i++) {
-		for (s = 0u; !g_rows[i].has_max && s < 2u; s++) {
-			check_value(&g_rows[i], sides[s], UINT64_MAX);
-			check_value(&g_rows[i], sides[s], UINT64_MAX - 1u);
+		for (k = 0u; k < COUNT_OF(ids); k++) {
+			if (g_rows[i].id != ids[k]) {
+				continue;
+			}
+			TEST_CHECK_(g_rows[i].has_max && g_rows[i].max == U32_MAX, "%s has the bound", g_rows[i].name);
+			for (s = 0u; s < 2u; s++) {
+				size_t v;
+
+				for (v = 0u; v < COUNT_OF(values); v++) {
+					check_value(&g_rows[i], sides[s], values[v]);
+				}
+			}
 		}
 	}
 }
 
-/* 4.5, REQ-HELLO-015: "rate" has no range and is read as the wire carries it; a floor is for the session. */
+/* 4.5, REQ-HELLO-015, REQ-PARAM-010: "rate" up to its bound is read as the wire carries it, in a HELLO and in a
+   PARAM; a floor is for the session. Above the bound it is a range error in both. */
 static void hello_rate_raw(void)
 {
-	static const uint64_t values[] = {0u, 1u, 2499u, 2500u, 25000u, UINT64_MAX};
+	static const uint64_t values[] = {0u, 1u, 2499u, 2500u, 25000u, U32_MAX};
+	static const uint64_t above[] = {U32_MAX + 1u, UINT64_MAX};
 	size_t i;
 
 	for (i = 0u; i < COUNT_OF(values); i++) {
@@ -403,6 +417,22 @@ static void hello_rate_raw(void)
 		memset(&o, 0, sizeof o);
 		put_param_varint(&o, 3u, values[i]);
 		TEST_CHECK(param_read(as_span(&o), KPNP_FROM_SERVER, &p) == KPNP_OK && p.rate.v == values[i]);
+	}
+	for (i = 0u; i < COUNT_OF(above); i++) {
+		body o;
+		kpnp_hello h;
+		kpnp_param p;
+
+		memset(&o, 0, sizeof o);
+		put_offered(&o);
+		put_param_varint(&o, 3u, above[i]);
+		TEST_CHECK(hello_read_body(&o, KPNP_FROM_CLIENT, &h) == KPNP_E_RANGE);
+		memset(&o, 0, sizeof o);
+		put_param_varint(&o, 3u, above[i]);
+		TEST_CHECK(param_read(as_span(&o), KPNP_FROM_SERVER, &p) == KPNP_E_RANGE);
+		memset(&o, 0, sizeof o);
+		put_param_varint(&o, 3u, above[i]);
+		TEST_CHECK(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_E_RANGE);
 	}
 }
 
@@ -1094,9 +1124,6 @@ static uint64_t draw_value(kpnp_test_rand *r, const range_row *row)
 	uint64_t span;
 	uint64_t x = draw(r);
 
-	if (row->id == 3u) {
-		return x;
-	}
 	span = row->has_max ? row->max - row->min + 1u : UINT64_C(1) << 40;
 	return row->min + x % span;
 }
@@ -1425,9 +1452,11 @@ static void param_write(void)
 	p.present = UINT64_C(1) << 2;
 	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_CLIENT, kpnp_mspan_of(out, sizeof out), &len) == KPNP_E_INVALID);
 	p.present = UINT64_C(1) << 3;
-	p.rate.v = UINT64_MAX;
-	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_CLIENT, kpnp_mspan_of(out, sizeof out), &len) == KPNP_OK && len == 12u);
-	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_CLIENT, kpnp_mspan_of(out, 11u), &len) == KPNP_E_BUFFER && len == 0u);
+	p.rate.v = U32_MAX; /* B.42: "rate" is at most 4294967295 */
+	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_CLIENT, kpnp_mspan_of(out, sizeof out), &len) == KPNP_OK && len == 7u);
+	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_CLIENT, kpnp_mspan_of(out, 6u), &len) == KPNP_E_BUFFER && len == 0u);
+	p.rate.v = U32_MAX + 1u;
+	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_CLIENT, kpnp_mspan_of(out, sizeof out), &len) == KPNP_E_INVALID && len == 0u);
 }
 
 /* ---- STREAM ---- */
@@ -1481,7 +1510,7 @@ static void stream_policy(void)
 	}
 }
 
-/* 6.4, REQ-STREAM-012: the end of the data, offset plus length, is at most 2^64 - 1, and an empty STREAM is read at
+/* 6.4, REQ-STREAM-013: the end of the data, offset plus length, is at most 2^64 - 1, and an empty STREAM is read at
    any offset. */
 static void stream_offset_end(void)
 {
@@ -1589,7 +1618,7 @@ static void close_cases(void)
 	TEST_CHECK(close_read(kpnp_span_of(out, len), &m) == KPNP_OK && m.reason.v == UINT64_MAX);
 }
 
-/* 5.6, REQ-CLOSE-010: a body with no well-formed reason (empty, a cut varint, a varint not in its shortest form, one
+/* 5.6, REQ-CLOSE-012: a body with no well-formed reason (empty, a cut varint, a varint not in its shortest form, one
    that runs past 64 bits) is read as reason 1 with no text, and is no error. A well-formed reason keeps the number
    the wire carries, however large, and the text after it. */
 static void close_bad_reason(void)
@@ -1739,7 +1768,7 @@ TEST_LIST = {
 	{"a2_param_both_ways", a2_param_both_ways},
 	{"a2_close_both_ways", a2_close_both_ways},
 	{"hello_param_ranges", hello_param_ranges},
-	{"open_unbounded_limits", open_unbounded_limits},
+	{"hello_limit_bounds", hello_limit_bounds},
 	{"hello_rate_raw", hello_rate_raw},
 	{"ignored_param_unchecked", ignored_param_unchecked},
 	{"hello_varint_values", hello_varint_values},

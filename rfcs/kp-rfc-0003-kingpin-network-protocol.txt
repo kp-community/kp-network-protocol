@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -10
+Category: Standards Track                                      Draft -11
 Updates: none                                              December 2026
 
 
@@ -402,13 +402,14 @@ Table of Contents
    the word among the arguments of that line, found by the argument
    split (Section 4.1.1), from the fifth onward.  The protocol number is
    the first argument and the user information string the fourth; the
-   command name "connect" is not counted.  The first argument that
-   begins with "kpnp=" is the word; the server MUST ignore any later
-   one.  The prefix is matched in lower case, as the grammar gives it.
-   A server MUST treat a word that does not match the grammar as if it
-   were absent: the client is then a protocol 32 client.  A word after
-   "//", or after a line feed, a zero byte or a byte 0xFF, is therefore
-   not found.
+   command name "connect" is not counted.  A line that has no fifth
+   argument, an empty line included, holds no word.  The first
+   argument that begins with "kpnp=" is the word; the server MUST
+   ignore any later one.  The prefix is matched in lower case, as the
+   grammar gives it.  A server MUST treat a word that does not match
+   the grammar as if it were absent: the client is then a protocol 32
+   client.  A word after "//", or after a line feed, a zero byte or a
+   byte 0xFF, is therefore not found.
 
    A KPNP client MUST NOT send a byte from 0x80 to 0xFE in a connect
    request outside the double quotes of the user information string,
@@ -652,17 +653,18 @@ Table of Contents
 
    rate:  The largest number of UDP payload bytes per second that the
       sender of the parameter accepts (Section 5.5).  A receiver reads
-      a value below 2500 as 2500.  The default is what Community
-      Kingpin clients ask of protocol 32 servers.
+      a value below 2500 as 2500.  At most 4294967295.  The default is
+      what Community Kingpin clients ask of protocol 32 servers.
 
    window:  How many bytes of each stream the sender of the parameter
-      accepts beyond the bytes delivered (Section 6.4).  At least
-      4096.
+      accepts beyond the bytes delivered (Section 6.4).  From 4096 to
+      4294967295.
 
    max_message:  The longest message body the sender of the parameter
-      accepts inside a stream.  At least 4096, so that a HELLO always
-      fits.  Whether "rate", "window" and "max_message" have an upper
-      bound is an open issue (Appendix B).
+      accepts inside a stream.  From 4096, so that a HELLO always
+      fits, to 4294967295.  The upper bound of "rate", "window" and
+      "max_message" is that of the client's limits below, for the
+      same reason.
 
    max_entities, max_classes, max_tables, max_table_entries,
    max_table_bytes, max_manifest:  What the client can hold
@@ -740,23 +742,26 @@ Table of Contents
       like.  From the server: the interval the server uses for this
       client from the next snapshot on.  The server MUST use a whole
       number of ticks of the level.  The range that Section 4.5 gives
-      is that of the client's value; the server's value has no upper
-      bound, since a whole number of ticks can pass one second.
+      is that of the client's value.  The server's value can pass one
+      second, since it is a whole number of ticks; it is at most
+      4294967295, and a greater value is a protocol error.
 
    A receiver MUST ignore any other parameter in a PARAM.  Two
    parameters with the same identifier in one PARAM are a protocol
    error.  The test covers every identifier.  A PARAM body longer than
    4096 bytes is a protocol error, as a HELLO body is.  A "rate" below
-   2500 is read as 2500, as in a HELLO.  A "snap_usec" from the server
-   is never zero, and a client reads one that is zero, or not a whole
-   number of ticks, as the next whole number of ticks above it.  A
-   client that has read no LEVEL has no tick length to apply: it keeps
-   the value as sent until it reads one.  The server MUST send a PARAM
-   with "snap_usec" before the first snapshot of a connection and
-   whenever the interval it uses changes, a change of tick length at a
-   level change included.  A snapshot after a change needs no special
-   treatment, because snapshot numbers do not depend on the interval
-   (Section 8.1).
+   2500 is read as 2500 and one above 4294967295 is a protocol error,
+   as in a HELLO.  A "snap_usec" from the server is never zero, and a
+   client reads one that is zero, or not a whole number of ticks, as
+   the next whole number of ticks above it.  The bound of the server's
+   "snap_usec" is tested on the value as sent, not on the value so
+   read.  A client that has read no LEVEL has no tick length to apply:
+   it keeps the value as sent until it reads one.  The server MUST send
+   a PARAM with "snap_usec" before the first snapshot of a connection
+   and whenever the interval it uses changes, a change of tick length
+   at a level change included.  A snapshot after a change needs no
+   special treatment, because snapshot numbers do not depend on the
+   interval (Section 8.1).
 
    The "rate" key of the user information string has no effect on a
    KPNP connection.
@@ -787,7 +792,10 @@ Table of Contents
    extensions that are active on the connection.  The server MUST list
    only extensions the client listed; a name the client did not list,
    or the same name twice from either side, is a protocol error.  A
-   side MUST NOT use anything an extension defines unless the
+   name in the server's "ext" that does not match the syntax above is
+   a name the client did not list, whatever the client sent, so it is
+   a protocol error that a reader finds from the server's HELLO alone.
+   A side MUST NOT use anything an extension defines unless the
    extension is active.  The set of active extensions does not change
    during a connection.
 
@@ -1101,7 +1109,8 @@ Table of Contents
    end.  For the same reason a zero byte in the text is not an error:
    the receiver shows the text up to its first zero byte.  A receiver
    reads the reason of a CLOSE whose body does not hold a well-formed
-   reason as reason 1, and does not answer.
+   reason as reason 1, takes the CLOSE to carry no text for the user,
+   and does not answer.
 
      Reason  Meaning
      ------  --------------------------------------------------
@@ -1300,9 +1309,11 @@ Table of Contents
    A STREAM message with a byte at offset D + W or beyond is therefore a
    protocol error; the receiver MUST NOT drop it silently, because its
    datagram is acknowledged and the bytes would never come again.  A
-   STREAM message whose last byte would lie beyond offset 2^64 - 1 is a
-   protocol error as well.  A STREAM message with no byte carries
-   nothing, and is accepted at any offset.
+   STREAM message whose offset plus the number of its bytes is greater
+   than 2^64 - 1 is a protocol error as well, so that D is always a
+   number of 64 bits; the byte at offset 2^64 - 1 is never sent.  A
+   STREAM message with no byte carries nothing, and is accepted at any
+   offset.
 
    A receiver reads each message of a stream as soon as its bytes are
    delivered.  It MUST NOT make the acceptance of stream bytes depend
@@ -1577,8 +1588,10 @@ Table of Contents
       param of 0, and a receiver ignores the param.
 
    A greatest length of zero is valid for form 2; every value is then
-   empty.  A value of encoding 1 is a text (Section 6.1), so a zero
-   byte in it is a protocol error.
+   empty.  A greatest length above 4294967295, in a field of form 2
+   and encoding 0 or 1, is a protocol error; no value could be that
+   long, since no message is (Section 4.5).  A value of encoding 1 is
+   a text (Section 6.1), so a zero byte in it is a protocol error.
 
    Encodings 0, 1, 4 and 5 of form 0, and forms 1 and 2, send the
    value itself, which replaces the start value bit for bit; only
@@ -2172,10 +2185,12 @@ Table of Contents
    stream, are those of Section 9.2.  The test is made on the byte
    that protocol 32 would have written first: for a first item of kind
    1, 2 or 3, the low eight bits of its integer.  A unit whose first
-   item is of another kind, or that has no item, is not sent.  A server
-   MAY use GAMEDATA on an open level too.  It SHOULD use LEGACY there,
-   because every item is a byte longer than the value protocol 32
-   sends for it.
+   item is of another kind, or that has no item, is not sent.  Nor is
+   a unit whose first item is cut short or malformed: the write calls
+   make no such unit, so a server that meets one has a fault of its own
+   to report.  A server MAY use GAMEDATA on an open level too.  It
+   SHOULD use LEGACY there, because every item is a byte longer than
+   the value protocol 32 sends for it.
 
 9.4.  Stuffed Text
 
@@ -2539,11 +2554,12 @@ Table of Contents
 
    A count of base URLs outside 1 to 4 is a protocol error.  A base
    URL [RFC3986] begins with "https://" or "http://", in lower case,
-   ends with "/", and has no user information, query or fragment.  A
-   client MUST ignore one that is not of this form.  The test is made
-   on the bytes: a URL has user information when an "@" comes before
-   the first "/" after the scheme, and a query or a fragment when it
-   holds a "?" or a "#".
+   has a host that is not empty, ends with "/", and has no user
+   information, query or fragment.  A client MUST ignore one that is
+   not of this form.  The test is made on the bytes: the host is empty
+   when no byte follows the scheme, or that byte is "/" or ":", a URL
+   has user information when an "@" comes before the first "/" after
+   the scheme, and a query or a fragment when it holds a "?" or a "#".
 
    The client MAY fetch the content of any manifest entry with an HTTP
    GET request [RFC9110] for a base URL followed by the 64 lower-case
@@ -2643,7 +2659,9 @@ Table of Contents
        3   one or more whole messages the client received inside
            stream 0
        4   the whole messages of one datagram the client
-           received, without STREAM and PAD messages
+           received, without STREAM and PAD messages; a
+           recorder can write a SNAP part in a record of its own
+           (below)
        5   empty; the recording ended in order
 
    A reader MUST skip a record of a kind it does not know.  A file
@@ -2652,9 +2670,13 @@ Table of Contents
    varint ends the file in the same way; a reader can report it apart
    from a file that is cut short.  A record of kind 5 ends play
    whatever its body, and a reader ignores anything after it.  A
-   reader refuses a file that does not begin with the signature, whose
-   first record has a time other than 0, or whose first two records
-   are not one of kind 1 and then one of kind 2.
+   reader refuses a file that does not begin with the signature, or
+   whose first two records are not one of kind 1 and then one of kind
+   2.  A recorder writes a time of 0 in the first record, and a reader
+   ignores the time of the first record.  The order is tested on whole
+   records only: a file that ends, or whose record header is
+   malformed, before a record that would be tested is a cut file, and
+   is played up to its last whole record as any cut file is.
 
    A demo holds one record of kind 1 and then one of kind 2 before any
    other, and then the LEVEL, MANIFEST, CLASSDEF, TABLEDEF, TABLESET and
@@ -2666,8 +2688,15 @@ Table of Contents
    itself from what it holds, with the table values as they are at that
    moment, and obtains a snapshot with no base as Section 8.3 describes.
    A recorder writes a SNAP only if the client held its snapshot
-   complete (when it writes one that arrived in parts is an open issue,
-   Appendix B); file transfers are not recorded.  The manifest is kept
+   complete.  It writes the record of each datagram when the datagram
+   arrives, and leaves out of it a SNAP whose snapshot that datagram
+   does not complete.  When a datagram completes a snapshot, the
+   recorder first writes the parts it left out, in the order received,
+   each in a record of kind 4 of its own, and then the record of that
+   datagram with its SNAP; each of these records after the first has a
+   time of 0.  A part of a snapshot that is never complete is not
+   written.  A datagram that leaves no message to write makes no
+   record.  File transfers are not recorded.  The manifest is kept
    because its hashes say exactly which files the recording was made
    with.  What the client itself sent (INPUT, COMMAND, CEVENT) is not
    recorded.
@@ -3158,11 +3187,12 @@ Table of Contents
 
    play:  "play" and any number of further words, each a sound name.
       For each word in order, the client adds ".wav" to a name that
-      holds no ".", and plays that sound once if the name then passes
-      the path checks of Section 12.5; a name that fails them is not
-      played and the others still are.  An empty word, or one that ends
-      with "/", is not played.  A "play" with no further word plays
-      nothing.
+      holds no ".", and plays that sound once if the name is then at
+      most 127 bytes long, as a path of Section 12.1 is, and passes
+      the path checks of Section 12.5; a name that fails either is
+      not played and the others still are.  An empty word, or one that
+      ends with "/", is not played.  A "play" with no further word
+      plays nothing.
 
    cmd:  "cmd" and a text.  A "cmd" with no further word by the argument
       split (Section 4.1.1) sends nothing.  Otherwise the text is the
@@ -3391,7 +3421,9 @@ A.2.  Test Vectors
    were worked out by hand from the text and not yet read back by a
    decoder.  The CLASSDEF bodies of classes 3 and 4 and the TABLEDEF
    body of table 2 below were worked out by hand from the
-   descriptions of those classes.
+   descriptions of those classes, and the CLASSDEF body of class 6
+   and the PAD, USERINFO, READY, ENTER and FILEDATA bodies from the
+   text.
 
    Varints:
 
@@ -3462,12 +3494,20 @@ A.2.  Test Vectors
 
      07 0B 06 6D 61 70 20 63 68 61 6E 67 65
 
+   A PAD message with a body of three bytes, which a receiver ignores
+   whatever they hold:
+
+     00 03 00 00 00
+
    A LEVEL body: serial 1, flags 2 (open level), tick_usec 100000,
    player 1, game "main", map "sr1", title "Skidrow", movement
    "kp.pmove" with no identity bytes:
 
      01 02 A0 8D 06 01 04 6D 61 69 6E 03 73 72 31 07 53 6B 69 64 72
      6F 77 08 6B 70 2E 70 6D 6F 76 65 00
+
+   The READY body for that level is its serial, 01, and the body of
+   the client's ENTER for it is the same serial, 01.
 
    The remaining vectors use five classes.  Class 1, "kp.entity":
    origin.x, origin.y, origin.z (encoding 2, divisor 8), angles.y
@@ -3594,6 +3634,11 @@ A.2.  Test Vectors
 
      0C 73 61 79 20 68 69
 
+   A USERINFO body: the user information string "\name\Joe Bloggs" of
+   the connect request above, 16 bytes, which are the whole body:
+
+     5C 6E 61 6D 65 5C 4A 6F 65 20 42 6C 6F 67 67 73
+
    An EVENT body: level 1, tick 110, two "kp.sound" records.  The
    first has head 1C: index 1, entity 5, channel 2, and the default
    volume and attenuation.  The second has head 3E, so "cmd" follows:
@@ -3630,6 +3675,11 @@ A.2.  Test Vectors
 
    A FILEREQ body for entry 0 of level 1 from offset 0 is 01 00 00.
 
+   A FILEDATA body: level 1, entry 3, offset 4096, status 0, and the
+   four bytes DE AD BE EF of data, which are the rest of the body:
+
+     01 03 80 20 00 DE AD BE EF
+
    A demo with the two HELLO bodies above, the LEVEL above, and an
    end record one second later.  The record of kind 3 holds the whole
    LEVEL message: 0B and 21 are its type and length, 11 and 33,
@@ -3642,10 +3692,24 @@ A.2.  Test Vectors
      05 C0 84 3D 00
 
    An entity record on its own.  For this example alone the server has
-   declared another class, with origin.x as field 0 (encoding 2, divisor
-   8) and frame as field 6 (encoding 0).  The record before this one in
-   the part was for entity 5.  Entity 7 has moved 1.5 units along x and
-   is at frame 31; nothing else changed since the base:
+   declared class 6, "MYMOD_entity", an entity class of a mod with the
+   fields of class 1 except "parts", and with "scale" before "frame":
+   origin.x, origin.y, origin.z, angles.y, modelindex, scale and frame.
+   So origin.x is field 0 (encoding 2, divisor 8) and frame is field 6
+   (encoding 0).  The CLASSDEF body of class 6:
+
+     06 01 0C 4D 59 4D 4F 44 5F 65 6E 74 69 74 79 00 07
+     08 6F 72 69 67 69 6E 2E 78 00 02 08 00
+     08 6F 72 69 67 69 6E 2E 79 00 02 08 00
+     08 6F 72 69 67 69 6E 2E 7A 00 02 08 00
+     08 61 6E 67 6C 65 73 2E 79 00 03 10 00
+     0A 6D 6F 64 65 6C 69 6E 64 65 78 00 04 01 00
+     05 73 63 61 6C 65 01 00 00 00
+     05 66 72 61 6D 65 00 00 00 00
+
+   The record before this one in the part was for entity 5.  Entity 7,
+   of class 6, has moved 1.5 units along x and is at frame 31; nothing
+   else changed since the base:
 
      02        step: 7 - 5
      84 02     head: bits 2 and 8 set (fields 0 and 6)
@@ -3664,6 +3728,9 @@ Appendix B.  Open Issues
    Kingpin 1.21 (23 demos and 4010 server packets, with 17 more demos
    held out); no recording of a busy server has been measured yet
    (B.30), and the figures can move when one is.
+
+   B.32 to B.49 were resolved on 2026-12-20 by the editor on the
+   owner's delegation; the owner may reverse any of them.
 
    B.1.  Name and identifier.  The text uses the name "Kingpin Network
          Protocol", the word "kpnp", the demo signature "KPNP" and
@@ -4249,43 +4316,40 @@ Appendix B.  Open Issues
          continues into the next message; a protocol 32 client can
          join two texts that arrive in one packet.  Affects
          Section 9.4.
-         Recommendation: keep it, because the result then does not
-         depend on how messages fall into packets, and a server can
-         always send a command whole.
+         Resolved (2026-12-20, by delegation): kept.  The result does
+         not depend on how messages fall into datagrams, and a server
+         can always send a command whole.
 
    B.33. The client's stream 1.  Section 6.4 makes a STREAM message
          on the client's stream 1 a protocol error, where Draft -07
          could be read as allowing it unused.
-         Recommendation: keep it, because a receiver can relax a
-         strict rule later but cannot tighten a loose one.
+         Resolved (2026-12-20, by delegation): kept.  An extension can
+         define the stream later; a loose rule could not be tightened.
 
    B.34. Event field names for every event class.  Sections 7.4 and
          16 register the field names of the sound event for every
          class of kind 3, so a mod's event class that uses "index" or
          "volume" uses them with their registered type, range and
          default.
-         Recommendation: keep it, because names that begin with a
-         lower-case letter already belong to the registry, so no
-         conforming mod is rejected, and the other reading leaves
-         those names undefined outside "kp.sound".
+         Resolved (2026-12-20, by delegation): kept.  A field name has
+         one meaning within a kind of class, for events as for the other
+         kinds.
 
    B.35. Bytes 0x80 to 0xFE in an argument.  The argument split
          (Section 4.1.1) reads them as ordinary bytes, and
          Section 4.1 forbids a client to send one outside the quotes
          of a connect request.
-         Recommendation: keep both, because protocol 32 servers
-         differ on those bytes, and a request that holds none outside
-         the quotes is read the same way by all of them.  The byte
-         0xFF is not in the range because it ends the line of a
-         connect request (Section 4.1); elsewhere the argument split
-         reads it as an ordinary byte.
+         Resolved (2026-12-20, by delegation): both kept.  A request
+         with no such byte outside the quotes is read in one way by
+         every protocol 32 server.  The byte 0xFF is not in the range
+         because it ends the line of a connect request (Section 4.1).
 
    B.36. "play" with several words.  Section 16 plays each further
          word in order and adds ".wav" to a name that holds no ".";
          the alternative is to discard such a command.
-         Recommendation: keep it, because it matches what mods
-         already expect of a protocol 32 client, and each name still
-         passes the path checks of Section 12.5.
+         Resolved (2026-12-20, by delegation): kept.  It is what a
+         protocol 32 client does with the command, and every name passes
+         the checks of Sections 12.1 and 12.5.
 
    B.37. The closed list of value errors.  Section 7.4 makes a field
          value a protocol error only for the checks of encodings 4
@@ -4293,31 +4357,30 @@ Appendix B.  Open Issues
          states; "volume" (0 to 1) and "channel" (0 to 7) are the
          ranges stated so far.  The alternative is to make a
          registered range advice only.
-         Recommendation: keep ranges as protocol errors, because a
-         decoder can then decide from the registry alone, and every
-         stated range is one that protocol 32 cannot exceed either.
+         Resolved (2026-12-20, by delegation): kept.  A registered range
+         is a protocol error, and each range stated so far is one that
+         protocol 32 cannot exceed.
 
    B.38. Registered words act only with the words their entry takes.
          Section 9.4 discards a command whose first word is
          registered but whose further words do not fit its entry,
          rather than acting on part of it.
-         Recommendation: keep it, because a fixed action on words it
-         was not defined for could do something the registry never
-         allowed.
+         Resolved (2026-12-20, by delegation): kept.  A client acts on
+         what the registry defines and on nothing else.
 
    B.39. The end of a connect request's line.  Section 4.1 ends the
          line at the first line feed, zero byte or byte 0xFF, so that
          a server finds the word where a protocol 32 server stops
          reading.
-         Recommendation: keep it, because a word that a protocol 32
-         server would not read is never one a conforming client
-         sends.
+         Resolved (2026-12-20, by delegation): kept.  A word that a
+         protocol 32 server would not read is never one a conforming
+         client sends.
 
    B.40. A "cmd" text that is too long.  Section 16 discards a "cmd"
          whose text is longer than the 1023 bytes that COMMAND
          carries, and sends nothing, rather than cutting the text.
-         Recommendation: keep it, because a cut command can mean
-         something other than what the server sent.
+         Resolved (2026-12-20, by delegation): kept.  A cut command can
+         mean something other than what the server sent.
 
    B.41. A close reason for what a client cannot hold.  Section 5.6
          adds reason 7, which a client sends when the server declares or
@@ -4329,18 +4392,19 @@ Appendix B.  Open Issues
          reason 1, which says that the server broke a rule when it did
          not, and reason 2, which is the server's answer to limits the
          client stated.
-         Recommendation: keep reason 7, because each of the others
-         would tell the user and the server operator something false.
+         Resolved (2026-12-20, by delegation): reason 7 is kept.  Each
+         of the other reasons would tell the user and the operator
+         something false.
 
    B.42. Upper bounds of "rate", "window" and "max_message".
          Section 4.5 gives the client's limits the upper bound
          4294967295, so that a receiver checks a value without a
          second look, but states none for these three, so any value a
          varint holds is valid.  Should they have the same bound?
-         Affects Section 4.5; the body is not yet changed.
-         Recommendation: give them the bound 4294967295, for the
-         reason the client's limits have one; no deployment needs
-         more of any of them.
+         Affects Section 4.5.
+         Resolved (2026-12-20, by delegation): the three have the bound
+         4294967295 (Section 4.5), so that sums and products of them are
+         exact in 64 bits; no deployment needs more of any of them.
 
    B.43. The size of a PARAM body.  Section 4.6 makes a PARAM body
          longer than 4096 bytes a protocol error, as a HELLO body is,
@@ -4348,20 +4412,17 @@ Appendix B.  Open Issues
          with bounded work.  The alternatives are no bound below
          "max_message", or a bound on how many identifiers a receiver
          tests, which could refuse a valid body.
-         Recommendation: keep the bound, because a PARAM carries two
-         parameters that this document defines and 4096 bytes leave
-         room for many more.
+         Resolved (2026-12-20, by delegation): kept.  A PARAM body is
+         bounded as a HELLO body is, and every identifier in it is
+         tested.
 
    B.44. The server's "snap_usec".  Section 4.6 gives the server's
          value no upper bound: it is a whole number of ticks, which can
-         pass the one second that bounds the client's wish.  The
-         alternatives are a bound in ticks, such as 255, which cannot
-         be checked before the first LEVEL, and a fixed bound of
-         4294967295 microseconds, which can.
-         Recommendation: the fixed bound of 4294967295 microseconds,
-         as B.42 recommends for the other values, so that a client that
-         rounds the value up to whole ticks cannot overflow.  The body
-         keeps the value unbounded until the owner answers.
+         pass the one second that bounds the client's wish.
+         Resolved (2026-12-20, by delegation): the fixed bound of
+         4294967295 microseconds (Section 4.6), which a client can test
+         before the first LEVEL and which keeps the rounding to whole
+         ticks within 64 bits.
 
    B.45. The sign-on commands a client does not send.  Section 10
          names them ("new", "configstrings", "baselines", "begin" and
@@ -4374,25 +4435,22 @@ Appendix B.  Open Issues
          the match also ignore the case of ASCII letters, which no
          protocol 32 server does; and should "cmd" send such a text
          after all and leave the server to ignore it.
-         Recommendation: keep the exact match, because a word that a
-         protocol 32 server would not take for a sign-on command is an
-         ordinary command there too, and keep the discard.
+         Resolved (2026-12-20, by delegation): the exact match and the
+         discard are kept.  A word that a protocol 32 server does not
+         take for a sign-on command is an ordinary command there, and
+         reaches the game module here as it does there.
 
    B.46. A demo that breaks its own structure.  Section 13 refuses a
          file that does not begin with the signature, whose first
          record has a time other than 0, or whose first two records
          are not one of kind 1 and then one of kind 2; a malformed
-         record header ends the file as a cut does.  The alternative
-         is to play whatever whole records the file holds.  A separate
-         question is the first time: a reader can ignore it, so
-         refusing a file for it gains nothing.
-         Recommendation: keep the refusals for the signature and the
-         two HELLO records, because without those records a reader
-         cannot know the limits or the extensions it has to apply
-         (Section 13), and a malformed header at the end of a file is
-         what an interrupted recording leaves.  Drop the refusal for a
-         first time other than 0; the body keeps it until the owner
-         answers.
+         record header ends the file as a cut does.
+         Resolved (2026-12-20, by delegation): the refusals for the
+         signature and the two HELLO records are kept, because a reader
+         cannot know the limits or the extensions without them.  The
+         first time is no longer a reason to refuse: a recorder writes 0
+         and a reader ignores it.  The order is tested on whole records,
+         so a file cut before them is a cut file.
 
    B.47. Recording a snapshot that arrives in parts.  Section 13 has a
          recorder write a SNAP only when the client held its snapshot
@@ -4403,29 +4461,29 @@ Appendix B.  Open Issues
          snapshot is complete, or writing each datagram at once
          without its SNAP and the parts later.  The two give different
          times and contents.  Affects Section 13.
-         Recommendation: hold back the records of the datagrams that
-         carry parts of a snapshot until it is complete, then write
-         them in the order received; when the snapshot is dropped
-         incomplete, write them without their SNAP messages.  A reader
-         is not affected either way.
+         Resolved (2026-12-20, by delegation): a recorder writes each
+         datagram's record at once, without a SNAP whose snapshot is not
+         yet complete, and writes the parts it left out when the
+         snapshot completes (Section 13).  Holding whole records back
+         would delay every other message of those datagrams, or change
+         their order.  A reader is not affected either way.
 
    B.48. Device names with the digit 0.  Section 12.5 refuses a path
          part that is COM or LPT followed by any one digit, 0 to 9.
          The alternative is the digits 1 to 9 only, the names that
          every system that reserves them uses.
-         Recommendation: keep 0 to 9, because some systems reserve
-         COM0 and LPT0 too, and a server loses nothing by not using
-         those names.
+         Resolved (2026-12-20, by delegation): 0 to 9 is kept.  Some
+         systems reserve COM0 and LPT0 too, and a server loses nothing
+         by not using those names.
 
    B.49. A snapshot's base at or above its own number.  Section 8.3
          reads a "base" field that is not below the snapshot's number
          as naming a snapshot the client does not hold, so the SNAP is
          discarded without error.  The alternative is a protocol error,
          as for a SNAP numbered 0 (Section 8.1).
-         Recommendation: keep the discard, the more tolerant reading:
-         such a field is the same fault as a base the client has
-         dropped, the client loses one snapshot and goes on
-         acknowledging, and no conforming server sends one.
+         Resolved (2026-12-20, by delegation): the discard is kept.
+         Such a field is the same fault as a base the client has
+         dropped, and the client loses one snapshot and goes on.
 
 Appendix C.  Change Log
 
@@ -4945,3 +5003,56 @@ Appendix C.  Change Log
       reverse; B.42 and B.47 are questions the body leaves open, and
       B.44, B.45 and B.46 also ask questions beside the choice the
       body makes.
+
+   Draft -11 (2026-12-20): the open items B.32 to B.49 are settled by
+   the editor on the owner's delegation, from the research and
+   judgement; the owner may reverse any of them.  The six rulings of
+   Draft -10 that have no item (the rule of names, a SNAP numbered 0,
+   a zero byte in "software" or USERINFO, an integer field with a
+   divisor, a LEVEL with another game directory, a part repeated after
+   its snapshot is complete) are kept.  No test vector of Draft -10
+   changes; six bodies are added in A.2.
+
+   o  Section 4.1: a line with no fifth argument, an empty line
+      included, holds no word.
+
+   o  Section 4.5: "rate", "window" and "max_message" have the upper
+      bound 4294967295 (B.42).  Section 4.6: a "rate" in a PARAM takes
+      the same bound; the server's "snap_usec" is at most 4294967295,
+      tested on the value as sent (B.44).
+
+   o  Section 4.7: a name in the server's "ext" that does not match the
+      syntax is a protocol error that a reader finds from the server's
+      HELLO alone.
+
+   o  Section 5.6: a CLOSE without a well-formed reason carries no text
+      for the user.  Section 6.4: a STREAM message is a protocol error
+      when its offset plus the number of its bytes is greater than
+      2^64 - 1, as the vectors already read it.
+
+   o  Section 7.3: a greatest length above 4294967295 in a field of
+      form 2 and encoding 0 or 1 is a protocol error.  Section 9.3: a
+      GAMEDATA unit whose first item is cut short or malformed is not
+      sent.
+
+   o  Section 12.4: a base URL whose host is empty is not of the form,
+      and a client ignores it.
+
+   o  Section 13: a reader no longer refuses a file for the time of its
+      first record, which it ignores; the order of the first two
+      records is tested on whole records only, so a file cut before
+      them is a cut file (B.46).  A recorder writes each datagram's
+      record when it arrives, without a SNAP whose snapshot it does not
+      complete, and writes the held parts in records of their own when
+      the snapshot completes (B.47).
+
+   o  Section 16: a name that "play" plays is at most 127 bytes long
+      with ".wav" added.
+
+   o  Appendix A.2: the CLASSDEF body of class 6, which the entity
+      record example uses, and a PAD message and USERINFO, READY,
+      ENTER and FILEDATA bodies.
+
+   o  Appendix B: B.32 to B.49 resolved by delegation, as its
+      introduction says; B.42, B.44, B.46 and B.47 change the body,
+      and the others keep it.

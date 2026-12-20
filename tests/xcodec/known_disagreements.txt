@@ -1,4 +1,9 @@
 # Vectors on which the second codec and the vectors disagree, one to a line: <area>/<vector>, a tab and the reason
-# (the --expect-fail file of the driver). Each is a difference of shape, not a reading of the RFC; the adapter does not
-# change what the codec says.
+# (the --expect-fail file of the driver). Each is a difference of shape, not a reading of the RFC, or a ruling of the
+# draft that the second codec has not followed yet ("ruled, <section>: X to change"); the adapter does not change what
+# the codec says.
 by-hand/bh-bad-demo-signature	codec: no distinct result for a bad signature; it raises ValueError, the signal the adapter answers as unsupported, and the vector says close 1
+control/hello-rate-2-32	ruled, 4.5 (B.42): X to change; "rate" of 4294967296 is above the bound 4294967295
+control/hello-window-2-32	ruled, 4.5 (B.42): X to change; "window" of 4294967296 is above the bound 4294967295
+control/hello-max-message-2-32	ruled, 4.5 (B.42): X to change; "max_message" of 4294967296 is above the bound 4294967295
+control/param-rate-2-32	ruled, 4.6 (B.42): X to change; a PARAM "rate" of 4294967296 is above the bound 4294967295

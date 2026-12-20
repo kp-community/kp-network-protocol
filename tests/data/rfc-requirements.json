@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-10",
- "source_sha256": "6b41fcf2658f9a16f5faa1a50c257ef418c267fc3c19c33c4ba00cbd68f0a3a2",
+ "draft": "-11",
+ "source_sha256": "220856c718b61b4ae21ff1f43c572b904aa215207840174c512b3dcaf299d3d9",
  "requirements": [
   {
    "id": "REQ-TERM-001",
@@ -170,6 +170,19 @@
    "fingerprint": "98c2568a58884ead4bf040e09c71e4dcde71ad4c9ab2a0e2e4bc3b11821d5e80",
    "status": "active",
    "since": "-07",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-CONNECT-020",
+   "section": "4.1",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "A line that has no fifth argument, an empty line included, holds no word.",
+   "fingerprint": "961dab76c503752b1388bf785680bd01ffac6b3caba7187e3f6b1ffc4d476900",
+   "status": "active",
+   "since": "-11",
    "retired_in": null,
    "successor": []
   },
@@ -863,6 +876,19 @@
    "successor": []
   },
   {
+   "id": "REQ-HELLO-022",
+   "section": "4.5",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": "in a HELLO: each is at most 4294967295, and a value outside the range of its parameter is a protocol error",
+   "text": "max_message: The upper bound of \"rate\", \"window\" and \"max_message\" is that of the client's limits below, for the same reason.",
+   "fingerprint": "c556ea071a0a4b90e0d0f811227efd12bc4955a1290560c20d19bc9853d2af85",
+   "status": "active",
+   "since": "-11",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-HELLO-008",
    "section": "4.5",
    "kind": "MUST",
@@ -1006,6 +1032,19 @@
    "successor": []
   },
   {
+   "id": "REQ-PARAM-009",
+   "section": "4.6",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "server",
+   "context": null,
+   "text": "snap_usec (12): The server's value can pass one second, since it is a whole number of ticks; it is at most 4294967295, and a greater value is a protocol error.",
+   "fingerprint": "80e831963402515d56a56a69a6721c77cf9a7caeb4c283d4c7358f5fa5eebbdc",
+   "status": "active",
+   "since": "-11",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-PARAM-002",
    "section": "4.6",
    "kind": "MUST",
@@ -1045,15 +1084,15 @@
    "successor": []
   },
   {
-   "id": "REQ-PARAM-005",
+   "id": "REQ-PARAM-010",
    "section": "4.6",
-   "kind": "RULE",
+   "kind": "PROTOCOL_ERROR",
    "actor": "receiver",
    "context": "in a PARAM",
-   "text": "A \"rate\" below 2500 is read as 2500, as in a HELLO.",
-   "fingerprint": "039c0b1c197d64c7684d3129f14bc55814d6284e07b5dbe5f5931d4a01675508",
+   "text": "A \"rate\" below 2500 is read as 2500 and one above 4294967295 is a protocol error, as in a HELLO.",
+   "fingerprint": "76ba93cb0fe37cb94e66f494a7a987614e7782c432ca367e82bd0d008907257c",
    "status": "active",
-   "since": "-07",
+   "since": "-11",
    "retired_in": null,
    "successor": []
   },
@@ -1132,6 +1171,19 @@
    "fingerprint": "a8fd37d2104facc9379a5d57e99892605f05b535d61b872bf4462dbdeda26101",
    "status": "active",
    "since": "-07",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-EXT-011",
+   "section": "4.7",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "server",
+   "context": null,
+   "text": "A name in the server's \"ext\" that does not match the syntax above is a name the client did not list, whatever the client sent, so it is a protocol error that a reader finds from the server's HELLO alone.",
+   "fingerprint": "4a0837da6c1414ab4aafc17d2f3f977877ac14f62e4a90850e16b0ea71327f84",
+   "status": "active",
+   "since": "-11",
    "retired_in": null,
    "successor": []
   },
@@ -1656,15 +1708,15 @@
    "successor": []
   },
   {
-   "id": "REQ-CLOSE-010",
+   "id": "REQ-CLOSE-012",
    "section": "5.6",
    "kind": "RULE",
    "actor": "receiver",
    "context": null,
-   "text": "A receiver reads the reason of a CLOSE whose body does not hold a well-formed reason as reason 1, and does not answer.",
-   "fingerprint": "9d8c0a7dc06fb534ec5a881759c82362a786b35c33d06a3cb8df9ecf99834e1b",
+   "text": "A receiver reads the reason of a CLOSE whose body does not hold a well-formed reason as reason 1, takes the CLOSE to carry no text for the user, and does not answer.",
+   "fingerprint": "97928054b224d7b1258c73580d7d2b3c7e17fc5c0b259c2fb0173957d241a577",
    "status": "active",
-   "since": "-10",
+   "since": "-11",
    "retired_in": null,
    "successor": []
   },
@@ -2267,15 +2319,15 @@
    "successor": []
   },
   {
-   "id": "REQ-STREAM-012",
+   "id": "REQ-STREAM-013",
    "section": "6.4",
    "kind": "PROTOCOL_ERROR",
    "actor": "either",
    "context": null,
-   "text": "A STREAM message whose last byte would lie beyond offset 2^64 - 1 is a protocol error as well.",
-   "fingerprint": "6e02c5b46c24063a874fe5e8301a4b48b1a1c142677fec7db181dd83a880aef8",
+   "text": "A STREAM message whose offset plus the number of its bytes is greater than 2^64 - 1 is a protocol error as well, so that D is always a number of 64 bits; the byte at offset 2^64 - 1 is never sent.",
+   "fingerprint": "d88403bc8f7356834c8b7557eea643de587a6ca1577d51d1e5671b323f20a1ca",
    "status": "active",
-   "since": "-10",
+   "since": "-11",
    "retired_in": null,
    "successor": []
   },
@@ -2822,6 +2874,19 @@
    "fingerprint": "6563e3a2c9193b70fc07755ff9a3f7eb681cf0c627bd4af9da8433d420ba9436",
    "status": "active",
    "since": "-07",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-FORM-017",
+   "section": "7.3",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "either",
+   "context": null,
+   "text": "A greatest length above 4294967295, in a field of form 2 and encoding 0 or 1, is a protocol error; no value could be that long, since no message is (Section 4.5).",
+   "fingerprint": "ac91cdcabe3492a3cc207c13c6b40dbe048c625a7962e50b701bfe7b5532b65c",
+   "status": "active",
+   "since": "-11",
    "retired_in": null,
    "successor": []
   },
@@ -5144,11 +5209,24 @@
    "section": "12.4",
    "kind": "MUST",
    "actor": "client",
-   "context": "\"one\": a base URL of the hash-fetch extension; \"this form\": begins with \"https://\" or \"http://\", ends with \"/\", and has no user information, query or fragment",
+   "context": "\"one\": a base URL of the hash-fetch extension; \"this form\": begins with \"https://\" or \"http://\", has a host that is not empty, ends with \"/\", and has no user information, query or fragment",
    "text": "A client MUST ignore one that is not of this form.",
    "fingerprint": "17dec3debe7ee5ba992b638ab3429c8fc016bab6dad5f20205ed3696ee8554ce",
    "status": "active",
    "since": "-07",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-HTTP-010",
+   "section": "12.4",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "of a base URL of the hash-fetch extension",
+   "text": "The test is made on the bytes: the host is empty when no byte follows the scheme, or that byte is \"/\" or \":\", a URL has user information when an \"@\" comes before the first \"/\" after the scheme, and a query or a fragment when it holds a \"?\" or a \"#\".",
+   "fingerprint": "b95f5cc51e12d0375c72b24aae04dfce920fcf089154ff67b694d2d04ff3fbd6",
+   "status": "active",
+   "since": "-11",
    "retired_in": null,
    "successor": []
   },
@@ -5396,6 +5474,58 @@
    "fingerprint": "bc634ca8eae94d0475ce16a62ed5e35b11c6efd7e8a4965b5019f1b5d3affbc6",
    "status": "active",
    "since": "-10",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-DEMO-007",
+   "section": "13",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "A recorder writes a time of 0 in the first record, and a reader ignores the time of the first record.",
+   "fingerprint": "8d7c25a978ba618f968c6bdc172916aed0ccd864745e440215dd376da17b3e05",
+   "status": "active",
+   "since": "-11",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-DEMO-008",
+   "section": "13",
+   "kind": "RULE",
+   "actor": "either",
+   "context": "\"The order\": that of a demo's first two records, one of kind 1 and then one of kind 2",
+   "text": "The order is tested on whole records only: a file that ends, or whose record header is malformed, before a record that would be tested is a cut file, and is played up to its last whole record as any cut file is.",
+   "fingerprint": "a89875873c0346c03c1e8f31fad32a1e29b5b3bbf54c27a0447de531f554aab9",
+   "status": "active",
+   "since": "-11",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-DEMO-009",
+   "section": "13",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "\"It\": a recorder of a demo; \"the record\": the record of kind 4 of the datagram",
+   "text": "It writes the record of each datagram when the datagram arrives, and leaves out of it a SNAP whose snapshot that datagram does not complete.",
+   "fingerprint": "32c85f5649a7795d31039ae7bf572980fe921c50cadc23fe4e7611f896dfeb9c",
+   "status": "active",
+   "since": "-11",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-DEMO-010",
+   "section": "13",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "When a datagram completes a snapshot, the recorder first writes the parts it left out, in the order received, each in a record of kind 4 of its own, and then the record of that datagram with its SNAP; each of these records after the first has a time of 0.",
+   "fingerprint": "763683a9914af2f42bfcc32a5adcd9a42da8a447d7db2b253f75bda72455eaff",
+   "status": "active",
+   "since": "-11",
    "retired_in": null,
    "successor": []
   },
@@ -5790,15 +5920,15 @@
    "successor": []
   },
   {
-   "id": "REQ-REG-006",
+   "id": "REQ-REG-018",
    "section": "16",
    "kind": "RULE",
    "actor": "client",
    "context": null,
-   "text": "play: For each word in order, the client adds \".wav\" to a name that holds no \".\", and plays that sound once if the name then passes the path checks of Section 12.5; a name that fails them is not played and the others still are.",
-   "fingerprint": "d71ae994189ac9623ba0e3b0bb1f2b0dd8e32ccfcdaa5476b836cb11847f5121",
+   "text": "play: For each word in order, the client adds \".wav\" to a name that holds no \".\", and plays that sound once if the name is then at most 127 bytes long, as a path of Section 12.1 is, and passes the path checks of Section 12.5; a name that fails either is not played and the others still are.",
+   "fingerprint": "a46bae87cd9ee491faf42084a060d90c5e1328dbe8f5f32086ad4a159f1dc3a0",
    "status": "active",
-   "since": "-09",
+   "since": "-11",
    "retired_in": null,
    "successor": []
   },
@@ -5946,6 +6076,66 @@
    "successor": [
     "REQ-REG-019",
     "REQ-REG-020"
+   ]
+  },
+  {
+   "id": "REQ-PARAM-005",
+   "section": "4.6",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": "in a PARAM",
+   "text": "A \"rate\" below 2500 is read as 2500, as in a HELLO.",
+   "fingerprint": "039c0b1c197d64c7684d3129f14bc55814d6284e07b5dbe5f5931d4a01675508",
+   "status": "retired",
+   "since": "-07",
+   "retired_in": "-11",
+   "successor": [
+    "REQ-PARAM-010"
+   ]
+  },
+  {
+   "id": "REQ-CLOSE-010",
+   "section": "5.6",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "A receiver reads the reason of a CLOSE whose body does not hold a well-formed reason as reason 1, and does not answer.",
+   "fingerprint": "9d8c0a7dc06fb534ec5a881759c82362a786b35c33d06a3cb8df9ecf99834e1b",
+   "status": "retired",
+   "since": "-10",
+   "retired_in": "-11",
+   "successor": [
+    "REQ-CLOSE-012"
+   ]
+  },
+  {
+   "id": "REQ-STREAM-012",
+   "section": "6.4",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "either",
+   "context": null,
+   "text": "A STREAM message whose last byte would lie beyond offset 2^64 - 1 is a protocol error as well.",
+   "fingerprint": "6e02c5b46c24063a874fe5e8301a4b48b1a1c142677fec7db181dd83a880aef8",
+   "status": "retired",
+   "since": "-10",
+   "retired_in": "-11",
+   "successor": [
+    "REQ-STREAM-013"
+   ]
+  },
+  {
+   "id": "REQ-REG-006",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "play: For each word in order, the client adds \".wav\" to a name that holds no \".\", and plays that sound once if the name then passes the path checks of Section 12.5; a name that fails them is not played and the others still are.",
+   "fingerprint": "d71ae994189ac9623ba0e3b0bb1f2b0dd8e32ccfcdaa5476b836cb11847f5121",
+   "status": "retired",
+   "since": "-09",
+   "retired_in": "-11",
+   "successor": [
+    "REQ-REG-018"
    ]
   },
   {

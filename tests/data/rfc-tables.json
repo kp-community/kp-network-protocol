@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-10",
- "source_sha256": "6b41fcf2658f9a16f5faa1a50c257ef418c267fc3c19c33c4ba00cbd68f0a3a2",
+ "draft": "-11",
+ "source_sha256": "220856c718b61b4ae21ff1f43c572b904aa215207840174c512b3dcaf299d3d9",
  "messages": [
   {
    "type": 0,
@@ -307,7 +307,7 @@
    "unit": "bytes/s",
    "default": 25000,
    "min": null,
-   "max": null,
+   "max": 4294967295,
    "read_floor": 2500,
    "repeatable": false,
    "max_bytes": null,
@@ -322,7 +322,7 @@
    "unit": "bytes",
    "default": 65536,
    "min": 4096,
-   "max": null,
+   "max": 4294967295,
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
@@ -337,7 +337,7 @@
    "unit": "bytes",
    "default": 65536,
    "min": 4096,
-   "max": null,
+   "max": 4294967295,
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
@@ -877,7 +877,7 @@
   {
    "value": 4,
    "name": null,
-   "meaning": "the whole messages of one datagram the client received, without STREAM and PAD messages",
+   "meaning": "the whole messages of one datagram the client received, without STREAM and PAD messages; a recorder can write a SNAP part in a record of its own (below)",
    "section": "13"
   },
   {
@@ -2564,7 +2564,7 @@
    {
     "name": "play",
     "takes": "any number of further words, each a sound name",
-    "action": "\"play\" and any number of further words, each a sound name. For each word in order, the client adds \".wav\" to a name that holds no \".\", and plays that sound once if the name then passes the path checks of Section 12.5; a name that fails them is not played and the others still are. An empty word, or one that ends with \"/\", is not played. A \"play\" with no further word plays nothing.",
+    "action": "\"play\" and any number of further words, each a sound name. For each word in order, the client adds \".wav\" to a name that holds no \".\", and plays that sound once if the name is then at most 127 bytes long, as a path of Section 12.1 is, and passes the path checks of Section 12.5; a name that fails either is not played and the others still are. An empty word, or one that ends with \"/\", is not played. A \"play\" with no further word plays nothing.",
     "section": "16"
    },
    {

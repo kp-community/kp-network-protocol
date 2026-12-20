@@ -579,6 +579,117 @@
    "origin": "hand"
   },
   {
+   "name": "hello-limits-2-32-less-1",
+   "section": [
+    "4.5"
+   ],
+   "req": [
+    "REQ-HELLO-022"
+   ],
+   "kind": "body",
+   "type": "HELLO",
+   "from": "client",
+   "bytes": "0101010305FFFFFFFF0F0405FFFFFFFF0F0505FFFFFFFF0F",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "\"rate\", \"window\" and \"max_message\" at their most, 4294967295 (B.42)",
+   "origin": "hand",
+   "value": {
+    "params": [
+     {
+      "id": {
+       "u": "1"
+      },
+      "values": [
+       {
+        "u": "1"
+       }
+      ]
+     },
+     {
+      "id": {
+       "u": "3"
+      },
+      "value": {
+       "u": "4294967295"
+      }
+     },
+     {
+      "id": {
+       "u": "4"
+      },
+      "value": {
+       "u": "4294967295"
+      }
+     },
+     {
+      "id": {
+       "u": "5"
+      },
+      "value": {
+       "u": "4294967295"
+      }
+     }
+    ],
+    "present": {
+     "set": [
+      1,
+      3,
+      4,
+      5
+     ]
+    }
+   }
+  },
+  {
+   "name": "hello-rate-2-32",
+   "section": [
+    "4.5"
+   ],
+   "req": [
+    "REQ-HELLO-022"
+   ],
+   "kind": "body",
+   "type": "HELLO",
+   "from": "client",
+   "bytes": "01010103058080808010",
+   "outcome": "close 1",
+   "why": "\"rate\" 4294967296, above the most of 4294967295 (B.42)",
+   "origin": "hand"
+  },
+  {
+   "name": "hello-window-2-32",
+   "section": [
+    "4.5"
+   ],
+   "req": [
+    "REQ-HELLO-022"
+   ],
+   "kind": "body",
+   "type": "HELLO",
+   "from": "client",
+   "bytes": "01010104058080808010",
+   "outcome": "close 1",
+   "why": "\"window\" 4294967296, above the most of 4294967295 (B.42)",
+   "origin": "hand"
+  },
+  {
+   "name": "hello-max-message-2-32",
+   "section": [
+    "4.5"
+   ],
+   "req": [
+    "REQ-HELLO-022"
+   ],
+   "kind": "body",
+   "type": "HELLO",
+   "from": "client",
+   "bytes": "01010105058080808010",
+   "outcome": "close 1",
+   "why": "\"max_message\" 4294967296, above the most of 4294967295 (B.42)",
+   "origin": "hand"
+  },
+  {
    "name": "hello-snap-usec-1000001",
    "section": [
     "4.5"
@@ -1697,6 +1808,23 @@
    }
   },
   {
+   "name": "param-rate-2-32",
+   "section": [
+    "4.6"
+   ],
+   "req": [
+    "REQ-HELLO-022",
+    "REQ-PARAM-010"
+   ],
+   "kind": "body",
+   "type": "PARAM",
+   "from": "client",
+   "bytes": "03058080808010",
+   "outcome": "close 1",
+   "why": "a PARAM \"rate\" of 4294967296, above the most of 4294967295, as in a HELLO",
+   "origin": "hand"
+  },
+  {
    "name": "param-rate-below-2500",
    "section": [
     "4.6"
@@ -2560,7 +2688,7 @@
    ],
    "req": [
     "REQ-INT-005",
-    "REQ-CLOSE-010"
+    "REQ-CLOSE-012"
    ],
    "kind": "body",
    "type": "CLOSE",
@@ -2584,7 +2712,7 @@
     "5.6"
    ],
    "req": [
-    "REQ-CLOSE-010"
+    "REQ-CLOSE-012"
    ],
    "kind": "body",
    "type": "CLOSE",

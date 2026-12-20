@@ -396,7 +396,7 @@ typedef struct sound_case {
 
 #define SOUND(w, p) {w, sizeof(w) - 1u, p}
 
-/* 16 "play", REQ-REG-006, B.36: ".wav" is added to a name with no "."; then 12.5 decides. */
+/* 16 "play", REQ-REG-018, B.36: ".wav" is added to a name with no "."; then 12.5 decides. */
 static void play_sound_names(void)
 {
 	static const sound_case cases[] = {

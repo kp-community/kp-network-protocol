@@ -268,7 +268,7 @@ kpnp_result kpnp_param_write(const kpnp_param *p, kpnp_reg_from from, kpnp_mspan
 
 /* ---- CLOSE (5.6) ---- */
 
-/* 5.6, REQ-CLOSE-003, REQ-CLOSE-010: the reason (a varint), then the rest of the body as text, any bytes and any
+/* 5.6, REQ-CLOSE-003, REQ-CLOSE-012: the reason (a varint), then the rest of the body as text, any bytes and any
    length. A body that holds no well-formed reason (empty, cut, or a varint not in its shortest form) is not an
    error: it reads as reason 1 with no text. */
 kpnp_result kpnp_close_read(kpnp_span body, kpnp_close *m)

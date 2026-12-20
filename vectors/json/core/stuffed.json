@@ -72,7 +72,7 @@
     "12.5"
    ],
    "req": [
-    "REQ-REG-006"
+    "REQ-REG-018"
    ],
    "kind": "stuffed",
    "from": "server",
@@ -111,7 +111,7 @@
     "12.5"
    ],
    "req": [
-    "REQ-REG-006"
+    "REQ-REG-018"
    ],
    "kind": "stuffed",
    "from": "server",
@@ -147,7 +147,7 @@
     "12.5"
    ],
    "req": [
-    "REQ-REG-006"
+    "REQ-REG-018"
    ],
    "kind": "stuffed",
    "from": "server",
@@ -183,7 +183,7 @@
     "12.5"
    ],
    "req": [
-    "REQ-REG-006"
+    "REQ-REG-018"
    ],
    "kind": "stuffed",
    "from": "server",
@@ -219,7 +219,7 @@
     "12.5"
    ],
    "req": [
-    "REQ-REG-006"
+    "REQ-REG-018"
    ],
    "kind": "stuffed",
    "from": "server",
@@ -255,7 +255,7 @@
     "12.5"
    ],
    "req": [
-    "REQ-REG-006"
+    "REQ-REG-018"
    ],
    "kind": "stuffed",
    "from": "server",

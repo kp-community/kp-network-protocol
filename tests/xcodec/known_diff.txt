@@ -29,3 +29,7 @@ value/string|reject close 1|error|-|*	adapter: trailing bytes after a lone value
 message/HELLO|reject close 1|error|-|*	adapter: trailing bytes after a lone value
 message/CLOSE|reject discard|error|-|00000000*	adapter: bytes left after a lone message; C discards, X's adapter refuses the request
 message/READY|reject close 1|error|-|*	adapter: bytes left after the first message of a stream input; C reads that message, which is a protocol error, and closes with reason 1 before it looks further, X's adapter refuses any stream input that is not one whole message
+body/HELLO|reject close 1|ok|-|01010103058080808010	ruled, 4.5 (B.42): X to change; "rate" 4294967296 is above the bound 4294967295
+body/HELLO|reject close 1|ok|-|01010104058080808010	ruled, 4.5 (B.42): X to change; "window" 4294967296 is above the bound 4294967295
+body/HELLO|reject close 1|ok|-|01010105058080808010	ruled, 4.5 (B.42): X to change; "max_message" 4294967296 is above the bound 4294967295
+body/PARAM|reject close 1|ok|-|03058080808010	ruled, 4.6 (B.42): X to change; a PARAM "rate" 4294967296 is above the bound 4294967295

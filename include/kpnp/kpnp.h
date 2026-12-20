@@ -170,7 +170,8 @@ typedef struct kpnp_addr {
    ack_delay) and max_table_bytes and max_manifest, which bound what it declares in one level and are never sent;
    the other members only a client sends, and a server leaves them zero. A client sets every member. A demo player
    sends nothing: it sets what it can hold (the members only a client sends) and leaves the others zero. Each
-   value set lies in the range 4.5 gives it: snap_interval is "snap_usec", at most KPNP_SNAP_USEC_MAX
+   value set lies in the range 4.5 gives it (rate, window and max_message at most 4294967295): snap_interval is
+   "snap_usec", at most KPNP_SNAP_USEC_MAX
    microseconds; ack_delay is "ack_delay", up to KPNP_ACK_DELAY_PARAM_MAX milliseconds. ack_delay is a
    kpnp_dur_us like every interval, but the parameter travels in whole milliseconds, so it is a multiple of 1000
    microseconds: any other value is KPNP_E_INVALID, because the library would otherwise send a value other than the

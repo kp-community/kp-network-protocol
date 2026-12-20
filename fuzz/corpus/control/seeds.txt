@@ -60,6 +60,10 @@
 00 | 01 01 01 0f 01 0f  # hello-history-15
 00 | 01 01 01 10 02 80 02  # hello-max-parts-256
 00 | 01 01 01 11 05 80 80 80 80 10  # hello-max-manifest-2-32
+00 | 01 01 01 03 05 ff ff ff ff 0f 04 05 ff ff ff ff 0f 05 05 ff ff ff ff 0f  # hello-limits-2-32-less-1
+00 | 01 01 01 03 05 80 80 80 80 10  # hello-rate-2-32
+00 | 01 01 01 04 05 80 80 80 80 10  # hello-window-2-32
+00 | 01 01 01 05 05 80 80 80 80 10  # hello-max-message-2-32
 00 | 01 01 01 0c 03 c1 84 3d  # hello-snap-usec-1000001
 00 | 01 01 01 02 00  # hello-mtu-empty-value
 00 | 01 01 01 02 02 80 00  # hello-mtu-not-shortest
@@ -88,6 +92,7 @@
 02 | 03 02 01 01  # param-rate-two-varints
 03 | 01 01 01 02 02 00 00 0a 00 1b 00  # param-ignored
 03 | 0c 03 c0 84 3d  # param-snap-usec-bound
+02 | 03 05 80 80 80 80 10  # param-rate-2-32
 02 | 03 02 c3 13  # param-rate-below-2500
 03 | 0c 03 80 89 7a  # param-server-snap-2000000
 02 | 40 00 41 00 42 00 43 00 44 00 45 00 46 00 47 00 48 00 49 00 4a 00 4b 00 4c 00 4d 00 4e 00 4f 00 50 00 51 00 52 00 53 00 54 00 55 00 56 00 57 00 58 00 59 00 5a 00 5b 00 5c 00 5d 00 5e 00 5f 00 60 00 61 00 62 00 63 00 64 00 65 00 66 00 67 00 68 00 69 00 6a 00 6b 00 6c 00 6d 00 6e 00 6f 00 70 00 71 00 72 00 73 00 74 00 75 00 76 00 77 00 78 00 79 00 7a 00 7b 00 7c 00 7d 00 7e 00 7f 00 80 01 00  # param-65-high-ids
