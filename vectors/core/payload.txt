@@ -73,6 +73,17 @@ value:
   entities/1/sent/modelindex = 2
   entities/1/sent/scale = f32:3FC00000
 
+vector: snap-player-without-ref-no-base
+section: 8.2
+kind: body
+type: SNAP
+from: server
+uses: a2
+bytes: 01 01 00 64 01 00 04 10 00
+outcome: close 1
+origin: hand
+why: snapshot 1 has no base, and its player record has no head bit 1 (it would start from the base's player record); a player record without head bit 1 in a snapshot with no base is a protocol error
+
 vector: snap-2
 section: 8.1,8.2,8.3
 kind: body
@@ -190,6 +201,112 @@ value:
   entities/0/sent/origin.x = +8
   entities/0/sent/modelindex = 1
 
+vector: snap-number-zero
+section: 8.1
+req: REQ-SNAP-001
+kind: body
+type: SNAP
+from: server
+uses: a2
+bytes: 01 00 00 00 03
+outcome: close 1
+origin: hand
+why: a SNAP numbered 0 is a protocol error, in a later part as in part 0
+
+vector: snap-base-not-held
+section: 8.3
+req: REQ-BASE-004
+kind: body
+type: SNAP
+from: server
+uses: a2
+bytes: 01 02 01 69 01 01 04 10 00 05 01 07 C6 01 02 30 03 01
+outcome: ignore
+origin: hand
+why: snapshot 2 against base 1, which the client does not hold (no base is given): a client discards a SNAP whose base it does not hold
+
+vector: snap-base-not-held-cut
+section: 8.3
+req: REQ-BASE-004
+kind: body
+type: SNAP
+from: server
+uses: a2
+bytes: 01 02 01
+outcome: ignore
+origin: hand
+why: a SNAP whose base the client does not hold is read no further, so a body that ends after the base is no protocol error
+
+vector: snap-base-not-below-number
+section: 8.3
+req: REQ-BASE-004
+kind: body
+type: SNAP
+from: server
+uses: a2
+base: snap-1
+bytes: 01 02 02 69 01 01 04 10 00 05 01 07 C6 01 02 30 03 01
+outcome: ignore
+origin: hand
+why: snapshot 2 with a base difference of 2 names snapshot 0, which does not exist and is never held, whatever the client holds: the SNAP is discarded, not an error
+
+vector: snap-base-not-below-number-cut
+section: 6.2
+req: REQ-BASE-004
+kind: body
+type: SNAP
+from: server
+uses: a2
+bytes: 01 01 01
+outcome: ignore
+origin: hand
+why: a SNAP whose base is not below its number is discarded and read no further, so a body that ends after the base is no protocol error
+
+vector: snap-part-last-allowed
+section: 8.4
+req: REQ-PART-002
+kind: body
+type: SNAP
+from: server
+uses: a2
+bytes: 01 03 00 6E 3F 14 46 02 10 01
+encode: exact
+outcome: accept
+origin: hand
+why: part 31, the last, of a snapshot: with the default "max_parts" of 32 the parts run from 0 to 31
+layout:
+  01 03 00 6E 3F  level 1, number 3, base 0, tick 110, pf 63 (part 31, the last)
+  14 46 02  entity 20: step 20, head 46 (ref, fields 0 and 4), ref 02 (class 1, from zero)
+  10 01  origin.x +8, modelindex 1
+value:
+  level = 1
+  number = 3
+  base = 0
+  tick = 110
+  pf = 63
+  entities/0/step = 20
+  entities/0/head = {1,2,6}
+  entities/0/ref = 2
+  entities/0/class = 1
+  entities/0/row/origin.x = +8
+  entities/0/row/modelindex = 1
+  entities/0/entity = 20
+  entities/0/start = zero
+  entities/0/sent/origin.x = +8
+  entities/0/sent/modelindex = 1
+
+vector: snap-part-over-max-parts
+section: 7.6,8.4
+req: REQ-PART-002
+kind: body
+type: SNAP
+from: server
+uses: a2
+bytes: 01 03 00 6E 41 14 46 02 10 01
+outcome: close 1
+origin: hand
+why: part 32 of a snapshot where the client's "max_parts" is 32: a client treats a server that passes a stated limit as a protocol error
+
 vector: event-two-sounds
 section: 9.1,16
 kind: body
@@ -229,6 +346,38 @@ value:
   records/1/sent/entity = 1
   records/1/sent/channel = 1
   records/1/sent/volume = -102
+
+vector: event-no-record
+section: 9.1
+req: REQ-EVENT-007
+kind: body
+type: EVENT
+from: server
+uses: a2
+bytes: 01 6E
+encode: exact
+outcome: accept
+origin: hand
+why: level 1, tick 110 and no record: a body with no record is valid and has no effect
+value:
+  level = 1
+  tick = 110
+
+vector: cevent-no-record
+section: 9.5
+req: REQ-CEVENT-011
+kind: body
+type: CEVENT
+from: client
+uses: a2
+bytes: 01 00
+encode: exact
+outcome: accept
+origin: hand
+why: level 1, after 0 and no record: a CEVENT body with no record is valid and has no effect
+value:
+  level = 1
+  after = 0
 
 vector: input-three-commands
 section: 10
@@ -314,3 +463,113 @@ value:
   records/0/start = zero
   records/0/sent/MYMOD_version = 3
   records/0/sent/MYMOD_data = x"6F 6B"
+
+vector: snap-event-1
+section: 8.2,16
+kind: body
+type: SNAP
+from: server
+uses: a2-event
+bytes: 01 01 00 64 01 00 02 04 00 03 0E 0E 0A 05
+encode: exact
+outcome: accept
+origin: hand
+why: snapshot 1, no base, with entity 3 of class 7 from zero: event 5 and frame 5, the base of the next two
+layout:
+  01 01 00 64 01 00  level 1, number 1, base 0, tick 100, pf 1, input 0
+  02 04  player record: head 02 (ref), ref 04 (class 2, from zero)
+  00  vis empty
+  03 0E 0E 0A 05  entity 3: step 3, head 0E (ref, fields 0 and 1), ref 0E (class 7, from zero), event +5, frame 5
+value:
+  level = 1
+  number = 1
+  base = 0
+  tick = 100
+  pf = 1
+  input = 0
+  player/head = {1}
+  player/ref = 4
+  player/class = 2
+  player/start = zero
+  vis = x""
+  entities/0/step = 3
+  entities/0/head = {1,2,3}
+  entities/0/ref = 14
+  entities/0/class = 7
+  entities/0/row/event = +5
+  entities/0/row/frame = 5
+  entities/0/entity = 3
+  entities/0/start = zero
+  entities/0/sent/event = +5
+  entities/0/sent/frame = 5
+
+vector: snap-event-unchanged
+section: 8.2,16
+kind: body
+type: SNAP
+from: server
+uses: a2-event
+base: snap-event-1
+bytes: 01 02 01 69 01 01 00 00 03 00
+encode: exact
+outcome: accept
+origin: hand
+why: entity 3 against a base that holds event 5, with nothing sent: the frame stays 5 and the event takes its start, 0; the row lists neither, as each equals its start, so a reader that kept the base's 5 would also pass this vector (snap-event-set tells them apart)
+layout:
+  01 02 01 69 01 01  level 1, number 2, base 1, tick 105, pf 1, input 1
+  00  player record: head 00, nothing changed
+  00  vis empty: the base's area bits
+  03 00  entity 3: step 3, head 00
+value:
+  level = 1
+  number = 2
+  base = 1
+  tick = 105
+  pf = 1
+  input = 1
+  player/head = {}
+  player/class = 2
+  player/start = base
+  vis = x""
+  entities/0/step = 3
+  entities/0/head = {}
+  entities/0/class = 7
+  entities/0/entity = 3
+  entities/0/start = base
+
+vector: snap-event-set
+req: REQ-REG-016 REQ-REG-019
+section: 8.2,16
+kind: body
+type: SNAP
+from: server
+uses: a2-event
+base: snap-event-1
+bytes: 01 02 01 69 01 01 00 00 03 04 02
+encode: exact
+outcome: accept
+origin: hand
+why: entity 3 against a base that holds event 5, with event +1: the event is 1, not 6, because the start value of "event" is zero
+layout:
+  01 02 01 69 01 01  level 1, number 2, base 1, tick 105, pf 1, input 1
+  00  player record: head 00, nothing changed
+  00  vis empty: the base's area bits
+  03 04 02  entity 3: step 3, head 04 (field 0), event +1
+value:
+  level = 1
+  number = 2
+  base = 1
+  tick = 105
+  pf = 1
+  input = 1
+  player/head = {}
+  player/class = 2
+  player/start = base
+  vis = x""
+  entities/0/step = 3
+  entities/0/head = {2}
+  entities/0/class = 7
+  entities/0/row/event = +1
+  entities/0/entity = 3
+  entities/0/start = base
+  entities/0/sent/event = +1

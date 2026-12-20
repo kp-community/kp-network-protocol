@@ -1,4 +1,4 @@
-# The LEGACY, GAMEDATA, FILEREQ and FILEDATA bodies (Sections 9.2, 9.3 and 12.3): Appendix A.2's and hand-made edges.
+# The READY, ENTER, LEGACY, GAMEDATA, FILEREQ and FILEDATA bodies (Sections 9.2, 9.3, 11.1 and 12.3): Appendix A.2's and hand-made edges.
 
 setup: level-two
 section: 12.3
@@ -82,6 +82,39 @@ value:
   serial = 1
   entry = 0
   offset = 0
+
+vector: ready-stale-serial
+section: 11.1
+req: REQ-SIGNON-005
+kind: body
+type: READY
+from: server
+bytes: 02
+outcome: ignore
+origin: hand
+why: a READY whose serial (2) is not that of the client's current level (1) is ignored
+
+vector: enter-stale-serial
+section: 11.1
+req: REQ-SIGNON-006
+kind: body
+type: ENTER
+from: client
+bytes: 02
+outcome: ignore
+origin: hand
+why: an ENTER whose serial (2) is not that of the level the server is running (1) is ignored
+
+vector: filereq-stale-serial
+section: 12.3
+req: REQ-FETCH-001
+kind: body
+type: FILEREQ
+from: client
+bytes: 02 00 00
+outcome: ignore
+origin: hand
+why: a FILEREQ whose serial (2) is not that of the level the server is running (1) is ignored
 
 vector: filereq-large-offset
 section: 12.3
@@ -178,6 +211,7 @@ value:
 
 vector: filedata-max
 section: 12.3
+req: REQ-FETCH-008
 kind: body
 type: FILEDATA
 from: server
@@ -193,6 +227,17 @@ value:
   status = 0
   data = x"41*16384"
 
+vector: filedata-over-max
+section: 12.3
+req: REQ-FETCH-008
+kind: body
+type: FILEDATA
+from: server
+bytes: 01 00 00 00 41*16385
+outcome: close 1
+origin: hand
+why: data of 16385 bytes is longer than a FILEDATA holds, and a longer one is a protocol error
+
 vector: filedata-cut-status
 section: 12.3
 kind: body
@@ -202,3 +247,70 @@ bytes: 01 02 80 01
 outcome: close 1
 origin: hand
 why: the body ends before the status, which a message of known length cannot make up later
+
+vector: unit-gamedata-kind2-low
+section: 9.3
+req: REQ-LEGACY-001
+kind: unit
+type: gamedata
+from: server
+bytes: 02 E7 03
+outcome: accept
+origin: hand
+why: a first item of kind 2 holding -244: its low eight bits are 12, the number of a print, so the unit is sent
+value:
+  unit = x"02 E7 03"
+  verdict = send
+layout:
+  02  kind 2 (short)
+  E7 03  -244 (zigzag 487), whose low eight bits are 12
+
+vector: unit-gamedata-kind3-low
+section: 9.3
+req: REQ-LEGACY-001
+kind: unit
+type: gamedata
+from: server
+bytes: 03 92 04
+outcome: accept
+origin: hand
+why: a first item of kind 3 holding 265: its low eight bits are 9, the number of a disconnect
+value:
+  unit = x"03 92 04"
+  verdict = close-0
+layout:
+  03  kind 3 (long)
+  92 04  +265 (zigzag 530), whose low eight bits are 9
+
+vector: unit-gamedata-kind2-all-ones
+section: 9.3
+req: REQ-LEGACY-001
+kind: unit
+type: gamedata
+from: server
+bytes: 02 01
+outcome: accept
+origin: hand
+why: a first item of kind 2 holding -1: its low eight bits are 255, a number the table does not list, so the unit is never sent
+value:
+  unit = x"02 01"
+  verdict = never
+layout:
+  02  kind 2 (short)
+  01  -1 (zigzag 1), whose low eight bits are 255
+
+vector: unit-gamedata-kind0-never
+section: 9.3
+req: REQ-LEGACY-001
+kind: unit
+type: gamedata
+from: server
+bytes: 00
+outcome: accept
+origin: hand
+why: a unit whose first item is of another kind than 1, 2 or 3 is not sent; kind 0 is one
+value:
+  unit = x"00"
+  verdict = never
+layout:
+  00  kind 0, which is no kind of 1 to 3

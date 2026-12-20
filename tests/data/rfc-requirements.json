@@ -5725,6 +5725,45 @@
    "successor": []
   },
   {
+   "id": "REQ-REG-016",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "The field \"event\" is not state.",
+   "fingerprint": "ec3a10d154bfc443c0796488fcd4531216abe52ef3285a442cc6c19f71856657",
+   "status": "active",
+   "since": "-10",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-019",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "either",
+   "context": "\"Its\": the entity field \"event\"",
+   "text": "Its start value is zero in every record, whatever the base holds.",
+   "fingerprint": "df31ab119262df60451829f2dc3c6d5016e0ca0e77e77ffdd9c552284d6ba15c",
+   "status": "active",
+   "since": "-11",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-020",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "either",
+   "context": "\"the value\": that of the entity field \"event\"",
+   "text": "An entity that has no record in a snapshot has the value zero in it.",
+   "fingerprint": "a421dfbf37ea03325f4df022a0540231672625d79a3845df14b17ff39e9e6afb",
+   "status": "active",
+   "since": "-11",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-REG-004",
    "section": "16",
    "kind": "RULE",
@@ -5892,6 +5931,22 @@
    "since": "-09",
    "retired_in": null,
    "successor": []
+  },
+  {
+   "id": "REQ-REG-017",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "Its start value is zero in every record, whatever the base holds, and an entity that has no record in a snapshot has the value zero in it.",
+   "fingerprint": "b73b971cd892eb88abceb390ae63a5a66b3253c03fd148841d1ea3157a07533e",
+   "status": "retired",
+   "since": "-10",
+   "retired_in": "-11",
+   "successor": [
+    "REQ-REG-019",
+    "REQ-REG-020"
+   ]
   },
   {
    "id": "REQ-INPUT-006",

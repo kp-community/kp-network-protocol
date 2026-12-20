@@ -41,6 +41,7 @@ struct tv_rec {
 	bool one_active; /* a record read or written on its own: the base is the one row of its start block */
 	bool one_held;
 	tv_held_row one;
+	kpnp_wval wire[KPNP_CLASS_MAX_FIELDS]; /* what the wire carried for the fields of the record just read */
 };
 typedef struct tv_rec tv_rec_s;
 
@@ -78,6 +79,14 @@ bool tv_has_prefix(const tv_req *r, const char *prefix);
 kpnp_wval *tv_row_dup(kpnp_arena *a, const kpnp_class *cls, const kpnp_wval *row);
 
 /* ---- records inside a body (testee_record.c) ---- */
+
+/* Makes the record k (before it is read) report what the wire carried for each field, which tv_rec_describe then
+   gives as "sent": the vectors say sent is what the wire carried, not what a writer would send for the row. */
+static inline void tv_rec_wire(tv_rec_s *rec, kpnp_record *k)
+{
+	k->wire = rec->wire;
+	k->wire_len = TV_COUNT(rec->wire);
+}
 
 /* The paths of a record that was read, by `put` rules of the table of values (step, head, entity, ref or cmd, class,
    start, row/ and sent/), with the output's prefix. previous is the row a command starts from. */

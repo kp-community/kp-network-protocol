@@ -263,9 +263,10 @@ def worktree_git_dir(root):
     return wsl_root(git_dir), wsl_root(root)
 
 
-def tools_lines(root, step, unittest_argv):
+def tools_lines(root, step, unittest_argv, data_tests=()):
     """The bash script that runs the tool tests under WSL's Python, in a fresh temp folder; in a linked worktree the
-    real-tree tests are told where the git directory is (KPNP_GIT_DIR, see check_model)."""
+    real-tree tests are told where the git directory is (KPNP_GIT_DIR, see check_model). DATA_TESTS, [(name, argv)],
+    run after them; every one runs, and the script's status is non-zero when any command failed."""
     lines = [
         *group_lines(root, step),
         "export KPNP_TEST_TMP=$(mktemp -d /tmp/kpnp-tools.XXXXXX)",
@@ -278,4 +279,10 @@ def tools_lines(root, step, unittest_argv):
             f"export KPNP_GIT_DIR={shlex.quote(pointers[0])}",
             f"export KPNP_GIT_WORK_TREE={shlex.quote(pointers[1])}",
         ]
-    return [*lines, " ".join(shlex.quote(a) for a in unittest_argv)]
+    quoted = " ".join(shlex.quote(a) for a in unittest_argv)
+    if not data_tests:
+        return [*lines, quoted]
+    lines += ["rc=0", f"{quoted} || rc=1"]
+    for name, argv in data_tests:
+        lines += [f"echo {shlex.quote('== data test ' + name)}", " ".join(shlex.quote(a) for a in argv) + " || rc=1"]
+    return [*lines, "exit $rc"]

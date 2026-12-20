@@ -40,7 +40,9 @@
    it. "play": arg is the command's bytes after the first word, the separators before it removed; the caller splits it
    with kpnp_split_begin and kpnp_split_next and passes each word to kpnp_stuffed_sound (REQ-REG-005 to REQ-REG-007). "cmd": arg is the same bytes, quotes
    kept (REQ-REG-008, REQ-REG-010), empty when there is no further word (REQ-REG-009); a text longer than 1023
-   bytes makes the command KPNP_STUFF_DISCARDED (REQ-REG-012). "disconnect": arg is empty (REQ-REG-003). Any other first word is
+   bytes makes the command KPNP_STUFF_DISCARDED (REQ-REG-012), and so does a text whose first word by the argument
+   split is one of "new", "configstrings", "baselines", "begin", "download", "nextdl", "download5" and "nextdl2",
+   letter case included (REQ-REG-015). "disconnect": arg is empty (REQ-REG-003). Any other first word is
    KPNP_STUFF_DISCARDED, arg the whole command (REQ-STUFF-002, REQ-STUFF-005). */
 
 #include <stddef.h>
@@ -77,8 +79,8 @@ typedef struct kpnp_stuffed_cmd {
 KPNP_API kpnp_result kpnp_stuffed_begin(kpnp_stuffed_iter *it, kpnp_span text);
 /* The next command, or KPNP_EMPTY at the end. The caller sets out->size. */
 KPNP_API kpnp_result kpnp_stuffed_next(kpnp_stuffed_iter *it, kpnp_stuffed_cmd *out);
-/* 16 "play": the sound name word with ".wav" added when it holds no "."; KPNP_E_MALFORMED when the checks of 12.5
-   refuse the result. */
+/* 16 "play": the sound name word with ".wav" added when it holds no "."; KPNP_E_MALFORMED for an empty word, a word
+   that ends with "/" (REQ-REG-014), and a result that the checks of 12.5 refuse. */
 KPNP_API kpnp_result kpnp_stuffed_sound(kpnp_span word, kpnp_path *out);
 
 /* ---- 9.2, 9.3: the first byte of a game unit ---- */
@@ -90,11 +92,12 @@ enum { KPNP_UNIT_SEND = 1, KPNP_UNIT_CLOSE_FINISHED = 2, KPNP_UNIT_CLOSE_RESTART
 
 /* 9.2: the server's test of a unit's first byte: a number LEGACY lists is KPNP_UNIT_SEND, 9 is
    KPNP_UNIT_CLOSE_FINISHED, 10 is KPNP_UNIT_CLOSE_RESTART, any other is KPNP_UNIT_NEVER (REQ-LEGACY-001). An empty
-   unit is KPNP_E_INVALID. */
+   unit, a send call with no byte, makes no unit: KPNP_OK with KPNP_UNIT_NEVER. */
 KPNP_API kpnp_result kpnp_legacy_unit_test(kpnp_span unit, uint32_t *verdict);
-/* 9.3: the same test on a GAMEDATA unit's first item: a kind 1 item whose number is the low eight bits of the integer
-   it holds; any other first item is KPNP_UNIT_NEVER. No items is KPNP_E_INVALID; a first item that kpnp_gamedata_read
-   refuses gives that result. */
+/* 9.3: the same test on a GAMEDATA unit's first item: an item of kind 1, 2 or 3 whose number is the low eight bits of
+   the integer it holds. A unit with no item, or whose first byte is any other kind (zero and kinds above 3 included),
+   is KPNP_UNIT_NEVER with KPNP_OK, whatever follows. A first item of kind 1 to 3 that kpnp_gamedata_read refuses
+   gives that result. */
 KPNP_API kpnp_result kpnp_gamedata_unit_test(kpnp_span items, uint32_t *verdict);
 
 /* ---- 9.3: the items of a GAMEDATA body ----

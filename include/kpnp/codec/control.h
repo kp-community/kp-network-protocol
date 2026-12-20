@@ -43,10 +43,6 @@
 extern "C" {
 #endif
 
-/* 4.6: the most parameters with an id of 64 and above that one PARAM body may carry (kpnp_param_read): this
-   library's bound (an open reading; the RFC gives none). */
-#define KPNP_PARAM_HIGH_MAX 64u
-
 /* 4.5: one parameter of a body: its identifier and its value bytes. */
 typedef struct kpnp_param_view {
 	uint32_t size;
@@ -77,8 +73,9 @@ typedef struct kpnp_ext_view {
    writer); the reader sets bit 1 ("offered") and bit 13 ("software") like the others. Parameters that are absent
    hold their default. Values are as the wire carries them ("rate" below 2500 is not raised here). The members from
    mtu down to ack_delay are the varint parameters of the table in its order; software is parameter 13.
-   Writer: "offered" is always sent, from offered_count (1 to 8) and offered, whatever bit 1 of present says;
-   "software" is sent when bit 13 of present is set; each of the other parameters is sent when its bit is set. */
+   Writer: "offered" is always sent, from offered_count (1 to 8; exactly 1 from a server) and offered, whatever bit 1
+   of present says; "software" is sent when bit 13 of present is set; each of the other parameters is sent when its
+   bit is set. */
 typedef struct kpnp_hello {
 	uint32_t size;
 	uint32_t offered_count;
@@ -150,7 +147,8 @@ KPNP_API kpnp_result kpnp_params_next(kpnp_param_iter *it, kpnp_param_view *p);
    parameter with the same id, other than 10, is KPNP_E_RANGE, ignored ones included (REQ-HELLO-003); a "varint"
    value that is not exactly one varint is KPNP_E_MALFORMED (REQ-HELLO-004); a value outside the range of 4.5 is
    KPNP_E_RANGE (REQ-HELLO-005), "rate" never; "offered" absent is KPNP_E_RANGE (REQ-HELLO-006, REQ-HELLO-007), and so
-   are more than eight offered versions, an empty "offered" and a version of 0 or above 999; "software" over 64 bytes
+   are more than eight offered versions from a client, more than one from a server (the version in use, 4.5), an empty
+   "offered" and a version of 0 or above 999; "software" over 64 bytes
    is KPNP_E_RANGE (REQ-HELLO-009), and a text is a string, so a zero byte in it is KPNP_E_MALFORMED (REQ-INT-003). "ext": the base (a varint), the name (a string) and
    the rest as bytes; a name twice is KPNP_E_RANGE (REQ-EXT-007); from a server a base other than 0 that is not a
    multiple of 32 of at least 64, or one given twice, is KPNP_E_RANGE (REQ-EXT-009); from a client the base is
@@ -161,14 +159,20 @@ KPNP_API kpnp_result kpnp_hello_read(kpnp_span body, kpnp_reg_from from, kpnp_he
 KPNP_API kpnp_result kpnp_hello_ext(const kpnp_hello *h, size_t i, kpnp_ext_view *out);
 /* 4.5: writes a HELLO body in the order of the table, the "ext" entries at 10's place and the reserved identifier
    last. It refuses (KPNP_E_INVALID) what its own reader would refuse, a parameter that the table does not give to
-   `from` and a bit 10 of present with no extensions to send. */
+   `from`, a bit 10 of present with no extensions to send, and (from a server) an offered_count other than 1. */
 KPNP_API kpnp_result kpnp_hello_write(const kpnp_hello *h, kpnp_reg_from from, kpnp_mspan out, size_t *len);
-/* 4.6: reads a PARAM. Only "rate" (3) and "snap_usec" (12) are read, others are ignored (REQ-PARAM-002); any id
-   twice is KPNP_E_RANGE (REQ-PARAM-003); "snap_usec" over 1000000 is KPNP_E_RANGE. More than KPNP_PARAM_HIGH_MAX
-   parameters with an id of 64 and above is KPNP_E_RANGE. The cost is linear in the body. */
+/* 4.6: reads a PARAM. A body over KPNP_HELLO_BODY_MAX (4096) bytes is KPNP_E_LIMIT (REQ-PARAM-008). Only "rate" (3)
+   and "snap_usec" (12) are read, others are ignored, their values unchecked (REQ-PARAM-002); any id twice, "ext"
+   (10) and the ignored ids included, is KPNP_E_RANGE (REQ-PARAM-003), however many ids the body holds: the test
+   compares each id with those before it, which the 4096 bytes bound. "snap_usec" from a client over 1000000 is
+   KPNP_E_RANGE; from a server it has no upper bound (the client rounds it to its own ticks). The writer refuses
+   (KPNP_E_INVALID) what the reader of `from` would. */
 KPNP_API kpnp_result kpnp_param_read(kpnp_span body, kpnp_reg_from from, kpnp_param *p);
 KPNP_API kpnp_result kpnp_param_write(const kpnp_param *p, kpnp_reg_from from, kpnp_mspan out, size_t *len);
-/* 5.6: a CLOSE is a reason (a varint) and the rest of the body as text, any bytes. The writer refuses (KPNP_E_INVALID)
+/* 5.6: a CLOSE is a reason (a varint) and the rest of the body as text, any bytes. The reader never refuses a body
+   (KPNP_E_INVALID is for its arguments only): a body that does not begin with a well-formed reason (empty, cut, a
+   varint not in its shortest form or past 64 bits) reads as reason 1 with no text (REQ-CLOSE-010); a well-formed
+   reason keeps the number on the wire, whether this document defines it or not. The writer refuses (KPNP_E_INVALID)
    a text over 255 bytes or one that holds a zero byte (REQ-CLOSE-003). */
 KPNP_API kpnp_result kpnp_close_read(kpnp_span body, kpnp_close *m);
 KPNP_API kpnp_result kpnp_close_write(const kpnp_close *m, kpnp_mspan out, size_t *len);

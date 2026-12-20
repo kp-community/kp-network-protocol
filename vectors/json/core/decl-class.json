@@ -68,6 +68,26 @@
     "baseline-entity-5",
     "classdef-mymod-entity"
    ]
+  },
+  {
+   "name": "a2-event",
+   "section": [
+    "7.2",
+    "16",
+    "A.2"
+   ],
+   "apply": [
+    "tabledef-models",
+    "tabledef-sounds",
+    "tableset-models-ak",
+    "classdef-kp-entity",
+    "classdef-kp-player",
+    "classdef-kp-sound",
+    "classdef-kp-usercmd",
+    "classdef-mymod-hello",
+    "baseline-entity-5",
+    "classdef-mymod-evented"
+   ]
   }
  ],
  "vectors": [
@@ -128,8 +148,8 @@
    "bytes": "02096B702E736F756E6473083F",
    "encode": "exact",
    "outcome": "accept",
-   "why": "table 2, \"kp.sounds\", 8 entries, length 63; A.2 uses the table (the sound class refers to it, the event sets index 2) and gives no bytes",
-   "origin": "hand",
+   "why": "table 2, \"kp.sounds\", 8 entries, length 63, to which the field \"index\" of class 3 refers",
+   "origin": "a2",
    "value": {
     "table": {
      "u": "2"
@@ -162,6 +182,87 @@
      "note": "the longest value, 63 bytes"
     }
    ]
+  },
+  {
+   "name": "tabledef-entries-at-limit",
+   "section": [
+    "7.5",
+    "7.6"
+   ],
+   "req": [
+    "REQ-LIMIT-003"
+   ],
+   "kind": "body",
+   "type": "TABLEDEF",
+   "from": "server",
+   "bytes": "01096B702E736F756E647380800400",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "65536 entries, the default of \"max_table_entries\", is within the limit",
+   "origin": "hand",
+   "value": {
+    "table": {
+     "u": "1"
+    },
+    "name": {
+     "str": "6B702E736F756E6473"
+    },
+    "entries": {
+     "u": "65536"
+    },
+    "length": {
+     "u": "0"
+    }
+   }
+  },
+  {
+   "name": "tabledef-entries-over-limit",
+   "section": [
+    "7.5",
+    "7.6"
+   ],
+   "req": [
+    "REQ-LIMIT-003"
+   ],
+   "kind": "body",
+   "type": "TABLEDEF",
+   "from": "server",
+   "bytes": "01096B702E736F756E647380800800",
+   "outcome": "close 1",
+   "why": "131072 entries pass the default \"max_table_entries\" of 65536, and a client treats a server that passes a stated limit as a protocol error",
+   "origin": "hand"
+  },
+  {
+   "name": "classdef-number-65536",
+   "section": [
+    "7.2"
+   ],
+   "req": [
+    "REQ-CLASS-020"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "bytes": "80800401074D594D4F445F650000",
+   "outcome": "close 1",
+   "why": "class number 65536 is above 65535, and a class number above 65535 is a protocol error",
+   "origin": "hand"
+  },
+  {
+   "name": "classdef-fields-256",
+   "section": [
+    "7.2"
+   ],
+   "req": [
+    "REQ-CLASS-021"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "bytes": "0101074D594D4F445F65008002",
+   "outcome": "close 1",
+   "why": "a field count of 256 is above 255, and a field count above 255 is a protocol error, whatever follows it",
+   "origin": "hand"
   },
   {
    "name": "tableset-models-ak",
@@ -565,8 +666,8 @@
    "bytes": "0303086B702E736F756E64000505696E6465780004020006656E7469747900050000076368616E6E656C0000000006766F6C756D650001FF01000B617474656E756174696F6E00014000",
    "encode": "exact",
    "outcome": "accept",
-   "why": "class 3, \"kp.sound\", written by hand from the description in A.2: index (encoding 4, table 2), entity (encoding 5), channel, volume (encoding 1, divisor 255), attenuation (encoding 1, divisor 64); the flags are 0, since A.2 gives no exact mark",
-   "origin": "hand",
+   "why": "class 3, \"kp.sound\": index (encoding 4, table 2), entity (encoding 5), channel, volume (encoding 1, divisor 255), attenuation (encoding 1, divisor 64); the flags are 0",
+   "origin": "a2",
    "value": {
     "class": {
      "u": "3"
@@ -711,8 +812,8 @@
    "bytes": "04040A6B702E75736572636D640004046D7365630000000107627574746F6E730000000108616E676C65732E79000310010B666F72776172646D6F766500010001",
    "encode": "exact",
    "outcome": "accept",
-   "why": "class 4, \"kp.usercmd\", written by hand from the description in A.2: msec, buttons, angles.y (encoding 3, 16 bits), forwardmove (encoding 1); every field is exact, as Section 10 says of the input class",
-   "origin": "hand",
+   "why": "class 4, \"kp.usercmd\": msec, buttons, angles.y (encoding 3, 16 bits), forwardmove (encoding 1); every field is exact, as in any input class",
+   "origin": "a2",
    "value": {
     "class": {
      "u": "4"
@@ -1177,6 +1278,86 @@
     {
      "bytes": "01",
      "note": "modelindex 1"
+    }
+   ]
+  },
+  {
+   "name": "classdef-mymod-evented",
+   "section": [
+    "7.2",
+    "16"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "uses": "a2-tables",
+   "bytes": "07010D4D594D4F445F6576656E7465640002056576656E7400020000056672616D6500000000",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "an entity class with the field \"event\" (a difference) and \"frame\", for the vectors of the start value of \"event\"",
+   "origin": "hand",
+   "value": {
+    "class": {
+     "u": "7"
+    },
+    "kind": {
+     "u": "1"
+    },
+    "name": {
+     "str": "4D594D4F445F6576656E746564"
+    },
+    "rate": {
+     "u": "0"
+    },
+    "fields": [
+     {
+      "name": {
+       "str": "6576656E74"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "2"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "0"
+      }
+     },
+     {
+      "name": {
+       "str": "6672616D65"
+      },
+      "form": {
+       "u": "0"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "0"
+      },
+      "flags": {
+       "u": "0"
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "07010D4D594D4F445F6576656E7465640002",
+     "note": "class 7, kind 1, name MYMOD_evented, rate 0, 2 fields"
+    },
+    {
+     "bytes": "056576656E7400020000",
+     "note": "field event: form 0, encoding 2"
+    },
+    {
+     "bytes": "056672616D6500000000",
+     "note": "field frame: form 0, encoding 0"
     }
    ]
   }

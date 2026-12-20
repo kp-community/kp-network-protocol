@@ -168,7 +168,7 @@ static int decode_tabledef(const tv_req *r, tv_out *o, const char **outcome)
 		return tv_errf(outcome, "out of memory");
 	}
 	TV_INIT(&t);
-	res = kpnp_tabledef_read(in, &t);
+	res = kpnp_tabledef_read(in, tv_limit(r->ctx, "max_table_entries"), &t);
 	if (res != KPNP_OK) {
 		return tv_status(res, KPNP_AT_BODY, outcome);
 	}

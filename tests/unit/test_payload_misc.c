@@ -171,9 +171,9 @@ static void filereq_roundtrip(void)
 	           m.entry == 300u && m.offset.v == (1u << 20));
 }
 
-/* REQ-MSG-002: the serial is read first and alone, so a body of a stale level can be dropped without reading on:
-   what follows it need not be a whole message or item. */
-static void open_serial_first(void)
+/* 6.2, 6.5, REQ-MSG-002, REQ-FRAME-023: the serial is read first and alone, so a body of a stale level can be dropped
+   without reading on: what follows it need not be a whole message or item. */
+static void serial_first(void)
 {
 	static const uint8_t legacy[] = { 0x02, 0xFF, 0xFF };
 	static const uint8_t gamedata[] = { 0x02, 0x63, 0x80 };
@@ -240,10 +240,9 @@ static void filedata_cut(void)
 	TEST_CHECK(kpnp_filedata_read(kpnp_span_of(body, sizeof body), &m) == KPNP_OK && m.offset.v == 128u);
 }
 
-/* 12.3, the limit: data of 16384 bytes is a FILEDATA, data of 16385 is KPNP_E_RANGE, in
-   both directions. The RFC says "at most 16384 bytes" and nothing of what a reader does past it; the library
-   refuses, and the struct stays as it was. */
-static void open_filedata_over_max(void)
+/* 12.3, REQ-FETCH-008: data of 16384 bytes is a FILEDATA, data of 16385 is a protocol error (KPNP_E_RANGE), in both
+   directions; the struct stays as it was. */
+static void filedata_over_max(void)
 {
 	static uint8_t body[4u + KPNP_FILEDATA_MAX + 1u];
 	static uint8_t out[4u + KPNP_FILEDATA_MAX + 8u];
@@ -285,10 +284,10 @@ TEST_LIST = {
 	{ "filereq_trailing_ignored", filereq_trailing_ignored },
 	{ "filereq_refusals", filereq_refusals },
 	{ "filereq_roundtrip", filereq_roundtrip },
-	{ "open_serial_first", open_serial_first },
+	{ "serial_first", serial_first },
 	{ "filedata_read_write", filedata_read_write },
 	{ "filedata_status_and_empty", filedata_status_and_empty },
 	{ "filedata_cut", filedata_cut },
-	{ "open_filedata_over_max", open_filedata_over_max },
+	{ "filedata_over_max", filedata_over_max },
 	{ NULL, NULL }
 };

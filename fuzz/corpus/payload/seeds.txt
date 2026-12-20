@@ -28,5 +28,13 @@
 03 01 00 05 0C 03 02 6F  # CEVENT: a run cut short
 
 # ---- generated from vectors/ by tools/kpnp_fuzzseeds.py: do not edit by hand; run it with --write ----
-# 10 seeds read in a setup other than A.2's are not written
+00 | 01 01 00 64 01 00 04 10 00  # snap-player-without-ref-no-base
+00 | 01 00 00 00 03  # snap-number-zero
+00 | 01 02 01  # snap-base-not-held-cut
+00 | 01 02 02 69 01 01 04 10 00 05 01 07 c6 01 02 30 03 01  # snap-base-not-below-number
+00 | 01 01 01  # snap-base-not-below-number-cut
+00 | 01 03 00 6e 3f 14 46 02 10 01  # snap-part-last-allowed
+00 | 01 03 00 6e 41 14 46 02 10 01  # snap-part-over-max-parts
+03 | 01 00  # cevent-no-record
+# 13 seeds read in a setup other than A.2's are not written
 # ---- end of the generated seeds ----

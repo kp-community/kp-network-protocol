@@ -139,6 +139,194 @@
      "note": "record: kind 5, time 1000000 microseconds, length 0"
     }
    ]
+  },
+  {
+   "name": "demo-kind2-first",
+   "section": [
+    "13"
+   ],
+   "kind": "demo",
+   "bytes": "4B504E500D0A1A0A020003010101010003010101",
+   "outcome": "close 1",
+   "policy": [
+    "B.46"
+   ],
+   "why": "the first record is of kind 2, not of kind 1, so a reader refuses the file",
+   "origin": "hand",
+   "layout": [
+    {
+     "bytes": "4B504E500D0A1A0A",
+     "note": "signature \"KPNP\", CR, LF, 0x1A, LF"
+    },
+    {
+     "bytes": "020003010101",
+     "note": "kind 2, time 0, length 3, a HELLO body, where kind 1 is wanted"
+    },
+    {
+     "bytes": "010003010101",
+     "note": "kind 1, time 0, length 3, a HELLO body"
+    }
+   ]
+  },
+  {
+   "name": "demo-unknown-first",
+   "section": [
+    "13"
+   ],
+   "kind": "demo",
+   "bytes": "4B504E500D0A1A0A090002AABB010003010101020003010101",
+   "outcome": "close 1",
+   "policy": [
+    "B.46"
+   ],
+   "why": "the first record is of a kind that is not 1, so a reader refuses the file; only after the first two records may an unknown kind be skipped",
+   "origin": "hand",
+   "layout": [
+    {
+     "bytes": "4B504E500D0A1A0A",
+     "note": "signature \"KPNP\", CR, LF, 0x1A, LF"
+    },
+    {
+     "bytes": "090002AABB",
+     "note": "kind 9, time 0, length 2, where kind 1 is wanted"
+    },
+    {
+     "bytes": "010003010101",
+     "note": "kind 1, time 0, length 3, a HELLO body"
+    },
+    {
+     "bytes": "020003010101",
+     "note": "kind 2, time 0, length 3, a HELLO body"
+    }
+   ]
+  },
+  {
+   "name": "demo-kind5-second",
+   "section": [
+    "13"
+   ],
+   "kind": "demo",
+   "bytes": "4B504E500D0A1A0A010003010101050000",
+   "outcome": "close 1",
+   "policy": [
+    "B.46"
+   ],
+   "why": "the second record is of kind 5, not of kind 2, so a reader refuses the file",
+   "origin": "hand",
+   "layout": [
+    {
+     "bytes": "4B504E500D0A1A0A",
+     "note": "signature \"KPNP\", CR, LF, 0x1A, LF"
+    },
+    {
+     "bytes": "010003010101",
+     "note": "kind 1, time 0, length 3, a HELLO body"
+    },
+    {
+     "bytes": "050000",
+     "note": "kind 5, time 0, length 0, where kind 2 is wanted"
+    }
+   ]
+  },
+  {
+   "name": "demo-first-time-1",
+   "section": [
+    "13"
+   ],
+   "kind": "demo",
+   "bytes": "4B504E500D0A1A0A010103010101",
+   "outcome": "close 1",
+   "policy": [
+    "B.46"
+   ],
+   "why": "the first record has a time other than 0 and is whole, so a reader refuses the file",
+   "origin": "hand",
+   "layout": [
+    {
+     "bytes": "4B504E500D0A1A0A",
+     "note": "signature \"KPNP\", CR, LF, 0x1A, LF"
+    },
+    {
+     "bytes": "010103010101",
+     "note": "kind 1, time 1, length 3, a HELLO body"
+    }
+   ]
+  },
+  {
+   "name": "demo-kind5-body",
+   "section": [
+    "13"
+   ],
+   "req": [
+    "REQ-DEMO-005"
+   ],
+   "kind": "demo",
+   "bytes": "4B504E500D0A1A0A010003010101020003010101050002AABB090000",
+   "outcome": "accept",
+   "why": "a record of kind 5 ends play whatever its body, and the record after it is ignored",
+   "origin": "hand",
+   "value": {
+    "records": [
+     {
+      "kind": {
+       "u": "1"
+      },
+      "time": {
+       "u": "0"
+      },
+      "body": {
+       "hex": "010101"
+      }
+     },
+     {
+      "kind": {
+       "u": "2"
+      },
+      "time": {
+       "u": "0"
+      },
+      "body": {
+       "hex": "010101"
+      }
+     },
+     {
+      "kind": {
+       "u": "5"
+      },
+      "time": {
+       "u": "0"
+      },
+      "body": {
+       "hex": "AABB"
+      }
+     }
+    ],
+    "end": {
+     "sym": "end"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "4B504E500D0A1A0A",
+     "note": "signature \"KPNP\", CR, LF, 0x1A, LF"
+    },
+    {
+     "bytes": "010003010101",
+     "note": "kind 1, time 0, length 3, a HELLO body"
+    },
+    {
+     "bytes": "020003010101",
+     "note": "kind 2, time 0, length 3, a HELLO body"
+    },
+    {
+     "bytes": "050002AABB",
+     "note": "kind 5, time 0, length 2: the end, whatever its body"
+    },
+    {
+     "bytes": "090000",
+     "note": "a record after the end, which a reader ignores"
+    }
+   ]
   }
  ]
 }

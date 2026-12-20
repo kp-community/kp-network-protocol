@@ -377,7 +377,7 @@ static void check_prefixes(const fcase *c, const uint8_t *p, size_t used)
 		kpnp_wval v = c->start;
 
 		kpnp_reader_init(&r, kpnp_span_of(p, k));
-		CHECK(kpnp_field_read(&r, &c->f, c->max_entities, &v) == KPNP_E_SHORT);
+		CHECK(kpnp_field_read(&r, &c->f, c->max_entities, &v, NULL) == KPNP_E_SHORT);
 		CHECK(kpnp_reader_pos(&r) == 0u);
 	}
 }
@@ -402,7 +402,7 @@ static void check_write_back(const fcase *c, const kpnp_wval *val, const model *
 		CHECK(n == m->used && memcmp(out, p, n) == 0);
 	}
 	kpnp_reader_init(&r, kpnp_span_of(out, n));
-	CHECK(kpnp_field_read(&r, &c->f, c->max_entities, &again) == KPNP_OK);
+	CHECK(kpnp_field_read(&r, &c->f, c->max_entities, &again, NULL) == KPNP_OK);
 	CHECK(kpnp_reader_at_end(&r));
 	CHECK(kpnp_field_equal(&c->f, &again, val));
 }
@@ -426,7 +426,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	m = model_of(&c, data + BYTES_AT, size - BYTES_AT);
 	val = c.start;
 	kpnp_reader_init(&r, kpnp_span_of(data + BYTES_AT, size - BYTES_AT));
-	res = kpnp_field_read(&r, &c.f, c.max_entities, &val);
+	res = kpnp_field_read(&r, &c.f, c.max_entities, &val, NULL);
 	CHECK(res == m.res);
 	CHECK(res == KPNP_OK || res == KPNP_E_SHORT || res == KPNP_E_MALFORMED || res == KPNP_E_RANGE ||
 	      res == KPNP_E_INVALID);

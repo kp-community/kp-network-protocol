@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.bind_float: float and degree members bound through kpnp_bind_compile (kpnp_bind.h), rows to wire and back
    (kpnp/kpnp.h, "Float members"; the conversions themselves are tested with kpnp_conv.h). A field is in degrees when
-   it is an angle, not because its member is KPNP_CT_F32_DEG. Cases named open_* test a rule the RFC leaves open. */
+   it is an angle, not because its member is KPNP_CT_F32_DEG. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -195,8 +195,8 @@ static void row_to_wire(void)
 	TEST_CHECK(g_wire[F_OFFSET].v == (uint64_t)-3);
 }
 
-/* The rounding from float to fixed point is cut toward zero: the library's rule, which the RFC does not state. */
-static void open_float_member_truncates(void)
+/* 14.3: the rounding from float to fixed point is cut toward zero, as protocol 32 does. */
+static void float_member_truncates(void)
 {
 	setup(k_plain, false);
 	set_members(0.99f, -0.99f, 359.0f, -0.5f, 0.0f, -1.99f);
@@ -281,7 +281,7 @@ TEST_LIST = {
 	{"wire_to_row", wire_to_row},
 	{"real_field_in_degree_member", real_field_in_degree_member},
 	{"row_to_wire", row_to_wire},
-	{"open_float_member_truncates", open_float_member_truncates},
+	{"float_member_truncates", float_member_truncates},
 	{"from_row_refusals", from_row_refusals},
 	{"round_trip", round_trip},
 	{"verdicts", verdicts},

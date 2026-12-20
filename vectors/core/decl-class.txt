@@ -1,7 +1,6 @@
 # The declarations of Sections 7.2, 7.5 and 8.5 (CLASSDEF, TABLEDEF, TABLESET, BASELINE) and the contexts that the
-# vectors of other files use. Appendix A.2 uses five classes and gives the bytes of classes 1, 2 and 5. Classes 3
-# ("kp.sound") and 4 ("kp.usercmd") and table 2 ("kp.sounds", 8 entries, length 63) are written by hand from the
-# descriptions in A.2; so is the class of its last example, class 6.
+# vectors of other files use. Appendix A.2 uses five classes and gives the bytes of classes 1 to 5 and of tables 1 and 2;
+# the class of its last example, class 6, is written by hand from the description there.
 
 setup: a2-tables
 section: 7.5,A.2
@@ -51,8 +50,8 @@ from: server
 bytes: 02 09 6B 70 2E 73 6F 75 6E 64 73 08 3F
 encode: exact
 outcome: accept
-origin: hand
-why: table 2, "kp.sounds", 8 entries, length 63; A.2 uses the table (the sound class refers to it, the event sets index 2) and gives no bytes
+origin: a2
+why: table 2, "kp.sounds", 8 entries, length 63, to which the field "index" of class 3 refers
 layout:
   02  table 2
   09 6B 70 2E 73 6F 75 6E 64 73  name "kp.sounds"
@@ -63,6 +62,56 @@ value:
   name = "kp.sounds"
   entries = 8
   length = 63
+
+vector: tabledef-entries-at-limit
+section: 7.5,7.6
+req: REQ-LIMIT-003
+kind: body
+type: TABLEDEF
+from: server
+bytes: 01 09 6B 70 2E 73 6F 75 6E 64 73 80 80 04 00
+encode: exact
+outcome: accept
+origin: hand
+why: 65536 entries, the default of "max_table_entries", is within the limit
+value:
+  table = 1
+  name = "kp.sounds"
+  entries = 65536
+  length = 0
+
+vector: tabledef-entries-over-limit
+section: 7.5,7.6
+req: REQ-LIMIT-003
+kind: body
+type: TABLEDEF
+from: server
+bytes: 01 09 6B 70 2E 73 6F 75 6E 64 73 80 80 08 00
+outcome: close 1
+origin: hand
+why: 131072 entries pass the default "max_table_entries" of 65536, and a client treats a server that passes a stated limit as a protocol error
+
+vector: classdef-number-65536
+section: 7.2
+req: REQ-CLASS-020
+kind: body
+type: CLASSDEF
+from: server
+bytes: 80 80 04 01 07 4D 59 4D 4F 44 5F 65 00 00
+outcome: close 1
+origin: hand
+why: class number 65536 is above 65535, and a class number above 65535 is a protocol error
+
+vector: classdef-fields-256
+section: 7.2
+req: REQ-CLASS-021
+kind: body
+type: CLASSDEF
+from: server
+bytes: 01 01 07 4D 59 4D 4F 44 5F 65 00 80 02
+outcome: close 1
+origin: hand
+why: a field count of 256 is above 255, and a field count above 255 is a protocol error, whatever follows it
 
 vector: tableset-models-ak
 section: 7.5
@@ -209,8 +258,8 @@ uses: a2-tables
 bytes: 03 03 08 6B 70 2E 73 6F 75 6E 64 00 05 05 69 6E 64 65 78 00 04 02 00 06 65 6E 74 69 74 79 00 05 00 00 07 63 68 61 6E 6E 65 6C 00 00 00 00 06 76 6F 6C 75 6D 65 00 01 FF 01 00 0B 61 74 74 65 6E 75 61 74 69 6F 6E 00 01 40 00
 encode: exact
 outcome: accept
-origin: hand
-why: class 3, "kp.sound", written by hand from the description in A.2: index (encoding 4, table 2), entity (encoding 5), channel, volume (encoding 1, divisor 255), attenuation (encoding 1, divisor 64); the flags are 0, since A.2 gives no exact mark
+origin: a2
+why: class 3, "kp.sound": index (encoding 4, table 2), entity (encoding 5), channel, volume (encoding 1, divisor 255), attenuation (encoding 1, divisor 64); the flags are 0
 layout:
   03 03 08 6B 70 2E 73 6F 75 6E 64 00 05  class 3, kind 3, name kp.sound, rate 0, 5 fields
   05 69 6E 64 65 78 00 04 02 00  field index
@@ -259,8 +308,8 @@ uses: a2-tables
 bytes: 04 04 0A 6B 70 2E 75 73 65 72 63 6D 64 00 04 04 6D 73 65 63 00 00 00 01 07 62 75 74 74 6F 6E 73 00 00 00 01 08 61 6E 67 6C 65 73 2E 79 00 03 10 01 0B 66 6F 72 77 61 72 64 6D 6F 76 65 00 01 00 01
 encode: exact
 outcome: accept
-origin: hand
-why: class 4, "kp.usercmd", written by hand from the description in A.2: msec, buttons, angles.y (encoding 3, 16 bits), forwardmove (encoding 1); every field is exact, as Section 10 says of the input class
+origin: a2
+why: class 4, "kp.usercmd": msec, buttons, angles.y (encoding 3, 16 bits), forwardmove (encoding 1); every field is exact, as in any input class
 layout:
   04 04 0A 6B 70 2E 75 73 65 72 63 6D 64 00 04  class 4, kind 4, name kp.usercmd, rate 0, 4 fields
   04 6D 73 65 63 00 00 00 01  field msec
@@ -418,3 +467,39 @@ value:
   sent/origin.y = +40
   sent/origin.z = +96
   sent/modelindex = 1
+
+setup: a2-event
+section: 7.2,16,A.2
+apply: tabledef-models tabledef-sounds tableset-models-ak classdef-kp-entity classdef-kp-player classdef-kp-sound
+  classdef-kp-usercmd classdef-mymod-hello baseline-entity-5 classdef-mymod-evented
+
+vector: classdef-mymod-evented
+section: 7.2,16
+kind: body
+type: CLASSDEF
+from: server
+uses: a2-tables
+bytes: 07 01 0D 4D 59 4D 4F 44 5F 65 76 65 6E 74 65 64 00 02 05 65 76 65 6E 74 00 02 00 00 05 66 72 61 6D 65 00 00 00 00
+encode: exact
+outcome: accept
+origin: hand
+why: an entity class with the field "event" (a difference) and "frame", for the vectors of the start value of "event"
+layout:
+  07 01 0D 4D 59 4D 4F 44 5F 65 76 65 6E 74 65 64 00 02  class 7, kind 1, name MYMOD_evented, rate 0, 2 fields
+  05 65 76 65 6E 74 00 02 00 00  field event: form 0, encoding 2
+  05 66 72 61 6D 65 00 00 00 00  field frame: form 0, encoding 0
+value:
+  class = 7
+  kind = 1
+  name = "MYMOD_evented"
+  rate = 0
+  fields/0/name = "event"
+  fields/0/form = 0
+  fields/0/enc = 2
+  fields/0/param = 0
+  fields/0/flags = 0
+  fields/1/name = "frame"
+  fields/1/form = 0
+  fields/1/enc = 0
+  fields/1/param = 0
+  fields/1/flags = 0

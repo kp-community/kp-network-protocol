@@ -3,7 +3,7 @@
 # The rules above are excused for this file: independent codec kept as written.
 """kpnp_x09 - a codec for the Kingpin Network Protocol, version 1.
 
-Written from the text of KP-RFC 0003, Draft -09, alone.  Python 3.12,
+Written from the text of KP-RFC 0003, Draft -10, alone.  Python 3.12,
 standard library only.
 
 Value shapes
@@ -297,7 +297,7 @@ PREFIX = b"\xff\xff\xff\xff"
 _VERSION = rb"[1-9][0-9]{0,2}"
 _WORD_RE = re.compile(rb"kpnp=" + _VERSION + rb"(?:," + _VERSION + rb"){0,7}")
 _ACCEPT_RE = re.compile(rb"client_connect kpnp=(" + _VERSION + rb") cid=([0-9a-f]{8})\n?")
-_REFUSAL_END_RE = re.compile(rb" \((kpnp=" + _VERSION + rb"(?:," + _VERSION + rb"){0,7})\)\n\Z")
+_REFUSAL_END_RE = re.compile(rb" \((kpnp=" + _VERSION + rb"(?:," + _VERSION + rb"){0,7})\)\n?\Z")
 MAX_CONNECT = 544
 
 
@@ -363,7 +363,16 @@ def parse_connect_word(word):
     word = bytes(word)
     if not _WORD_RE.fullmatch(word):
         raise Ignore("not a connect word")
-    return [int(v) for v in word[5:].split(b",")]
+    # 4.1: a word that lists a version twice is read as if it were listed once, at its first place.
+    return _first_places([int(v) for v in word[5:].split(b",")])
+
+
+def _first_places(versions):
+    out = []
+    for v in versions:
+        if v not in out:
+            out.append(v)
+    return out
 
 
 def _make_word(versions):
@@ -435,6 +444,7 @@ def classify_answer(line, sent):
         line = line[4:]
     if isinstance(sent, (bytes, bytearray)):
         sent = parse_connect_word(sent)
+    line = re.split(rb"[\n\x00\xff]", line, maxsplit=1)[0]  # 4.3: the line ends at a line feed, zero byte or 0xFF
     words = split_arguments(line)
     if not words or words[0] != b"client_connect":
         return ("other", None, None)
@@ -663,14 +673,19 @@ def encode_datagram(header, messages):
 
 def split_messages(data, pos=0):
     """The messages that fill data[pos:], as (type, body) pairs.  Raises
-    ProtocolError (or its subclass Truncated) when they do not."""
+    Discard when they do not: 6.2, "when a type or length is malformed, or
+    a body would pass the end of the datagram, the whole datagram is
+    discarded"."""
     data = bytes(data)
     out = []
     while pos < len(data):
-        t, pos = dec_varint(data, pos)
-        n, pos = dec_varint(data, pos)
+        try:
+            t, pos = dec_varint(data, pos)
+            n, pos = dec_varint(data, pos)
+        except ProtocolError as e:  # Truncated too: a varint cut at the end of the datagram
+            raise Discard("framing: %s" % e) from None
         if pos + n > len(data):
-            raise Truncated("a body passes the end")
+            raise Discard("framing: a body passes the end")
         out.append((t, data[pos : pos + n]))
         pos += n
     return out
@@ -684,10 +699,7 @@ def decode_datagram(data, conn=None, sender=None):
     in the wrong place, or of an unknown type that cannot be skipped."""
     data = bytes(data)
     header = decode_header(data, conn, False)
-    try:
-        pairs = split_messages(data, _header_len(header["flags"]))
-    except ProtocolError as e:
-        raise Discard("framing: %s" % e) from None
+    pairs = split_messages(data, _header_len(header["flags"]))
     messages = []
     for t, body in pairs:
         rule = (
@@ -776,6 +788,7 @@ _RANGES = {
 _EXT_FINAL = re.compile(rb"[A-Z][A-Z0-9]{1,7}_[A-Z](?:_?[A-Z0-9])*_V[1-9][0-9]*")
 _EXT_DRAFT = re.compile(rb"[A-Z][A-Z0-9]{1,7}_DRAFT_[A-Z](?:_?[A-Z0-9])*_[1-9][0-9]*")
 HASHFETCH = b"KP_DRAFT_HASHFETCH_1"
+NO_NUMBERS = frozenset((HASHFETCH,))  # the extensions this codec knows that add no numbered thing (4.7)
 
 
 def is_ext_name(name):
@@ -867,7 +880,8 @@ def _dec_hello(body, ctx, sender):
         raise ProtocolError("offered holds a version a connect word cannot hold")
     c = ctx or {}
     if sender == "client" and c.get("offered") is not None:
-        if list(c["offered"]) != out["offered"]:
+        # 4.5: the server compares them with the list it read from the word, a repeated version counted once.
+        if _first_places(c["offered"]) != _first_places(out["offered"]):
             raise ProtocolError("offered differs from the connect word")
     if sender == "server" and c.get("version") is not None:
         if out["offered"] != [c["version"]]:
@@ -885,9 +899,15 @@ def _dec_hello(body, ctx, sender):
                 raise ProtocolError("an extension the client did not list")
             b = e["base"]
             if b:
-                if b % 32 or b < 64 or b in bases:
+                if b % 32 or b < 64:
+                    raise ProtocolError("extension base breaks the rules")
+                if e["name"] in NO_NUMBERS:
+                    continue  # 4.7: a well-formed base for an extension that adds no numbered thing is ignored
+                if b in bases:
                     raise ProtocolError("extension base breaks the rules")
                 bases.add(b)
+            elif e["name"] in (c.get("needs_block") or ()):
+                raise ProtocolError("a base of zero for an extension that needs a block")
     return out
 
 
@@ -924,6 +944,8 @@ def _tick_usec(ctx):
 
 
 def _dec_param(body, ctx, sender):
+    if len(body) > 4096:
+        raise ProtocolError("PARAM body longer than 4096 bytes")
     out = {}
     seen = set()
     for pid, value in _read_params(body):
@@ -1129,6 +1151,8 @@ def _add_default(kind, f, raw):
             return raw
         x = _f32(raw)
         if not _finite(x):
+            if rng:  # 7.4: a value that is not a finite number, handed on unchanged, lies outside any stated range
+                raise ProtocolError("%s outside its registered range" % name.decode())
             x = 0.0
         out = _pack_f32(x + default) if default else raw
         y = _f32(out) if default else x
@@ -1165,6 +1189,21 @@ def _start_row(cls, kind, row):
     return out
 
 
+def _read_as_zero(kind, f, raw):
+    """7.3: "a client reads [a form 1 value that is not finite] as zero where
+    the registry gives the field the type "real" or "angle", and hands it on
+    unchanged in an exact field".  7.4: "Every field of an input class is
+    exact, and so is every field of a player class that the server declares
+    with flags bit 0."  No field of an entity or an event class is exact,
+    whatever its flags."""
+    if f["form"] != 1 or kind == 4 or (kind == 2 and f.get("flags", 0) & 1):
+        return raw
+    reg = REGISTRY.get(kind, {}).get(f["name"])
+    if reg is None or reg[0] not in ("real", "angle") or _finite(_f32(raw)):
+        return raw
+    return b"\x00\x00\x00\x00"
+
+
 def _full_row(cls, kind, raw_row):
     """A row of raw values -> the row with registry defaults added."""
     out = {}
@@ -1172,7 +1211,7 @@ def _full_row(cls, kind, raw_row):
         n = f["name"]
         if f["form"] == 2 and f["enc"] > 1:
             continue  # not kept (7.3, 15)
-        out[n] = _add_default(kind, f, raw_row[n])
+        out[n] = _add_default(kind, f, _read_as_zero(kind, f, raw_row[n]))
     return out
 
 
@@ -1192,7 +1231,7 @@ def _read_value(r, f, start, ctx):
             t = _table_of((ctx or {}).get("tables"), param)
             if t is None:
                 raise ProtocolError("a table number that has not been declared")
-            if sent >= t["entries"]:
+            if sent and sent >= t["entries"]:  # 7.3: zero is "none", even in a table of no entries
                 raise ProtocolError("index at or beyond the table's entries")
         elif enc == 5:
             if sent >= _limit(ctx, "max_entities"):
@@ -1332,7 +1371,15 @@ def _cur_serial(ctx):
     return lv
 
 
+def _no_level(ctx):
+    """True when ctx says that no LEVEL has been read: its key "level" is there and holds None or 0 (6.5)."""
+    c = ctx or {}
+    return "level" in c and _cur_serial(c) in (None, 0)
+
+
 def _same_level(serial, ctx):
+    if _no_level(ctx):
+        raise Ignore("no LEVEL has been read: every message with a serial is discarded")
     cur = _cur_serial(ctx)
     if cur is not None and serial != cur:
         raise Ignore("serial %d is not that of the current level" % serial)
@@ -1353,7 +1400,11 @@ def _dec_level(r, ctx, sender):
     out["movement"] = r.name()
     out["move_id"] = r.run()
     cur = _cur_serial(ctx)
-    if out["serial"] == 0 or (cur is not None and out["serial"] != cur + 1):
+    if _no_level(ctx):
+        # 7.1: 1 for the first level of a connection; 13: a demo takes its first serial as it stands (not zero).
+        if out["serial"] == 0 or (out["serial"] != 1 and not (ctx or {}).get("demo")):
+            raise ProtocolError("serial is not one more than the serial before")
+    elif out["serial"] == 0 or (cur is not None and out["serial"] != cur + 1):
         raise ProtocolError("serial is not one more than the serial before")
     if not 1000 <= out["tick_usec"] <= 1000000:
         raise ProtocolError("tick_usec outside its range")
@@ -1599,16 +1650,19 @@ def _dec_snap(r, ctx, sender):
     out["level"] = r.varint()
     _same_level(out["level"], ctx)
     out["number"] = r.varint()
+    if out["number"] == 0:
+        raise ProtocolError("a SNAP numbered 0")
     out["base"] = r.varint()
+    base = None
+    if out["base"]:
+        # 6.2, 8.3: the level, the number and the base decide; a SNAP discarded for its base is read no further.
+        base = (ctx or {}).get("base")
+        if base is None or out["base"] >= out["number"]:
+            raise Ignore("a SNAP whose base is not held")
     out["tick"] = r.varint()
     out["pf"] = r.varint()
     if (out["pf"] >> 1) >= _limit(ctx, "max_parts"):
         raise ProtocolError("more parts than max_parts")
-    base = None
-    if out["base"]:
-        base = (ctx or {}).get("base")
-        if base is None or out["base"] >= out["number"]:
-            raise Ignore("a SNAP whose base is not held")
     if out["pf"] >> 1 == 0:
         out["input"] = r.varint()
         out["player"] = _dec_player_record(r, ctx, out["base"])
@@ -1848,12 +1902,16 @@ def _enc_input(v, ctx):
 
 
 def _dec_close(r, ctx, sender):
-    # 6.1: "Anywhere else a malformed one is a protocol error": a reason that is malformed, or cut short by the
-    # end of the body, raises like any varint of a body.
-    reason = r.varint()
+    # 5.6: a body that does not hold a well-formed reason (malformed, cut short or empty) is read as reason 1, and
+    # nothing is answered.  The text is read as empty: the RFC gives none, and with no reason there is no place
+    # where a text could begin.
+    try:
+        reason = r.varint()
+    except ProtocolError:
+        return {"reason": 1, "text": b""}
     text = r.rest()[:255]
     out = {"reason": reason, "text": text}
-    if reason > 6:
+    if reason > 7:  # 5.6: a reason this document does not define is read as reason 1
         out["reads_as"] = 1
     return out
 
@@ -1873,6 +1931,10 @@ def _dec_stream(r, ctx, sender):
     allowed = (0, 1) if sender == "server" else (0,) if sender == "client" else (0, 1)
     if out["stream"] not in allowed:
         raise ProtocolError("a STREAM message for a stream that does not exist")
+    # 6.4: the end of the bytes (offset plus length) is a stream byte count, which a 64-bit number holds; the vectors
+    # read "reaches past offset 2^64 - 1" so.  The text can also be read as the last byte's offset only (open).
+    if out["offset"] + len(out["data"]) > MASK64:
+        raise ProtocolError("a STREAM message that reaches past offset 2^64 - 1")
     c = ctx or {}
     if c.get("delivered") is not None and c.get("window") is not None and out["data"]:
         if out["offset"] + len(out["data"]) > c["delivered"] + c["window"]:
@@ -2040,7 +2102,7 @@ def _dec_gamedata(r, ctx, sender):
     out["items"] = decode_gamedata_items(r.rest())
     if out["items"]:
         first = out["items"][0]
-        if first["kind"] != 1 or (first["value"] & 0xFF) not in LEGACY_NUMBERS:
+        if first["kind"] not in (1, 2, 3) or (first["value"] & 0xFF) not in LEGACY_NUMBERS:
             raise ProtocolError("a message GAMEDATA does not hold")
     return out
 
@@ -2155,10 +2217,18 @@ def encode_body(name, value, ctx=None):
 
 def record_max_size(classdef):
     """The greatest size of a record of the class (9.1, 9.5), or None
-    when it has a form 2 field of an encoding this codec does not know."""
-    size = 3 + 37
-    if classdef["kind"] != 5:
-        size += 10  # "cmd"
+    when it has a form 2 field of an encoding this codec does not know or
+    is of a kind this codec does not know (9.1: no such bound)."""
+    fixed = {
+        1: 10 + 37 + 10,  # step, head, ref (8.2)
+        2: 37 + 10,  # head, ref
+        3: 3 + 37 + 10,  # class number, head, cmd
+        4: 37,  # head (10)
+        5: 3 + 37,  # class number, head: no "cmd" (9.5)
+    }.get(classdef["kind"])
+    if fixed is None:
+        return None
+    size = fixed
     for f in classdef["fields"]:
         if f["form"] == 0:
             size += 10
@@ -2231,6 +2301,10 @@ def snapshot_state(parts, base=None):
     if not last or numbers != list(range(last[0] + 1)):
         raise Wait("a part is missing")
     state = dict(base or {}) if first["base"] else {}
+    for entity, (cls, row) in list(state.items()):
+        # 16: an entity that has no record in a snapshot has "event" zero in it
+        if entity and b"event" in row and row[b"event"] != 0:
+            state[entity] = (cls, {**row, b"event": 0})
     high = 0
     for p in parts:
         if "player" in p:
@@ -2317,26 +2391,32 @@ def _number_verdict(n):
 
 
 def unit_verdict(kind, unit):
-    """What a server does with one unit (9.2, 9.3).  `kind` is "legacy"
+    """What a server does with one unit (9.2, 9.3): "send", "close-0", "close-6", "never", or None when the
+    send call handed over no byte, so that there is no unit.  `kind` is "legacy"
     (unit: the bytes of one send call) or "gamedata" (unit: the encoded
     items of one send call, or a list of items)."""
     k = str(kind).lower()
     if k == "legacy":
         unit = bytes(unit)
         if not unit:
-            return "never"
+            return "never"  # 9.2: a send call with no byte makes no unit: the server sends nothing
         return _number_verdict(unit[0])
     if k == "gamedata":
         if isinstance(unit, (bytes, bytearray)):
+            if not unit:
+                return "never"  # 9.2, as for LEGACY
+            # 9.2: the server looks at the first item of the unit and at nothing else in it, so only that item is read
             try:
-                unit = decode_gamedata_items(unit)
+                r = _R(unit)
+                kind = r.take(1)[0]
+                unit = [{"kind": kind, "value": r.zigzag()}] if kind in (1, 2, 3) else [{"kind": kind, "value": 0}]
             except ProtocolError:
-                return "never"
+                return "never"  # a first item that is cut or malformed has no integer to test: open (9.3)
         if not unit:
             return "never"
         first = unit[0]
         fk, fv = (first["kind"], first["value"]) if isinstance(first, dict) else first[:2]
-        if fk != 1:
+        if fk not in (1, 2, 3):  # 9.3: the test is made on the low eight bits of an integer first item
             return "never"
         return _number_verdict(fv & 0xFF)
     raise ValueError("kind is 'legacy' or 'gamedata'")
@@ -2363,9 +2443,23 @@ def stuffed_sound(word):
     """The sound name that a word of "play" plays, or None when the
     name fails the path checks of 12.5."""
     name = bytes(word)
+    if not name or name.endswith(b"/"):
+        return None  # 16: an empty word, or one that ends with "/", is not played
     if b"." not in name:
         name += b".wav"
     return name if path_ok(name) else None
+
+
+SIGNON_WORDS = frozenset(
+    (b"new", b"configstrings", b"baselines", b"begin", b"download", b"nextdl", b"download5", b"nextdl2")
+)
+
+
+def is_signon_command(text):
+    """True when a console command is a sign-on command of protocol 32 that a client does not send (10): its
+    first word by the argument split is one of the named words exactly, letter case included."""
+    words = split_arguments(text)
+    return bool(words) and words[0] in SIGNON_WORDS
 
 
 def stuffed_commands(text):
@@ -2412,7 +2506,7 @@ def stuffed_commands(text):
                 while j > i and _is_sep(rest[j - 1]):
                     j -= 1
                 rest = rest[i:j]
-                if len(rest) > 1023:
+                if len(rest) > 1023 or is_signon_command(rest):  # 16, 10
                     entry["action"] = "discard"
                 else:
                     entry["text"] = rest
@@ -2436,34 +2530,44 @@ def read_demo(data):
     body, never dropped: its time still counts (Section 13, "time ...
     microseconds since the record before"), and the caller skips its body
     ("A reader MUST skip a record of a kind it does not know").  `end` is
-    True when the recording ended in order (a record of kind 5)."""
+    "end" when the recording ended in order (a record of kind 5, whatever
+    its body; what follows it is ignored), "cut" when the bytes end inside
+    a record or between two, and "broken" when a record header holds a
+    malformed varint: the file is played up to its last whole record in
+    both of the last two cases, which a reader can report apart (13).
+    Raises ValueError for a file without the signature, and ProtocolError
+    for a first record whose time is not 0 and for a file whose first two
+    records are not one of kind 1 and then one of kind 2 (13; B.46)."""
     data = bytes(data)
     if not data.startswith(DEMO_MAGIC):
         raise ValueError("not a KPNP demo")
     pos = len(DEMO_MAGIC)
     records = []
-    known = 0
-    end = False
+    index = 0
     while pos < len(data):
         try:
             kind, p = dec_varint(data, pos)
             time, p = dec_varint(data, p)
+        except Truncated:
+            return records, "cut"  # played up to its last whole record
+        except ProtocolError:
+            return records, "broken"
+        if index == 0 and time != 0:
+            raise ProtocolError("the first record of a demo has a time other than 0")
+        if (index == 0 and kind != 1) or (index == 1 and kind != 2) or (index > 1 and kind in (1, 2)):
+            raise ProtocolError("a demo holds kind 1 and then kind 2 before any other")
+        try:
             body, p = dec_run(data, p)
         except Truncated:
-            break  # played up to its last whole record
+            return records, "cut"
+        except ProtocolError:
+            return records, "broken"
         pos = p
-        if kind not in _DEMO_KINDS:
-            records.append({"kind": kind, "time": time, "body": body})
-            continue
-        order = known
-        if (order == 0 and kind != 1) or (order == 1 and kind != 2) or (order > 1 and kind in (1, 2)):
-            raise ProtocolError("a demo holds kind 1 and then kind 2 before any other")
-        known += 1
+        index += 1
         records.append({"kind": kind, "time": time, "body": body})
         if kind == 5:
-            end = True
-            break
-    return records, end
+            return records, "end"
+    return records, "cut"
 
 
 def write_demo(records):

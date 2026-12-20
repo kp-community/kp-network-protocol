@@ -582,10 +582,10 @@ static void run_tabledef(kpnp_span body)
 	memset(&t, 0x5A, sizeof t);
 	t.size = (uint32_t)sizeof t;
 	before = t;
-	r = kpnp_tabledef_read(body, &t);
+	r = kpnp_tabledef_read(body, KPNP_CLIENT_LIMIT_MAX, &t);
 	if (!m.ok) {
 		CHECK(r == KPNP_E_SHORT || r == KPNP_E_MALFORMED);
-	} else if (id == 0u || id > KPNP_TABLE_NUM_MAX) {
+	} else if (id == 0u || id > KPNP_TABLE_NUM_MAX || entries > KPNP_CLIENT_LIMIT_MAX) {
 		CHECK(r == KPNP_E_RANGE);
 	} else if (name_error(name) != KPNP_OK) {
 		CHECK(r == name_error(name));
@@ -609,7 +609,7 @@ static void run_tabledef(kpnp_span body)
 		for (cut = used > PREFIX_TRIED ? used - PREFIX_TRIED : 0u; cut < used; cut++) {
 			memset(&t, 0, sizeof t);
 			t.size = (uint32_t)sizeof t;
-			CHECK(kpnp_tabledef_read(kpnp_span_of(body.p, cut), &t) == KPNP_E_SHORT);
+			CHECK(kpnp_tabledef_read(kpnp_span_of(body.p, cut), KPNP_CLIENT_LIMIT_MAX, &t) == KPNP_E_SHORT);
 		}
 	}
 }

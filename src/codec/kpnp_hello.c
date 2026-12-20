@@ -86,6 +86,13 @@ static void hello_defaults(kpnp_hello *h, uint32_t size)
 	}
 }
 
+/* 4.5, REQ-HELLO-006, REQ-HELLO-007: how many versions a side's "offered" lists: a client's one to eight, a server's
+   exactly one (the version in use, which can equal the accept line only as one version). */
+static bool offered_count_ok(uint32_t count, kpnp_reg_from from)
+{
+	return count >= 1u && count <= KPNP_CONNECT_VERSIONS_MAX && (from != KPNP_FROM_SERVER || count == 1u);
+}
+
 /* 4.5, REQ-HELLO-006, REQ-HELLO-007: the versions the value lists, as varints that fill it: one to eight, each
    from 1 to 999 (none else can equal a connect word, 4.1). The "offered" of the other side is the caller's to
    compare. */
@@ -148,27 +155,22 @@ static bool ext_clash(const kpnp_ext_view *a, const kpnp_ext_view *b, kpnp_reg_f
 	return kpnp_span_eq(a->name, b->name) || (from == KPNP_FROM_SERVER && a->base != 0u && a->base == b->base);
 }
 
-/* 4.5, REQ-HELLO-003, REQ-EXT-007, REQ-EXT-009: whether parameter `later` may follow parameter `earlier`. The same
-   identifier twice is refused, ignored parameters included, except for "ext", whose repeats must not clash. */
-static kpnp_result pair_clash(const kpnp_param_view *earlier, const kpnp_param_view *later, kpnp_reg_from from)
+/* 4.5, REQ-EXT-007, REQ-EXT-009: whether the "ext" parameter `later` may follow the "ext" parameter `earlier`: their
+   names and (from a server) their bases must not clash. A parameter that does not parse is left to its own check. */
+static kpnp_result ext_pair_clash(const kpnp_param_view *earlier, const kpnp_param_view *later, kpnp_reg_from from)
 {
 	kpnp_ext_view a = {.size = (uint32_t)sizeof a};
 	kpnp_ext_view b = {.size = (uint32_t)sizeof b};
 
-	if (earlier->id.v != later->id.v) {
-		return KPNP_OK;
-	}
-	if (earlier->id.v != KPNP_PID_EXT) {
-		return KPNP_E_RANGE;
-	}
-	if (ext_parse(earlier->value, &a) != KPNP_OK || ext_parse(later->value, &b) != KPNP_OK) {
+	if (earlier->id.v != KPNP_PID_EXT || ext_parse(earlier->value, &a) != KPNP_OK ||
+	    ext_parse(later->value, &b) != KPNP_OK) {
 		return KPNP_OK;
 	}
 	return ext_clash(&a, &b, from) ? KPNP_E_RANGE : KPNP_OK;
 }
 
-/* Compares the parameter `later` with the `count` parameters at the start of the body. */
-static kpnp_result earlier_clash(kpnp_span body, size_t count, kpnp_reg_from from, const kpnp_param_view *later)
+/* Compares the "ext" parameter `later` with the `count` parameters at the start of the body. */
+static kpnp_result ext_earlier_clash(kpnp_span body, size_t count, kpnp_reg_from from, const kpnp_param_view *later)
 {
 	kpnp_param_iter it = {.size = (uint32_t)sizeof it};
 	kpnp_param_view earlier = {.size = (uint32_t)sizeof earlier};
@@ -179,8 +181,20 @@ static kpnp_result earlier_clash(kpnp_span body, size_t count, kpnp_reg_from fro
 	for (i = 0u; i < count && r == KPNP_OK; i++) {
 		r = kpnp_params_next(&it, &earlier);
 		if (r == KPNP_OK) {
-			r = pair_clash(&earlier, later, from);
+			r = ext_pair_clash(&earlier, later, from);
 		}
+	}
+	return r;
+}
+
+/* 4.5, REQ-HELLO-003, REQ-EXT-007, REQ-EXT-009: whether parameter `later` may follow the `count` before it. The same
+   identifier twice is refused, ignored parameters included, except for "ext", whose repeats must not clash. */
+static kpnp_result earlier_clash(kpnp_span body, size_t count, kpnp_reg_from from, const kpnp_param_view *later)
+{
+	kpnp_result r = kpnp_params_repeat(body, count, later, true);
+
+	if (r == KPNP_OK && later->id.v == KPNP_PID_EXT) {
+		r = ext_earlier_clash(body, count, from, later);
 	}
 	return r;
 }
@@ -279,7 +293,8 @@ kpnp_result kpnp_hello_read(kpnp_span body, kpnp_reg_from from, kpnp_hello *h)
 	hello_defaults(&got, h->size);
 	got.body = body;
 	r = hello_walk(&got, body, from);
-	if (r == KPNP_OK && (got.present & kpnp_pid_bit(KPNP_PID_OFFERED)) == 0u) {
+	if (r == KPNP_OK &&
+	    ((got.present & kpnp_pid_bit(KPNP_PID_OFFERED)) == 0u || !offered_count_ok(got.offered_count, from))) {
 		r = KPNP_E_RANGE;
 	}
 	if (r == KPNP_OK) {
@@ -353,11 +368,11 @@ static kpnp_result check_varints(const kpnp_hello *h, kpnp_reg_from from)
 }
 
 /* 4.5: the parameters other than the varints: the versions, the software text and the reserved identifier. */
-static kpnp_result check_others(const kpnp_hello *h)
+static kpnp_result check_others(const kpnp_hello *h, kpnp_reg_from from)
 {
 	size_t i;
 
-	if (h->offered_count < 1u || h->offered_count > KPNP_CONNECT_VERSIONS_MAX) {
+	if (!offered_count_ok(h->offered_count, from)) {
 		return KPNP_E_INVALID;
 	}
 	for (i = 0u; i < h->offered_count; i++) {
@@ -415,7 +430,7 @@ static kpnp_result check_hello_out(const kpnp_hello *h, kpnp_reg_from from)
 	    ((h->present & kpnp_pid_bit(KPNP_PID_EXT)) != 0u && h->ext_count == 0u)) {
 		return KPNP_E_INVALID;
 	}
-	r = check_others(h);
+	r = check_others(h, from);
 	if (r == KPNP_OK) {
 		r = check_varints(h, from);
 	}

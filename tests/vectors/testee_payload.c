@@ -54,6 +54,7 @@ static int decode_records(tv_rec_s *rec, kpnp_body_iter *it, next_fn next, const
 		int st;
 
 		TV_INIT(&k);
+		tv_rec_wire(rec, &k);
 		memcpy(previous, row, sizeof previous);
 		res = next(it, &rec->ctx, &k, row);
 		if (res == KPNP_EMPTY) {
@@ -76,6 +77,8 @@ static int decode_snap(const tv_req *r, tv_out *o, const char **outcome)
 	kpnp_span in;
 	kpnp_body_iter it;
 	kpnp_snap_head h;
+	kpnp_snap_num number;
+	kpnp_snap_num base_back;
 	int st = open_body(r, &rec, &in, outcome);
 	kpnp_result res;
 
@@ -84,13 +87,24 @@ static int decode_snap(const tv_req *r, tv_out *o, const char **outcome)
 	}
 	TV_INIT(&it);
 	TV_INIT(&h);
-	res = kpnp_snap_begin(&it, &h, in);
+	res = kpnp_snap_base(in, &number, &base_back);
+	if (res != KPNP_OK) {
+		return tv_status(res, KPNP_AT_BODY, outcome);
+	}
+	if (base_back.v != 0u && (base_back.v >= number.v || rec->nslots == 0u)) {
+		/* 6.2, 8.3: a SNAP whose base the client does not hold is discarded and read no further, not an error: a base
+		   that is not below the number names a snapshot that does not exist, and otherwise `start` gave no row of a
+		   base */
+		*outcome = "ignore";
+		return TV_REJECT;
+	}
+	res = kpnp_snap_begin(&it, &h, in, tv_limit(r->ctx, "max_parts"));
 	if (res != KPNP_OK) {
 		return tv_status(res, KPNP_AT_BODY, outcome);
 	}
 	tv_put_uint(o, "level", h.level.v);
 	tv_put_uint(o, "number", h.number.v);
-	tv_put_uint(o, "base", h.base.v);
+	tv_put_uint(o, "base", h.base_back.v);
 	tv_put_uint(o, "tick", h.tick.v);
 	tv_put_uint(o, "pf", h.pf);
 	if ((h.pf >> 1) == 0u) {
@@ -98,6 +112,7 @@ static int decode_snap(const tv_req *r, tv_out *o, const char **outcome)
 		kpnp_wval row[KPNP_CLASS_MAX_FIELDS];
 
 		TV_INIT(&k);
+		tv_rec_wire(rec, &k);
 		res = kpnp_snap_player(&it, &rec->ctx, &h, &k, row);
 		if (res != KPNP_OK) {
 			return tv_status(res, KPNP_AT_BODY, outcome);
@@ -275,7 +290,7 @@ static int encode_snap(const tv_req *r, tv_out *o, const char **outcome)
 
 	TV_INIT(&h);
 	if (rec == NULL || !tv_get_u(r, "level", &h.level.v) || !tv_get_u(r, "number", &h.number.v) ||
-	    !tv_get_u(r, "base", &h.base.v) || !tv_get_u(r, "tick", &h.tick.v) || !tv_get_u(r, "pf", &pf)) {
+	    !tv_get_u(r, "base", &h.base_back.v) || !tv_get_u(r, "tick", &h.tick.v) || !tv_get_u(r, "pf", &pf)) {
 		return tv_errf(outcome, "a SNAP is level, number, base, tick and pf");
 	}
 	(void)tv_get_u(r, "input", &h.input.v);

@@ -7,7 +7,8 @@
 #   tools.layout    the pad names the layout proof's generator accepts and refuses
 #                   (tools/tests/test_gen_layout_asserts.py)
 # The label tools is what tools/check.py leaves out of every preset's ctest run (-LE "^tools$"): the tests run
-# once per OS as the check's tools and wsl-tools steps, with the build tree unset. A test that needs a build tree
+# once per OS as the check's tools and wsl-tools steps (which also run the other tests labelled tools, those that wrap
+# no module of tools/tests: DATA_TESTS in check.py), with the build tree unset. A test that needs a build tree
 # (KPNP_BUILD_DIR, like the real-fragment case of tools.subjects) skips there; the subjects pass after each preset
 # step runs the same command on the tree. A plain ctest still runs all four.
 # They make their scratch trees in the system temp folder (KPNP_TEST_TMP overrides it when set in the environment):

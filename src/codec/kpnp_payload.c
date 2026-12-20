@@ -103,17 +103,46 @@ static kpnp_result read_head_varints(kpnp_body_iter *it, kpnp_span body, uint64_
 	return res;
 }
 
-/* 8.1: the head of a SNAP up to "pf". Snapshot number 0 does not exist. "base" is as sent: the number less the
-   base's number. */
-kpnp_result kpnp_snap_begin(kpnp_body_iter *it, kpnp_snap_head *h, kpnp_span body)
+/* 6.2, 8.3: the number and the base of a SNAP, which are read first: a SNAP whose base is not below its number, or
+   whose base the client does not hold, is discarded and read no further, so a fault after them is not an error. */
+kpnp_result kpnp_snap_base(kpnp_span body, kpnp_snap_num *number, kpnp_snap_num *base_back)
+{
+	kpnp_reader r;
+	uint64_t n;
+	uint64_t b;
+
+	if (number == NULL || base_back == NULL || (body.p == NULL && body.n != 0u)) {
+		return KPNP_E_INVALID;
+	}
+	kpnp_reader_init(&r, body);
+	(void)kpnp_read_varint(&r); /* the level */
+	n = kpnp_read_varint(&r);
+	b = kpnp_read_varint(&r);
+	if (kpnp_reader_result(&r) != KPNP_OK) {
+		return kpnp_reader_result(&r);
+	}
+	if (n == 0u) {
+		return KPNP_E_RANGE;
+	}
+	*number = kpnp_snap_num_of(n);
+	*base_back = kpnp_snap_num_of(b);
+	return KPNP_OK;
+}
+
+/* 8.1: the head of a SNAP up to "pf". Snapshot number 0 does not exist. "base_back" is as sent: the number less the
+   base's number. 7.6, 8.4: a part number at or above the client's "max_parts" is a protocol error. */
+kpnp_result kpnp_snap_begin(kpnp_body_iter *it, kpnp_snap_head *h, kpnp_span body, uint64_t max_parts)
 {
 	uint64_t v[5];
 	kpnp_result res = check_begin(it, h, sizeof *h, body);
 
+	if (res == KPNP_OK && (max_parts < 1u || max_parts > KPNP_MAX_PARTS_MAX)) {
+		res = KPNP_E_INVALID;
+	}
 	if (res == KPNP_OK) {
 		res = read_head_varints(it, body, v, 5u);
 	}
-	if (res == KPNP_OK && v[1] == 0u) {
+	if (res == KPNP_OK && (v[1] == 0u || (v[4] >> 1) >= max_parts)) {
 		res = KPNP_E_RANGE;
 	}
 	if (res != KPNP_OK) {
@@ -122,7 +151,7 @@ kpnp_result kpnp_snap_begin(kpnp_body_iter *it, kpnp_snap_head *h, kpnp_span bod
 	h->pad = 0u;
 	h->level = kpnp_level_serial_of(v[0]);
 	h->number = kpnp_snap_num_of(v[1]);
-	h->base = kpnp_snap_num_of(v[2]);
+	h->base_back = kpnp_snap_num_of(v[2]);
 	h->tick = kpnp_tick_of(v[3]);
 	h->pf = v[4];
 	h->input = kpnp_cmd_num_of(0u);
@@ -166,6 +195,9 @@ kpnp_result kpnp_snap_player(kpnp_body_iter *it, const kpnp_rec_ctx *ctx, kpnp_s
 	res = kpnp_reader_result(&r);
 	if (res == KPNP_OK) {
 		res = read_record(&r, ctx, KPNP_SHAPE_PLAYER, rec, row);
+	}
+	if (res == KPNP_OK && h->base_back.v == 0u && !kpnp_bits_test(&rec->head, 1u)) {
+		res = KPNP_E_RANGE; /* 8.2: no head bit 1 (a "ref") in a snapshot with no base */
 	}
 	if (res != KPNP_OK) {
 		return res;
@@ -394,7 +426,7 @@ kpnp_result kpnp_snap_write_head(kpnp_body_writer *w, const kpnp_snap_head *h)
 	}
 	v[0] = h->level.v;
 	v[1] = h->number.v;
-	v[2] = h->base.v;
+	v[2] = h->base_back.v;
 	v[3] = h->tick.v;
 	v[4] = h->pf;
 	v[5] = h->input.v;

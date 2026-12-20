@@ -28,3 +28,170 @@ value:
   commands/0/action = cmd
   commands/0/command = "cmd"
   commands/0/arg = "\"\""
+
+vector: stuffed-play-bad-name-skipped
+section: 16,12.5
+req: REQ-REG-006
+kind: stuffed
+from: server
+bytes: 70 6C 61 79 20 61 20 2F 78 20 62
+outcome: accept
+origin: hand
+why: "play" with the names "a", "/x" and "b": the absolute path "/x" is not played and the others still are
+value:
+  commands/0/action = play
+  commands/0/command = "play"
+  commands/0/arg = "a /x b"
+  commands/0/sounds/0 = "a.wav"
+  commands/0/sounds/1 = "b.wav"
+
+vector: stuffed-play-skips-dot-dot
+section: 16,12.5
+req: REQ-REG-006
+kind: stuffed
+from: server
+bytes: 70 6C 61 79 20 2E 2E 2F 78 20 6F 6B
+outcome: accept
+origin: hand
+why: "play" with the name "../x" and "ok": a part of the path is ".." (12.5); only "ok" is played
+value:
+  commands/0/action = play
+  commands/0/command = "play"
+  commands/0/arg = "../x ok"
+  commands/0/sounds/0 = "ok.wav"
+
+vector: stuffed-play-skips-trailing-dot
+section: 16,12.5
+req: REQ-REG-006
+kind: stuffed
+from: server
+bytes: 70 6C 61 79 20 78 2E 20 6F 6B
+outcome: accept
+origin: hand
+why: "play" with the name "x." and "ok": a part of the name ends with "." (12.5); only "ok" is played
+value:
+  commands/0/action = play
+  commands/0/command = "play"
+  commands/0/arg = "x. ok"
+  commands/0/sounds/0 = "ok.wav"
+
+vector: stuffed-play-skips-device-name
+section: 16,12.5
+req: REQ-REG-006
+kind: stuffed
+from: server
+bytes: 70 6C 61 79 20 43 4F 4E 20 6F 6B
+outcome: accept
+origin: hand
+why: "play" with the name "CON" and "ok": "CON.wav" has a part that, taken up to its first ".", is a device name (12.5); only "ok" is played
+value:
+  commands/0/action = play
+  commands/0/command = "play"
+  commands/0/arg = "CON ok"
+  commands/0/sounds/0 = "ok.wav"
+
+vector: stuffed-play-skips-device-name-with-type
+section: 16,12.5
+req: REQ-REG-006
+kind: stuffed
+from: server
+bytes: 70 6C 61 79 20 61 75 78 2E 77 61 76 20 6F 6B
+outcome: accept
+origin: hand
+why: "play" with the name "aux.wav" and "ok": its part up to the first "." is a device name (12.5); only "ok" is played
+value:
+  commands/0/action = play
+  commands/0/command = "play"
+  commands/0/arg = "aux.wav ok"
+  commands/0/sounds/0 = "ok.wav"
+
+vector: stuffed-play-skips-bad-byte
+section: 16,12.5
+req: REQ-REG-006
+kind: stuffed
+from: server
+bytes: 70 6C 61 79 20 61 3A 62 20 6F 6B
+outcome: accept
+origin: hand
+why: "play" with the name "a:b" and "ok": the byte ":" is not one of those a path holds (12.5); only "ok" is played
+value:
+  commands/0/action = play
+  commands/0/command = "play"
+  commands/0/arg = "a:b ok"
+  commands/0/sounds/0 = "ok.wav"
+
+vector: stuffed-play-empty-word
+section: 16
+req: REQ-REG-014
+kind: stuffed
+from: server
+bytes: 70 6C 61 79 20 61 20 22 22 20 62
+outcome: accept
+origin: hand
+why: "play" with the names "a", an empty word (two double quotes) and "b": the empty word is not played, and the others still are
+value:
+  commands/0/action = play
+  commands/0/command = "play"
+  commands/0/arg = "a \"\" b"
+  commands/0/sounds/0 = "a.wav"
+  commands/0/sounds/1 = "b.wav"
+
+vector: stuffed-play-dir
+section: 16
+req: REQ-REG-014
+kind: stuffed
+from: server
+bytes: 70 6C 61 79 20 61 2F 20 62
+outcome: accept
+origin: hand
+why: "play" with the names "a/" and "b": a word that ends with "/" is not played, and the others still are
+value:
+  commands/0/action = play
+  commands/0/command = "play"
+  commands/0/arg = "a/ b"
+  commands/0/sounds/0 = "b.wav"
+
+vector: stuffed-cmd-begin
+section: 16,10
+req: REQ-REG-015
+kind: stuffed
+from: server
+bytes: 63 6D 64 20 62 65 67 69 6E
+outcome: accept
+policy: B.45
+origin: hand
+why: the text of "cmd begin" is the sign-on command "begin" of protocol 32, which a client does not send, so the command is discarded
+value:
+  commands/0/action = discarded
+  commands/0/command = "cmd"
+  commands/0/arg = none
+
+vector: stuffed-cmd-begin-quoted
+section: 16,10
+req: REQ-REG-015
+kind: stuffed
+from: server
+bytes: 63 6D 64 20 22 62 65 67 69 6E 22 20 31
+outcome: accept
+policy: B.45
+origin: hand
+why: the first word of the text by the argument split is begin, whose quotes the split removes, so the command is discarded
+value:
+  commands/0/action = discarded
+  commands/0/command = "cmd"
+  commands/0/arg = none
+
+vector: stuffed-cmd-capital-begin
+section: 16,10
+req: REQ-REG-015
+kind: stuffed
+from: server
+bytes: 63 6D 64 20 42 65 67 69 6E
+outcome: accept
+policy: B.45
+origin: hand
+why: protocol 32 servers compare the sign-on words with letter case, so "Begin" is an ordinary command and is sent
+value:
+  commands/0/action = cmd
+  commands/0/command = "cmd"
+  commands/0/arg = "Begin"

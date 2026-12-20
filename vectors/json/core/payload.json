@@ -236,6 +236,20 @@
    ]
   },
   {
+   "name": "snap-player-without-ref-no-base",
+   "section": [
+    "8.2"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "010100640100041000",
+   "outcome": "close 1",
+   "why": "snapshot 1 has no base, and its player record has no head bit 1 (it would start from the base's player record); a player record without head bit 1 in a snapshot with no base is a protocol error",
+   "origin": "hand"
+  },
+  {
    "name": "snap-2",
    "section": [
     "8.1",
@@ -578,6 +592,201 @@
    ]
   },
   {
+   "name": "snap-number-zero",
+   "section": [
+    "8.1"
+   ],
+   "req": [
+    "REQ-SNAP-001"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "0100000003",
+   "outcome": "close 1",
+   "why": "a SNAP numbered 0 is a protocol error, in a later part as in part 0",
+   "origin": "hand"
+  },
+  {
+   "name": "snap-base-not-held",
+   "section": [
+    "8.3"
+   ],
+   "req": [
+    "REQ-BASE-004"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "010201690101041000050107C60102300301",
+   "outcome": "ignore",
+   "why": "snapshot 2 against base 1, which the client does not hold (no base is given): a client discards a SNAP whose base it does not hold",
+   "origin": "hand"
+  },
+  {
+   "name": "snap-base-not-held-cut",
+   "section": [
+    "8.3"
+   ],
+   "req": [
+    "REQ-BASE-004"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "010201",
+   "outcome": "ignore",
+   "why": "a SNAP whose base the client does not hold is read no further, so a body that ends after the base is no protocol error",
+   "origin": "hand"
+  },
+  {
+   "name": "snap-base-not-below-number",
+   "section": [
+    "8.3"
+   ],
+   "req": [
+    "REQ-BASE-004"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2",
+   "base": "snap-1",
+   "bytes": "010202690101041000050107C60102300301",
+   "outcome": "ignore",
+   "why": "snapshot 2 with a base difference of 2 names snapshot 0, which does not exist and is never held, whatever the client holds: the SNAP is discarded, not an error",
+   "origin": "hand"
+  },
+  {
+   "name": "snap-base-not-below-number-cut",
+   "section": [
+    "6.2"
+   ],
+   "req": [
+    "REQ-BASE-004"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "010101",
+   "outcome": "ignore",
+   "why": "a SNAP whose base is not below its number is discarded and read no further, so a body that ends after the base is no protocol error",
+   "origin": "hand"
+  },
+  {
+   "name": "snap-part-last-allowed",
+   "section": [
+    "8.4"
+   ],
+   "req": [
+    "REQ-PART-002"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "0103006E3F1446021001",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "part 31, the last, of a snapshot: with the default \"max_parts\" of 32 the parts run from 0 to 31",
+   "origin": "hand",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "number": {
+     "u": "3"
+    },
+    "base": {
+     "u": "0"
+    },
+    "tick": {
+     "u": "110"
+    },
+    "pf": {
+     "u": "63"
+    },
+    "entities": [
+     {
+      "step": {
+       "u": "20"
+      },
+      "head": {
+       "set": [
+        1,
+        2,
+        6
+       ]
+      },
+      "ref": {
+       "u": "2"
+      },
+      "class": {
+       "u": "1"
+      },
+      "row": {
+       "origin.x": {
+        "s": "8"
+       },
+       "modelindex": {
+        "u": "1"
+       }
+      },
+      "entity": {
+       "u": "20"
+      },
+      "start": {
+       "sym": "zero"
+      },
+      "sent": {
+       "origin.x": {
+        "s": "8"
+       },
+       "modelindex": {
+        "u": "1"
+       }
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "0103006E3F",
+     "note": "level 1, number 3, base 0, tick 110, pf 63 (part 31, the last)"
+    },
+    {
+     "bytes": "144602",
+     "note": "entity 20: step 20, head 46 (ref, fields 0 and 4), ref 02 (class 1, from zero)"
+    },
+    {
+     "bytes": "1001",
+     "note": "origin.x +8, modelindex 1"
+    }
+   ]
+  },
+  {
+   "name": "snap-part-over-max-parts",
+   "section": [
+    "7.6",
+    "8.4"
+   ],
+   "req": [
+    "REQ-PART-002"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "0103006E411446021001",
+   "outcome": "close 1",
+   "why": "part 32 of a snapshot where the client's \"max_parts\" is 32: a client treats a server that passes a stated limit as a protocol error",
+   "origin": "hand"
+  },
+  {
    "name": "event-two-sounds",
    "section": [
     "9.1",
@@ -701,6 +910,58 @@
      "note": "class 3, head 3E (cmd, fields 0 to 3): cmd 12, index 2, entity 1, channel 1, volume -102"
     }
    ]
+  },
+  {
+   "name": "event-no-record",
+   "section": [
+    "9.1"
+   ],
+   "req": [
+    "REQ-EVENT-007"
+   ],
+   "kind": "body",
+   "type": "EVENT",
+   "from": "server",
+   "uses": "a2",
+   "bytes": "016E",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "level 1, tick 110 and no record: a body with no record is valid and has no effect",
+   "origin": "hand",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "tick": {
+     "u": "110"
+    }
+   }
+  },
+  {
+   "name": "cevent-no-record",
+   "section": [
+    "9.5"
+   ],
+   "req": [
+    "REQ-CEVENT-011"
+   ],
+   "kind": "body",
+   "type": "CEVENT",
+   "from": "client",
+   "uses": "a2",
+   "bytes": "0100",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "level 1, after 0 and no record: a CEVENT body with no record is valid and has no effect",
+   "origin": "hand",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "after": {
+     "u": "0"
+    }
+   }
   },
   {
    "name": "input-three-commands",
@@ -932,6 +1193,313 @@
     {
      "bytes": "050C03026F6B",
      "note": "class 5, head 0C (fields 0 and 1): MYMOD_version 3, MYMOD_data of 2 bytes \"ok\""
+    }
+   ]
+  },
+  {
+   "name": "snap-event-1",
+   "section": [
+    "8.2",
+    "16"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2-event",
+   "bytes": "010100640100020400030E0E0A05",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "snapshot 1, no base, with entity 3 of class 7 from zero: event 5 and frame 5, the base of the next two",
+   "origin": "hand",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "number": {
+     "u": "1"
+    },
+    "base": {
+     "u": "0"
+    },
+    "tick": {
+     "u": "100"
+    },
+    "pf": {
+     "u": "1"
+    },
+    "input": {
+     "u": "0"
+    },
+    "player": {
+     "head": {
+      "set": [
+       1
+      ]
+     },
+     "ref": {
+      "u": "4"
+     },
+     "class": {
+      "u": "2"
+     },
+     "start": {
+      "sym": "zero"
+     }
+    },
+    "vis": {
+     "hex": ""
+    },
+    "entities": [
+     {
+      "step": {
+       "u": "3"
+      },
+      "head": {
+       "set": [
+        1,
+        2,
+        3
+       ]
+      },
+      "ref": {
+       "u": "14"
+      },
+      "class": {
+       "u": "7"
+      },
+      "row": {
+       "event": {
+        "s": "5"
+       },
+       "frame": {
+        "u": "5"
+       }
+      },
+      "entity": {
+       "u": "3"
+      },
+      "start": {
+       "sym": "zero"
+      },
+      "sent": {
+       "event": {
+        "s": "5"
+       },
+       "frame": {
+        "u": "5"
+       }
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "010100640100",
+     "note": "level 1, number 1, base 0, tick 100, pf 1, input 0"
+    },
+    {
+     "bytes": "0204",
+     "note": "player record: head 02 (ref), ref 04 (class 2, from zero)"
+    },
+    {
+     "bytes": "00",
+     "note": "vis empty"
+    },
+    {
+     "bytes": "030E0E0A05",
+     "note": "entity 3: step 3, head 0E (ref, fields 0 and 1), ref 0E (class 7, from zero), event +5, frame 5"
+    }
+   ]
+  },
+  {
+   "name": "snap-event-unchanged",
+   "section": [
+    "8.2",
+    "16"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2-event",
+   "base": "snap-event-1",
+   "bytes": "01020169010100000300",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "entity 3 against a base that holds event 5, with nothing sent: the frame stays 5 and the event takes its start, 0; the row lists neither, as each equals its start, so a reader that kept the base's 5 would also pass this vector (snap-event-set tells them apart)",
+   "origin": "hand",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "number": {
+     "u": "2"
+    },
+    "base": {
+     "u": "1"
+    },
+    "tick": {
+     "u": "105"
+    },
+    "pf": {
+     "u": "1"
+    },
+    "input": {
+     "u": "1"
+    },
+    "player": {
+     "head": {
+      "set": []
+     },
+     "class": {
+      "u": "2"
+     },
+     "start": {
+      "sym": "base"
+     }
+    },
+    "vis": {
+     "hex": ""
+    },
+    "entities": [
+     {
+      "step": {
+       "u": "3"
+      },
+      "head": {
+       "set": []
+      },
+      "class": {
+       "u": "7"
+      },
+      "entity": {
+       "u": "3"
+      },
+      "start": {
+       "sym": "base"
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "010201690101",
+     "note": "level 1, number 2, base 1, tick 105, pf 1, input 1"
+    },
+    {
+     "bytes": "00",
+     "note": "player record: head 00, nothing changed"
+    },
+    {
+     "bytes": "00",
+     "note": "vis empty: the base's area bits"
+    },
+    {
+     "bytes": "0300",
+     "note": "entity 3: step 3, head 00"
+    }
+   ]
+  },
+  {
+   "name": "snap-event-set",
+   "section": [
+    "8.2",
+    "16"
+   ],
+   "req": [
+    "REQ-REG-016",
+    "REQ-REG-019"
+   ],
+   "kind": "body",
+   "type": "SNAP",
+   "from": "server",
+   "uses": "a2-event",
+   "base": "snap-event-1",
+   "bytes": "0102016901010000030402",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "entity 3 against a base that holds event 5, with event +1: the event is 1, not 6, because the start value of \"event\" is zero",
+   "origin": "hand",
+   "value": {
+    "level": {
+     "u": "1"
+    },
+    "number": {
+     "u": "2"
+    },
+    "base": {
+     "u": "1"
+    },
+    "tick": {
+     "u": "105"
+    },
+    "pf": {
+     "u": "1"
+    },
+    "input": {
+     "u": "1"
+    },
+    "player": {
+     "head": {
+      "set": []
+     },
+     "class": {
+      "u": "2"
+     },
+     "start": {
+      "sym": "base"
+     }
+    },
+    "vis": {
+     "hex": ""
+    },
+    "entities": [
+     {
+      "step": {
+       "u": "3"
+      },
+      "head": {
+       "set": [
+        2
+       ]
+      },
+      "class": {
+       "u": "7"
+      },
+      "row": {
+       "event": {
+        "s": "1"
+       }
+      },
+      "entity": {
+       "u": "3"
+      },
+      "start": {
+       "sym": "base"
+      },
+      "sent": {
+       "event": {
+        "s": "1"
+       }
+      }
+     }
+    ]
+   },
+   "layout": [
+    {
+     "bytes": "010201690101",
+     "note": "level 1, number 2, base 1, tick 105, pf 1, input 1"
+    },
+    {
+     "bytes": "00",
+     "note": "player record: head 00, nothing changed"
+    },
+    {
+     "bytes": "00",
+     "note": "vis empty: the base's area bits"
+    },
+    {
+     "bytes": "030402",
+     "note": "entity 3: step 3, head 04 (field 0), event +1"
     }
    ]
   }

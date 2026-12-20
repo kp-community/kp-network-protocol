@@ -129,8 +129,8 @@ static int encode_gamedata(const tv_req *r, tv_out *o, const char **outcome)
 
 /* ---- the level-prefixed bodies ---- */
 
-/* The serial that begins a body and the rest of it (a LEGACY or GAMEDATA body of another level than the current is
-   dropped without error, 6.5; READY and ENTER carry the serial for the state to judge). */
+/* The serial that begins a body and the rest of it (a body of another level than the current one is dropped without
+   error: LEGACY and GAMEDATA 6.5, READY 11.1, ENTER 11.1, FILEREQ 12.3). */
 static int read_serial(const tv_req *r, bool current_only, kpnp_level_serial *level, kpnp_span *rest,
                        const char **outcome)
 {
@@ -143,7 +143,7 @@ static int decode_serial(const tv_req *r, tv_out *o, const char **outcome)
 {
 	kpnp_level_serial level;
 	kpnp_span rest;
-	int st = read_serial(r, false, &level, &rest, outcome);
+	int st = read_serial(r, true, &level, &rest, outcome);
 
 	if (st == TV_OK) {
 		tv_put_uint(o, "serial", level.v);
@@ -211,9 +211,11 @@ static int encode_legacy(const tv_req *r, tv_out *o, const char **outcome)
 static int decode_filereq(const tv_req *r, tv_out *o, const char **outcome)
 {
 	kpnp_span in;
+	kpnp_span rest;
+	kpnp_level_serial level;
 	kpnp_filereq m;
 	kpnp_result res;
-	int st = tv_need_bytes(r, &in, outcome);
+	int st = tv_level_body_read(r, true, &in, &level, &rest, outcome);
 
 	if (st != TV_OK) {
 		return st;

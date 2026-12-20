@@ -114,6 +114,56 @@
    }
   },
   {
+   "name": "word-repeated-version",
+   "section": [
+    "4.1"
+   ],
+   "req": [
+    "REQ-CONNECT-001"
+   ],
+   "kind": "connect",
+   "type": "request",
+   "from": "client",
+   "bytes": "FFFFFFFF636F6E6E656374203332203237393031203138303432383933383320225C6E616D655C4A6F6520426C6F67677322206B706E703D322C312C320A",
+   "outcome": "accept",
+   "why": "a version listed twice is read once, at its first place; the grammar allows the repeat, though a client must not send it",
+   "origin": "hand",
+   "value": {
+    "word": {
+     "str": "6B706E703D322C312C32"
+    },
+    "versions": [
+     {
+      "u": "2"
+     },
+     {
+      "u": "1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "connect-prefix-upper",
+   "section": [
+    "4.1"
+   ],
+   "req": [
+    "REQ-CONNECT-019"
+   ],
+   "kind": "connect",
+   "type": "request",
+   "from": "client",
+   "bytes": "FFFFFFFF636F6E6E656374203332203237393031203138303432383933383320225C6E616D655C4A6F6520426C6F67677322204B504E503D310A",
+   "outcome": "accept",
+   "why": "the prefix is matched in lower case only, so \"KPNP=1\" is no connect word",
+   "origin": "hand",
+   "value": {
+    "word": {
+     "none": true
+    }
+   }
+  },
+  {
    "name": "connect-answer-kpnp",
    "section": [
     "4.2",
@@ -125,6 +175,59 @@
    "bytes": "636C69656E745F636F6E6E656374206B706E703D31206369643D3565303163326137",
    "outcome": "accept",
    "why": "the accept line of Section 4.2 for a client that sent the list 1: the connection uses KPNP, version 1, identifier 5e01c2a7",
+   "origin": "hand",
+   "value": {
+    "sent": [
+     {
+      "u": "1"
+     }
+    ],
+    "kind": {
+     "sym": "kpnp"
+    },
+    "version": {
+     "u": "1"
+    },
+    "conn": {
+     "u": "1577173671"
+    }
+   }
+  },
+  {
+   "name": "connect-answer-line-ends-at-zero-byte",
+   "section": [
+    "4.3"
+   ],
+   "kind": "connect",
+   "type": "answer",
+   "from": "server",
+   "bytes": "636C69656E745F636F6E6E65637400206B706E703D31",
+   "outcome": "accept",
+   "why": "the client reads the answer's line up to the first zero byte, so the words after it are not read and the answer is one of protocol 32",
+   "origin": "hand",
+   "value": {
+    "sent": [
+     {
+      "u": "1"
+     }
+    ],
+    "kind": {
+     "sym": "p32"
+    }
+   }
+  },
+  {
+   "name": "connect-answer-kpnp-then-zero-byte",
+   "section": [
+    "4.2",
+    "4.3"
+   ],
+   "kind": "connect",
+   "type": "answer",
+   "from": "server",
+   "bytes": "636C69656E745F636F6E6E656374206B706E703D31206369643D356530316332613700",
+   "outcome": "accept",
+   "why": "the accept line followed by a zero byte: the client reads the line up to the zero byte, so it is the accept line",
    "origin": "hand",
    "value": {
     "sent": [

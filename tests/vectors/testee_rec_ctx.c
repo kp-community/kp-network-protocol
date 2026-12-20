@@ -442,7 +442,7 @@ static kpnp_result read_decl(tv_ctx *c, tv_rec_s *rec, const char *type, kpnp_sp
 		return kpnp_classdef_read(body, &rec->env, tv_arena(c), &d->cls);
 	}
 	if (strcmp(type, "TABLEDEF") == 0) {
-		return kpnp_tabledef_read(body, &d->table);
+		return kpnp_tabledef_read(body, tv_limit(c, "max_table_entries"), &d->table);
 	}
 	return kpnp_baseline_read(body, &rec->ctx, &d->baseline, d->row);
 }

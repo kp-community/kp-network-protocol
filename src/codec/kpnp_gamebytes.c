@@ -218,28 +218,33 @@ static uint32_t number_verdict(uint32_t n)
 	}
 }
 
-/* 9.2, REQ-LEGACY-001. An empty unit has no first byte: KPNP_E_INVALID (the RFC leaves it open; a server sends nothing
-   for it either way). */
+/* 9.2, REQ-LEGACY-001. An empty unit (a send call with no byte) makes no unit: the server sends nothing, so the
+   verdict is KPNP_UNIT_NEVER. */
 kpnp_result kpnp_legacy_unit_test(kpnp_span unit, uint32_t *verdict)
 {
-	if (verdict == NULL || !kpnp_span_valid(unit) || unit.n == 0u) {
+	if (verdict == NULL || !kpnp_span_valid(unit)) {
 		return KPNP_E_INVALID;
 	}
-	*verdict = number_verdict(unit.p[0]);
+	*verdict = unit.n == 0u ? KPNP_UNIT_NEVER : number_verdict(unit.p[0]);
 	return KPNP_OK;
 }
 
-/* 9.3, REQ-LEGACY-001. No items is KPNP_E_INVALID (the RFC leaves it open, as for 9.2). The number of a kind 1 first
-   item is the low eight bits of the integer it holds, as the byte protocol 32 would have written (an open reading of
-   9.3); any other first item is a unit that is never sent. The first item must be one the reader accepts. */
+/* 9.3, REQ-LEGACY-001. No items is a unit that is never sent, as for 9.2, and so is a unit whose first byte is no kind
+   of 1, 2 or 3 ("another kind": zero and the kinds of the table above 3 included), whatever follows. The number of a
+   first item of kind 1, 2 or 3 is the low eight bits of the integer it holds; that item must be one the reader
+   accepts. */
 kpnp_result kpnp_gamedata_unit_test(kpnp_span items, uint32_t *verdict)
 {
 	kpnp_gamedata_item first;
 	size_t used = 0u;
 	kpnp_result r;
 
-	if (verdict == NULL || !kpnp_span_valid(items) || items.n == 0u) {
+	if (verdict == NULL || !kpnp_span_valid(items)) {
 		return KPNP_E_INVALID;
+	}
+	if (items.n == 0u || items.p[0] < KPNP_GD_BYTE || items.p[0] > KPNP_GD_LONG) {
+		*verdict = KPNP_UNIT_NEVER;
+		return KPNP_OK;
 	}
 	memset(&first, 0, sizeof first);
 	first.size = (uint32_t)sizeof first;
@@ -247,6 +252,6 @@ kpnp_result kpnp_gamedata_unit_test(kpnp_span items, uint32_t *verdict)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	*verdict = first.kind == KPNP_GD_BYTE ? number_verdict((uint8_t)first.num) : KPNP_UNIT_NEVER;
+	*verdict = number_verdict((uint8_t)(uint64_t)first.num);
 	return KPNP_OK;
 }

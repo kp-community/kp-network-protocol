@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.payload: the bodies of SNAP, EVENT, INPUT and CEVENT through kpnp/codec/payload.h (RFC 8.1, 8.4, 9.1, 9.5,
    10), over the classes of Appendix A.2. Each A.2 body is read with the walkers, written again with the body writer
-   from what was read, and must come out as the same bytes. Cases named open_* test a reading the RFC leaves open. */
+   from what was read, and must come out as the same bytes. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -28,6 +28,7 @@ static uint8_t g_block[ARENA_BYTES];
 static kpnp_arena g_arena;
 static kpnp_a2 g_a2;
 static kpnp_rec_ctx g_ctx;
+static uint64_t g_max_parts = 32u; /* the client's "max_parts" that read_snap gives kpnp_snap_begin */
 
 static void setup(void)
 {
@@ -37,6 +38,7 @@ static void setup(void)
 	kpnp_test_arena_start(&g_arena);
 	TEST_ASSERT(kpnp_arena_init(&g_arena, &cfg) == KPNP_OK);
 	TEST_ASSERT(kpnp_a2_compile(&g_a2, &g_arena) == KPNP_OK);
+	g_max_parts = 32u;
 	memset(&g_ctx, 0, sizeof g_ctx);
 	g_ctx.size = (uint32_t)sizeof g_ctx;
 	g_ctx.max_entities = MAX_ENTITIES;
@@ -118,7 +120,7 @@ static kpnp_result read_snap(kpnp_span body, dbody *d)
 	d->snap.size = (uint32_t)sizeof d->snap;
 	it.size = (uint32_t)sizeof it;
 	it.pad = 0u;
-	res = kpnp_snap_begin(&it, &d->snap, body);
+	res = kpnp_snap_begin(&it, &d->snap, body, g_max_parts);
 	if (res == KPNP_OK && (d->snap.pf >> 1) == 0u) {
 		d->player.rec.size = (uint32_t)sizeof d->player.rec;
 		res = kpnp_snap_player(&it, &g_ctx, &d->snap, &d->player.rec, scratch);
@@ -223,7 +225,7 @@ static void take(const uint8_t *body, size_t n, dbody *d)
 
 static void check_head(const dbody *d, uint64_t number, uint64_t base, uint64_t tick, uint64_t pf, uint64_t input)
 {
-	TEST_CHECK(d->snap.level.v == 1u && d->snap.number.v == number && d->snap.base.v == base);
+	TEST_CHECK(d->snap.level.v == 1u && d->snap.number.v == number && d->snap.base_back.v == base);
 	TEST_CHECK(d->snap.tick.v == tick && d->snap.pf == pf && d->snap.input.v == input);
 }
 
@@ -300,8 +302,8 @@ static void test_a2_snap3(void)
 	teardown();
 }
 
-/* 8.1: snapshot number 0 does not exist (open: the RFC does not say what a receiver does with one). */
-static void test_open_snap_zero(void)
+/* 8.1, REQ-SNAP-001: a SNAP numbered 0 is a protocol error. */
+static void test_snap_zero(void)
 {
 	static const uint8_t zero[] = {0x01, 0x00, 0x00, 0x64, 0x01};
 	kpnp_body_iter it;
@@ -311,7 +313,67 @@ static void test_open_snap_zero(void)
 	it.size = (uint32_t)sizeof it;
 	it.pad = 0u;
 	h.size = (uint32_t)sizeof h;
-	CHECK_R(kpnp_snap_begin(&it, &h, SPAN(zero)), KPNP_E_RANGE);
+	CHECK_R(kpnp_snap_begin(&it, &h, SPAN(zero), g_max_parts), KPNP_E_RANGE);
+	teardown();
+}
+
+/* 6.2, 8.3: the number and the base are read first, whatever follows them. */
+static void test_snap_base_read_first(void)
+{
+	static const uint8_t cut[] = {0x01, 0x01, 0x01};
+	static const uint8_t zero[] = {0x01, 0x00, 0x00};
+	static const uint8_t short_body[] = {0x01, 0x02};
+	kpnp_snap_num number;
+	kpnp_snap_num base_back;
+
+	CHECK_R(kpnp_snap_base(SPAN(cut), &number, &base_back), KPNP_OK);
+	TEST_CHECK(number.v == 1u && base_back.v == 1u);
+	CHECK_R(kpnp_snap_base(SPAN(zero), &number, &base_back), KPNP_E_RANGE);
+	CHECK_R(kpnp_snap_base(SPAN(short_body), &number, &base_back), KPNP_E_SHORT);
+	CHECK_R(kpnp_snap_base(SPAN(cut), NULL, &base_back), KPNP_E_INVALID);
+	CHECK_R(kpnp_snap_base(SPAN(cut), &number, NULL), KPNP_E_INVALID);
+}
+
+/* 7.6, 8.4 ("A client MUST treat a server that passes a stated limit as a protocol error", "The server MUST NOT
+   send more parts than the client's max_parts"): the parts run from 0 to max_parts - 1. */
+static void test_snap_part_limit(void)
+{
+	static const uint8_t part31[] = {0x01, 0x03, 0x00, 0x6E, 0x3F, 0x14, 0x46, 0x02, 0x10, 0x01};
+	static const uint8_t part32[] = {0x01, 0x03, 0x00, 0x6E, 0x41, 0x14, 0x46, 0x02, 0x10, 0x01};
+	static const uint8_t part32_empty[] = {0x01, 0x03, 0x00, 0x6E, 0x41};
+	dbody d;
+
+	setup();
+	CHECK_R(read_snap(SPAN(part31), &d), KPNP_OK);
+	TEST_CHECK(d.n == 1u && d.rec[0].rec.entity.v == 20u);
+	CHECK_R(read_snap(SPAN(part32), &d), KPNP_E_RANGE);
+	CHECK_R(read_snap(SPAN(part32_empty), &d), KPNP_E_RANGE);
+	g_max_parts = 33u;
+	CHECK_R(read_snap(SPAN(part32), &d), KPNP_OK);
+	g_max_parts = 2u;
+	CHECK_R(read_snap(SPAN(snap3_p1), &d), KPNP_OK);
+	CHECK_R(read_snap(SPAN(part31), &d), KPNP_E_RANGE);
+	g_max_parts = 1u;
+	CHECK_R(read_snap(SPAN(snap3_p1), &d), KPNP_E_RANGE);
+	g_max_parts = 0u;
+	CHECK_R(read_snap(SPAN(part31), &d), KPNP_E_INVALID);
+	g_max_parts = KPNP_MAX_PARTS_MAX + 1u;
+	CHECK_R(read_snap(SPAN(part31), &d), KPNP_E_INVALID);
+	teardown();
+}
+
+/* 8.2: "a player record without head bit 1 in a snapshot with no base" is a protocol error; the same bytes against a
+   base are read (the context's start_of holds a player record for the base). */
+static void test_snap_player_without_ref_needs_a_base(void)
+{
+	static const uint8_t no_base[] = {0x01, 0x02, 0x00, 0x69, 0x01, 0x01, 0x04, 0x10, 0x00};
+	static const uint8_t with_base[] = {0x01, 0x02, 0x01, 0x69, 0x01, 0x01, 0x04, 0x10, 0x00};
+	dbody d;
+
+	setup();
+	take(snap1, sizeof snap1, &d);
+	CHECK_R(read_snap(SPAN(with_base), &d), KPNP_OK);
+	CHECK_R(read_snap(SPAN(no_base), &d), KPNP_E_RANGE);
 	teardown();
 }
 
@@ -435,6 +497,25 @@ static void test_event_no_record(void)
 	teardown();
 }
 
+/* 9.5, REQ-CEVENT-011: a CEVENT body with no record is valid and has no effect; it reads as an empty list, as an EVENT
+   does (9.1). */
+static void test_cevent_no_record(void)
+{
+	static const uint8_t none[] = {0x01, 0x05};
+	kpnp_body_iter it;
+	kpnp_cevent_head h;
+	dbody d;
+
+	setup();
+	it.size = (uint32_t)sizeof it;
+	it.pad = 0u;
+	h.size = (uint32_t)sizeof h;
+	CHECK_R(kpnp_cevent_begin(&it, &h, SPAN(none)), KPNP_OK);
+	CHECK_R(read_records(&it, kpnp_cevent_next, &d), KPNP_OK);
+	TEST_CHECK(d.n == 0u && h.after.v == 5u);
+	teardown();
+}
+
 /* ---- INPUT ---- */
 
 static void begin_input(kpnp_body_iter *it, kpnp_input_head *h, kpnp_span body, kpnp_result want)
@@ -473,6 +554,34 @@ static void test_a2_input(void)
 		        KPNP_OK);
 	}
 	TEST_CHECK(w.len == sizeof input3 && memcmp(out, input3, w.len) == 0);
+	teardown();
+}
+
+/* 7.3 encoding 3 "accepts any value": angles.y sent as +70000 (16 bits) reads as the angle 4464, and the wire's own
+   value, which a reader that is given room for it reports, is the +70000. */
+static void test_input_wire_value(void)
+{
+	static const uint8_t body[] = {0x01, 0x03, 0x0C, 0x01, 0x10, 0xE0, 0xC5, 0x08};
+	kpnp_body_iter it;
+	kpnp_input_head h;
+	kpnp_record rec;
+	kpnp_wval wire[KPNP_CLASS_MAX_FIELDS];
+	kpnp_wval row[KPNP_CLASS_MAX_FIELDS];
+
+	setup();
+	begin_input(&it, &h, SPAN(body), KPNP_OK);
+	memset(wire, 0, sizeof wire);
+	memset(row, 0, sizeof row);
+	memset(&rec, 0, sizeof rec);
+	rec.size = (uint32_t)sizeof rec;
+	rec.wire = wire;
+	rec.wire_len = 1u;
+	CHECK_R(kpnp_input_next(&it, &g_ctx, &rec, row), KPNP_E_INVALID);
+	begin_input(&it, &h, SPAN(body), KPNP_OK);
+	rec.wire_len = COUNT_OF(wire);
+	CHECK_R(kpnp_input_next(&it, &g_ctx, &rec, row), KPNP_OK);
+	TEST_CHECK(row[2].v == 4464u && wire[2].v == 70000u);
+	CHECK_R(kpnp_input_next(&it, &g_ctx, &rec, row), KPNP_EMPTY);
 	teardown();
 }
 
@@ -601,7 +710,7 @@ static void test_mark_last(void)
 			it.size = (uint32_t)sizeof it;
 			it.pad = 0u;
 			back.size = (uint32_t)sizeof back;
-			CHECK_R(kpnp_snap_begin(&it, &back, kpnp_span_of(out, w.len)), KPNP_OK);
+			CHECK_R(kpnp_snap_begin(&it, &back, kpnp_span_of(out, w.len), KPNP_MAX_PARTS_MAX), KPNP_OK);
 			TEST_CHECK(back.pf == (pfs[i] | 1u));
 		}
 	}
@@ -946,13 +1055,18 @@ TEST_LIST = {
 	{"a2_snap1", test_a2_snap1},
 	{"a2_snap2", test_a2_snap2},
 	{"a2_snap3", test_a2_snap3},
-	{"open_snap_zero", test_open_snap_zero},
+	{"snap_zero", test_snap_zero},
+	{"snap_part_limit", test_snap_part_limit},
+	{"snap_base_read_first", test_snap_base_read_first},
+	{"snap_player_without_ref_needs_a_base", test_snap_player_without_ref_needs_a_base},
 	{"snap_cut_at_every_byte", test_snap_cut_at_every_byte},
 	{"snap_refusals", test_snap_refusals},
 	{"serial_of_each", test_serial_of_each},
 	{"a2_event", test_a2_event},
 	{"event_no_record", test_event_no_record},
+	{"cevent_no_record", test_cevent_no_record},
 	{"a2_input", test_a2_input},
+	{"input_wire_value", test_input_wire_value},
 	{"input_acknowledge_only", test_input_acknowledge_only},
 	{"input_refusals", test_input_refusals},
 	{"input_without_class", test_input_without_class},

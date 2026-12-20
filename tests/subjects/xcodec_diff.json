@@ -1,0 +1,11 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "tools.kpnp_diff", "case": null, "level": "L2",
+   "covers": ["tool:kpnp_diff"], "presets": "all", "reference": null},
+  {"test": "xcodec.diff", "case": null, "level": "L2x",
+   "covers": ["msg:BASELINE", "msg:CEVENT", "msg:CLASSDEF", "msg:CLOSE", "msg:COMMAND", "msg:ENTER", "msg:EVENT",
+              "msg:FILEDATA", "msg:FILEREQ", "msg:GAMEDATA", "msg:HELLO", "msg:INPUT", "msg:LEGACY", "msg:LEVEL",
+              "msg:MANIFEST", "msg:PARAM", "msg:READY", "msg:SNAP", "msg:STREAM", "msg:TABLEDEF", "msg:TABLESET",
+              "msg:USERINFO"],
+   "presets": ["msvc-x64", "clang-asan"], "reference": null}
+ ]}

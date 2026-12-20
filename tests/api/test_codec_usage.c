@@ -185,7 +185,7 @@ static kpnp_result a2_setup(void)
 	TEST_CHECK(kpnp_arena_init(&a2.arena, &cfg) == KPNP_OK);
 	/* table 1 as the codec reads it when it can, else as A.2 gives it */
 	a2.table[0].size = SZ(a2.table[0]);
-	r = kpnp_tabledef_read(BODY(tabledef_body), &a2.table[0]);
+	r = kpnp_tabledef_read(BODY(tabledef_body), KPNP_CLIENT_LIMIT_MAX, &a2.table[0]);
 	if (r != KPNP_OK) {
 		memset(&a2.table[0], 0, sizeof a2.table[0]);
 		a2.table[0].size = SZ(a2.table[0]);
@@ -287,7 +287,7 @@ static void sign_on_read(void)
 
 	memset(&table, 0, sizeof table);
 	table.size = SZ(table);
-	STEP(kpnp_tabledef_read(BODY(tabledef_body), &table));
+	STEP(kpnp_tabledef_read(BODY(tabledef_body), KPNP_CLIENT_LIMIT_MAX, &table));
 	TEST_CHECK(table.id.v == 1u && table.entries == 8u && table.length == 63u);
 	STEP(a2_setup());
 	STEP(kpnp_classdef_read(BODY(classdef_body), &a2.env, &a2.arena, &cls));
@@ -330,8 +330,8 @@ static void snapshot_read(void)
 	memset(&rec, 0, sizeof rec);
 	rec.size = SZ(rec);
 	memset(row, 0, sizeof row);
-	STEP(kpnp_snap_begin(&it, &head, BODY(snap_body)));
-	TEST_CHECK(head.level.v == 1u && head.number.v == 1u && head.base.v == 0u && head.tick.v == 100u);
+	STEP(kpnp_snap_begin(&it, &head, BODY(snap_body), 32u));
+	TEST_CHECK(head.level.v == 1u && head.number.v == 1u && head.base_back.v == 0u && head.tick.v == 100u);
 	STEP(kpnp_snap_player(&it, &ctx, &head, &rec, row));
 	TEST_CHECK(rec.class_id.v == 2u && row[0].v == 800u && head.vis.n == 2u);
 	for (;;) {
@@ -645,6 +645,9 @@ static void demo_flows(void)
 	rec.body = BODY(client_hello);
 	STEP(kpnp_demo_record_write(&rec, kpnp_mspan_of(buf + used, sizeof buf - used), &len));
 	used += len;
+	rec.kind = 2u; /* a demo holds a record of kind 2 right after the one of kind 1 (13) */
+	STEP(kpnp_demo_record_write(&rec, kpnp_mspan_of(buf + used, sizeof buf - used), &len));
+	used += len;
 	rec.kind = 5u;
 	rec.time_us = 1000000u;
 	rec.body = kpnp_span_of(NULL, 0u);
@@ -659,6 +662,8 @@ static void demo_flows(void)
 	rec.size = SZ(rec);
 	WALK(w, kpnp_demo_next(&it, &rec));
 	TEST_CHECK(w == KPNP_OK && rec.kind == 1u && rec.time_us == 0u && rec.body.n == sizeof client_hello);
+	WALK(w, kpnp_demo_next(&it, &rec));
+	TEST_CHECK(w == KPNP_OK && rec.kind == 2u);
 	WALK(w, kpnp_demo_next(&it, &rec));
 	TEST_CHECK(w == KPNP_OK && rec.kind == 5u && rec.time_us == 1000000u);
 	WALK(w, kpnp_demo_next(&it, &rec));

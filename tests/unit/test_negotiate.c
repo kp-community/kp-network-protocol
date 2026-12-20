@@ -277,17 +277,38 @@ static void word_grammar(void)
 	REFUSE_WORD("kpnp");
 }
 
-/* 4.1, REQ-CONNECT-001: the grammar allows a version twice, so a reader keeps it (the default of an open point);
-   a writer refuses to send it. */
-static void open_repeated_version(void)
+/* 4.1, REQ-CONNECT-001: the grammar allows a version twice, and a reader lists it once, at its first place; a writer
+   refuses to send it. The eight-version limit counts the versions as written. */
+static void repeated_version_once(void)
 {
 	uint8_t buf[64];
 	size_t len = 0u;
 	VERS(twice, 1u, 1u);
 
-	ACCEPT_WORD("kpnp=1,1", 1u, 1u);
-	ACCEPT_WORD("kpnp=2,1,2", 2u, 1u, 2u);
+	ACCEPT_WORD("kpnp=1,1", 1u);
+	ACCEPT_WORD("kpnp=2,1,2", 2u, 1u);
+	ACCEPT_WORD("kpnp=3,3,3,3,3,3,3,3", 3u);
+	ACCEPT_WORD("kpnp=5,4,5,4,6,5", 5u, 4u, 6u);
+	REFUSE_WORD("kpnp=1,1,1,1,1,1,1,1,1");
+	REFUSE_WORD("kpnp=1,1,");
 	TEST_CHECK(kpnp_connect_word_write(&twice, kpnp_mspan_of(buf, sizeof buf), &len) == KPNP_E_INVALID);
+}
+
+/* 4.1, REQ-CONNECT-019: the prefix is matched in lower case only, as the grammar gives it: a request whose argument
+   begins "KPNP=" or "Kpnp=" has no connect word, and a word read with another case is malformed. */
+static void connect_prefix_lower_case(void)
+{
+	static const char upper[] = "\xff\xff\xff\xff" "connect 32 1234 abc info KPNP=1";
+	static const char mixed[] = "\xff\xff\xff\xff" "connect 32 1234 abc info Kpnp=1";
+	static const char lower[] = "\xff\xff\xff\xff" "connect 32 1234 abc info kpnp=1";
+	kpnp_span w;
+
+	TEST_CHECK(kpnp_connect_word_find(kpnp_span_of(upper, sizeof upper - 1u), &w) == KPNP_EMPTY);
+	TEST_CHECK(kpnp_connect_word_find(kpnp_span_of(mixed, sizeof mixed - 1u), &w) == KPNP_EMPTY);
+	TEST_CHECK(kpnp_connect_word_find(kpnp_span_of(lower, sizeof lower - 1u), &w) == KPNP_OK && w.n == 6u);
+	REFUSE_WORD("KPNP=1");
+	REFUSE_WORD("Kpnp=1");
+	REFUSE_WORD("kpnP=1");
 }
 
 /* The writer gives exactly the bytes want, all of them printable ASCII. */
@@ -536,6 +557,27 @@ static void classify_kpnp(void)
 	ANSWER("client_connect kpnp=1 cid=5e01c2a7\n", KPNP_ANSWER_KPNP, 1u, 0x5e01c2a7u);
 	ANSWER("client_connect kpnp=1 cid=00000001", KPNP_ANSWER_KPNP, 1u, 1u);
 	ANSWER("client_connect kpnp=1 cid=ffffffff", KPNP_ANSWER_KPNP, 1u, 0xFFFFFFFFu);
+	/* the line ends at a zero byte or the byte 0xFF as at a line feed (4.3): what follows is not read */
+	expect_answer("client_connect kpnp=1 cid=5e01c2a7\0 x", 37u, KPNP_ANSWER_KPNP, 1u, 0x5e01c2a7u);
+	expect_answer("client_connect kpnp=1 cid=5e01c2a7\xff" "z", 36u, KPNP_ANSWER_KPNP, 1u, 0x5e01c2a7u);
+	expect_answer("client_connect kpnp=1 cid=5e01c2a7\n kpnp=2", 42u, KPNP_ANSWER_KPNP, 1u, 0x5e01c2a7u);
+}
+
+/* 4.2, 4.3, REQ-ANSWER-007, REQ-CONNECT-019: a server sends no line feed after the identifier, and a client takes
+   the accept-line with or without one; an upper-case prefix is no connect word, so that answer is a protocol 32 one. */
+static void accept_line_no_lf(void)
+{
+	uint8_t buf[32];
+	size_t len = 0u;
+
+	ANSWER("client_connect kpnp=1 cid=5e01c2a7", KPNP_ANSWER_KPNP, 1u, 0x5e01c2a7u);
+	ANSWER("client_connect kpnp=1 cid=5e01c2a7\n", KPNP_ANSWER_KPNP, 1u, 0x5e01c2a7u);
+	ANSWER("client_connect kpnp=1 cid=5e01c2a7\r\n", KPNP_ANSWER_ABANDON, 0u, 0u);
+	TEST_CHECK(kpnp_accept_write(kpnp_proto_ver_of(1u), kpnp_conn_id_of(0x5e01c2a7u), kpnp_mspan_of(buf, sizeof buf),
+	                             &len) == KPNP_OK && len == 20u && buf[len - 1u] != '\n');
+	/* a repeated version is no one version, even where the list reads as one */
+	ANSWER("client_connect kpnp=1,1 cid=5e01c2a7", KPNP_ANSWER_ABANDON, 0u, 0u);
+	ANSWER("client_connect KPNP=1 CID=5e01c2a7", KPNP_ANSWER_P32, 0u, 0u);
 }
 
 /* 4.3, REQ-FALLBACK-002 (negotiation:abandon): anything else whose first word is client_connect, once a token of
@@ -572,9 +614,9 @@ static void classify_other(void)
 
 /* 4.3, 4.1.1: readings 1 and 3 read the line as a protocol 32 client does: the arguments of the argument split
    (separators 0x01 to 0x20, quotes, "//"), the line ending at the first line feed, zero byte or 0xFF. Reading 2
-   takes the accept-line byte for byte (4.2), so a line a protocol 32 client would read the same way but that is not
-   that line is abandoned (B.35, B.39 for the split). */
-static void open_answer_split(void)
+   takes the accept-line byte for byte (4.2) in the line so cut, so a line a protocol 32 client would read the same
+   way but that is not that line is abandoned, and what follows the end of the line is not read (B.35, B.39). */
+static void answer_split(void)
 {
 	/* a stock answer with other separators, quotes or a comment is still one */
 	ANSWER("client_connect\tfoo", KPNP_ANSWER_P32, 0u, 0u);
@@ -583,7 +625,7 @@ static void open_answer_split(void)
 	ANSWER("client_connect\nkpnp=1 cid=5e01c2a7", KPNP_ANSWER_P32, 0u, 0u);
 	ANSWER("client_connect\xff kpnp=1 cid=5e01c2a7", KPNP_ANSWER_P32, 0u, 0u);
 	ANSWER("client_connect\0 kpnp=1 cid=5e01c2a7", KPNP_ANSWER_P32, 0u, 0u);
-	/* the same words with anything but a single space between them, or after the line, are not the accept-line */
+	/* the same words with anything but a single space between them, are not the accept-line */
 	ANSWER("client_connect\tkpnp=1\x01 cid=5e01c2a7", KPNP_ANSWER_ABANDON, 0u, 0u);
 	ANSWER("client_connect  kpnp=1  cid=5e01c2a7", KPNP_ANSWER_ABANDON, 0u, 0u);
 	ANSWER("  client_connect kpnp=1 cid=5e01c2a7", KPNP_ANSWER_ABANDON, 0u, 0u);
@@ -592,10 +634,10 @@ static void open_answer_split(void)
 	ANSWER("\"client_connect\" kpnp=1 cid=5e01c2a7", KPNP_ANSWER_ABANDON, 0u, 0u);
 	ANSWER("client_connect \"kpnp=1 cid=5e01c2a7\"", KPNP_ANSWER_ABANDON, 0u, 0u);
 	ANSWER("client_connect kpnp=1 cid=5e01c2a7 //x", KPNP_ANSWER_ABANDON, 0u, 0u);
-	ANSWER("client_connect kpnp=1 cid=5e01c2a7\nextra", KPNP_ANSWER_ABANDON, 0u, 0u);
-	ANSWER("client_connect kpnp=1 cid=5e01c2a7\n\n", KPNP_ANSWER_ABANDON, 0u, 0u);
-	ANSWER("client_connect kpnp=1 cid=5e01c2a7\xff" "extra", KPNP_ANSWER_ABANDON, 0u, 0u);
-	ANSWER("client_connect kpnp=1 cid=5e01c2a7\0" "extra", KPNP_ANSWER_ABANDON, 0u, 0u);
+	ANSWER("client_connect kpnp=1 cid=5e01c2a7\nextra", KPNP_ANSWER_KPNP, 1u, 0x5e01c2a7u);
+	ANSWER("client_connect kpnp=1 cid=5e01c2a7\n\n", KPNP_ANSWER_KPNP, 1u, 0x5e01c2a7u);
+	ANSWER("client_connect kpnp=1 cid=5e01c2a7\xff" "extra", KPNP_ANSWER_KPNP, 1u, 0x5e01c2a7u);
+	ANSWER("client_connect kpnp=1 cid=5e01c2a7\0" "extra", KPNP_ANSWER_KPNP, 1u, 0x5e01c2a7u);
 }
 
 /* 4.3: the list sent decides which version is one the client listed, and holds 1 to 8 versions. */
@@ -663,7 +705,7 @@ static void refusal_a2(void)
 
 /* 4.3, REQ-FALLBACK-010: a UTF-8 sequence is not cut; the text is cut back to the start of the sequence. Text that
    is not UTF-8 has no sequence to keep whole and is cut where the room ends. */
-static void open_refusal_cut_not_utf8(void)
+static void refusal_cut_not_utf8(void)
 {
 	static const char two[] = "abc\xc3\xa9" "def";            /* e acute */
 	static const char three[] = "a\xe2\x82\xac" "bc";          /* euro sign */
@@ -771,7 +813,7 @@ static void expect_read(const char *text, size_t len, const uint32_t *want, uint
 	} while (0)
 
 /* 4.3: the refusal-end may arrive without its line feed; the reader accepts it. */
-static void open_refusal_without_lf(void)
+static void refusal_without_lf(void)
 {
 	READ_LIST("This serve (kpnp=1)", 1u);
 	READ_LIST("text (kpnp=2,1)", 2u, 1u);
@@ -835,7 +877,8 @@ static void refusal_never_longer(void)
 
 TEST_LIST = {
 	{"word_grammar", word_grammar},
-	{"open_repeated_version", open_repeated_version},
+	{"repeated_version_once", repeated_version_once},
+	{"connect_prefix_lower_case", connect_prefix_lower_case},
 	{"word_write", word_write},
 	{"word_round_trip", word_round_trip},
 	{"append_544", append_544},
@@ -846,15 +889,16 @@ TEST_LIST = {
 	{"classify_kpnp", classify_kpnp},
 	{"classify_abandon", classify_abandon},
 	{"classify_other", classify_other},
-	{"open_answer_split", open_answer_split},
+	{"accept_line_no_lf", accept_line_no_lf},
+	{"answer_split", answer_split},
 	{"classify_sent", classify_sent},
 	{"refusal_a2", refusal_a2},
-	{"open_refusal_cut_not_utf8", open_refusal_cut_not_utf8},
+	{"refusal_cut_not_utf8", refusal_cut_not_utf8},
 	{"refusal_text_as_given", refusal_text_as_given},
 	{"refusal_server_list", refusal_server_list},
 	{"refusal_checks", refusal_checks},
 	{"refusal_read", refusal_read},
-	{"open_refusal_without_lf", open_refusal_without_lf},
+	{"refusal_without_lf", refusal_without_lf},
 	{"refusal_round_trip", refusal_round_trip},
 	{"refusal_never_longer", refusal_never_longer},
 	{"separators", separators},

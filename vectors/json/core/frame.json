@@ -89,6 +89,23 @@
    "origin": "hand"
   },
   {
+   "name": "frame-message-cut-in-length",
+   "section": [
+    "6.2"
+   ],
+   "req": [
+    "REQ-HDR-009",
+    "REQ-INT-004"
+   ],
+   "kind": "message",
+   "type": "CLOSE",
+   "from": "server",
+   "bytes": "07",
+   "outcome": "discard",
+   "why": "a message in a datagram that ends inside its length (the type 7, then nothing): the datagram is discarded as a whole, it is no protocol error",
+   "origin": "hand"
+  },
+  {
    "name": "frame-length-cut",
    "section": [
     "6.1",

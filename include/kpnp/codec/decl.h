@@ -46,8 +46,8 @@
    CLASSDEF: class, kind, name, rate, count, fields. A count above (bytes left / 6) is KPNP_E_SHORT. The fields (up
    to 255 kpnp_fielddef) are taken from the arena argument, and on any error the arena is rewound to its mark from
    before the call. Then the class is compiled (kpnp_class_compile). Bytes after the last field are ignored.
-   TABLEDEF: a table of 0 or over 65535 is KPNP_E_RANGE (REQ-TABLE-009); the name is read by the names rules; entries
-   and length are any (0 accepted); bytes after are ignored. TABLESET: a table that env->table_of does not know is
+   TABLEDEF: a table of 0 or over 65535 is KPNP_E_RANGE (REQ-TABLE-009), and so are entries above the client's
+   max_table_entries (REQ-LIMIT-003); the name is read by the names rules; length is any (0 accepted), entries too; bytes after are ignored. TABLESET: a table that env->table_of does not know is
    KPNP_E_RANGE (REQ-TABLE-003), an index at or beyond entries (REQ-TABLE-004), a value longer than length
    (REQ-TABLE-005) are KPNP_E_RANGE too; a zero byte in the value is KPNP_E_MALFORMED (REQ-TABLE-006).
    BASELINE: entity 0 (REQ-BASELINE-005) or at or above max_entities (REQ-BASELINE-006) is KPNP_E_RANGE, a class not
@@ -162,8 +162,9 @@ KPNP_API kpnp_result kpnp_manifest_tally(uint64_t *total, kpnp_span body, uint64
 KPNP_API kpnp_result kpnp_classdef_read(kpnp_span body, const kpnp_table_env *env, kpnp_arena *a,
                                         const kpnp_class **out);
 KPNP_API kpnp_result kpnp_classdef_write(const kpnp_classdef *d, kpnp_mspan out, size_t *len);
-/* 7.5 TABLEDEF. */
-KPNP_API kpnp_result kpnp_tabledef_read(kpnp_span body, kpnp_tabledef *t);
+/* 7.5 TABLEDEF. max_table_entries is the client's limit (4.5), 1 to KPNP_CLIENT_LIMIT_MAX, else KPNP_E_INVALID; a table
+   of more entries than that is KPNP_E_RANGE (7.6; the sum over the tables of a level is the schema's). */
+KPNP_API kpnp_result kpnp_tabledef_read(kpnp_span body, uint64_t max_table_entries, kpnp_tabledef *t);
 KPNP_API kpnp_result kpnp_tabledef_write(const kpnp_tabledef *t, kpnp_mspan out, size_t *len);
 /* 7.5 TABLESET: env tells which tables are declared and how large they are. */
 KPNP_API kpnp_result kpnp_tableset_read(kpnp_span body, const kpnp_table_env *env, kpnp_tableset *m);

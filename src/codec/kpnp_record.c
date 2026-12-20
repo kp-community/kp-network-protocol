@@ -188,8 +188,26 @@ static kpnp_result read_from_ref(kpnp_reader *r, const kpnp_rec_ctx *ctx, kpnp_r
 	return KPNP_OK;
 }
 
-/* 8.2: the values of the record's fields: the start is copied into row (NULL: the class's own start row) and each
-   field whose bit is set replaces its entry. The head has been read into rec; the entries of row past field_count
+/* 8.2, 16: the start of field i of a record that starts from the row start: start[i], or NULL for the field's own
+   start (kpnp_lfield_start) when start is NULL or the field is not state ("event" of an entity class). Read, write,
+   diff and sent take every field's start from here. */
+static const kpnp_wval *field_start(const kpnp_lfield *f, const kpnp_wval *start, size_t i)
+{
+	return start != NULL && !f->stateless ? &start[i] : NULL;
+}
+
+/* The field's own start as a value: kpnp_lfield_start, with no bytes. */
+static kpnp_wval own_start(const kpnp_lfield *f)
+{
+	kpnp_wval own;
+
+	own.v = kpnp_lfield_start(f);
+	own.bytes = kpnp_span_of(NULL, 0u);
+	return own;
+}
+
+/* 8.2: the values of the record's fields: the start is copied into row (NULL: the class's own start row; a field
+   that is not state takes its own start, 16) and each field whose bit is set replaces its entry. The head has been read into rec; the entries of row past field_count
    are not touched. */
 static kpnp_result read_values(kpnp_reader *r, const kpnp_rec_ctx *ctx, const kpnp_record *rec, const kpnp_class *cls,
                                const kpnp_wval *start, kpnp_wval *row)
@@ -200,14 +218,21 @@ static kpnp_result read_values(kpnp_reader *r, const kpnp_rec_ctx *ctx, const kp
 	if (!head_bits_ok(rec->shape, &rec->head, cls->field_count)) {
 		return KPNP_E_RANGE;
 	}
+	if (rec->wire != NULL && rec->wire_len < cls->field_count) {
+		return KPNP_E_INVALID;
+	}
 	if (start == NULL) {
 		kpnp_class_start_row(cls, row);
-	} else if (start != row && cls->field_count > 0u) {
-		memmove(row, start, cls->field_count * sizeof *row);
+	}
+	for (i = 0u; start != NULL && i < cls->field_count; i++) {
+		const kpnp_wval *from = field_start(&cls->fields[i], start, i);
+
+		row[i] = from != NULL ? *from : own_start(&cls->fields[i]);
 	}
 	for (i = 0u; i < cls->field_count; i++) {
 		if (kpnp_bits_test(&rec->head, BIT_FIRST_FIELD + i)) {
-			res = kpnp_field_read(r, &cls->fields[i], ctx->max_entities, &row[i]);
+			res = kpnp_field_read(r, &cls->fields[i], ctx->max_entities, &row[i],
+			                      rec->wire != NULL ? &rec->wire[i] : NULL);
 			if (res != KPNP_OK) {
 				return res;
 			}
@@ -497,7 +522,7 @@ static void write_record(kpnp_writer *w, const kpnp_record *rec, const kpnp_clas
 	}
 	for (i = 0u; i < cls->field_count; i++) {
 		if (kpnp_bits_test(&rec->head, BIT_FIRST_FIELD + i)) {
-			kpnp_field_write(w, &cls->fields[i], start != NULL ? &start[i] : NULL, &row[i]);
+			kpnp_field_write(w, &cls->fields[i], field_start(&cls->fields[i], start, i), &row[i]);
 		}
 	}
 }
@@ -569,11 +594,10 @@ kpnp_result kpnp_record_diff(const kpnp_record *rec, const kpnp_class *cls, cons
 	memset(&found, 0, sizeof found);
 	for (i = 0u; i < cls->field_count; i++) {
 		const kpnp_lfield *f = &cls->fields[i];
-		kpnp_wval own;
+		const kpnp_wval *from = field_start(f, start, i);
+		kpnp_wval own = own_start(f);
 
-		own.v = kpnp_lfield_start(f);
-		own.bytes = kpnp_span_of(NULL, 0u);
-		if (!kpnp_field_equal(f, start != NULL ? &start[i] : &own, &row[i])) {
+		if (!kpnp_field_equal(f, from != NULL ? from : &own, &row[i])) {
 			kpnp_bits_set(&found, BIT_FIRST_FIELD + i);
 		}
 	}
@@ -596,7 +620,7 @@ kpnp_result kpnp_record_sent(const kpnp_record *rec, const kpnp_class *cls, cons
 		return res;
 	}
 	for (i = 0u; i < cls->field_count; i++) {
-		sent[i] = kpnp_field_sent(&cls->fields[i], start != NULL ? &start[i] : NULL, &row[i]);
+		sent[i] = kpnp_field_sent(&cls->fields[i], field_start(&cls->fields[i], start, i), &row[i]);
 	}
 	return KPNP_OK;
 }

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # KPNP test vectors
 
-Test vectors for the Kingpin Network Protocol, KP-RFC 0003 (Draft -09): encoded bytes with their meaning, for anyone
+Test vectors for the Kingpin Network Protocol, KP-RFC 0003 (Draft -10): encoded bytes with their meaning, for anyone
 who implements the protocol, in any language. A vector says: these bytes, read as this kind of thing, give these
 values, or are refused in this way; and, for most, an encoder given these values writes exactly these bytes.
 
@@ -136,14 +136,15 @@ begin with two spaces. `encode: exact` says that an encoder given the vector's i
 | `close 1` | a protocol error: the connection is closed with reason 1; a number other than 1 names another reason; a datagram vector whose message is refused has this outcome |
 | `wait` | a stream that is cut short, so the receiver waits for more bytes |
 | `skip` | a message of a type that is skipped by its length |
-| `ignore` | a message whose level serial is not the current one: it is dropped without error |
+| `ignore` | a body that is discarded without error: its level serial is not the current one (Section 6.5; READY, ENTER and FILEREQ too, 11.1 and 12.3), or a SNAP's base is one the client does not hold (8.3) |
 
 A `message` vector is read by the rule of Section 6.3 for its type, its sender and its place (`in`): a message that is
 skipped is `skip`, one that must be refused is `close 1`, and a message that is read is read as the body of its type, so
-that a fault in the body is the vector's outcome. A LEGACY or GAMEDATA body whose serial is not the current level's is
-`ignore`.
+that a fault in the body is the vector's outcome. A body that carries a level serial (SNAP, EVENT, LEGACY, GAMEDATA, INPUT,
+CEVENT, READY, ENTER, FILEREQ) whose serial is not the current level's is `ignore`, and so is a SNAP whose base the client
+does not hold.
 
-`policy` names the items of Appendix B, B.32 to B.40, that the vector's expected result
+`policy` names the items of Appendix B, B.32 to B.49, that the vector's expected result
 rests on (a comma list): a vector tagged `policy: B.34` changes if the RFC's answer to B.34 does. `why` is one
 sentence; it is needed when the outcome is not `accept`. `origin` is `a2` (a vector of Appendix A.2), `hand`
 (derived by hand from the RFC text) or `agreed` (bytes on which two independent implementations agree).
@@ -254,7 +255,7 @@ op         = "hello" / "reset" / "limits" / "level" / "declare" / "start" / "dec
 
 - Every answer holds exactly the paths listed for it here and in the table of values, no others. `hello` answers
   `testee = "<name>"` and `draft = "<number>"`, both strings: the draft number of the RFC that the first lines of
-  this file name (`-09`). A driver ends the run when the testee names another draft.
+  this file name (`-10`). A driver ends the run when the testee names another draft.
 - `reset` forgets the context. `limits` sets the client limits (`max_entities = 2048` and the others of Section 4.5).
   `level` sets the current serial (`serial = 1`). A LEVEL body is read as the first LEVEL of a connection: its
   serial is read as it stands and is not compared with the current serial.

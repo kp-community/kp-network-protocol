@@ -35,12 +35,25 @@
 01 00 | 02 05  # player with an odd ref
 01 00 | 01  # player head bit 0
 
+# class 7, "MYMOD_evented" (event, frame), entity 3: the base and the baseline hold event 5 and frame 5
+00 00 | 03 00  # from the base, nothing sent: event 0, frame 5
+00 00 | 03 04 0A  # from the base, event +5: event 5
+00 00 | 03 0C 02 0A  # from the base, event +1 and frame 10
+00 00 | 03 02 0F  # from the baseline, nothing sent: event 0, frame 5
+00 00 | 03 06 0F 02  # from the baseline, event +1
+08 00 | 03 0E 0E 0A 05  # from zero: event +5, frame 5
+
 # ---- generated from vectors/ by tools/kpnp_fuzzseeds.py: do not edit by hand; run it with --write ----
 08 00 | 05 86 01 03 08 1f  # record-entity-from-baseline shape 8
+00 02 | 03 86 01 03 08 1f  # record-entity-from-baseline-after-prev shape 0
+08 02 | 03 86 01 03 08 1f  # record-entity-from-baseline-after-prev shape 8
 08 05 | 04 ce 02 02 80 19 a0 01 02 00 00 c0 3f  # record-entity-from-zero shape 8
+00 05 | 04 80 02 00 00 c0 7f  # record-entity-nonfinite-real shape 0
 00 00 | 08 04 10  # record-entity-from-base-keeps-class shape 0
 06 00 | 2c 32 01 c8 01  # record-command-first shape 6
 05 00 | 10 80 01  # record-command-after-one shape 5
+05 00 | 10 e0 c5 08  # record-command-angle-sent-whole shape 5
+06 00 | 10 e0 c5 08  # record-command-angle-sent-whole shape 6
 00 00 | 05 05  # record-reject-removal-with-field shape 0
 08 00 | 01 82 08 02  # record-reject-bit-beyond-fields shape 8
 00 00 | 07 80 04  # record-reject-bit-beyond-fields-from-base shape 0
@@ -65,6 +78,7 @@
 08 05 | 00 02 02  # record-reject-step-zero-after-record shape 8
 08 00 | 0a 01  # record-reject-removal-not-in-base shape 8
 02 00 | 00  # record-reject-player-no-base shape 2
+02 00 | 04 10  # record-reject-player-no-ref-no-base-with-fields shape 2
 04 00 | 05 01  # record-reject-cevent-bit-0 shape 4
 05 00 | 01  # record-reject-command-bit-0 shape 5
 06 00 | 01  # record-reject-command-bit-0 shape 6

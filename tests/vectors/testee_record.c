@@ -128,20 +128,18 @@ static bool stored(const kpnp_fielddef *fd)
 	return kpnp_reg_encoding_find(fd->form, fd->enc) != NULL;
 }
 
-/* The fields that differ from the start and the fields that were sent. */
+/* The fields that differ from the start, and for the fields that were sent what the wire carried (k->wire, which the
+   caller set before the read). */
 static int put_values(tv_out *o, const kpnp_class *cls, const kpnp_record *k, const kpnp_wval *start,
                       const kpnp_wval *row, const char **outcome)
 {
-	kpnp_wval sent[KPNP_CLASS_MAX_FIELDS];
 	kpnp_bits changed;
 	size_t n = tv_class_fields(cls);
 	size_t i;
-	kpnp_result res;
+	kpnp_result res = kpnp_record_diff(k, cls, start, row, &changed);
 
-	memset(sent, 0, sizeof sent);
-	res = kpnp_record_diff(k, cls, start, row, &changed);
-	if (res == KPNP_OK) {
-		res = kpnp_record_sent(k, cls, start, row, sent);
+	if (k->wire == NULL) {
+		return tv_errf(outcome, "a record is described only when it was read with its wire values");
 	}
 	if (res != KPNP_OK) {
 		return tv_enc_status(res, outcome);
@@ -159,7 +157,7 @@ static int put_values(tv_out *o, const kpnp_class *cls, const kpnp_record *k, co
 			tv_put_val(o, "row", &fd, &row[i]);
 		}
 		if (tv_bit(&k->head, BIT_FIRST_FIELD + i)) {
-			tv_put_val(o, "sent", &fd, &sent[i]);
+			tv_put_val(o, "sent", &fd, &k->wire[i]);
 		}
 	}
 	return TV_OK;
@@ -222,6 +220,7 @@ static int decode_record(const tv_req *r, tv_out *o, const char **outcome)
 		return tv_errf(outcome, "prev is a number of an entity");
 	}
 	TV_INIT(&k);
+	tv_rec_wire(rec, &k);
 	k.shape = shape;
 	k.entity = kpnp_entity_of((uint32_t)prev);
 	memset(row, 0, sizeof row);

@@ -318,13 +318,13 @@ class Rules(unittest.TestCase):
             ("section", "4.5, 6.1"),
             ("section", "x"),
             ("policy", "B.31"),
-            ("policy", "B.41"),
+            ("policy", "B.50"),
             ("policy", "B.34 B.35"),
             ("req", "REQ-1"),
         ):
             with self.subTest(key=key, value=value):
                 self.assertEqual(len(self.one(accepted(**{key: value}))), 1)
-        for key, value in (("section", "4.5,A.2,7.3.1"), ("policy", "B.32,B.40"), ("in", "S1")):
+        for key, value in (("section", "4.5,A.2,7.3.1"), ("policy", "B.32,B.49"), ("in", "S1")):
             with self.subTest(key=key, value=value):
                 self.assertEqual(self.one(accepted(**{key: value})), [])
 

@@ -465,7 +465,7 @@ static void read_back_one(const model *m, uint32_t type, kpnp_span body, progres
 	case KPNP_MSG_TABLEDEF:
 		memset(&td, 0, sizeof td);
 		td.size = (uint32_t)sizeof td;
-		CHECK_R(kpnp_tabledef_read(body, &td), KPNP_OK);
+		CHECK_R(kpnp_tabledef_read(body, KPNP_CLIENT_LIMIT_MAX, &td), KPNP_OK);
 		TEST_ASSERT(pr->tab < m->ntab);
 		TEST_CHECK(td.id.v == m->tab[pr->tab].id.v && name_is(&td.name, &m->tab[pr->tab].name));
 		TEST_CHECK(td.entries == m->tab[pr->tab].entries && td.length == m->tab[pr->tab].length);
@@ -976,7 +976,7 @@ static void random_model(model *m)
 	for (i = 0u; i < m->ntab; i++) {
 		m->tab[i] = g_a2.table[1u + below(KPNP_A2_TABLES)];
 		m->tab[i].id = kpnp_table_id_of((uint32_t)(1u + below(65535u)));
-		m->tab[i].entries = rnd() >> below(64u);
+		m->tab[i].entries = (rnd() >> below(64u)) & KPNP_CLIENT_LIMIT_MAX;
 		m->tab[i].length = rnd() >> below(64u);
 	}
 	m->nval = below(LIST_MAX + 1u);

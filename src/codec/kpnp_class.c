@@ -173,6 +173,7 @@ static kpnp_result bind_registry(compile_ctx *x, kpnp_lfield *f)
 	}
 	f->reg = reg;
 	set_default(x, f);
+	f->stateless = x->cls->kind == KPNP_KIND_ENTITY && strcmp(reg->name, "event") == 0; /* 16 */
 	return KPNP_OK;
 }
 

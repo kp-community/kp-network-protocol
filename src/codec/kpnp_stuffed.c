@@ -3,15 +3,17 @@
    commands, each into words by the argument split of 4.1.1, and classifies each command by the registry's
    stuffed-text words. It never runs anything.
 
-   Four rules rest on the policy choices of Appendix B; each is one function below:
+   Five rules rest on the policy choices of Appendix B; each is one function below:
      B.32  a command never continues into the next message (kpnp_stuffed_begin: one text, one walk);
      B.36  "play" takes every further word (play_arg, kpnp_stuffed_sound);
      B.38  a registered word acts only with the words its entry takes (action_of);
-     B.40  a "cmd" text longer than 1023 bytes is discarded, not cut (cmd_text_fits). */
+     B.40  a "cmd" text longer than 1023 bytes is discarded, not cut (cmd_text_fits);
+     B.45  a "cmd" text that is a sign-on command of protocol 32 is discarded (cmd_text_is_signon). */
 
 #include <string.h>
 
 #include "base/kpnp_argcheck.h"
+#include "base/kpnp_count.h"
 #include "kpnp/codec/gamebytes.h"
 #include "kpnp/codec/negotiate.h"
 #include "kpnp_negotiate.h"
@@ -146,6 +148,32 @@ static kpnp_span cmd_arg(kpnp_span after_word)
 	return split_first(after_word, &word, &rest) ? trim(after_word) : kpnp_span_of(NULL, 0u);
 }
 
+/* 10, 16 "cmd", B.45: the console commands that drive the sign-on and the file transfer of protocol 32. A client does
+   not send them, and a protocol 32 server compares them letter case included. */
+static const char *const signon_words[] = {"new",      "configstrings", "baselines", "begin",
+                                           "download", "nextdl",        "download5", "nextdl2"};
+
+/* 10, 16 "cmd", REQ-REG-015, B.45: whether the first word of text by the argument split is one of the sign-on words,
+   case included. The split removes the quotes of a quoted word, so "begin" is the word begin. */
+static bool cmd_text_is_signon(kpnp_span text)
+{
+	kpnp_span word;
+	kpnp_span rest;
+	size_t i;
+
+	if (!split_first(text, &word, &rest)) {
+		return false;
+	}
+	for (i = 0u; i < COUNT_OF(signon_words); i++) {
+		size_t n = strlen(signon_words[i]);
+
+		if (word.n == n && memcmp(word.p, signon_words[i], n) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /* 9.4 steps 4 and 5, 16: fills *out for a command that has a word. A discarded command's arg is the whole command,
    REQ-STUFF-002, REQ-STUFF-005; a "disconnect" has none, REQ-REG-003. */
 static void classify(kpnp_span command, kpnp_span word, kpnp_span after_word, kpnp_stuffed_cmd *out)
@@ -157,7 +185,7 @@ static void classify(kpnp_span command, kpnp_span word, kpnp_span after_word, kp
 		arg = play_arg(after_word);
 	} else if (action == KPNP_STUFF_CMD) {
 		arg = cmd_arg(after_word);
-		if (!cmd_text_fits(arg)) {
+		if (!cmd_text_fits(arg) || cmd_text_is_signon(arg)) {
 			action = KPNP_STUFF_DISCARDED;
 			arg = command;
 		}
@@ -200,8 +228,9 @@ kpnp_result kpnp_stuffed_next(kpnp_stuffed_iter *it, kpnp_stuffed_cmd *out)
 	return KPNP_EMPTY;
 }
 
-/* 16 "play", REQ-REG-006, B.36: ".wav" is added to a name with no ".", then the checks of 12.5 decide. A name too
-   long for a path, or any byte the path grammar refuses, is refused with the rest. */
+/* 16 "play", REQ-REG-006, REQ-REG-014, B.36: an empty word, or one that ends with "/", is not played. Otherwise ".wav"
+   is added to a name with no ".", then the checks of 12.5 decide. A name too long for a path, or any byte the path
+   grammar refuses, is refused. */
 kpnp_result kpnp_stuffed_sound(kpnp_span word, kpnp_path *out)
 {
 	kpnp_manifest_path m;
@@ -211,14 +240,15 @@ kpnp_result kpnp_stuffed_sound(kpnp_span word, kpnp_path *out)
 	if (out == NULL || !kpnp_span_valid(word)) {
 		return KPNP_E_INVALID;
 	}
-	has_dot = word.n != 0u && memchr(word.p, '.', word.n) != NULL;
+	if (word.n == 0u || word.p[word.n - 1u] == (uint8_t)'/') {
+		return KPNP_E_MALFORMED;
+	}
+	has_dot = memchr(word.p, '.', word.n) != NULL;
 	if (word.n > KPNP_PATH_MAX || (!has_dot && word.n + SOUND_SUFFIX_LEN > KPNP_PATH_MAX)) {
 		return KPNP_E_MALFORMED;
 	}
 	memset(&m, 0, sizeof m);
-	if (word.n != 0u) {
-		memcpy(m.text, word.p, word.n);
-	}
+	memcpy(m.text, word.p, word.n);
 	m.len = (uint8_t)word.n;
 	if (!has_dot) {
 		memcpy(m.text + m.len, SOUND_SUFFIX, SOUND_SUFFIX_LEN);

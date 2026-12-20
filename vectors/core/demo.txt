@@ -48,3 +48,81 @@ value:
   records/3/time = 1000000
   records/3/body = x""
   end = end
+
+vector: demo-kind2-first
+section: 13
+kind: demo
+bytes: 4B 50 4E 50 0D 0A 1A 0A 02 00 03 01 01 01 01 00 03 01 01 01
+outcome: close 1
+policy: B.46
+origin: hand
+why: the first record is of kind 2, not of kind 1, so a reader refuses the file
+layout:
+  4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
+  02 00 03 01 01 01         kind 2, time 0, length 3, a HELLO body, where kind 1 is wanted
+  01 00 03 01 01 01         kind 1, time 0, length 3, a HELLO body
+
+vector: demo-unknown-first
+section: 13
+kind: demo
+bytes: 4B 50 4E 50 0D 0A 1A 0A 09 00 02 AA BB 01 00 03 01 01 01 02 00 03 01 01 01
+outcome: close 1
+policy: B.46
+origin: hand
+why: the first record is of a kind that is not 1, so a reader refuses the file; only after the first two records may an unknown kind be skipped
+layout:
+  4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
+  09 00 02 AA BB            kind 9, time 0, length 2, where kind 1 is wanted
+  01 00 03 01 01 01         kind 1, time 0, length 3, a HELLO body
+  02 00 03 01 01 01         kind 2, time 0, length 3, a HELLO body
+
+vector: demo-kind5-second
+section: 13
+kind: demo
+bytes: 4B 50 4E 50 0D 0A 1A 0A 01 00 03 01 01 01 05 00 00
+outcome: close 1
+policy: B.46
+origin: hand
+why: the second record is of kind 5, not of kind 2, so a reader refuses the file
+layout:
+  4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
+  01 00 03 01 01 01         kind 1, time 0, length 3, a HELLO body
+  05 00 00                  kind 5, time 0, length 0, where kind 2 is wanted
+
+vector: demo-first-time-1
+section: 13
+kind: demo
+bytes: 4B 50 4E 50 0D 0A 1A 0A 01 01 03 01 01 01
+outcome: close 1
+policy: B.46
+origin: hand
+why: the first record has a time other than 0 and is whole, so a reader refuses the file
+layout:
+  4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
+  01 01 03 01 01 01         kind 1, time 1, length 3, a HELLO body
+
+vector: demo-kind5-body
+section: 13
+req: REQ-DEMO-005
+kind: demo
+bytes: 4B 50 4E 50 0D 0A 1A 0A 01 00 03 01 01 01 02 00 03 01 01 01 05 00 02 AA BB 09 00 00
+outcome: accept
+origin: hand
+why: a record of kind 5 ends play whatever its body, and the record after it is ignored
+value:
+  records/0/kind = 1
+  records/0/time = 0
+  records/0/body = x"01 01 01"
+  records/1/kind = 2
+  records/1/time = 0
+  records/1/body = x"01 01 01"
+  records/2/kind = 5
+  records/2/time = 0
+  records/2/body = x"AA BB"
+  end = end
+layout:
+  4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
+  01 00 03 01 01 01         kind 1, time 0, length 3, a HELLO body
+  02 00 03 01 01 01         kind 2, time 0, length 3, a HELLO body
+  05 00 02 AA BB            kind 5, time 0, length 2: the end, whatever its body
+  09 00 00                  a record after the end, which a reader ignores

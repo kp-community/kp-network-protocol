@@ -38,7 +38,12 @@
    what was sent leaves out a field whose encoding the registry does not define (kpnp_reg_encoding_find). A known form 2
    value's bytes point into the reader's input. After a refusal for its value (RANGE) the reader holds no error;
    after SHORT or MALFORMED it holds that error, as after any read. */
-kpnp_result kpnp_field_read(kpnp_reader *r, const kpnp_lfield *f, uint64_t max_entities, kpnp_wval *val);
+kpnp_result kpnp_field_read(kpnp_reader *r, const kpnp_lfield *f, uint64_t max_entities, kpnp_wval *val,
+                            kpnp_wval *wire);
+/* wire is NULL, or receives, on KPNP_OK for a field of a known encoding, what the wire carried before any rule of the
+   RFC reads it: form 0 the integer sent (a two's complement number for the signed encodings; for encoding 3 the
+   difference as it came, not reduced to the half turn), form 1 the 32 bits (a number that is not finite included,
+   which val reads as zero in a registered real field), form 2 the bytes. */
 
 /* 7.3, 7.4: writes the value val of field f against start, in the fewest bytes: the difference for the encodings
    that send one. The writer's error is KPNP_E_INVALID, and nothing is written, for a form 2 value of encoding 0 or

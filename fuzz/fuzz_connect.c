@@ -7,8 +7,8 @@
    used as a connect request, an answer line, a print text and the text for the user of a refusal, all of them in
    one run. Each function is checked against its contract, worked out apart from it:
      - the connect word found lies inside the request and begins with "kpnp="; a word that parses lists 1 to 8
-       versions of 1 to 999, and writes back to the same bytes unless a version is listed twice, in which case the
-       writer refuses (KPNP_E_INVALID);
+       versions of 1 to 999, none twice: the versions of the word in its order, a repeat dropped (a walk over the
+       word's bytes decides), and the list writes back as "kpnp=" and those versions;
      - an answer line (the list sent is {1}) gives kind 1 to 4, and KPNP only with version 1 and a connection other
        than 0 (zero otherwise), and then the line is the accept-line rebuilt from them (with at most one line
        feed at the end);
@@ -51,6 +51,7 @@ static kpnp_versions fresh(void)
 	return v;
 }
 
+/* Whether a version appears twice in the list: a list a reader gives never does (4.1). */
 static bool listed_twice(const kpnp_versions *v)
 {
 	uint32_t i;
@@ -66,24 +67,59 @@ static bool listed_twice(const kpnp_versions *v)
 	return false;
 }
 
-/* A list that parsed holds 1 to 8 versions of 1 to 999; written back it is the same bytes, or refused for a repeat. */
+/* 4.1: the versions of a word that parsed, by a walk over its bytes: each number between the commas, a repeat of an
+   earlier one dropped. Also builds the word the list is written as: "kpnp=" and the kept versions. */
+static uint32_t walk_word(kpnp_span word, uint32_t *kept, char *written)
+{
+	uint32_t count = 0u;
+	uint32_t n = 0u;
+	size_t i;
+	size_t w = 5u;
+
+	memcpy(written, "kpnp=", 5u);
+	for (i = 5u; i <= word.n; i++) {
+		uint32_t j;
+		bool seen = false;
+
+		if (i < word.n && word.p[i] != ',') {
+			n = n * 10u + (uint32_t)(word.p[i] - '0');
+			continue;
+		}
+		for (j = 0u; j < count; j++) {
+			seen = seen || kept[j] == n;
+		}
+		if (!seen) {
+			w += (size_t)sprintf(written + w, count == 0u ? "%u" : ",%u", (unsigned)n);
+			kept[count++] = n;
+		}
+		n = 0u;
+	}
+	written[w] = '\0';
+	return count;
+}
+
+/* A list that parsed holds 1 to 8 versions of 1 to 999, none twice and in the order of first appearance in the word,
+   and written back it is the word with its repeats dropped. */
 static void check_list(kpnp_span word, const kpnp_versions *v)
 {
 	uint8_t buf[64];
+	uint32_t kept[KPNP_CONNECT_VERSIONS_MAX];
+	char written[64];
 	size_t len = 0u;
-	kpnp_result r;
+	uint32_t count;
 	uint32_t i;
 
 	CHECK(v->count >= 1u && v->count <= KPNP_CONNECT_VERSIONS_MAX);
 	for (i = 0u; i < v->count; i++) {
 		CHECK(v->v[i].v >= 1u && v->v[i].v <= 999u);
 	}
-	r = kpnp_connect_word_write(v, kpnp_mspan_of(buf, sizeof buf), &len);
-	if (listed_twice(v)) {
-		CHECK(r == KPNP_E_INVALID);
-	} else {
-		CHECK(r == KPNP_OK && len == word.n && memcmp(buf, word.p, len) == 0);
+	count = walk_word(word, kept, written);
+	CHECK(!listed_twice(v) && count == v->count);
+	for (i = 0u; i < count; i++) {
+		CHECK(kept[i] == v->v[i].v);
 	}
+	CHECK(kpnp_connect_word_write(v, kpnp_mspan_of(buf, sizeof buf), &len) == KPNP_OK);
+	CHECK(len == strlen(written) && memcmp(buf, written, len) == 0);
 }
 
 static void run_word(kpnp_span request)
@@ -127,8 +163,8 @@ static void run_answer(kpnp_span line)
 		CHECK(kpnp_accept_write(a.version, a.conn, kpnp_mspan_of(buf + sizeof name - 1u, sizeof buf - sizeof name + 1u),
 		                        &len) == KPNP_OK);
 		len += sizeof name - 1u;
-		CHECK(line.n == len || (line.n == len + 1u && line.p[len] == '\n'));
-		CHECK(memcmp(line.p, buf, len) == 0);
+		CHECK(line.n >= len && memcmp(line.p, buf, len) == 0);
+		CHECK(line.n == len || line.p[len] == '\n' || line.p[len] == 0x00 || line.p[len] == 0xFF); /* 4.3: the line ends */
 	} else {
 		CHECK(a.version.v == 0u && a.conn.v == 0u);
 	}
@@ -147,14 +183,15 @@ static void run_refusal_read(kpnp_span text)
 		CHECK(v.count == 0u);
 		return;
 	}
-	CHECK(v.count >= 1u);
-	if (!listed_twice(&v)) {
-		CHECK(kpnp_connect_word_write(&v, kpnp_mspan_of(buf, sizeof buf), &len) == KPNP_OK);
-		if (end != 0u && text.p[end - 1u] == '\n') {
-			end--;
-		}
-		CHECK(end >= len + 3u && text.p[end - 1u] == ')' && memcmp(text.p + end - 1u - len, buf, len) == 0);
-		CHECK(text.p[end - 2u - len] == '(' && text.p[end - 3u - len] == ' ');
+	CHECK(v.count >= 1u && !listed_twice(&v));
+	CHECK(kpnp_connect_word_write(&v, kpnp_mspan_of(buf, sizeof buf), &len) == KPNP_OK);
+	if (end != 0u && text.p[end - 1u] == '\n') {
+		end--;
+	}
+	/* the word in the text is the list written, unless it repeated a version, in which case it is longer */
+	CHECK(end >= len + 3u && text.p[end - 1u] == ')');
+	if (text.p[end - 2u - len] == '(') {
+		CHECK(memcmp(text.p + end - 1u - len, buf, len) == 0 && text.p[end - 3u - len] == ' ');
 	}
 }
 

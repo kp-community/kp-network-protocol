@@ -475,7 +475,8 @@ static inline kpnp_result kpnp_args_snapshot_read(kpnp_snap_num n, const kpnp_ro
 	return KPNP_OK;
 }
 
-/* 4.6: a PARAM changes the rate, the interval or both; a server's interval is never zero. */
+/* 4.6 (B.44): a PARAM changes the rate, the interval or both. A client's interval is at most KPNP_SNAP_USEC_MAX; a
+   server's has no upper bound and is never zero. */
 static inline kpnp_result kpnp_args_param(const kpnp_param_change *p, bool from_server)
 {
 	kpnp_result r = kpnp_check_size(p->size, sizeof *p, sizeof *p);
@@ -488,7 +489,7 @@ static inline kpnp_result kpnp_args_param(const kpnp_param_change *p, bool from_
 		return KPNP_E_INVALID;
 	}
 	if (p->has_snap_interval != 0u &&
-	    (p->snap_interval.v > KPNP_SNAP_USEC_MAX || (from_server && p->snap_interval.v == 0u))) {
+	    (from_server ? p->snap_interval.v == 0u : p->snap_interval.v > KPNP_SNAP_USEC_MAX)) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;

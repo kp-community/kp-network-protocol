@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.layout: classes compiled for the record codecs (kpnp/codec/class.h, kpnp_layout.h): the checks of a CLASSDEF
    that need the registry and the tables (RFC 7.2, 7.3, 7.4), the layout of a compiled field, and the bound on a
-   record (9.1, 9.5). Cases named open_* test a reading the RFC leaves open. */
+   record (9.1, 9.5). */
 
 #include <limits.h>
 #include <stddef.h>
@@ -316,9 +316,10 @@ static void field_acceptance(void)
 	}
 }
 
-/* REQ-FNAME-002, -003: a real takes any divisor, an angle too. REQ-FNAME-001: an integer field is declared with
-   divisor 0, and a registered integer field declared with another divisor is refused. */
-static void open_integer_divisor(void)
+/* 7.4, REQ-FNAME-002, -003: a real takes any divisor, an angle too. REQ-FNAME-001, REQ-FNAME-027: an integer field is
+   declared with divisor 0, and a registered integer field declared with another divisor is refused, whatever its
+   encoding. */
+static void integer_divisor(void)
 {
 	const kpnp_class *c;
 	const uint64_t divisors[] = {1u, 8u, 255u, UINT64_MAX};
@@ -337,10 +338,9 @@ static void open_integer_divisor(void)
 	CHECK_R(compile_one(KPNP_KIND_ENTITY, "kp.entity", F("frame", 0u, 0u, 0u, 0u), &c), KPNP_OK);
 }
 
-/* 7.4, REQ-FNAME-003, open_angle_as_real (RFC 7.4, REQ-FNAME-003: an angle is accepted as encoding 3 and also as a
-   real, which the text allows; a form 1 angle and form 0 encodings 0 to 2 are accepted): the angle in every form
-   it may be declared in. */
-static void open_angle_as_real(void)
+/* 7.4, REQ-FNAME-003: an angle is accepted as encoding 3 and also as a real (form 0 encodings 0 to 2 with any
+   divisor, or form 1): the angle in every form it may be declared in. */
+static void angle_as_real(void)
 {
 	const kpnp_class *c;
 
@@ -650,9 +650,9 @@ static void table_lookup_calls(void)
 
 /* ---- the class ---- */
 
-/* 7.2, 7.6, REQ-CLASS-010, open_class_number_range (RFC 7.2, 7.6: a class number is 1 to 65535 and a class has at
-   most 255 fields; a number or a count outside is a protocol error, RANGE). */
-static void open_class_number_range(void)
+/* 7.2, 7.6, REQ-CLASS-010, REQ-CLASS-020, REQ-CLASS-021: a class number is 1 to 65535 and a class has at most 255
+   fields; a number or a count outside is a protocol error (KPNP_E_RANGE). */
+static void class_number_range(void)
 {
 	const kpnp_class *c;
 	kpnp_classdef d;
@@ -718,9 +718,10 @@ static void kind_rate(void)
 	}
 }
 
-/* 7.2, REQ-CLASS-019, open_unknown_kind (RFC 7.2: a client stores a class of a kind it does not know; any kind is
-   accepted and stored). The fields of such a class are still checked as to form and names, and none is registered. */
-static void open_unknown_kind(void)
+/* 7.2, 9.1, REQ-CLASS-019, REQ-EVENT-012: a client stores a class of a kind it does not know, whatever the kind, and
+   such a class has no bound on its records. The fields of such a class are still checked as to form and names, and
+   none is registered. */
+static void unknown_kind(void)
 {
 	const kpnp_class *c;
 	kpnp_classdef d;
@@ -772,8 +773,7 @@ static void duplicate_names(void)
 }
 
 /* 7.4: every field of an input class is exact; a field of a player class is exact with flags bit 0; bits that are
-   not known are ignored and kept. open_pm_without_exact (RFC 7.4, REQ-FNAME-009: a "pm." field declared without
-   flags bit 0 is accepted; it is then not exact). */
+   not known are ignored and kept. */
 static void exactness(void)
 {
 	const kpnp_class *c;
@@ -801,9 +801,9 @@ static void exactness(void)
 	}
 }
 
-/* 7.4, open_pm_without_exact (RFC 7.4: a server MUST set flags bit 0 on the "pm." fields; the client accepts a
-   declaration that does not and the field is not exact). */
-static void open_pm_without_exact(void)
+/* 7.4, REQ-FNAME-009: a server MUST set flags bit 0 on the "pm." fields, but a client does not reject a player class
+   in which such a field lacks the mark: the declaration is accepted and the field is not exact. */
+static void pm_without_exact(void)
 {
 	const kpnp_class *c;
 
@@ -814,9 +814,9 @@ static void open_pm_without_exact(void)
 	TEST_CHECK(lf(c, 0)->exact);
 }
 
-/* RFC 6.1, REQ-FNAME-017: a name that does not meet the grammar is a protocol error, MALFORMED or RANGE as the name
-   codec gives it; the class name and each field's. RFC 6.1 does not say which of the two. */
-static void open_bad_field_name(void)
+/* 6.1, REQ-INT-007, REQ-FNAME-017: a name that does not meet the rule is a protocol error, KPNP_E_MALFORMED for a
+   grammar error and KPNP_E_RANGE for a length outside 1 to 63; the class name and each field's. */
+static void bad_field_name(void)
 {
 	const kpnp_class *c;
 	kpnp_classdef d;
@@ -864,9 +864,10 @@ static void open_bad_field_name(void)
 	CHECK_R(compile_def(&d, &c), KPNP_E_INVALID);
 }
 
-/* RFC 7.2 and 7.4 leave open a registered class name declared with another kind: it is accepted, and its fields are
-   judged by the declared kind. */
-static void open_class_name_kind(void)
+/* 7.2, 7.4, REQ-FNAME-018: a field name has its registered meaning and type only in a class of the kind it is
+   registered for, so a registered class name declared with another kind is accepted and its fields are judged by
+   the declared kind. */
+static void class_name_kind(void)
 {
 	const kpnp_class *c;
 
@@ -1026,10 +1027,11 @@ static void max_record_saturates(void)
 	TEST_CHECK(kpnp_class_max_record(c) == SIZE_MAX);
 }
 
-/* 9.1, 9.5, 8.2, 8.5, 10, open_max_record_kinds (RFC 9.1 and 9.5 give the bound for kinds 3 and 5 only; kinds 1, 2
-   and 4 take the same sum with the parts their records have: a step and a "ref" for an entity, a "ref" for a
-   player, the head alone for a command): one field of each form, per kind. */
-static void open_max_record_kinds(void)
+/* 9.1, 9.5, 8.2, 10, REQ-EVENT-011: the greatest size of a record of each kind is the same sum over the fields with
+   the parts its records have: ten bytes of "step", 37 of head and ten of "ref" for an entity, 37 of head and ten of
+   "ref" for a player, 37 of head for a command, the class number and 37 of head for a client event, the class
+   number, 37 of head and ten of "cmd" for an event: one field of each form, per kind. */
+static void max_record_kinds(void)
 {
 	static const struct {
 		uint64_t kind;
@@ -1195,8 +1197,8 @@ TEST_LIST = {
 	{"a2_fields", a2_fields},
 	{"a2_bytes_match", a2_bytes_match},
 	{"field_acceptance", field_acceptance},
-	{"open_integer_divisor", open_integer_divisor},
-	{"open_angle_as_real", open_angle_as_real},
+	{"integer_divisor", integer_divisor},
+	{"angle_as_real", angle_as_real},
 	{"angle_bits", angle_bits},
 	{"form_range", form_range},
 	{"unknown_encodings", unknown_encodings},
@@ -1206,18 +1208,18 @@ TEST_LIST = {
 	{"default_scaled", default_scaled},
 	{"index_tables", index_tables},
 	{"table_lookup_calls", table_lookup_calls},
-	{"open_class_number_range", open_class_number_range},
+	{"class_number_range", class_number_range},
 	{"kind_rate", kind_rate},
-	{"open_unknown_kind", open_unknown_kind},
+	{"unknown_kind", unknown_kind},
 	{"duplicate_names", duplicate_names},
 	{"exactness", exactness},
-	{"open_pm_without_exact", open_pm_without_exact},
-	{"open_bad_field_name", open_bad_field_name},
-	{"open_class_name_kind", open_class_name_kind},
+	{"pm_without_exact", pm_without_exact},
+	{"bad_field_name", bad_field_name},
+	{"class_name_kind", class_name_kind},
 	{"start_row_and_field_size", start_row_and_field_size},
 	{"max_record_bounds", max_record_bounds},
 	{"max_record_saturates", max_record_saturates},
-	{"open_max_record_kinds", open_max_record_kinds},
+	{"max_record_kinds", max_record_kinds},
 	{"arena_budget", arena_budget},
 	{"info_and_field", info_and_field},
 	{"compile_arguments", compile_arguments},

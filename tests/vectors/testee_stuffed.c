@@ -17,7 +17,9 @@ static const char *action_name(uint32_t action)
 	}
 }
 
-/* The sound names a "play" command plays: each word of its argument with ".wav" added when it holds no ".". */
+/* The sound names a "play" command plays: each word of its argument with ".wav" added when it holds no ".". A word
+   that fails the checks of 12.5 is not played and the others still are (16): the library's KPNP_E_MALFORMED for one
+   word leaves that word out. */
 static kpnp_result put_sounds(tv_out *o, unsigned i, kpnp_span arg)
 {
 	kpnp_split_iter it;
@@ -34,6 +36,8 @@ static kpnp_result put_sounds(tv_out *o, unsigned i, kpnp_span arg)
 		res = kpnp_stuffed_sound(word, &sound);
 		if (res == KPNP_OK) {
 			tv_put_strf(o, kpnp_path_span(&sound), "commands/%u/sounds/%u", i, j++);
+		} else if (res == KPNP_E_MALFORMED) {
+			res = KPNP_OK;
 		}
 	}
 	return res == KPNP_EMPTY ? KPNP_OK : res;

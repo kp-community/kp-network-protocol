@@ -32,8 +32,10 @@
    with no "ref"); the entity's baseline (an odd "ref"); the previous command (the later commands of one INPUT); and,
    for an event, the class's default row, in which every field holds its registered default (7.4: "the field has its
    default when it is absent"; form 0 as default * divisor modulo 2^64, form 1 as the binary32 bits of the default)
-   and zero where none is registered. The reader copies the start into the row and then applies the fields present; a
-   field whose head bit is clear keeps its start. In an event, a field that is present takes the start as the base
+   and zero where none is registered. One field is not state (16): the registered field "event" of an entity class
+   starts from zero in every record, whatever the start row holds; the reader, kpnp_record_write, kpnp_record_diff
+   and kpnp_record_sent take it so from any start row given to them. The reader copies the start into the row and
+   then applies the fields present; a field whose head bit is clear keeps its start. In an event, a field that is present takes the start as the base
    of the sum (7.4: "default plus the value sent"). The functions of this header read and write only the entries
    0 to field_count - 1 of the row of the record's class. */
 
@@ -80,6 +82,11 @@ typedef struct kpnp_record {
 	uint32_t start; /* KPNP_START_*. command: in, KPNP_START_ZERO for the first and KPNP_START_PREVIOUS after (the
 	                   row then holds the previous command); the other shapes: out */
 	uint32_t pad;
+	kpnp_wval *wire; /* in, for the readers (the caller sets it, NULL for none): room for wire_len values, at least the
+	                    class's field_count (else KPNP_E_INVALID), in which a reader puts, for each field whose head
+	                    bit is set, what the wire carried: the difference of an angle as it came, not reduced, a
+	                    binary32 as its bits, a number that is not finite included. A writer does not read it */
+	size_t wire_len; /* in: the entries of wire; 0 when wire is NULL */
 } kpnp_record;
 
 /* What reading records needs to know. class_of and start_of are required (an answer of "none" is a function that
@@ -98,11 +105,15 @@ typedef struct kpnp_rec_ctx {
 	                        const kpnp_wval **row);
 	const kpnp_class *input_class; /* the class of kind 4, or NULL */
 } kpnp_rec_ctx;
+/* start_of with KPNP_START_BASE answers what the base the client holds has for the entity (or, with e 0, the player).
+   A snapshot whose head says it has no base (base_back 0) holds nothing: the callback answers KPNP_EMPTY for every
+   entity, which makes an entity record without head bit 1 an error (8.2). */
 
 /* Reads one record of rec->shape at the start of in; *used is the bytes it took. row receives the values (it holds
    at least the class's field_count entries; KPNP_CLASS_MAX_FIELDS when the caller does not know it). An event starts
-   from its class's default row (KPNP_START_DEFAULT). The caller sets rec->size, rec->shape and, for a command or an
-   entity record, the members marked "in". On any result but KPNP_OK, *used is 0 and rec and row (a command's
+   from its class's default row (KPNP_START_DEFAULT). The caller sets rec->size, rec->shape, rec->wire and
+   rec->wire_len (NULL and 0 when it does not want the wire's values) and, for a command or an entity record, the
+   other members marked "in". On any result but KPNP_OK, *used is 0 and rec and row (a command's
    previous row included) are unspecified. */
 KPNP_API kpnp_result kpnp_record_read(kpnp_span in, const kpnp_rec_ctx *ctx, kpnp_record *rec, kpnp_wval *row,
                                       size_t *used);
@@ -116,15 +127,16 @@ KPNP_API kpnp_result kpnp_record_write(const kpnp_record *rec, const kpnp_class 
    KPNP_START_BASE and KPNP_START_BASELINE what ctx->start_of holds (valid until its next call; KPNP_E_RANGE when it
    holds none, any other result of the callback as it is), with KPNP_START_PREVIOUS the row `previous` (required), and
    with KPNP_START_ZERO and KPNP_START_DEFAULT NULL, which the functions here take as zero and as an event's default
-   row. rec->start must be one of KPNP_START_*; *row is NULL on any result but KPNP_OK. */
+   row. The row is the one held, its "event" included; the functions here restart that field (16). rec->start must be one of KPNP_START_*; *row is NULL on any result but KPNP_OK. */
 KPNP_API kpnp_result kpnp_record_start_row(const kpnp_rec_ctx *ctx, const kpnp_record *rec, const kpnp_wval *previous,
                                            const kpnp_wval **row);
 /* The head bits of the fields where row differs from start (a field of form 2 by its bytes). rec gives the shape,
    and so the start when start is NULL. */
 KPNP_API kpnp_result kpnp_record_diff(const kpnp_record *rec, const kpnp_class *cls, const kpnp_wval *start,
                                       const kpnp_wval *row, kpnp_bits *head);
-/* What the wire carries for each present field: encodings 2 and 3 as their difference, an event default removed.
-   Every entry 0 to field_count - 1 of sent is filled: a field that is absent gets what would be sent for it. */
+/* What a writer sends for each present field: encodings 2 and 3 as their difference, an event default removed (what
+   a reader received is in rec->wire, which this function does not read). Every entry 0 to field_count - 1 of sent is
+   filled: a field that is absent gets what would be sent for it. */
 KPNP_API kpnp_result kpnp_record_sent(const kpnp_record *rec, const kpnp_class *cls, const kpnp_wval *start,
                                       const kpnp_wval *row, kpnp_wval *sent);
 

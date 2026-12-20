@@ -69,7 +69,7 @@ static bool read_cid(kpnp_span a, uint32_t *cid)
 
 /* 4.3 reading 2, REQ-ANSWER-001: the line is the accept-line of 4.2, byte for byte: "client_connect kpnp=" and a
    version, a space, "cid=" and eight lower-case hexadecimal digits, then at most one line feed; nothing else, the
-   space being 0x20 alone. The version is one the client listed and the identifier is not zero. Fills out->conn and
+   space being 0x20 alone; the line is already cut at its end (4.3). The version is one the client listed and the identifier is not zero. Fills out->conn and
    out->version when it is. */
 static bool read_accept(kpnp_span line, const kpnp_versions *sent, kpnp_answer_read *out)
 {
@@ -94,7 +94,9 @@ static bool read_accept(kpnp_span line, const kpnp_versions *sent, kpnp_answer_r
 	}
 	memset(&one, 0, sizeof one);
 	one.size = (uint32_t)sizeof one;
-	if (kpnp_connect_word_parse(kpnp_span_of(rest.p, end), &one) != KPNP_OK || one.count != 1u ||
+	/* 4.2: one version, not a list: a comma is refused even where the list reads as one version ("kpnp=2,2"). */
+	if (memchr(rest.p, ',', end) != NULL || kpnp_connect_word_parse(kpnp_span_of(rest.p, end), &one) != KPNP_OK ||
+	    one.count != 1u ||
 	    !kpnp_version_listed(sent, one.v[0]) || !read_cid(kpnp_span_after(rest, end + 1u), &cid) || cid == 0u) {
 		return false;
 	}
@@ -107,6 +109,7 @@ static bool read_accept(kpnp_span line, const kpnp_versions *sent, kpnp_answer_r
 kpnp_result kpnp_answer_classify(kpnp_span line, const kpnp_versions *sent, kpnp_answer_read *out)
 {
 	answer_words w;
+	kpnp_span cut;
 	kpnp_result r;
 
 	if (sent == NULL || out == NULL || !kpnp_span_valid(line)) {
@@ -121,13 +124,14 @@ kpnp_result kpnp_answer_classify(kpnp_span line, const kpnp_versions *sent, kpnp
 	}
 	out->conn = kpnp_conn_id_of(0u);
 	out->version = kpnp_proto_ver_of(0u);
-	w = read_words(kpnp_text_line(line));
+	cut = kpnp_text_line(line); /* 4.3: the line ends at a line feed, a zero byte or the byte 0xFF */
+	w = read_words(cut);
 	if (!w.answer) {
 		out->kind = KPNP_ANSWER_OTHER;
 	} else if (!w.tagged) {
 		out->kind = KPNP_ANSWER_P32;
 	} else {
-		out->kind = read_accept(line, sent, out) ? KPNP_ANSWER_KPNP : KPNP_ANSWER_ABANDON;
+		out->kind = read_accept(cut, sent, out) ? KPNP_ANSWER_KPNP : KPNP_ANSWER_ABANDON;
 	}
 	return KPNP_OK;
 }

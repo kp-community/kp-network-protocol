@@ -406,10 +406,10 @@ static void hello_rate_raw(void)
 	}
 }
 
-/* 4.5, REQ-HELLO-002, B: the parameters the receiver ignores are not
+/* 4.5, REQ-HELLO-002, REQ-HELLO-020: the parameters the receiver ignores are not
    looked at: a client-only one from a server with a value that is not a varint, an unknown id, a retired id, a
    reserved id. */
-static void open_ignored_param_unchecked(void)
+static void ignored_param_unchecked(void)
 {
 	static const uint8_t junk[] = {0xFF, 0xFF, 0xFF};
 	static const uint64_t ids[] = {0u, 11u, 19u, 20u, 27u, 58u, 1000u};
@@ -500,7 +500,7 @@ static void hello_offered(void)
 
 	memset(&o, 0, sizeof o);
 	put_param(&o, 1u, eight, sizeof eight);
-	TEST_CHECK(hello_read_body(&o, KPNP_FROM_SERVER, &h) == KPNP_OK && h.offered_count == 8u);
+	TEST_CHECK(hello_read_body(&o, KPNP_FROM_CLIENT, &h) == KPNP_OK && h.offered_count == 8u);
 	for (i = 0u; i < 8u; i++) {
 		TEST_CHECK(h.offered[i].v == eight[i]);
 	}
@@ -522,6 +522,34 @@ static void hello_offered(void)
 	memset(&o, 0, sizeof o);
 	put_param(&o, 1u, cut, sizeof cut);
 	TEST_CHECK(hello_read_body(&o, KPNP_FROM_CLIENT, &h) == KPNP_E_MALFORMED);
+}
+
+/* 4.5, REQ-HELLO-006, REQ-HELLO-007: a server's "offered" is the one version in use, so a list of more than one (a
+   repeat included) is an error, which a client's list of up to eight is not. */
+static void hello_offered_server(void)
+{
+	static const uint8_t two[] = {0x01, 0x02};
+	static const uint8_t same_two[] = {1, 1};
+	static const uint8_t one_version[] = {1};
+	static const uint8_t zero[] = {0x00};
+	static const uint8_t eight[] = {1, 2, 3, 4, 5, 6, 7, 8};
+	static const uint8_t *const bad[] = {two, same_two, zero, eight};
+	static const size_t bad_len[] = {sizeof two, sizeof same_two, sizeof zero, sizeof eight};
+	body o;
+	kpnp_hello h;
+	size_t i;
+
+	for (i = 0u; i < COUNT_OF(bad); i++) {
+		memset(&o, 0, sizeof o);
+		put_param(&o, 1u, bad[i], bad_len[i]);
+		TEST_CHECK_(hello_read_body(&o, KPNP_FROM_SERVER, &h) == KPNP_E_RANGE, "server offered %u", (unsigned)i);
+	}
+	memset(&o, 0, sizeof o);
+	put_param(&o, 1u, same_two, sizeof same_two);
+	TEST_CHECK(hello_read_body(&o, KPNP_FROM_CLIENT, &h) == KPNP_OK && h.offered_count == 2u);
+	memset(&o, 0, sizeof o);
+	put_param(&o, 1u, one_version, sizeof one_version);
+	TEST_CHECK(hello_read_body(&o, KPNP_FROM_SERVER, &h) == KPNP_OK && h.offered_count == 1u && h.offered[0].v == 1u);
 }
 
 /* 4.5, 6.1, REQ-HELLO-009, REQ-INT-003: "software" is text: up to 64 bytes, and a zero byte is malformed. */
@@ -607,10 +635,10 @@ static void hello_cut_and_malformed(void)
 	TEST_CHECK(hello_read_body(&o, KPNP_FROM_CLIENT, &h) == KPNP_E_MALFORMED);
 }
 
-/* 4.5, REQ-HELLO-003: a second parameter with an id is refused whether the receiver
-   reads it or not: a known one, an unknown one, a reserved one, a retired one, one of the other side. Only 10 may
+/* 4.5, REQ-HELLO-003, REQ-HELLO-020: a second parameter with an id is refused whether the receiver
+   reads it or not, and its value is not checked: a known one, an unknown one, a reserved one, a retired one, one of the other side. Only 10 may
    repeat. */
-static void open_duplicate_scope(void)
+static void duplicate_scope(void)
 {
 	static const uint64_t ids[] = {1u, 2u, 3u, 13u, 6u, 18u, 11u, 19u, 20u, 27u, 58u, 1000u, 0u};
 	size_t i;
@@ -717,9 +745,9 @@ static void ext_bases(void)
 	TEST_CHECK(kpnp_hello_ext(&h, 4u, &e) == KPNP_E_INVALID);
 }
 
-/* 4.5, REQ-HELLO-008 (an open reading: the text does not say what a base means to a server that gives no block): from a
-   client the base is ignored, so any base is read, the same one twice included. */
-static void open_base_without_block(void)
+/* 4.5, 4.7, REQ-HELLO-008, REQ-EXT-010: from a client the base is ignored, so any base is read, the same one twice
+   included. */
+static void base_without_block(void)
 {
 	static const uint64_t bases[] = {1u, 32u, 33u, 63u, 64u, 100u};
 	kpnp_hello h;
@@ -786,9 +814,9 @@ static void ext_name_syntax(void)
 	TEST_CHECK(kpnp_hello_ext(&h, 0u, &e) == KPNP_OK && e.name_ok == 1u && e.name.n == 63u);
 }
 
-/* 6.1, REQ-INT-003 (an open reading: the text of 4.5 does not repeat it for a name): a zero byte in an extension's
-   name is malformed, from either side. */
-static void open_ext_name_zero_byte(void)
+/* 4.5, 6.1, REQ-HELLO-021, REQ-INT-003, REQ-INT-006: a zero byte in an extension's name is malformed, from either
+   side, before the name's syntax is considered. */
+static void ext_name_zero_byte(void)
 {
 	static const uint8_t zero_name[] = {'K', 'P', '_', 'A', 0x00, '_', 'V', '1'};
 	kpnp_hello h;
@@ -935,6 +963,11 @@ static void write_offered_refusals(void)
 	TEST_CHECK(hello_write(&h, KPNP_FROM_SERVER, &o) == KPNP_E_INVALID);
 	h.offered[0] = kpnp_proto_ver_of(999u);
 	TEST_CHECK(hello_write(&h, KPNP_FROM_SERVER, &o) == KPNP_OK);
+	/* a server's "offered" is the one version in use (4.5) */
+	h.offered_count = 2u;
+	h.offered[1] = kpnp_proto_ver_of(1u);
+	TEST_CHECK(hello_write(&h, KPNP_FROM_SERVER, &o) == KPNP_E_INVALID);
+	TEST_CHECK(hello_write(&h, KPNP_FROM_CLIENT, &o) == KPNP_OK);
 	h = fresh_hello();
 	h.present = UINT64_C(1) << 1;
 	TEST_CHECK(hello_write(&h, KPNP_FROM_CLIENT, &o) == KPNP_OK && o.n == 3u);
@@ -1084,6 +1117,9 @@ static void make_random(kpnp_test_rand *r, kpnp_reg_from side, random_hello *g)
 	memset(g, 0, sizeof *g);
 	g->h = fresh_hello();
 	g->h.offered_count = 1u + (uint32_t)(draw(r) % 8u);
+	if (side == KPNP_FROM_SERVER) {
+		g->h.offered_count = 1u; /* 4.5: a server's "offered" is the one version in use */
+	}
 	for (i = 0u; i < g->h.offered_count; i++) {
 		g->h.offered[i] = kpnp_proto_ver_of(1u + (uint32_t)(draw(r) % 999u));
 	}
@@ -1226,10 +1262,12 @@ static void params_walk(void)
 
 /* ---- PARAM ---- */
 
-/* 4.6, REQ-PARAM-002, REQ-PARAM-003: "snap_usec" up to 1000000. */
-static void open_param_snap_range(void)
+/* 4.6 (B.44), REQ-PARAM-002: "snap_usec" from a client is 0 to 1000000; from a server it has no upper bound (the
+   client rounds it to its own ticks), so any varint is read. */
+static void param_snap_usec_by_side(void)
 {
 	static const uint64_t ok[] = {0u, 1u, 999999u, 1000000u};
+	static const uint64_t server_only[] = {1000001u, 2000000u, U32_MAX, U32_MAX + 1u, UINT64_MAX};
 	size_t i;
 	body o;
 	kpnp_param p;
@@ -1240,13 +1278,13 @@ static void open_param_snap_range(void)
 		TEST_CHECK(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_OK && p.snap_usec == ok[i] && p.present == (1u << 12));
 		TEST_CHECK(param_read(as_span(&o), KPNP_FROM_SERVER, &p) == KPNP_OK && p.snap_usec == ok[i]);
 	}
-	memset(&o, 0, sizeof o);
-	put_param_varint(&o, 12u, 1000001u);
-	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_E_RANGE);
-	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_SERVER, &p) == KPNP_E_RANGE);
-	memset(&o, 0, sizeof o);
-	put_param_varint(&o, 12u, UINT64_MAX);
-	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_E_RANGE);
+	for (i = 0u; i < COUNT_OF(server_only); i++) {
+		memset(&o, 0, sizeof o);
+		put_param_varint(&o, 12u, server_only[i]);
+		TEST_CHECK_(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_E_RANGE, "client %u", (unsigned)i);
+		TEST_CHECK_(param_read(as_span(&o), KPNP_FROM_SERVER, &p) == KPNP_OK && p.snap_usec == server_only[i] &&
+		            p.present == (1u << 12), "server %u", (unsigned)i);
+	}
 }
 
 /* 4.6, REQ-PARAM-002, REQ-PARAM-003: every id twice is refused, only 3 and 12 are read, "rate" below 2500 as sent. */
@@ -1298,46 +1336,68 @@ static void param_rules(void)
 	TEST_CHECK(kpnp_param_read(kpnp_span_of(a2_param, 9u), KPNP_FROM_CLIENT, &p) == KPNP_E_SHORT && p.rate.v == 77u);
 }
 
-/* 4.6: at most KPNP_PARAM_HIGH_MAX parameters with an id of 64 or above. */
-static void open_param_high_count(void)
+/* ids parameters from `first`, each with an empty value; ids 3 and 12 are skipped, since they are read. */
+static void put_ignored_ids(body *o, uint64_t first, uint64_t ids)
 {
-	body o;
-	kpnp_param p;
 	uint64_t id;
 
-	memset(&o, 0, sizeof o);
-	for (id = 64u; id < 64u + KPNP_PARAM_HIGH_MAX; id++) {
-		put_param(&o, id, NULL, 0u);
-	}
-	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_OK);
-	/* the 65th, and a repeat of one of the 64 */
-	put_param(&o, 64u + KPNP_PARAM_HIGH_MAX, NULL, 0u);
-	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_E_RANGE);
-	o.n -= 3u;
-	put_param(&o, 100u, NULL, 0u);
-	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_E_RANGE);
-	/* ids below 64 are not counted: all 64 of them with 64 high ones */
-	memset(&o, 0, sizeof o);
-	for (id = 0u; id < 64u; id++) {
-		put_param(&o, id, NULL, 0u);
-	}
-	for (id = 1000u; id < 1000u + KPNP_PARAM_HIGH_MAX; id++) {
-		put_param(&o, id, NULL, 0u);
-	}
-	/* ids 3 and 12 have no value here, so they are not one varint */
-	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_E_MALFORMED);
-	memset(&o, 0, sizeof o);
-	for (id = 0u; id < 64u; id++) {
+	for (id = first; id < first + ids; id++) {
 		if (id != 3u && id != 12u) {
-			put_param(&o, id, NULL, 0u);
+			put_param(o, id, NULL, 0u);
 		}
 	}
-	for (id = 1000u; id < 1000u + KPNP_PARAM_HIGH_MAX; id++) {
-		put_param(&o, id, NULL, 0u);
-	}
+}
+
+/* 4.6 (B.43), REQ-PARAM-008: a body of 4096 bytes is read, one of 4097 is KPNP_E_LIMIT, before anything else of it is
+   looked at. */
+static void param_body_bound(void)
+{
+	static uint8_t filler[4100];
+	body o;
+	kpnp_param p;
+
+	memset(filler, 0xAB, sizeof filler);
+	memset(&o, 0, sizeof o);
+	put_param(&o, 20u, filler, 4093u);
+	TEST_CHECK(o.n == 4096u && param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_OK);
+	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_SERVER, &p) == KPNP_OK);
+	memset(&o, 0, sizeof o);
+	put_param(&o, 20u, filler, 4094u);
+	TEST_CHECK(o.n == 4097u && param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_E_LIMIT);
+	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_SERVER, &p) == KPNP_E_LIMIT);
+	/* garbage past the limit is a limit error before it is anything else */
+	memset(filler, 0xFF, sizeof filler);
+	TEST_CHECK(param_read(kpnp_span_of(filler, 4097u), KPNP_FROM_SERVER, &p) == KPNP_E_LIMIT);
+}
+
+/* 4.6 (B.43), REQ-PARAM-003: every identifier is tested for a repeat, with no cap on how many distinct ones a body
+   holds: a thousand distinct high ids are read, a repeat among them is KPNP_E_RANGE, and "ext" (10) twice is too. */
+static void param_many_ids(void)
+{
+	static const uint8_t one[] = {0x01};
+	body o;
+	kpnp_param p;
+
+	memset(&o, 0, sizeof o);
+	put_ignored_ids(&o, 1000u, 1000u);
+	TEST_CHECK(o.n <= 4096u && param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_OK && p.present == 0u);
+	put_param(&o, 1500u, NULL, 0u);
+	TEST_CHECK(o.n <= 4096u && param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_E_RANGE);
+	o.n -= 3u;
+	put_param(&o, 1000u, NULL, 0u);
+	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_SERVER, &p) == KPNP_E_RANGE);
+	/* ids below 64 and above together */
+	memset(&o, 0, sizeof o);
+	put_ignored_ids(&o, 0u, 64u);
+	put_ignored_ids(&o, 64u, 200u);
 	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_OK);
 	put_param(&o, 63u, NULL, 0u);
 	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_E_RANGE);
+	/* "ext" is not exempt from the repeat rule in a PARAM, as it is in a HELLO */
+	memset(&o, 0, sizeof o);
+	put_param(&o, 10u, one, sizeof one);
+	put_param(&o, 10u, one, sizeof one);
+	TEST_CHECK(param_read(as_span(&o), KPNP_FROM_SERVER, &p) == KPNP_E_RANGE);
 }
 
 /* 4.6: the PARAM writer. */
@@ -1356,6 +1416,9 @@ static void param_write(void)
 	TEST_CHECK(memcmp(out, "\x0C\x03\xC0\x84\x3D", 5u) == 0);
 	p.snap_usec = 1000001u;
 	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_CLIENT, kpnp_mspan_of(out, sizeof out), &len) == KPNP_E_INVALID && len == 0u);
+	/* B.44: a server's interval has no upper bound */
+	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_SERVER, kpnp_mspan_of(out, sizeof out), &len) == KPNP_OK && len == 5u);
+	TEST_CHECK(memcmp(out, "\x0C\x03\xC1\x84\x3D", 5u) == 0);
 	p.snap_usec = 0u;
 	p.present = UINT64_C(1) << 10;
 	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_CLIENT, kpnp_mspan_of(out, sizeof out), &len) == KPNP_E_INVALID);
@@ -1418,9 +1481,9 @@ static void stream_policy(void)
 	}
 }
 
-/* 6.4, REQ-STREAM-010 (an open reading: 6.4 gives no limit for an offset): the end of the data, offset plus length,
-   is at most 2^64 - 1, and an empty STREAM is read at any offset. */
-static void open_stream_offset_end(void)
+/* 6.4, REQ-STREAM-012: the end of the data, offset plus length, is at most 2^64 - 1, and an empty STREAM is read at
+   any offset. */
+static void stream_offset_end(void)
 {
 	static const stream_row rows[] = {
 		{KPNP_FROM_CLIENT, 0u, UINT64_MAX, 1u, KPNP_E_RANGE},
@@ -1486,8 +1549,6 @@ static void stream_cut_and_write(void)
 /* 5.6, REQ-CLOSE-003: a CLOSE body. */
 static void close_cases(void)
 {
-	static const uint8_t overlong[] = {0x80, 0x00, 'x'};
-	static const uint8_t cut[] = {0x80};
 	static const uint8_t big_reason[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01};
 	static const uint8_t reason_only[] = {0x01};
 	kpnp_close m;
@@ -1498,9 +1559,6 @@ static void close_cases(void)
 	size_t len = 0u;
 	size_t n;
 
-	TEST_CHECK(close_read(kpnp_span_of(NULL, 0u), &m) == KPNP_E_SHORT);
-	TEST_CHECK(close_read(kpnp_span_of(overlong, sizeof overlong), &m) == KPNP_E_MALFORMED);
-	TEST_CHECK(close_read(kpnp_span_of(cut, sizeof cut), &m) == KPNP_E_SHORT || close_read(kpnp_span_of(cut, sizeof cut), &m) == KPNP_E_MALFORMED);
 	TEST_CHECK(close_read(kpnp_span_of(big_reason, sizeof big_reason), &m) == KPNP_OK && m.reason.v == UINT64_MAX);
 	TEST_CHECK(close_read(kpnp_span_of(reason_only, sizeof reason_only), &m) == KPNP_OK && m.reason.v == 1u && m.text.n == 0u);
 	memset(text, 'x', sizeof text);
@@ -1531,9 +1589,54 @@ static void close_cases(void)
 	TEST_CHECK(close_read(kpnp_span_of(out, len), &m) == KPNP_OK && m.reason.v == UINT64_MAX);
 }
 
-/* 5.6, REQ-CLOSE-003 (an open reading: 5.6 has the receiver show the text and close all the same): a zero byte in
-   the text of a CLOSE is read, shown up to the zero byte, and not written. */
-static void open_close_zero_byte(void)
+/* 5.6, REQ-CLOSE-010: a body with no well-formed reason (empty, a cut varint, a varint not in its shortest form, one
+   that runs past 64 bits) is read as reason 1 with no text, and is no error. A well-formed reason keeps the number
+   the wire carries, however large, and the text after it. */
+static void close_bad_reason(void)
+{
+	static const uint8_t cut[] = {0x80};
+	static const uint8_t cut_more[] = {0xFF, 0xFF, 0xFF};
+	static const uint8_t overlong[] = {0x80, 0x00, 'x'};
+	static const uint8_t past_64[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 'x'};
+	static const uint8_t above_32[] = {0x80, 0x80, 0x80, 0x80, 0x10, 'x'};
+	static const kpnp_span bad[] = {
+		{NULL, 0u}, {cut, sizeof cut}, {cut_more, sizeof cut_more}, {overlong, sizeof overlong},
+		{past_64, sizeof past_64},
+	};
+	kpnp_close m;
+	size_t i;
+
+	for (i = 0u; i < COUNT_OF(bad); i++) {
+		TEST_CHECK_(close_read(bad[i], &m) == KPNP_OK && m.reason.v == 1u && m.text.n == 0u && m.pad == 0u,
+		            "bad reason %u reads as reason 1", (unsigned)i);
+	}
+	TEST_CHECK(close_read(kpnp_span_of(above_32, sizeof above_32), &m) == KPNP_OK && m.reason.v == UINT64_C(1) << 32 &&
+	           m.text.n == 1u);
+}
+
+/* 5.6, REQ-CLOSE-011 (reason 7, "the client cannot hold what the level declares"): it is read as 7, with its text,
+   and written like any other reason. Sending it is up to the client. */
+static void close_reason_seven(void)
+{
+	static const uint8_t seven[] = {0x07, 'n', 'o'};
+	uint8_t out[8];
+	kpnp_close m;
+	kpnp_close w;
+	size_t len = 0u;
+
+	TEST_CHECK(close_read(kpnp_span_of(seven, sizeof seven), &m) == KPNP_OK && m.reason.v == KPNP_CLOSE_CANNOT_HOLD &&
+	           m.text.n == 2u);
+	memset(&w, 0, sizeof w);
+	w.size = (uint32_t)sizeof w;
+	w.reason = kpnp_close_reason_of(KPNP_CLOSE_CANNOT_HOLD);
+	w.text = kpnp_span_of("no", 2u);
+	TEST_CHECK(kpnp_close_write(&w, kpnp_mspan_of(out, sizeof out), &len) == KPNP_OK && len == 3u &&
+	           memcmp(out, seven, sizeof seven) == 0);
+}
+
+/* 5.6, REQ-CLOSE-003, REQ-INT-006 (CLOSE is the one text that may hold a zero byte): a zero byte in the text of a
+   CLOSE is read, shown up to the zero byte, and not written. */
+static void close_zero_byte(void)
 {
 	uint8_t text[300];
 	uint8_t out[400];
@@ -1638,18 +1741,19 @@ TEST_LIST = {
 	{"hello_param_ranges", hello_param_ranges},
 	{"open_unbounded_limits", open_unbounded_limits},
 	{"hello_rate_raw", hello_rate_raw},
-	{"open_ignored_param_unchecked", open_ignored_param_unchecked},
+	{"ignored_param_unchecked", ignored_param_unchecked},
 	{"hello_varint_values", hello_varint_values},
 	{"hello_offered", hello_offered},
+	{"hello_offered_server", hello_offered_server},
 	{"software_text", software_text},
 	{"hello_body_bound", hello_body_bound},
 	{"hello_cut_and_malformed", hello_cut_and_malformed},
-	{"open_duplicate_scope", open_duplicate_scope},
+	{"duplicate_scope", duplicate_scope},
 	{"ext_bases", ext_bases},
-	{"open_base_without_block", open_base_without_block},
+	{"base_without_block", base_without_block},
 	{"ext_name_twice", ext_name_twice},
 	{"ext_name_syntax", ext_name_syntax},
-	{"open_ext_name_zero_byte", open_ext_name_zero_byte},
+	{"ext_name_zero_byte", ext_name_zero_byte},
 	{"ext_malformed", ext_malformed},
 	{"hello_reserved_ids", hello_reserved_ids},
 	{"hello_write_order", hello_write_order},
@@ -1661,15 +1765,18 @@ TEST_LIST = {
 	{"write_buffers", write_buffers},
 	{"hello_round_trip", hello_round_trip},
 	{"params_walk", params_walk},
-	{"open_param_snap_range", open_param_snap_range},
+	{"param_snap_usec_by_side", param_snap_usec_by_side},
 	{"param_rules", param_rules},
-	{"open_param_high_count", open_param_high_count},
+	{"param_body_bound", param_body_bound},
+	{"param_many_ids", param_many_ids},
 	{"param_write", param_write},
 	{"stream_policy", stream_policy},
-	{"open_stream_offset_end", open_stream_offset_end},
+	{"stream_offset_end", stream_offset_end},
 	{"stream_cut_and_write", stream_cut_and_write},
 	{"close_cases", close_cases},
-	{"open_close_zero_byte", open_close_zero_byte},
+	{"close_bad_reason", close_bad_reason},
+	{"close_reason_seven", close_reason_seven},
+	{"close_zero_byte", close_zero_byte},
 	{"command_and_userinfo", command_and_userinfo},
 	{"text_zero_byte", text_zero_byte},
 	{NULL, NULL}

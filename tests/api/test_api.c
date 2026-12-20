@@ -653,7 +653,8 @@ static void range_server_structs(fixture *v)
 	BAD_VALUE(v->ext[1], name, "", kpnp_server_create(&v->scfg, &so));
 }
 
-/* 4.6: a PARAM changes something; a server's interval is not zero and nobody's passes 1000000 microseconds. */
+/* 4.6: a PARAM changes something; a server's interval is not zero, and a client's does not pass 1000000
+   microseconds. */
 static void range_param(fixture *v)
 {
 	kpnp_server *s = api_server();
@@ -667,6 +668,7 @@ static void range_param(fixture *v)
 	INVALID(kpnp_server_param(s, C1, &v->param));
 	v->param.snap_interval = kpnp_dur_of(KPNP_SNAP_USEC_MAX + 1u);
 	INVALID(kpnp_client_param(c, &v->param));
+	PASSES(kpnp_server_param(s, C1, &v->param)); /* B.44: a server's interval has no upper bound */
 	init_all(v);
 }
 

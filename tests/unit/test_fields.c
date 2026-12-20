@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* unit.fields: one value of one field by form and encoding (codec/kpnp_fields.h; RFC 7.3, 7.4). Cases named open_*
-   test a reading the RFC leaves open. */
+/* unit.fields: one value of one field by form and encoding (codec/kpnp_fields.h; RFC 7.3, 7.4). */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -92,7 +91,7 @@ static got read_one(const kpnp_lfield *f, uint64_t max_entities, kpnp_wval start
 
 	kpnp_reader_init(&r, kpnp_span_of(b, n));
 	g.val = start;
-	g.res = kpnp_field_read(&r, f, max_entities, &g.val);
+	g.res = kpnp_field_read(&r, f, max_entities, &g.val, NULL);
 	g.pos = kpnp_reader_pos(&r);
 	g.at_end = kpnp_reader_at_end(&r);
 	g.state = kpnp_reader_result(&r);
@@ -315,8 +314,8 @@ static void enc4_table(void)
 	TEST_CHECK(g.res == KPNP_OK && g.val.v == 1u);
 }
 
-/* 7.3 encoding 4, 6.4: a table with no entries holds no index; "none" is still accepted. */
-static void open_none_in_empty_table(void)
+/* 7.3 encoding 4, REQ-FORM-001: zero means none even in a table of no entries, which holds no index. */
+static void none_in_empty_table(void)
 {
 	static const uint8_t b0[] = {0x00}, b1[] = {0x01};
 	kpnp_lfield f = plain(0u, 4u, 1u);
@@ -433,11 +432,11 @@ static void finite_kept(void)
 	}
 }
 
-/* 7.3, 6.4: 7.3 says "a client reads" a form 1 value that is not a number as zero in a registered real field, and
-   a server reads a client event with the same function. No registry entry names a field of kind 5, so a form 1 field
-   of a client event class has no registry entry today, and the NaN is kept: there is nothing for the server to zero.
-   If an entry for kind 5 is ever registered, the server zeroes it too, and the reading goes to the owner. */
-static void open_server_zeroes_cevent(void)
+/* 7.3, 7.4, REQ-FORM-009, REQ-FNAME-029: a server reads the values of a client event as a client reads a form 1
+   value, as zero when it is not a finite number only in a field the registry types real or angle. No class of kind 5
+   is registered (16), so a form 1 field of a client event class has no registry entry, takes the value sent bit for
+   bit, and the NaN is kept. */
+static void cevent_unregistered_real_kept(void)
 {
 	static const uint8_t nan_bytes[] = {0x00, 0x00, 0xC0, 0x7F};
 	const kpnp_lfield *f = compile_real(KPNP_KIND_CLIENT_EVENT, "MYMOD_hello", "origin.x", 0u);
@@ -490,7 +489,7 @@ static void form2_table(void)
 	TEST_CHECK(p.res == KPNP_E_INVALID);
 }
 
-/* 7.3 form 2 encoding 1: text, with no zero byte (6.1); the same bound. */
+/* 7.3 form 2 encoding 1, REQ-FORM-015: text, with no zero byte (6.1); the same bound. */
 static void text_zero_byte(void)
 {
 	static const uint8_t ok[] = {0x02, 0x68, 0x69};
@@ -599,7 +598,7 @@ static void read_sound_fields(kpnp_wval *row, size_t n, const uint8_t *bytes, si
 
 	kpnp_reader_init(&r, kpnp_span_of(bytes, len));
 	for (i = 0u; i < n; i++) {
-		CHECK_R(kpnp_field_read(&r, sound_field(i), 16u, &row[i]), KPNP_OK);
+		CHECK_R(kpnp_field_read(&r, sound_field(i), 16u, &row[i], NULL), KPNP_OK);
 	}
 	TEST_CHECK(kpnp_reader_at_end(&r));
 }
@@ -695,8 +694,8 @@ static void range_flag_table(void)
 	}
 }
 
-/* 7.4, REQ-FNAME-023, REQ-FNAME-026: a form 1 default is added in binary32 after a value that is not a finite number
-   has been read as zero, and the range is checked on the sum: a volume that is NaN is 0 and then 1, which is in range. */
+/* 7.4, REQ-FNAME-023, REQ-FNAME-026, REQ-FNAME-030: a form 1 default is added in binary32 after a value that is not a
+   finite number has been read as zero, and the range is checked on the sum: a volume that is NaN is 0 and then 1, which is in range. */
 static void form1_volume(void)
 {
 	static const kpnp_a2_field field = {"volume", 1u, 0u, 0u, 0u};
@@ -814,8 +813,8 @@ static void form1_default_lossy(void)
 	}
 }
 
-/* 7.4: a form 1 field with no default sends its value as it is, and a registered real field that is not exact
-   refuses what it would read as zero. */
+/* 7.4, REQ-FNAME-029: a form 1 field with no default sends its value as it is, bit for bit, and a registered real
+   field that is not exact refuses what it would read as zero. */
 static void form1_plain_lossy(void)
 {
 	const kpnp_lfield *real = compile_real(KPNP_KIND_ENTITY, "kp.entity", "scale", 0u);
@@ -829,7 +828,8 @@ static void form1_plain_lossy(void)
 	TEST_CHECK(p.res == KPNP_E_INVALID);
 }
 
-/* 7.4, REQ-FNAME-014: a form 0 default is added as an integer, modulo 2^64, then read as the encoding reads it. */
+/* 7.4, REQ-FNAME-014, REQ-FORM-016: a form 0 default is added as an integer, modulo 2^64, then read as the encoding
+   reads it. */
 static void form0_default(void)
 {
 	static const kpnp_a2_field field = {"attenuation", 0u, 0u, 64u, 0u};
@@ -939,8 +939,8 @@ static void property_round_trip(void)
 	}
 }
 
-/* 7.4: a field with a default: the start is the default, and the value is a whole number apart from it, so that
-   the binary32 sum is exact and the difference sent gives the value back. */
+/* 7.4, REQ-FNAME-028: a field with a default, whatever its form and encoding: the start is the default, and the value
+   is a whole number apart from it, so that the binary32 sum is exact and the difference sent gives the value back. */
 static void property_with_default(void)
 {
 	kpnp_test_rand rng = kpnp_test_rand_seed(UINT64_C(0x44464C54));
@@ -1036,12 +1036,12 @@ TEST_LIST = {
 	{"enc2_table", enc2_table},
 	{"enc3_table", enc3_table},
 	{"enc4_table", enc4_table},
-	{"open_none_in_empty_table", open_none_in_empty_table},
+	{"none_in_empty_table", none_in_empty_table},
 	{"enc5_table", enc5_table},
 	{"form1_table", form1_table},
 	{"nonfinite_by_type", nonfinite_by_type},
 	{"finite_kept", finite_kept},
-	{"open_server_zeroes_cevent", open_server_zeroes_cevent},
+	{"cevent_unregistered_real_kept", cevent_unregistered_real_kept},
 	{"form2_table", form2_table},
 	{"text_zero_byte", text_zero_byte},
 	{"unknown_encodings", unknown_encodings},

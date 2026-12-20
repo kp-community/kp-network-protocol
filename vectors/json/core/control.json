@@ -1731,6 +1731,659 @@
    }
   },
   {
+   "name": "param-server-snap-2000000",
+   "section": [
+    "4.6"
+   ],
+   "req": [
+    "REQ-PARAM-002"
+   ],
+   "kind": "body",
+   "type": "PARAM",
+   "from": "server",
+   "bytes": "0C0380897A",
+   "encode": "exact",
+   "outcome": "accept",
+   "policy": [
+    "B.44"
+   ],
+   "why": "a server's \"snap_usec\" has no upper bound; 2000000 is above the 1000000 that bounds a client's",
+   "origin": "hand",
+   "value": {
+    "params": [
+     {
+      "id": {
+       "u": "12"
+      },
+      "value": {
+       "u": "2000000"
+      }
+     }
+    ],
+    "present": {
+     "set": [
+      12
+     ]
+    }
+   }
+  },
+  {
+   "name": "param-client-snap-1000001",
+   "section": [
+    "4.6"
+   ],
+   "req": [
+    "REQ-HELLO-005"
+   ],
+   "kind": "body",
+   "type": "PARAM",
+   "from": "client",
+   "bytes": "0C03C1843D",
+   "outcome": "close 1",
+   "policy": [
+    "B.44"
+   ],
+   "why": "a client's \"snap_usec\" 1000001, above its most of 1000000",
+   "origin": "hand"
+  },
+  {
+   "name": "param-body-4097",
+   "section": [
+    "4.6"
+   ],
+   "req": [
+    "REQ-PARAM-008"
+   ],
+   "kind": "body",
+   "type": "PARAM",
+   "from": "client",
+   "bytes": "14FE1FABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+   "outcome": "close 1",
+   "policy": [
+    "B.43"
+   ],
+   "why": "a PARAM body of 4097 bytes, one more than the most of 4096, as for a HELLO",
+   "origin": "hand"
+  },
+  {
+   "name": "param-65-high-ids",
+   "section": [
+    "4.6"
+   ],
+   "req": [
+    "REQ-PARAM-003"
+   ],
+   "kind": "body",
+   "type": "PARAM",
+   "from": "client",
+   "bytes": "40004100420043004400450046004700480049004A004B004C004D004E004F0050005100520053005400550056005700580059005A005B005C005D005E005F0060006100620063006400650066006700680069006A006B006C006D006E006F0070007100720073007400750076007700780079007A007B007C007D007E007F00800100",
+   "outcome": "accept",
+   "policy": [
+    "B.43"
+   ],
+   "why": "65 parameters with an id of 64 and above, each with an empty value; no count of them is limited, only the body to 4096 bytes",
+   "origin": "hand",
+   "value": {
+    "params": [
+     {
+      "id": {
+       "u": "64"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "65"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "66"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "67"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "68"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "69"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "70"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "71"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "72"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "73"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "74"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "75"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "76"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "77"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "78"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "79"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "80"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "81"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "82"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "83"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "84"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "85"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "86"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "87"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "88"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "89"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "90"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "91"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "92"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "93"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "94"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "95"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "96"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "97"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "98"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "99"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "100"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "101"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "102"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "103"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "104"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "105"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "106"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "107"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "108"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "109"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "110"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "111"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "112"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "113"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "114"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "115"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "116"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "117"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "118"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "119"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "120"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "121"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "122"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "123"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "124"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "125"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "126"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "127"
+      },
+      "raw": {
+       "hex": ""
+      }
+     },
+     {
+      "id": {
+       "u": "128"
+      },
+      "raw": {
+       "hex": ""
+      }
+     }
+    ],
+    "present": {
+     "set": []
+    }
+   }
+  },
+  {
+   "name": "param-id10-twice",
+   "section": [
+    "4.6"
+   ],
+   "req": [
+    "REQ-PARAM-003"
+   ],
+   "kind": "body",
+   "type": "PARAM",
+   "from": "server",
+   "bytes": "0A000A00",
+   "outcome": "close 1",
+   "why": "identifier 10 twice with empty values; a PARAM allows no repeat of any identifier and does not read the values of those it ignores",
+   "origin": "hand"
+  },
+  {
+   "name": "hello-server-offered-two",
+   "section": [
+    "4.5"
+   ],
+   "req": [
+    "REQ-HELLO-007"
+   ],
+   "kind": "body",
+   "type": "HELLO",
+   "from": "server",
+   "bytes": "01020102",
+   "outcome": "close 1",
+   "why": "a server's \"offered\" lists two versions; it gives the one version in use, which a list of two cannot equal",
+   "origin": "hand"
+  },
+  {
    "name": "stream-client-1",
    "section": [
     "6.4"
@@ -1863,6 +2516,19 @@
    }
   },
   {
+   "name": "stream-past-last-byte",
+   "section": [
+    "6.4"
+   ],
+   "kind": "body",
+   "type": "STREAM",
+   "from": "client",
+   "bytes": "00FEFFFFFFFFFFFFFFFF017878",
+   "outcome": "close 1",
+   "why": "two bytes at the offset 2^64 - 2 end at 2^64, which reaches past offset 2^64 - 1",
+   "origin": "hand"
+  },
+  {
    "name": "stream-last-byte",
    "section": [
     "6.4"
@@ -1893,15 +2559,73 @@
     "5.6"
    ],
    "req": [
-    "REQ-INT-005"
+    "REQ-INT-005",
+    "REQ-CLOSE-010"
    ],
    "kind": "body",
    "type": "CLOSE",
    "from": "server",
    "bytes": "800078",
-   "outcome": "close 1",
-   "why": "the reason is the varint 80 00, not in its shortest form",
-   "origin": "hand"
+   "outcome": "accept",
+   "why": "the reason is the varint 80 00, not in its shortest form, so the body holds no well-formed reason and reads as reason 1 with no text",
+   "origin": "hand",
+   "value": {
+    "reason": {
+     "u": "1"
+    },
+    "text": {
+     "str": ""
+    }
+   }
+  },
+  {
+   "name": "close-bad-reason",
+   "section": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-010"
+   ],
+   "kind": "body",
+   "type": "CLOSE",
+   "from": "client",
+   "bytes": "FFFF",
+   "outcome": "accept",
+   "why": "the reason is a varint that is cut short, so the body holds no well-formed reason and reads as reason 1; no answer is sent",
+   "origin": "hand",
+   "value": {
+    "reason": {
+     "u": "1"
+    },
+    "text": {
+     "str": ""
+    }
+   }
+  },
+  {
+   "name": "close-reason-seven",
+   "section": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-011"
+   ],
+   "kind": "body",
+   "type": "CLOSE",
+   "from": "client",
+   "bytes": "076E6F",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "reason 7, the client cannot hold what the level declares, with the text \"no\"",
+   "origin": "hand",
+   "value": {
+    "reason": {
+     "u": "7"
+    },
+    "text": {
+     "str": "6E6F"
+    }
+   }
   },
   {
    "name": "close-text-300",

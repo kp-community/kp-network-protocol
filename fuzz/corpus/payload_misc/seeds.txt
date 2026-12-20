@@ -26,10 +26,11 @@
 00 | 01 01 08 02 01 04 00 00 c0 3f 05 61 00 06 18 1f 00 07 05  # bh-gamedata-items
 01 | 01 02 ac 02  # bh-filereq-body
 02 | 01 02 ac 02 00 ab cd  # bh-filedata-body
+01 | 02 00 00  # filereq-stale-serial
 01 | 02 85 01 80 80 80 80 10  # filereq-large-offset
 01 | 01 05 80 20 ff 80  # filereq-trailing-ignored
 01 | 01 05  # filereq-cut
 02 | 01 02 03 00  # filedata-empty
 02 | 01 02 00 07  # filedata-status-7
-# 1 vectors over 4096 bytes have no seed here
+# 2 vectors over 4096 bytes have no seed here
 # ---- end of the generated seeds ----

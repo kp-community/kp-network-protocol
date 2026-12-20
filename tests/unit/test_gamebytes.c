@@ -223,17 +223,69 @@ static void registry_actions(void)
 	CMDS("precache", "X[precache]{precache}");
 }
 
-/* open_stuffed_signon_command (open in the RFC): a stuffed "cmd begin" and its like are a CMD with the text; the splitter
-   has no sign-on filter yet (9.4's last paragraph binds the server, which MUST NOT send them). */
-static void open_stuffed_signon_command(void)
+/* The same as CMDS, for a text built at run time. */
+static void expect_built(const char *text, const char *want)
 {
-	CMDS("cmd begin 1", "C[cmd]{begin 1}");
-	CMDS("cmd configstrings 1 0", "C[cmd]{configstrings 1 0}");
-	CMDS("cmd baselines 1 0", "C[cmd]{baselines 1 0}");
+	expect_commands(text, strlen(text), want);
+}
+
+/* 10, 16 "cmd", REQ-REG-015, B.45: a "cmd" whose text's first word by the argument split is one of the eight sign-on
+   words, letter case included, is a discarded command (its arg is the whole command); any other text is sent. */
+static void stuffed_signon_command(void)
+{
+	static const char *const words[] = {"new",      "configstrings", "baselines", "begin",
+	                                    "download", "nextdl",        "download5", "nextdl2"};
+	size_t i;
+
+	for (i = 0u; i < COUNT_OF(words); i++) {
+		char text[96];
+		char want[160];
+		const char *w = words[i];
+
+		(void)snprintf(text, sizeof text, "cmd %s", w);
+		(void)snprintf(want, sizeof want, "X[cmd]{%s}", text);
+		expect_built(text, want);
+		(void)snprintf(text, sizeof text, "cmd %s 1 0", w);
+		(void)snprintf(want, sizeof want, "X[cmd]{%s}", text);
+		expect_built(text, want);
+		/* a word that begins or ends with one more byte is an ordinary command */
+		(void)snprintf(text, sizeof text, "cmd %sx", w);
+		(void)snprintf(want, sizeof want, "C[cmd]{%sx}", w);
+		expect_built(text, want);
+		(void)snprintf(text, sizeof text, "cmd x%s", w);
+		(void)snprintf(want, sizeof want, "C[cmd]{x%s}", w);
+		expect_built(text, want);
+		/* the quotes of a quoted word are removed by the split, so the word is still the sign-on word */
+		(void)snprintf(text, sizeof text, "cmd \"%s\"", w);
+		(void)snprintf(want, sizeof want, "X[cmd]{%s}", text);
+		expect_built(text, want);
+		/* the command is cut at ";" before the test, and a second command is tested alone */
+		(void)snprintf(text, sizeof text, "cmd %s;cmd y", w);
+		(void)snprintf(want, sizeof want, "X[cmd]{cmd %s} C[cmd]{y}", w);
+		expect_built(text, want);
+		/* the word is the first of the text, not any word of it */
+		(void)snprintf(text, sizeof text, "cmd y %s", w);
+		(void)snprintf(want, sizeof want, "C[cmd]{y %s}", w);
+		expect_built(text, want);
+	}
+	/* letter case counts, as a protocol 32 server compares the words */
+	CMDS("cmd Begin", "C[cmd]{Begin}");
+	CMDS("cmd BEGIN", "C[cmd]{BEGIN}");
+	CMDS("cmd NEW", "C[cmd]{NEW}");
+	CMDS("cmd Download", "C[cmd]{Download}");
+	/* a sign-on word with more words after it, or after separators, is still the first word */
+	CMDS("cmd begin x", "X[cmd]{cmd begin x}");
+	CMDS("cmd   begin", "X[cmd]{cmd   begin}");
+	CMDS("cmd begin;", "X[cmd]{cmd begin}");
+	/* a quoted group is one word, so "begin x" is no sign-on word */
+	CMDS("cmd echo begin", "C[cmd]{echo begin}");
+	CMDS("cmd \"begin x\"", "C[cmd]{\"begin x\"}");
 	/* the words the server stuffs on protocol 32 for sign-on and level change are not registered */
 	CMDS("precache 1", "X[precache]{precache 1}");
 	CMDS("changing", "X[changing]{changing}");
 	CMDS("reconnect", "X[reconnect]{reconnect}");
+	/* a sign-on word as the command itself is an unregistered word like any other */
+	CMDS("begin 1", "X[begin]{begin 1}");
 }
 
 /* 16 "cmd", REQ-REG-012, B.40: a text of 1023 bytes is sent, a text of 1024 is a discarded command. */
@@ -395,14 +447,25 @@ static void play_sound_names(void)
 	}
 }
 
-/* 16, 12.5, open: a name with no "." gets the suffix, so an empty word and a name that ends in "/" leave a part ".wav",
-   which passes the checks of 12.5 as written. */
-static void open_sound_empty_stem(void)
+/* 16, 12.5, REQ-REG-014: an empty word, and a word that ends with "/", are not played; a name with a further part
+   is. */
+static void play_empty_or_dir_word(void)
 {
+	static const char *const refused[] = {"", "/", "a/", "a/b/", "sounds/", "x.wav/", "a.b/"};
+	static const char *const played[] = {"a", "a/b", "a/b.wav", "x.wav"};
 	kpnp_path p;
+	size_t i;
 
-	TEST_CHECK(kpnp_stuffed_sound(kpnp_span_of(NULL, 0u), &p) == KPNP_OK && p.len == 4u && memcmp(p.text, ".wav", 4u) == 0);
-	TEST_CHECK(kpnp_stuffed_sound(kpnp_span_of("a/", 2u), &p) == KPNP_OK && p.len == 6u && memcmp(p.text, "a/.wav", 6u) == 0);
+	for (i = 0u; i < COUNT_OF(refused); i++) {
+		memset(&p, 0x55, sizeof p);
+		TEST_CHECK_(kpnp_stuffed_sound(kpnp_span_of(refused[i], strlen(refused[i])), &p) == KPNP_E_MALFORMED,
+		            "word [%s] is not played", refused[i]);
+	}
+	TEST_CHECK(kpnp_stuffed_sound(kpnp_span_of(NULL, 0u), &p) == KPNP_E_MALFORMED);
+	for (i = 0u; i < COUNT_OF(played); i++) {
+		TEST_CHECK_(kpnp_stuffed_sound(kpnp_span_of(played[i], strlen(played[i])), &p) == KPNP_OK,
+		            "word [%s] is played", played[i]);
+	}
 }
 
 /* 16 "play", B.36: the words of an arg are those of the split of 4.1.1; an unclosed quote keeps its separators, so
@@ -442,7 +505,7 @@ static void sound_name_limits(void)
 	TEST_CHECK(kpnp_stuffed_sound(kpnp_span_of(word, 127u), &p) == KPNP_OK && p.len == 127u);
 	TEST_CHECK(kpnp_stuffed_sound(kpnp_span_of(word, 128u), &p) == KPNP_E_MALFORMED);
 	TEST_CHECK(kpnp_stuffed_sound(kpnp_span_of(word, 200u), &p) == KPNP_E_MALFORMED);
-	TEST_CHECK(kpnp_stuffed_sound(kpnp_span_of(NULL, 0u), &p) == KPNP_OK);
+	TEST_CHECK(kpnp_stuffed_sound(kpnp_span_of(NULL, 0u), &p) == KPNP_E_MALFORMED);
 	TEST_CHECK(kpnp_stuffed_sound(kpnp_span_of("x", 1u), NULL) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_stuffed_sound(kpnp_span_of(NULL, 1u), &p) == KPNP_E_INVALID);
 }
@@ -504,86 +567,107 @@ static kpnp_gamedata_item item_of(uint32_t kind)
 	return g;
 }
 
-/* 9.3, REQ-LEGACY-001, open reading: a kind 1 first item gives the number in its low eight bits; any other first item
-   is never sent. */
-static void open_gamedata_first_item(void)
+/* 9.3, REQ-LEGACY-001: the test of a GAMEDATA unit's first item, one row for each case: the bytes, the result and the
+   verdict. A first item of kind 1, 2 or 3 gives the low eight bits of its integer (and a first item that does not read
+   is that item's error); a unit whose first byte is any other kind, zero and kinds above 3 included, is never sent,
+   whatever follows it. */
+static void gamedata_first_item(void)
 {
-	static const uint8_t a2_items[] = {0x01u, 0x08u, 0x01u, 0x14u, 0x06u, 0x80u, 0xA6u, 0x1Du,
-	                                   0x0Fu, 0xC0u, 0x01u, 0x07u, 0x05u}; /* A.2's items: bytes 4 and 10, ... */
-	uint8_t buf[32];
-	uint32_t v = 0u;
-	int64_t n;
-	unsigned k;
+	static const struct {
+		const char *bytes;
+		size_t n;
+		kpnp_result result;
+		uint32_t verdict;
+	} rows[] = {
+	    {"\x01\x08", 2u, KPNP_OK, KPNP_UNIT_SEND},                    /* byte 4 */
+	    {"\x01\x14", 2u, KPNP_OK, KPNP_UNIT_CLOSE_RESTART},           /* byte 10 */
+	    {"\x01\x12", 2u, KPNP_OK, KPNP_UNIT_CLOSE_FINISHED},          /* byte 9 */
+	    {"\x01\x98\x04", 3u, KPNP_OK, KPNP_UNIT_SEND},                /* byte 268: low eight bits 12 */
+	    {"\x02\xE7\x03", 3u, KPNP_OK, KPNP_UNIT_SEND},                /* short -244: 12 */
+	    {"\x03\x92\x04", 3u, KPNP_OK, KPNP_UNIT_CLOSE_FINISHED},      /* long 265: 9 */
+	    {"\x02\x01", 2u, KPNP_OK, KPNP_UNIT_NEVER},                   /* short -1: 255 */
+	    {"\x03\x01", 2u, KPNP_OK, KPNP_UNIT_NEVER},                   /* long -1: 255 */
+	    {"\x01\x08\x01\x14\x06\x80", 6u, KPNP_OK, KPNP_UNIT_SEND},    /* later items are not looked at */
+	    {"\x00", 1u, KPNP_OK, KPNP_UNIT_NEVER},                       /* kind 0 */
+	    {"\x00\x01\x08", 3u, KPNP_OK, KPNP_UNIT_NEVER},               /* kind 0, then a byte item */
+	    {"\x04\x00\x00\x80\x3F", 5u, KPNP_OK, KPNP_UNIT_NEVER},       /* float */
+	    {"\x04\x00", 2u, KPNP_OK, KPNP_UNIT_NEVER},                   /* a cut float is another kind too */
+	    {"\x05\x09\x00", 3u, KPNP_OK, KPNP_UNIT_NEVER},               /* string */
+	    {"\x06\x12", 2u, KPNP_OK, KPNP_UNIT_NEVER},                   /* a cut position */
+	    {"\x07\x09", 2u, KPNP_OK, KPNP_UNIT_NEVER},                   /* direction */
+	    {"\x08\x09", 2u, KPNP_OK, KPNP_UNIT_NEVER},                   /* angle */
+	    {"\x09\x00", 2u, KPNP_OK, KPNP_UNIT_NEVER},                   /* a kind the table lacks */
+	    {"\xFF", 1u, KPNP_OK, KPNP_UNIT_NEVER},
+	    {"\x01", 1u, KPNP_E_SHORT, 0u},                               /* kinds 1 to 3 that do not read */
+	    {"\x02", 1u, KPNP_E_SHORT, 0u},
+	    {"\x03\x80", 2u, KPNP_E_SHORT, 0u},
+	    {"\x01\x80\x00", 3u, KPNP_E_MALFORMED, 0u},
+	    {"\x02\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01", 12u, KPNP_E_MALFORMED, 0u},
+	};
+	size_t i;
 
-	/* A.2's items begin with a byte 4: sent */
-	TEST_CHECK(kpnp_gamedata_unit_test(kpnp_span_of(a2_items, sizeof a2_items), &v) == KPNP_OK && v == KPNP_UNIT_SEND);
-	for (n = -600; n <= 600; n++) {
-		kpnp_gamedata_item g = item_of(KPNP_GD_BYTE);
-		size_t len;
+	for (i = 0u; i < COUNT_OF(rows); i++) {
+		uint32_t v = 77u;
+		kpnp_result r = kpnp_gamedata_unit_test(kpnp_span_of(rows[i].bytes, rows[i].n), &v);
 
-		g.num = n;
-		len = item_bytes(&g, buf, sizeof buf);
-		v = 0u;
-		TEST_CHECK_(kpnp_gamedata_unit_test(kpnp_span_of(buf, len), &v) == KPNP_OK &&
-		                v == table_verdict((unsigned)((uint64_t)n & 0xFFu)),
-		            "byte %d: verdict %u", (int)n, (unsigned)v);
-	}
-	{
-		kpnp_gamedata_item g = item_of(KPNP_GD_BYTE);
-		size_t len;
-
-		g.num = INT64_MIN + 10; /* low eight bits 10 */
-		len = item_bytes(&g, buf, sizeof buf);
-		TEST_CHECK(kpnp_gamedata_unit_test(kpnp_span_of(buf, len), &v) == KPNP_OK && v == KPNP_UNIT_CLOSE_RESTART);
-		g.num = INT64_MAX - 0xF6; /* low eight bits 9 */
-		len = item_bytes(&g, buf, sizeof buf);
-		TEST_CHECK(kpnp_gamedata_unit_test(kpnp_span_of(buf, len), &v) == KPNP_OK && v == KPNP_UNIT_CLOSE_FINISHED);
-	}
-	/* any other kind first: never, whatever number it holds */
-	for (k = KPNP_GD_SHORT; k <= KPNP_GD_ANGLE; k++) {
-		kpnp_gamedata_item g = item_of(k);
-		size_t len;
-
-		if (k == KPNP_GD_SHORT || k == KPNP_GD_LONG || k == KPNP_GD_DIRECTION || k == KPNP_GD_ANGLE) {
-			g.num = 9;
-		}
-		if (k == KPNP_GD_FLOAT) {
-			g.f32 = 9u;
-		}
-		if (k == KPNP_GD_STRING) {
-			g.text = kpnp_span_of("\x09", 1u);
-		}
-		if (k == KPNP_GD_POSITION) {
-			g.pos[0] = 9;
-		}
-		len = item_bytes(&g, buf, sizeof buf);
-		v = 0u;
-		TEST_CHECK_(kpnp_gamedata_unit_test(kpnp_span_of(buf, len), &v) == KPNP_OK && v == KPNP_UNIT_NEVER,
-		            "kind %u first: verdict %u", k, (unsigned)v);
-	}
-	/* a first item that does not read is that item's error */
-	{
-		static const uint8_t cut[] = {0x01u};
-		static const uint8_t bad_kind[] = {0x09u, 0x00u};
-		static const uint8_t bad_zigzag[] = {0x01u, 0x80u, 0x00u};
-
-		TEST_CHECK(kpnp_gamedata_unit_test(kpnp_span_of(cut, 1u), &v) == KPNP_E_SHORT);
-		TEST_CHECK(kpnp_gamedata_unit_test(kpnp_span_of(bad_kind, 2u), &v) == KPNP_E_MALFORMED);
-		TEST_CHECK(kpnp_gamedata_unit_test(kpnp_span_of(bad_zigzag, 3u), &v) == KPNP_E_MALFORMED);
+		TEST_CHECK_(r == rows[i].result && (r != KPNP_OK || v == rows[i].verdict), "row %u: result %d, verdict %u",
+		            (unsigned)i, (int)r, (unsigned)v);
 	}
 }
 
-/* open_empty_unit (open in the RFC): an empty unit (LEGACY bytes, or GAMEDATA items) is KPNP_E_INVALID; a server sends
-   nothing for it either way. REQ-LEGACY-001, REQ-LEGACY-007. */
-static void open_empty_unit(void)
+/* 9.3, REQ-LEGACY-001: kinds 1, 2 and 3 read the integer the same way, whatever its size: the verdict is the table's
+   for the low eight bits. */
+static void gamedata_first_item_sweep(void)
+{
+	static const int64_t edges[] = {INT64_MIN + 10, INT64_MAX - 0xF6, INT64_MIN, INT64_MAX, -1, 0};
+	uint8_t buf[32];
+	uint32_t v;
+	int64_t n;
+	unsigned k;
+	size_t i;
+
+	for (k = KPNP_GD_BYTE; k <= KPNP_GD_LONG; k++) {
+		for (n = -70000; n <= 70000; n += (k == KPNP_GD_BYTE ? 1 : 7)) {
+			kpnp_gamedata_item g = item_of(k);
+			size_t len;
+
+			g.num = n;
+			len = item_bytes(&g, buf, sizeof buf);
+			v = 0u;
+			TEST_CHECK_(kpnp_gamedata_unit_test(kpnp_span_of(buf, len), &v) == KPNP_OK &&
+			                v == table_verdict((unsigned)((uint64_t)n & 0xFFu)),
+			            "kind %u number %d: verdict %u", k, (int)n, (unsigned)v);
+		}
+		for (i = 0u; i < COUNT_OF(edges); i++) {
+			kpnp_gamedata_item g = item_of(k);
+			size_t len;
+
+			g.num = edges[i];
+			len = item_bytes(&g, buf, sizeof buf);
+			v = 0u;
+			TEST_CHECK_(kpnp_gamedata_unit_test(kpnp_span_of(buf, len), &v) == KPNP_OK &&
+			                v == table_verdict((unsigned)((uint64_t)edges[i] & 0xFFu)),
+			            "kind %u edge %u: verdict %u", k, (unsigned)i, (unsigned)v);
+		}
+	}
+}
+
+/* 9.2, 9.3, REQ-LEGACY-001, REQ-LEGACY-007: a send call with no byte makes no unit; the server sends nothing, so the
+   verdict of an empty LEGACY or GAMEDATA unit is "never". */
+static void empty_unit_never(void)
 {
 	uint32_t v = 77u;
 
-	TEST_CHECK(kpnp_legacy_unit_test(kpnp_span_of(NULL, 0u), &v) == KPNP_E_INVALID);
-	TEST_CHECK(kpnp_legacy_unit_test(kpnp_span_of("x", 0u), &v) == KPNP_E_INVALID);
-	TEST_CHECK(kpnp_gamedata_unit_test(kpnp_span_of(NULL, 0u), &v) == KPNP_E_INVALID);
-	TEST_CHECK(kpnp_gamedata_unit_test(kpnp_span_of("x", 0u), &v) == KPNP_E_INVALID);
-	TEST_CHECK(v == 77u);
+	TEST_CHECK(kpnp_legacy_unit_test(kpnp_span_of(NULL, 0u), &v) == KPNP_OK && v == KPNP_UNIT_NEVER);
+	v = 77u;
+	TEST_CHECK(kpnp_legacy_unit_test(kpnp_span_of("x", 0u), &v) == KPNP_OK && v == KPNP_UNIT_NEVER);
+	v = 77u;
+	TEST_CHECK(kpnp_gamedata_unit_test(kpnp_span_of(NULL, 0u), &v) == KPNP_OK && v == KPNP_UNIT_NEVER);
+	v = 77u;
+	TEST_CHECK(kpnp_gamedata_unit_test(kpnp_span_of("x", 0u), &v) == KPNP_OK && v == KPNP_UNIT_NEVER);
+	/* a span that cannot be read is still an invalid argument */
+	TEST_CHECK(kpnp_legacy_unit_test(kpnp_span_of(NULL, 1u), &v) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_gamedata_unit_test(kpnp_span_of(NULL, 1u), &v) == KPNP_E_INVALID);
 }
 
 /* ---- the items ---- */
@@ -900,17 +984,18 @@ TEST_LIST = {
 	{"word_rules", word_rules},
 	{"zero_byte_in_text", zero_byte_in_text},
 	{"registry_actions", registry_actions},
-	{"open_stuffed_signon_command", open_stuffed_signon_command},
+	{"stuffed_signon_command", stuffed_signon_command},
 	{"cmd_text_limit", cmd_text_limit},
 	{"message_texts_alone", message_texts_alone},
 	{"walk_args", walk_args},
 	{"play_sound_names", play_sound_names},
-	{"open_sound_empty_stem", open_sound_empty_stem},
+	{"play_empty_or_dir_word", play_empty_or_dir_word},
 	{"play_unclosed_quote", play_unclosed_quote},
 	{"sound_name_limits", sound_name_limits},
 	{"legacy_first_bytes", legacy_first_bytes},
-	{"open_gamedata_first_item", open_gamedata_first_item},
-	{"open_empty_unit", open_empty_unit},
+	{"gamedata_first_item", gamedata_first_item},
+	{"gamedata_first_item_sweep", gamedata_first_item_sweep},
+	{"empty_unit_never", empty_unit_never},
 	{"gamedata_a2", gamedata_a2},
 	{"gamedata_edges", gamedata_edges},
 	{"gamedata_sequence", gamedata_sequence},

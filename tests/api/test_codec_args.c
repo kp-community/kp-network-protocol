@@ -479,6 +479,7 @@ static void control_hello_write(void)
 		v->hello.offered[i] = kpnp_proto_ver_of(1u);
 	}
 	GOOD(kpnp_hello_write(&v->hello, KPNP_FROM_CLIENT, v->out, &v->n));
+	INVALID(kpnp_hello_write(&v->hello, KPNP_FROM_SERVER, v->out, &v->n)); /* a server offers the one version in use */
 	v->hello.offered_count = 1u;
 	BAD_VALUE_CHECK(v->hello, software, kpnp_span_of(NULL, 1u),
 		kpnp_hello_write(&v->hello, KPNP_FROM_CLIENT, v->out, &v->n), KPNP_OK);
@@ -944,10 +945,12 @@ static void decl_tabledef_args(void)
 	reset();
 	v->in = kpnp_span_of(tabledef, sizeof tabledef);
 	set_name_text(&v->tdef.name, "t.a");
-	INVALID(kpnp_tabledef_read(v->in, NULL));
-	INVALID(kpnp_tabledef_read(no_pointer(), &v->tdef));
-	GOOD(kpnp_tabledef_read(v->in, &v->tdef));
-	SIZE_CHECK(v->tdef, kpnp_tabledef_read(v->in, &v->tdef), KPNP_OK);
+	INVALID(kpnp_tabledef_read(v->in, KPNP_CLIENT_LIMIT_MAX, NULL));
+	INVALID(kpnp_tabledef_read(no_pointer(), KPNP_CLIENT_LIMIT_MAX, &v->tdef));
+	INVALID(kpnp_tabledef_read(v->in, 0u, &v->tdef));
+	INVALID(kpnp_tabledef_read(v->in, (uint64_t)KPNP_CLIENT_LIMIT_MAX + 1u, &v->tdef));
+	GOOD(kpnp_tabledef_read(v->in, KPNP_CLIENT_LIMIT_MAX, &v->tdef));
+	SIZE_CHECK(v->tdef, kpnp_tabledef_read(v->in, KPNP_CLIENT_LIMIT_MAX, &v->tdef), KPNP_OK);
 	INVALID(kpnp_tabledef_write(NULL, v->out, &v->n));
 	INVALID(kpnp_tabledef_write(&v->tdef, v->out, NULL));
 	INVALID(kpnp_tabledef_write(&v->tdef, no_room_pointer(), &v->n));
@@ -1096,6 +1099,8 @@ static const uint8_t snap_part0[] = {0x01, 0x01, 0x00, 0x00, 0x00, 0x05, 0x02, 0
 static const uint8_t snap_part1[] = {0x01, 0x01, 0x00, 0x00, 0x03, 0x61, 0x61};
 static const uint8_t input_one[] = {0x01, 0x00, 0x05, 0x01, 0x00};
 
+#define PARTS KPNP_MAX_PARTS_MAX /* the largest "max_parts": the bytes of v->in read as part 48 */
+
 static void payload_begin_next(void)
 {
 	fixture *v = &fx;
@@ -1103,13 +1108,15 @@ static void payload_begin_next(void)
 	kpnp_span one = kpnp_span_of(input_one, sizeof input_one);
 
 	reset();
-	INVALID(kpnp_snap_begin(&v->bit, NULL, v->in));
-	INVALID(kpnp_snap_begin(NULL, &v->sh, v->in));
-	INVALID(kpnp_snap_begin(&v->bit, &v->sh, no_pointer()));
-	GOOD(kpnp_snap_begin(&v->bit, &v->sh, v->in));
-	SIZE_CHECK(v->sh, kpnp_snap_begin(&v->bit, &v->sh, v->in), KPNP_OK);
-	SIZE_CHECK(v->bit, kpnp_snap_begin(&v->bit, &v->sh, v->in), KPNP_OK);
-	BAD_VALUE_CHECK(v->bit, pad, 1u, kpnp_snap_begin(&v->bit, &v->sh, v->in), KPNP_OK);
+	INVALID(kpnp_snap_begin(&v->bit, NULL, v->in, PARTS));
+	INVALID(kpnp_snap_begin(NULL, &v->sh, v->in, PARTS));
+	INVALID(kpnp_snap_begin(&v->bit, &v->sh, no_pointer(), PARTS));
+	INVALID(kpnp_snap_begin(&v->bit, &v->sh, v->in, 0u));
+	INVALID(kpnp_snap_begin(&v->bit, &v->sh, v->in, KPNP_MAX_PARTS_MAX + 1u));
+	GOOD(kpnp_snap_begin(&v->bit, &v->sh, v->in, PARTS));
+	SIZE_CHECK(v->sh, kpnp_snap_begin(&v->bit, &v->sh, v->in, PARTS), KPNP_OK);
+	SIZE_CHECK(v->bit, kpnp_snap_begin(&v->bit, &v->sh, v->in, PARTS), KPNP_OK);
+	BAD_VALUE_CHECK(v->bit, pad, 1u, kpnp_snap_begin(&v->bit, &v->sh, v->in, PARTS), KPNP_OK);
 	INVALID(kpnp_event_begin(&v->bit, NULL, v->in));
 	INVALID(kpnp_event_begin(NULL, &v->eh, v->in));
 	INVALID(kpnp_event_begin(&v->bit, &v->eh, no_pointer()));
@@ -1131,7 +1138,7 @@ static void payload_begin_next(void)
 	BAD_VALUE_CHECK(v->bit, pad, 1u, kpnp_cevent_begin(&v->bit, &v->ch, v->in), KPNP_OK);
 
 	/* the player record of part 0: a class that is not declared leaves the walk as it was */
-	GOOD(kpnp_snap_begin(&v->bit, &v->sh, part0));
+	GOOD(kpnp_snap_begin(&v->bit, &v->sh, part0, PARTS));
 	INVALID(kpnp_snap_player(NULL, &v->ctx, &v->sh, &v->rec, v->row));
 	INVALID(kpnp_snap_player(&v->bit, NULL, &v->sh, &v->rec, v->row));
 	INVALID(kpnp_snap_player(&v->bit, &v->ctx, NULL, &v->rec, v->row));
@@ -1143,7 +1150,7 @@ static void payload_begin_next(void)
 	SIZE_CHECK(v->ctx, kpnp_snap_player(&v->bit, &v->ctx, &v->sh, &v->rec, v->row), KPNP_E_RANGE);
 	SIZE_CHECK(v->rec, kpnp_snap_player(&v->bit, &v->ctx, &v->sh, &v->rec, v->row), KPNP_E_RANGE);
 	/* a part that is not part 0 has no player record */
-	GOOD(kpnp_snap_begin(&v->bit, &v->sh, kpnp_span_of(snap_part1, sizeof snap_part1)));
+	GOOD(kpnp_snap_begin(&v->bit, &v->sh, kpnp_span_of(snap_part1, sizeof snap_part1), PARTS));
 	INVALID(kpnp_snap_player(&v->bit, &v->ctx, &v->sh, &v->rec, v->row));
 }
 
@@ -1169,9 +1176,9 @@ static void payload_next(void)
 
 	reset();
 	/* every record here is refused by its class or its number, which leaves the walk where it was */
-	GOOD(kpnp_snap_begin(&v->bit, &v->sh, kpnp_span_of(snap_part1, sizeof snap_part1)));
+	GOOD(kpnp_snap_begin(&v->bit, &v->sh, kpnp_span_of(snap_part1, sizeof snap_part1), PARTS));
 	NEXT_CHECKS(kpnp_snap_next, KPNP_E_RANGE);
-	GOOD(kpnp_snap_begin(&v->bit, &v->sh, kpnp_span_of(snap_part0, sizeof snap_part0)));
+	GOOD(kpnp_snap_begin(&v->bit, &v->sh, kpnp_span_of(snap_part0, sizeof snap_part0), PARTS));
 	EXPECT(kpnp_snap_next(&v->bit, &v->ctx, &v->rec, v->row), KPNP_E_INVALID); /* the player record comes first */
 	GOOD(kpnp_event_begin(&v->bit, &v->eh, v->in));
 	NEXT_CHECKS(kpnp_event_next, KPNP_E_RANGE);
@@ -1396,12 +1403,12 @@ static void gamebytes_new(void)
 	reset();
 	INVALID(kpnp_legacy_unit_test(v->in, NULL));
 	INVALID(kpnp_legacy_unit_test(no_pointer(), &v->verdict));
-	INVALID(kpnp_legacy_unit_test(kpnp_span_of(NULL, 0u), &v->verdict));
+	GOOD(kpnp_legacy_unit_test(kpnp_span_of(NULL, 0u), &v->verdict)); /* an empty unit is never sent */
 	GOOD(kpnp_legacy_unit_test(v->in, &v->verdict));
 	INVALID(kpnp_gamedata_unit_test(v->in, NULL));
 	INVALID(kpnp_gamedata_unit_test(no_pointer(), &v->verdict));
-	/* the first byte of the fixture is not an item kind */
-	EXPECT(kpnp_gamedata_unit_test(v->in, &v->verdict), KPNP_E_MALFORMED);
+	/* the first byte of the fixture is no item kind of 1 to 3: the unit is never sent */
+	GOOD(kpnp_gamedata_unit_test(v->in, &v->verdict));
 	INVALID(kpnp_stuffed_sound(v->in, NULL));
 	INVALID(kpnp_stuffed_sound(no_pointer(), &v->path));
 	GOOD(kpnp_stuffed_sound(v->in, &v->path));

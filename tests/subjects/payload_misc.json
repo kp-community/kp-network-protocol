@@ -9,10 +9,10 @@
   {"test": "unit.payload_misc", "case": "filereq_trailing_ignored", "level": "L2", "covers": ["REQ-FRAME-007", "msg:FILEREQ", "api:kpnp_filereq_read"], "presets": "all", "reference": null},
   {"test": "unit.payload_misc", "case": "filereq_refusals", "level": "L2", "covers": ["msg:FILEREQ", "api:kpnp_filereq_read"], "presets": "all", "reference": null},
   {"test": "unit.payload_misc", "case": "filereq_roundtrip", "level": "L2", "covers": ["msg:FILEREQ", "api:kpnp_filereq_read", "api:kpnp_filereq_write"], "presets": "all", "reference": null},
-  {"test": "unit.payload_misc", "case": "open_serial_first", "level": "L2", "covers": ["REQ-MSG-002", "msg:LEGACY", "msg:GAMEDATA", "api:kpnp_serial_body_read"], "presets": "all", "reference": null},
+  {"test": "unit.payload_misc", "case": "serial_first", "level": "L2", "covers": ["REQ-FRAME-023", "REQ-MSG-002", "msg:LEGACY", "msg:GAMEDATA", "api:kpnp_serial_body_read"], "presets": "all", "reference": null},
   {"test": "unit.payload_misc", "case": "filedata_read_write", "level": "L2", "covers": ["msg:FILEDATA", "api:kpnp_filedata_read", "api:kpnp_filedata_write"], "presets": "all", "reference": null},
   {"test": "unit.payload_misc", "case": "filedata_status_and_empty", "level": "L2", "covers": ["msg:FILEDATA", "api:kpnp_filedata_read", "api:kpnp_filedata_write"], "presets": "all", "reference": null},
   {"test": "unit.payload_misc", "case": "filedata_cut", "level": "L2", "covers": ["msg:FILEDATA", "api:kpnp_filedata_read"], "presets": "all", "reference": null},
-  {"test": "unit.payload_misc", "case": "open_filedata_over_max", "level": "L2", "covers": ["msg:FILEDATA", "api:kpnp_filedata_read", "api:kpnp_filedata_write"], "presets": "all", "reference": null},
+  {"test": "unit.payload_misc", "case": "filedata_over_max", "level": "L2", "covers": ["REQ-FETCH-008", "msg:FILEDATA", "api:kpnp_filedata_read", "api:kpnp_filedata_write"], "presets": "all", "reference": null},
   {"test": "fuzz.payload_misc.smoke", "case": null, "level": "L1", "covers": ["tb:TB7", "msg:LEGACY", "msg:GAMEDATA", "msg:FILEREQ", "msg:FILEDATA", "api:kpnp_serial_body_read", "api:kpnp_filereq_read", "api:kpnp_filedata_read"], "presets": "all", "reference": null}
  ]}

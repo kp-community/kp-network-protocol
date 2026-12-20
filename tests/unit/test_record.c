@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.record: the records of snapshots, events, client events, commands and baselines, through
-   kpnp/codec/record.h (RFC 8.2, 8.5, 9.1, 9.5, 10), over the classes of Appendix A.2. Cases named open_* test a
-   reading the RFC leaves open. */
+   kpnp/codec/record.h (RFC 8.2, 8.5, 9.1, 9.5, 10), over the classes of Appendix A.2. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -28,13 +27,16 @@
 #define BYTES_MAX 512u
 #define BIG_CLASS 8u    /* 255 fields, kind 5 */
 #define BLOB_CLASS 7u   /* unknown encodings, kind 3 */
+#define EVENT_CLASS 10u /* kind 1: "event" and "frame", both differences */
+#define PLAYER_EV_CLASS 11u /* kind 2: a field named "event", which no player class registers */
 #define BIG_FIELDS 255u
 
 /* ---- the context: A.2's classes, two extra classes, and the base ---- */
 
 typedef struct tctx {
 	kpnp_a2 *a2;
-	const kpnp_class *extra[2];   /* BLOB_CLASS, BIG_CLASS */
+	const kpnp_class *extra[4];   /* BLOB_CLASS, BIG_CLASS, EVENT_CLASS, PLAYER_EV_CLASS */
+	const kpnp_wval *ev_baseline; /* the baseline of entity 3 of EVENT_CLASS; NULL: none */
 } tctx;
 
 static uint8_t g_block[ARENA_BYTES];
@@ -51,13 +53,23 @@ static const kpnp_class *t_class_of(void *user, kpnp_class_id id)
 	if (id.v == BLOB_CLASS || id.v == BIG_CLASS) {
 		return t->extra[id.v - BLOB_CLASS];
 	}
+	if (id.v == EVENT_CLASS || id.v == PLAYER_EV_CLASS) {
+		return t->extra[2u + id.v - EVENT_CLASS];
+	}
 	return kpnp_a2_class_of(t->a2, id);
 }
 
 static kpnp_result t_start_of(void *user, uint32_t start, kpnp_entity e, kpnp_class_id want, kpnp_class_id *cls,
                               const kpnp_wval **row)
 {
-	return kpnp_a2_start_of(((tctx *)user)->a2, start, e, want, cls, row);
+	tctx *t = (tctx *)user;
+
+	if (start == KPNP_START_BASELINE && t->ev_baseline != NULL && e.v == 3u && want.v == EVENT_CLASS) {
+		*cls = want;
+		*row = t->ev_baseline;
+		return KPNP_OK;
+	}
+	return kpnp_a2_start_of(t->a2, start, e, want, cls, row);
 }
 
 static const kpnp_class *compile(uint32_t id, uint64_t kind, const char *name, const kpnp_a2_field *f, size_t n)
@@ -87,10 +99,12 @@ static const kpnp_class *compile(uint32_t id, uint64_t kind, const char *name, c
 	return c;
 }
 
-/* Class 7: an event class whose fields are all of encodings this document does not define (except the last), and
-   class 8: a client event class of 255 fields of encoding 0. */
+/* Class 7: an event class whose fields are all of encodings this document does not define (except the last);
+   class 8: a client event class of 255 fields of encoding 0; class 10: an entity class with the fields "event" and
+   "frame"; class 11: a player class with a field "event". */
 static void compile_extras(void)
 {
+	static const kpnp_a2_field ev[] = {{"event", 0u, 2u, 0u, 0u}, {"frame", 0u, 2u, 0u, 0u}};
 	static const kpnp_a2_field blob[] = {{"MYMOD_a", 0u, 9u, 0u, 0u}, {"MYMOD_b", 1u, 7u, 0u, 0u},
 	                                     {"MYMOD_c", 2u, 9u, 3u, 0u}, {"MYMOD_d", 0u, 0u, 0u, 0u}};
 	static kpnp_a2_field big[BIG_FIELDS];
@@ -107,6 +121,8 @@ static void compile_extras(void)
 		big[i].flags = 0u;
 	}
 	g_t.extra[1] = compile(BIG_CLASS, KPNP_KIND_CLIENT_EVENT, "MYMOD_big", big, BIG_FIELDS);
+	g_t.extra[2] = compile(EVENT_CLASS, KPNP_KIND_ENTITY, "MYMOD_ev", ev, COUNT_OF(ev));
+	g_t.extra[3] = compile(PLAYER_EV_CLASS, KPNP_KIND_PLAYER, "MYMOD_pl", ev, 1u);
 }
 
 static void setup(void)
@@ -323,8 +339,9 @@ static void test_a2_player_record(void)
 	teardown();
 }
 
-/* A player record without head bit 1 starts from the base's player record and keeps its class. */
-static void test_open_player_record_start(void)
+/* 8.2: a player record without head bit 1 starts from the player record of the base and keeps its class; a base
+   record of a class that is not a player class, or not declared, is a protocol error. */
+static void test_player_record_start(void)
 {
 	static const uint64_t base[] = {800u, 40u, 96u, 16384u, 90u};
 	dec d;
@@ -349,8 +366,8 @@ static void test_open_player_record_start(void)
 	teardown();
 }
 
-/* The player record's head bit 0 is not defined: alone, it is a protocol error (the reading taken). */
-static void test_open_player_removal_bit(void)
+/* 8.2, REQ-RECORD-010: head bit 0 in a player record is a protocol error, alone or with another bit. */
+static void test_player_head_bit_zero(void)
 {
 	static const uint64_t base[] = {800u};
 	dec d;
@@ -450,6 +467,91 @@ static void test_start_row(void)
 	d.rec.entity = kpnp_entity_of(9u);
 	CHECK_R(kpnp_record_start_row(&g_ctx, &d.rec, NULL, &row), KPNP_E_RANGE);
 	TEST_CHECK(row == NULL);
+	teardown();
+}
+
+/* 16: the field "event" is not state: its start is zero in every record, whatever the base holds. */
+static void test_event_field_starts_at_zero(void)
+{
+	static const uint64_t base_values[] = {5u, 5u};
+	dec d;
+	kpnp_wval sent[KPNP_CLASS_MAX_FIELDS];
+	const kpnp_wval *held;
+	kpnp_bits head;
+
+	setup();
+	kpnp_a2_hold(&g_a2, 3u, EVENT_CLASS, COUNT_OF(base_values), base_values);
+	held = kpnp_a2_base_row(&g_a2, 3u);
+	/* entity 3 from the base, both fields sent as +1: the event is 0 + 1, the frame 5 + 1 */
+	read_rec(&d, KPNP_SHAPE_ENTITY, "03 0C 02 02", 0u, KPNP_START_ZERO);
+	CHECK_R(d.res, KPNP_OK);
+	TEST_CHECK(d.rec.start == KPNP_START_BASE && d.rec.class_id.v == EVENT_CLASS);
+	TEST_CHECK(ROW_IS(d.row, 1u, 6u));
+	TEST_CHECK(writes(&d.rec, g_t.extra[2], held, d.row, "03 0C 02 02"));
+	CHECK_R(kpnp_record_sent(&d.rec, g_t.extra[2], held, d.row, sent), KPNP_OK);
+	TEST_CHECK(sent[0].v == 1u && sent[1].v == 1u);
+	/* nothing sent: the event is 0 although the base holds 5, the frame stays 5 */
+	read_rec(&d, KPNP_SHAPE_ENTITY, "03 00", 0u, KPNP_START_ZERO);
+	CHECK_R(d.res, KPNP_OK);
+	TEST_CHECK(ROW_IS(d.row, 0u, 5u));
+	TEST_CHECK(writes(&d.rec, g_t.extra[2], held, d.row, "03 00"));
+	CHECK_R(kpnp_record_diff(&d.rec, g_t.extra[2], held, d.row, &head), KPNP_OK);
+	TEST_CHECK(HEAD_NONE(&head));
+	teardown();
+}
+
+/* 8.5, 16: a baseline keeps the "event" it declares, and a record that starts from it starts "event" from zero. */
+static void test_event_field_from_baseline(void)
+{
+	dec d;
+	kpnp_wval baseline[KPNP_CLASS_MAX_FIELDS];
+	kpnp_wval sent[KPNP_CLASS_MAX_FIELDS];
+	kpnp_bits head;
+
+	setup();
+	/* the baseline of entity 3, class 10: event +5 and frame +5 from zero */
+	read_rec(&d, KPNP_SHAPE_BASELINE, "03 0A 0C 0A 0A", 0u, KPNP_START_ZERO);
+	CHECK_R(d.res, KPNP_OK);
+	TEST_CHECK(ROW_IS(d.row, 5u, 5u));
+	memcpy(baseline, d.row, sizeof baseline);
+	g_t.ev_baseline = baseline;
+	/* an odd "ref" (class 10 from the baseline) and nothing sent: the event is 0, the frame the baseline's 5 */
+	read_rec(&d, KPNP_SHAPE_ENTITY, "03 02 15", 0u, KPNP_START_ZERO);
+	CHECK_R(d.res, KPNP_OK);
+	TEST_CHECK(d.rec.start == KPNP_START_BASELINE && ROW_IS(d.row, 0u, 5u));
+	TEST_CHECK(writes(&d.rec, g_t.extra[2], baseline, d.row, "03 02 15"));
+	CHECK_R(kpnp_record_diff(&d.rec, g_t.extra[2], baseline, d.row, &head), KPNP_OK);
+	TEST_CHECK(HEAD_NONE(&head));
+	/* both fields sent as +1: the event is 0 + 1, the frame 5 + 1 */
+	read_rec(&d, KPNP_SHAPE_ENTITY, "03 0E 15 02 02", 0u, KPNP_START_ZERO);
+	CHECK_R(d.res, KPNP_OK);
+	TEST_CHECK(ROW_IS(d.row, 1u, 6u));
+	TEST_CHECK(writes(&d.rec, g_t.extra[2], baseline, d.row, "03 0E 15 02 02"));
+	CHECK_R(kpnp_record_sent(&d.rec, g_t.extra[2], baseline, d.row, sent), KPNP_OK);
+	TEST_CHECK(sent[0].v == 1u && sent[1].v == 1u);
+	teardown();
+}
+
+/* 16: only an entity class's "event" restarts: a field of that name in a player class is state like any other. */
+static void test_event_field_of_player_class(void)
+{
+	static const uint64_t base_values[] = {5u};
+	dec d;
+	const kpnp_wval *held;
+	kpnp_bits head;
+
+	setup();
+	kpnp_a2_hold(&g_a2, 0u, PLAYER_EV_CLASS, COUNT_OF(base_values), base_values);
+	held = kpnp_a2_base_row(&g_a2, 0u);
+	read_rec(&d, KPNP_SHAPE_PLAYER, "00", 0u, KPNP_START_ZERO);
+	CHECK_R(d.res, KPNP_OK);
+	TEST_CHECK(d.rec.class_id.v == PLAYER_EV_CLASS && ROW_IS(d.row, 5u));
+	CHECK_R(kpnp_record_diff(&d.rec, g_t.extra[3], held, d.row, &head), KPNP_OK);
+	TEST_CHECK(HEAD_NONE(&head));
+	read_rec(&d, KPNP_SHAPE_PLAYER, "04 02", 0u, KPNP_START_ZERO);
+	CHECK_R(d.res, KPNP_OK);
+	TEST_CHECK(ROW_IS(d.row, 6u));
+	TEST_CHECK(writes(&d.rec, g_t.extra[3], held, d.row, "04 02"));
 	teardown();
 }
 
@@ -1106,12 +1208,15 @@ static void test_step_only_for_entity_records(void)
 TEST_LIST = {
 	{"a2_entity_records", test_a2_entity_records},
 	{"a2_player_record", test_a2_player_record},
-	{"open_player_record_start", test_open_player_record_start},
-	{"open_player_removal_bit", test_open_player_removal_bit},
+	{"player_record_start", test_player_record_start},
+	{"player_head_bit_zero", test_player_head_bit_zero},
 	{"a2_lone_record", test_a2_lone_record},
 	{"a2_removal", test_a2_removal},
 	{"a2_created_entity", test_a2_created_entity},
 	{"start_row", test_start_row},
+	{"event_field_starts_at_zero", test_event_field_starts_at_zero},
+	{"event_field_from_baseline", test_event_field_from_baseline},
+	{"event_field_of_player_class", test_event_field_of_player_class},
 	{"a2_event_records", test_a2_event_records},
 	{"a2_client_event_record", test_a2_client_event_record},
 	{"a2_commands", test_a2_commands},

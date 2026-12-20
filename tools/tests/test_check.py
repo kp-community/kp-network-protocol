@@ -12,6 +12,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -445,11 +446,57 @@ class ToolSteps(Case):
     def test_the_host_tests_run_in_a_fresh_temp_folder_without_a_build_tree(self):
         with mock.patch.dict(os.environ, {"KPNP_BUILD_DIR": "x"}):
             step, calls = self.host_run((0, 2.0, self.OUTPUT))
-        self.assertEqual((step.status, step.phases), ("ok", {"test": 2.0}))
+        self.assertEqual((step.status, step.phases), ("ok", {"test": 2.0 * (1 + len(check.DATA_TESTS))}))
         command, kwargs = calls[0]
         self.assertEqual(command[:3], [sys.executable, "-m", "unittest"])
         self.assertNotIn("KPNP_BUILD_DIR", kwargs["env"])
         self.assertFalse(os.path.exists(kwargs["env"]["KPNP_TEST_TMP"]))  # removed afterwards
+
+    def test_the_host_run_includes_the_data_tests_and_fails_when_one_fails(self):
+        step, calls = self.host_run((0, 1.0, self.OUTPUT))
+        self.assertEqual(step.status, "ok")
+        ran = [c[0] for c in calls[1:]]
+        self.assertEqual(ran, [argv for _, argv in check.data_test_commands(sys.executable)])
+        scripts = {a for argv in ran for a in argv}
+        for script in ("tests/xcodec/test_x09.py", "tools/kpnp_vectors.py", "tools/kpnp_vecfmt.py"):
+            self.assertIn(script, scripts)
+        outcomes = iter([(0, 1.0, self.OUTPUT), (0, 1.0, "ok\n"), (3, 1.0, "boom\n")])
+        with mock.patch.object(check_proc, "run", side_effect=lambda *a, **k: check_proc.Result(*next(outcomes))):
+            failed = check.run_tools(Run("tools", None, "tools"), {})
+        self.assertEqual(failed.status, "FAILED")
+        self.assertIn("data test vectors.x09 failed", failed.detail)
+
+    def test_the_wsl_script_runs_every_data_test_and_fails_when_one_fails(self):
+        with mock.patch.object(check_wsl, "worktree_git_dir", return_value=None):
+            lines = check_wsl.tools_lines(
+                self.root, "wsl-tools", check.tools_unittest_argv("python3"), check.data_test_commands("python3")
+            )
+        text = "\n".join(lines)
+        for name in check.DATA_TESTS:
+            self.assertIn(f"== data test {name}", text)
+        self.assertEqual(text.count("|| rc=1"), 1 + len(check.DATA_TESTS))
+        self.assertEqual(lines[-1], "exit $rc")
+
+    def test_the_data_tests_are_the_tools_tests_that_wrap_no_module_of_tools_tests(self):
+        """Every ctest test labelled tools that is not a module of tools/tests is in DATA_TESTS with the script and
+        arguments of its registration, and the other way round."""
+        folder = os.path.join(TOOLS, "..", "tests", "cmake")
+        found = {}
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith(".cmake"):
+                continue
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                text = f.read()
+            for call in re.findall(r"kpnp_add_py_test\((.*?)\)(?=\s*(?:\n|$))", text, re.S):
+                if not re.search(r"LABELS\s+tools\b", call):
+                    continue
+                test = re.search(r"NAME\s+(\S+)", call).group(1)
+                script = re.search(r'SCRIPT\s+"\$\{PROJECT_SOURCE_DIR\}/([^"]+)"', call).group(1)
+                if not re.fullmatch(r"tools/tests/test_\w+\.py", script):
+                    found[test] = script
+        self.assertEqual(sorted(found), sorted(check.DATA_TESTS))
+        for test, script in found.items():
+            self.assertEqual(check.DATA_TESTS[test][0], script, test)
 
     def test_failures_come_with_the_command_to_repeat(self):
         step, _ = self.host_run((1, 1.0, "FAIL: test_x\n\nFAILED (failures=1)\n"))

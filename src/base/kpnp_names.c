@@ -314,8 +314,8 @@ static bool word_is(kpnp_span t, const char *word)
 	return span_eq_nocase(t, kpnp_span_of(word, strlen(word)));
 }
 
-/* 12.5 bullet 2, REQ-CHECK-010: the part up to its first "." names a device: CON, PRN, AUX or NUL, or COM or LPT
-   and one digit (the reading kpnp_names.h states). */
+/* 12.5 bullet 2, REQ-CHECK-010, B.48: the part up to its first "." names a device: CON, PRN, AUX or NUL, or COM or
+   LPT followed by any one digit, 0 to 9 (the reading kpnp_names.h states). */
 static bool stem_is_device(kpnp_span part)
 {
 	static const char *const devices[] = { "con", "prn", "aux", "nul" };

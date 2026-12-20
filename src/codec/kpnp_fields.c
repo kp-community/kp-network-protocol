@@ -70,7 +70,19 @@ static kpnp_result check_reference(const kpnp_lfield *f, uint64_t max_entities, 
 	return KPNP_OK;
 }
 
-static kpnp_result read_form0(kpnp_reader *r, const kpnp_lfield *f, uint64_t max_entities, kpnp_wval *val)
+/* The value the wire carried for a field, as it came: the integer of the encoding (the difference of encodings 2 and 3
+   before it is added to the start and, for encoding 3, reduced), the bits of a binary32 (a non-finite number
+   included) or the bytes. wire may be NULL. */
+static void put_wire(kpnp_wval *wire, uint64_t v, kpnp_span bytes)
+{
+	if (wire != NULL) {
+		wire->v = v;
+		wire->bytes = bytes;
+	}
+}
+
+static kpnp_result read_form0(kpnp_reader *r, const kpnp_lfield *f, uint64_t max_entities, kpnp_wval *val,
+                              kpnp_wval *wire)
 {
 	uint64_t sent = encoding_signed(f) ? (uint64_t)kpnp_read_zigzag(r) : kpnp_read_varint(r);
 	uint64_t v;
@@ -89,6 +101,7 @@ static kpnp_result read_form0(kpnp_reader *r, const kpnp_lfield *f, uint64_t max
 	}
 	val->v = v;
 	val->bytes = kpnp_span_of(NULL, 0u);
+	put_wire(wire, sent, kpnp_span_of(NULL, 0u));
 	return KPNP_OK;
 }
 
@@ -107,7 +120,7 @@ static uint32_t form1_value(const kpnp_lfield *f, uint32_t start, uint32_t sent)
 	return sent;
 }
 
-static kpnp_result read_form1(kpnp_reader *r, const kpnp_lfield *f, kpnp_wval *val)
+static kpnp_result read_form1(kpnp_reader *r, const kpnp_lfield *f, kpnp_wval *val, kpnp_wval *wire)
 {
 	uint32_t sent = kpnp_read_u32le(r);
 	uint32_t v;
@@ -122,13 +135,14 @@ static kpnp_result read_form1(kpnp_reader *r, const kpnp_lfield *f, kpnp_wval *v
 	}
 	val->v = v;
 	val->bytes = kpnp_span_of(NULL, 0u);
+	put_wire(wire, sent, kpnp_span_of(NULL, 0u));
 	return KPNP_OK;
 }
 
 /* 7.3, REQ-FORM-006: a form 2 value of encoding 0 or 1 is no longer than the param. The length is held before the
    bytes are awaited, so a value that is too long is refused whatever the input holds; the refusal leaves the reader
    as it was. */
-static kpnp_result read_form2(kpnp_reader *r, const kpnp_lfield *f, kpnp_wval *val)
+static kpnp_result read_form2(kpnp_reader *r, const kpnp_lfield *f, kpnp_wval *val, kpnp_wval *wire)
 {
 	bool bounded = f->known && f->enc <= 1u;
 	uint64_t limit = bounded ? f->param : UINT64_MAX;
@@ -145,26 +159,29 @@ static kpnp_result read_form2(kpnp_reader *r, const kpnp_lfield *f, kpnp_wval *v
 	}
 	val->v = 0u;
 	val->bytes = s;
+	put_wire(wire, 0u, s);
 	return KPNP_OK;
 }
 
 /* 15: a value of an encoding this document does not define is read by its form and stepped over; what it held is
    not stored, so the entry keeps the start. */
-static kpnp_result read_by_form(kpnp_reader *r, const kpnp_lfield *f, uint64_t max_entities, kpnp_wval *val)
+static kpnp_result read_by_form(kpnp_reader *r, const kpnp_lfield *f, uint64_t max_entities, kpnp_wval *val,
+                                kpnp_wval *wire)
 {
 	switch (f->form) {
 	case 0u:
-		return read_form0(r, f, max_entities, val);
+		return read_form0(r, f, max_entities, val, wire);
 	case 1u:
-		return read_form1(r, f, val);
+		return read_form1(r, f, val, wire);
 	case 2u:
-		return read_form2(r, f, val);
+		return read_form2(r, f, val, wire);
 	default:
 		return KPNP_E_INVALID;
 	}
 }
 
-kpnp_result kpnp_field_read(kpnp_reader *r, const kpnp_lfield *f, uint64_t max_entities, kpnp_wval *val)
+kpnp_result kpnp_field_read(kpnp_reader *r, const kpnp_lfield *f, uint64_t max_entities, kpnp_wval *val,
+                            kpnp_wval *wire)
 {
 	kpnp_wval stepped = *val;
 	kpnp_result res = kpnp_reader_result(r);
@@ -173,9 +190,9 @@ kpnp_result kpnp_field_read(kpnp_reader *r, const kpnp_lfield *f, uint64_t max_e
 		return res;
 	}
 	if (!f->known) {
-		return read_by_form(r, f, max_entities, &stepped);
+		return read_by_form(r, f, max_entities, &stepped, NULL);
 	}
-	return read_by_form(r, f, max_entities, val);
+	return read_by_form(r, f, max_entities, val, wire);
 }
 
 /* ---- sent ---- */

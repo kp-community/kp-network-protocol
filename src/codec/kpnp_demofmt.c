@@ -45,21 +45,34 @@ static kpnp_result end_walk(kpnp_demo_iter *it, kpnp_result why)
 	return KPNP_EMPTY;
 }
 
+/* 13, B.46: the structure of the start of a file, tested on a whole record: the first record has a time of 0 and is of
+   kind 1, and the second is of kind 2. A record that is cut is not tested, so a file cut inside its first record is a
+   cut file. */
+static bool start_is_ordered(uint64_t count, const kpnp_demo_record *g)
+{
+	if (count == 0u) {
+		return g->kind == 1u && g->time_us == 0u;
+	}
+	return count != 1u || g->kind == 2u;
+}
+
 /* 13: the next record's header and body from rd; the result is KPNP_OK, KPNP_E_SHORT (cut), KPNP_E_MALFORMED
-   (broken) or KPNP_E_RANGE (a first record whose time is not 0). */
+   (broken) or KPNP_E_RANGE (a whole first record that is not of kind 1 or whose time is not 0, or a whole second
+   record that is not of kind 2). */
 static kpnp_result read_record(kpnp_reader *rd, uint64_t count, kpnp_demo_record *g)
 {
 	g->kind = kpnp_read_varint(rd);
 	g->time_us = kpnp_read_varint(rd);
-	if (kpnp_reader_result(rd) == KPNP_OK && count == 0u && g->time_us != 0u) {
+	g->body = kpnp_read_run(rd);
+	if (kpnp_reader_result(rd) == KPNP_OK && !start_is_ordered(count, g)) {
 		return KPNP_E_RANGE;
 	}
-	g->body = kpnp_read_run(rd);
 	return kpnp_reader_result(rd);
 }
 
 /* 13, REQ-DEMO-001, REQ-DEMO-003. After kind 5 the walk is over, with end EOF set when that record is returned (its body is
-   ignored, and so is every record after it); a file that runs out of bytes without one is a cut file. The first record's time must be 0; the walk stays where it is on KPNP_E_RANGE. */
+   ignored, and so is every record after it); a file that runs out of bytes without one is a cut file. The first two
+   records must be of kinds 1 and 2, and the first one's time 0; the walk stays where it is on KPNP_E_RANGE. */
 kpnp_result kpnp_demo_next(kpnp_demo_iter *it, kpnp_demo_record *r)
 {
 	kpnp_reader rd;

@@ -2,9 +2,3 @@
 # (the --expect-fail file of the driver). Each is a difference of shape, not a reading of the RFC; the adapter does not
 # change what the codec says.
 by-hand/bh-bad-demo-signature	codec: no distinct result for a bad signature; it raises ValueError, the signal the adapter answers as unsupported, and the vector says close 1
-control/hello-server-ignores-client-params	shape: the vectors list an ignored parameter as sent (README, Values); the codec returns nothing for it
-control/hello-ext-client-bad-name	shape: the vectors list an ignored parameter as sent (README, Values); the codec returns nothing for an "ext" with a bad name
-control/hello-ext-client-base-ignored	shape: the codec reports the value as used (base 0); the format reports the wire value (README, Values)
-control/hello-rate-below-2500	shape: the codec reports the value as used (2500); the format reports the wire value (README, Values)
-control/param-ignored	shape: the vectors list an ignored parameter as sent (README, Values); the codec returns nothing for it
-control/param-rate-below-2500	shape: the codec reports the value as used (2500); the format reports the wire value (README, Values)

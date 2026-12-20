@@ -13,9 +13,11 @@ pending. Run the vectors with --require all.
 
 Private names of the codec that the adapter uses, for what its public functions do not give: _split and _is_sep (the
 words of stuffed text), _enc_defined (the encodings the codec knows), _start_row, _full_row and _write_values (the
-start row of a record), _pair, _input_class, _PARAMS and _PARAM_IDS (parameter names and numbers).
+start row of a record), _pair, _input_class, _PARAMS and _PARAM_IDS (parameter names and numbers), _read_params and
+_dec_ext (the parameters of a body as the wire carried them) and _R (its reader).
 """
 
+import contextlib
 import os
 import re
 import sys
@@ -27,8 +29,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "tools")
 import kpnp_vecfmt as vf  # the literal syntax of the pipe  # noqa: E402
 import kpnp_x09 as k  # noqa: E402
 
-DRAFT = "-09"
-U, S, HEX, STR, SET, SYM, NONE, F32 = "u", "s", "hex", "str", "set", "sym", "none", "f32"
+DRAFT = "-10"
+U, S, HEX, STR, SET, SYM, NONE, F32 = ("u", "s", "hex", "str", "set", "sym", "none", "f32")
 OUTCOMES = (k.Discard, k.ProtocolError, k.Wait, k.Ignore, k.Skip)
 
 
@@ -327,9 +329,10 @@ def stuffed_decode(data):
 def unit_decode(vtype, data):
     if vtype not in ("legacy", "gamedata"):
         raise Unsupported(f"unit {vtype}")
+    verdict = k.unit_verdict(vtype, data)
     out = Out()
     out.hexb("unit", data)
-    out.sym("verdict", k.unit_verdict(vtype, data))
+    out.sym("verdict", verdict)
     return out
 
 
@@ -340,7 +343,7 @@ def demo_decode(data):
         out.uint(f"records/{i}/kind", rec["kind"])
         out.uint(f"records/{i}/time", rec["time"])
         out.hexb(f"records/{i}/body", rec["body"])
-    out.sym("end", "end" if ended else "cut")  # the codec's end is a bool
+    out.sym("end", ended)  # the codec's end is "end", "cut" or "broken"
     return out
 
 
@@ -354,38 +357,49 @@ def demo_encode(tree):
 # ---- bodies without records ----------------------------------------------------------------------------------------
 
 
+def is_read(name, pid, sender):
+    """Whether the receiver reads parameter pid of a HELLO or PARAM (4.5, 4.6): the ids of the codec's table, but a
+    client's own parameters are not read from a server's HELLO, and a PARAM reads two."""
+    info = k._PARAMS.get(pid)
+    if name == "PARAM":
+        return pid in (3, 12)
+    return info is not None and not (info[1] == "client" and sender == "server")
+
+
 def hello_decode(name, data, sender):
-    """HELLO and PARAM: the parameters the codec kept, in the order of their numbers (the codec's order)."""
+    """HELLO and PARAM: the codec decides whether the body is accepted; the parameters are then given as the wire
+    carried them, in the order of the body (vectors/README.md, Values: a rate below 2500 as sent, the base of a client's
+    "ext" as sent, a parameter that the receiver ignores as sent, as `raw`), read from the codec's list of them."""
     ctx = CTX.codec_ctx()
-    del ctx["level"]  # no level: a server's snap_usec is not rounded to ticks, the vector's value is the wire's
-    got = k.decode_body(name, data, ctx, sender)
-    params = []  # (number, {path: literal parts})
-    for key, value in got.items():
-        if key == "unknown":
-            params += [(pid, ("raw", raw)) for pid, raw in value]
-        elif key == "ext":
-            params += [(k._PARAM_IDS[key], ("ext", ext)) for ext in value]
-        else:
-            params.append((k._PARAM_IDS[key], (key, value)))
+    del ctx["level"]  # no level: a server's snap_usec is not rounded to ticks
+    k.decode_body(name, data, ctx, sender)
     out = Out()
-    for i, (pid, (key, value)) in enumerate(sorted(params, key=lambda p: p[0])):
-        out.uint(f"params/{i}/id", pid)
+    present = set()
+    for i, (pid, value) in enumerate(k._read_params(data)):
         prefix = f"params/{i}/"
-        if key == "raw":
+        out.uint(prefix + "id", pid)
+        if not is_read(name, pid, sender):
             out.hexb(prefix + "raw", value)
-        elif key == "ext":
-            out.uint(prefix + "base", value["base"])
-            out.text(prefix + "name", value["name"])
-            out.hexb(prefix + "data", value["data"])
-            out.uint(prefix + "name_ok", 1 if k.is_ext_name(value["name"]) else 0)
-        elif isinstance(value, list):
-            for j, version in enumerate(value):
-                out.uint(f"{prefix}values/{j}", version)
-        elif isinstance(value, bytes):
+            continue
+        present.add(pid)
+        kind = k._PARAMS[pid][2]
+        if kind == "ext":
+            ext = k._dec_ext(value)
+            out.uint(prefix + "base", ext["base"])
+            out.text(prefix + "name", ext["name"])
+            out.hexb(prefix + "data", ext["data"])
+            out.uint(prefix + "name_ok", 1 if k.is_ext_name(ext["name"]) else 0)
+        elif kind == "varints":
+            r = k._R(value)
+            j = 0
+            while not r.eof():
+                out.uint(f"{prefix}values/{j}", r.varint())
+                j += 1
+        elif kind == "text":
             out.text(prefix + "text", value)
         else:
-            out.uint(prefix + "value", value)
-    out.bits("present", {pid for pid, (key, _) in params if key != "raw"})  # what the codec read, not what it ignored
+            out.uint(prefix + "value", k.dec_varint(value, 0)[0])
+    out.bits("present", present)
     return out
 
 
@@ -421,7 +435,10 @@ def simple_decode(fields):
             del ctx["level"]  # a LEVEL body is read as the first LEVEL of a connection (vectors/README.md)
         got = k.decode_body(name, data, ctx, sender)
         if name == "CLOSE":
-            got["text"] = data[k.dec_varint(data, 0)[1] :]  # the codec cuts the text to the 255 bytes shown; wire text
+            # the codec cuts the text to the 255 bytes shown; the wire text follows a well-formed reason, and with
+            # none the codec reads reason 1 and no text (5.6)
+            with contextlib.suppress(k.ProtocolError):
+                got["text"] = data[k.dec_varint(data, 0)[1] :]
         out = Out()
         for key, (path, kind) in fields.items():
             if key in got:
@@ -715,7 +732,7 @@ BODY_ENCODE = {
 
 def start_of_record(tree):
     """A record vector's start block (prev, start_class, start/<field>) -> (prev, start class, the start row)."""
-    return opt(tree, "prev", 0), opt(tree, "start_class"), row_of(tree.get("start") or {})
+    return (opt(tree, "prev", 0), opt(tree, "start_class"), row_of(tree.get("start") or {}))
 
 
 def strip(out, prefix):
@@ -732,6 +749,18 @@ def held_rows(key, number, row):
     return {} if number is None else {key: (number, row)}
 
 
+def before_entity(prev, number):
+    """An entity record is read and written by the codec as the first of its part, so that its entity number is its
+    step.  The record vector's `prev` (the entity number of the record before it) is given to the codec as a record
+    of the part in front of it: a removal of entity `prev`, which the base holds.  -> (that record's bytes, the base
+    rows to add, the records to write before); all empty without a `prev` (vectors/README.md, record vectors)."""
+    if not prev:
+        return b"", {}, []
+    classes = [n for n, c in CTX.classes.items() if c["kind"] == 1]
+    held = {prev: (number if number is not None else min(classes), {})} if classes else {}
+    return k.enc_varint(prev) + k.enc_bits({0}), held, [{"entity": prev, "head": {0}}]
+
+
 def part_head(level, pf, base=1):
     return b"".join(k.enc_varint(n) for n in (level, 2 if base else 1, base, 0, pf))  # level, number, base, tick, pf
 
@@ -742,16 +771,19 @@ def record_decode(vtype, data, tree):
     if vtype == "baseline":
         return baseline_decode("BASELINE", data, "server")
     if vtype in ("entity", "player"):
-        key = k.dec_varint(data, 0)[0] if vtype == "entity" else "player"
+        key = k.dec_varint(data, 0)[0] + prev if vtype == "entity" else "player"
         held = held_rows(key, number, row)
         if vtype == "entity":
-            body, prefix = part_head(level, 3) + data, "entities/0/"  # part 1, the last: no player record
+            lead, rows, _ = before_entity(prev, number)
+            held = {**rows, **held}
+            body = part_head(level, 3) + lead + data  # part 1, the last: no player record
+            prefix = "entities/1/" if lead else "entities/0/"
         else:  # "none" for a player record: a snapshot with no base (vectors/README.md)
             body = part_head(level, 1, 0 if number is None else 1) + k.enc_varint(0) + data + k.enc_varint(0)
             prefix = "player/"
         out = Out()
         for path, item in strip(snap_decode("SNAP", body, "server", held), prefix).items:
-            out.put(path, vf.Lit(U, item.val + prev) if path == "entity" else item)  # read as the first of its part
+            out.put(path, item)
         return out
     if vtype in ("event", "cevent"):
         name, sender = ("EVENT", "server") if vtype == "event" else ("CEVENT", "client")
@@ -771,17 +803,19 @@ def record_decode(vtype, data, tree):
 def record_encode(vtype, tree):
     if vtype == "baseline":
         return baseline_encode("BASELINE", tree)
-    _, number, row = start_of_record(tree)
+    prev, number, row = start_of_record(tree)
     level = CTX.level
     ctx = CTX.codec_ctx()
     rec = record_in(tree)
     if vtype in ("entity", "player"):
-        key = rec.get("step", 0) if vtype == "entity" else "player"
-        ctx = CTX.codec_ctx(held_rows(key, number, row))
+        key = prev + rec.get("step", 0) if vtype == "entity" else "player"
+        lead, rows, before = before_entity(prev, number) if vtype == "entity" else (b"", {}, [])
+        ctx = CTX.codec_ctx({**rows, **held_rows(key, number, row)})
         value = {"level": level, "number": 2, "base": 1, "tick": 0, "pf": 3 if vtype == "entity" else 1}
         if vtype == "entity":
-            body = k.encode_body("SNAP", {**value, "records": [rec]}, ctx)
-            return body[len(part_head(level, 3)) :]
+            rec = {**rec, "entity": key}
+            body = k.encode_body("SNAP", {**value, "records": [*before, rec]}, ctx)
+            return body[len(part_head(level, 3)) + len(lead) :]
         if number is None:
             value.update(number=1, base=0)
         body = k.encode_body("SNAP", {**value, "input": 0, "vis": b"", "player": rec, "records": []}, ctx)

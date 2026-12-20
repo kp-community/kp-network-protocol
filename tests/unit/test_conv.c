@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.conv: a field's wire value to and from a float member (codec/kpnp_conv.h; kpnp/kpnp.h, "Float members").
-   Cases named open_* test a rule the RFC does not state: the rounding from float to fixed point and to an angle. */
+   The rounding from float to fixed point and to an angle is cut toward zero (RFC 14.3). */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -117,8 +117,8 @@ static void from_fixed(void)
 	from_is(field(0u, 1u), 0x1.fffffep63f, UINT64_C(0xFFFFFF) << 40);
 }
 
-/* The rounding to a fixed-point integer is cut toward zero: the library's rule, which the RFC does not state. */
-static void open_float_to_fixed_truncates(void)
+/* 14.3: the rounding to a fixed-point integer is cut toward zero, as protocol 32 does. */
+static void float_to_fixed_truncates(void)
 {
 	from_is(field(0u, 1u), 1.5f, 1u);
 	from_is(field(0u, 1u), 2.5f, 2u);
@@ -133,8 +133,8 @@ static void open_float_to_fixed_truncates(void)
 	from_is(field(0u, 4u), -0.2f, 0u);
 }
 
-/* An angle: v times 2^bits / 360 cut toward zero, then modulo 2^bits. */
-static void open_float_to_angle_truncates(void)
+/* 14.3: an angle is v times 2^bits / 360 cut toward zero, then modulo 2^bits. */
+static void float_to_angle_truncates(void)
 {
 	kpnp_lfield a8 = field(3u, 8u);
 
@@ -270,8 +270,8 @@ TEST_LIST = {
 	{"to_signed", to_signed},
 	{"to_angles", to_angles},
 		{"from_fixed", from_fixed},
-	{"open_float_to_fixed_truncates", open_float_to_fixed_truncates},
-	{"open_float_to_angle_truncates", open_float_to_angle_truncates},
+	{"float_to_fixed_truncates", float_to_fixed_truncates},
+	{"float_to_angle_truncates", float_to_angle_truncates},
 	{"from_nonfinite_and_range", from_nonfinite_and_range},
 		{"invalid_arguments", invalid_arguments},
 	{"property_round_trip", property_round_trip},

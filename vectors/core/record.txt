@@ -67,6 +67,37 @@ value:
   sent/origin.x = +4
   sent/frame = 31
 
+vector: record-entity-from-baseline-after-prev
+section: 8.2,8.5
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 03 86 01 03 08 1F
+encode: exact
+outcome: accept
+origin: hand
+why: as the vector above, but the record before it in its part was for entity 2: the step 3 makes entity 5, whose baseline is the start (the entity number, not the step, names the baseline)
+layout:
+  03  step: 5 - 2
+  86 01  head: bits 1, 2 and 7 (ref, fields 0 and 5)
+  03  ref: class 1, from its baseline
+  08  origin.x: +4 eighths
+  1F  frame: 31
+start:
+  prev = 2
+value:
+  step = 3
+  head = {1,2,7}
+  ref = 3
+  class = 1
+  row/origin.x = +804
+  row/frame = 31
+  entity = 5
+  start = baseline
+  sent/origin.x = +4
+  sent/frame = 31
+
 vector: record-entity-from-zero
 section: 8.2
 kind: record
@@ -103,6 +134,33 @@ value:
   sent/origin.y = +80
   sent/modelindex = 2
   sent/scale = f32:3FC00000
+
+vector: record-entity-nonfinite-real
+section: 7.3
+kind: record
+type: entity
+from: server
+uses: a2-entity7
+bytes: 04 80 02 00 00 C0 7F
+outcome: accept
+origin: hand
+why: the field scale (form 1; the registry gives it the type real, and no field of an entity class is exact, 7.4) is sent as a binary32 that is not a number (NaN); a client reads it as zero, so the row holds 0.0 where the base held 1.5, and sent is the wire's bits
+layout:
+  04  step: 9 - 5
+  80 02  head: bit 8 (field 6, scale)
+  00 00 C0 7F  scale: a NaN
+start:
+  prev = 5
+  start_class = 1
+  start/scale = f32:3FC00000
+value:
+  step = 4
+  head = {8}
+  row/scale = f32:00000000
+  entity = 9
+  class = 1
+  start = base
+  sent/scale = f32:7FC00000
 
 vector: record-entity-removal
 section: 8.2
@@ -380,6 +438,30 @@ value:
   row/angles.y = +64
   start = previous
   sent/angles.y = +64
+
+vector: record-command-angle-sent-whole
+section: 7.3,10
+kind: record
+type: command
+from: client
+uses: a2
+bytes: 10 E0 C5 08
+outcome: accept
+origin: hand
+why: angles.y (encoding 3, 16 bits) sent as +70000, which encoding 3 accepts whatever its size: the row holds the angle 4464 (70000 less one turn of 65536) and sent is the wire's +70000
+layout:
+  10  head: bit 4 (field 2)
+  E0 C5 08  angles.y: +70000
+start:
+  start/msec = 50
+  start/buttons = 1
+  start/forwardmove = +100
+value:
+  head = {4}
+  class = 4
+  row/angles.y = +4464
+  start = previous
+  sent/angles.y = +70000
 
 vector: record-baseline-entity-5
 section: 8.5
@@ -711,8 +793,22 @@ why: a player record without head bit 1 when the base holds no player record
 start:
   start_class = none
 
+vector: record-reject-player-no-ref-no-base-with-fields
+section: 8.2
+kind: record
+type: player
+from: server
+uses: a2
+bytes: 04 10
+outcome: close 1
+origin: hand
+why: a player record that sends a field but has no head bit 1, when there is no base: it has nothing to start from
+start:
+  start_class = none
+
 vector: record-reject-player-bit-0
 section: 8.2
+req: REQ-RECORD-010
 kind: record
 type: player
 from: server
@@ -720,7 +816,7 @@ uses: a2
 bytes: 01
 outcome: close 1
 origin: hand
-why: a player record has no head bit 0 (the reading taken: a protocol error)
+why: head bit 0 in a player record is a protocol error
 start:
   start_class = 2
 

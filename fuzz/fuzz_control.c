@@ -14,6 +14,9 @@
        is 0 or a multiple of 32 from 64); it is written again (the extensions as hello_ext gives them) and the bytes
        read back to the same fields, and writing those gives the same bytes once more; every prefix of a short one
        is accepted, cut (SHORT), or lacks "offered" (RANGE);
+     - a PARAM body of over 4096 bytes is LIMIT; a client's "snap_usec" is at most 1000000, a server's has no bound;
+     - a CLOSE is never refused: a body with no well-formed reason (found by a scan here) reads as reason 1 and no
+       text;
      - a PARAM, CLOSE, STREAM, COMMAND or USERINFO that was accepted is written again: STREAM, COMMAND, USERINFO and
        a CLOSE of at most 255 bytes without a zero byte give the bytes of the input, a longer CLOSE text or one with a
        zero byte is refused by the writer, a PARAM reads back to the same fields.
@@ -135,6 +138,7 @@ static void check_hello_fields(const kpnp_hello *h, kpnp_reg_from side)
 	uint32_t k;
 
 	CHECK(h->offered_count >= 1u && h->offered_count <= KPNP_CONNECT_VERSIONS_MAX);
+	CHECK(side != KPNP_FROM_SERVER || h->offered_count == 1u); /* 4.5: a server's "offered" is the one version in use */
 	for (k = 0u; k < h->offered_count; k++) {
 		CHECK(h->offered[k].v >= 1u && h->offered[k].v <= 999u);
 	}
@@ -250,7 +254,7 @@ static void fuzz_param(kpnp_span body, kpnp_reg_from side)
 	p.size = (uint32_t)sizeof p;
 	r = kpnp_param_read(body, side, &p);
 	CHECK(r == KPNP_OK || codec_error(r));
-	CHECK(r != KPNP_E_LIMIT);
+	CHECK((r == KPNP_E_LIMIT) == (body.n > KPNP_HELLO_BODY_MAX)); /* 4.6: a PARAM body is bounded as a HELLO's is */
 	if (r != KPNP_OK) {
 		return;
 	}
@@ -258,7 +262,8 @@ static void fuzz_param(kpnp_span body, kpnp_reg_from side)
 		check_no_repeats(body, false);
 	}
 	CHECK((p.present & ~((UINT64_C(1) << 3) | (UINT64_C(1) << 12))) == 0u);
-	CHECK(((p.present >> 12) & 1u) == 0u || p.snap_usec <= KPNP_SNAP_USEC_MAX);
+	/* 4.6 (B.44): a client's "snap_usec" is at most 1000000; a server's has no upper bound */
+	CHECK(((p.present >> 12) & 1u) == 0u || side == KPNP_FROM_SERVER || p.snap_usec <= KPNP_SNAP_USEC_MAX);
 	CHECK(((p.present >> 3) & 1u) != 0u || p.rate.v == 0u);
 	CHECK(((p.present >> 12) & 1u) != 0u || p.snap_usec == 0u);
 	CHECK(kpnp_param_write(&p, side, kpnp_mspan_of(out, sizeof out), &len) == KPNP_OK);
@@ -266,6 +271,32 @@ static void fuzz_param(kpnp_span body, kpnp_reg_from side)
 	q.size = (uint32_t)sizeof q;
 	CHECK(kpnp_param_read(kpnp_span_of(out, len), side, &q) == KPNP_OK);
 	CHECK(q.present == p.present && q.rate.v == p.rate.v && q.snap_usec == p.snap_usec);
+}
+
+/* 5.6: the leading varint of body, scanned by hand: its value and its length, or false when the bytes do not begin
+   with one whole varint in its shortest form (empty, cut, a last byte of 0 after another byte, past 64 bits). */
+static bool scan_varint(kpnp_span body, uint64_t *value, size_t *used)
+{
+	uint64_t v = 0u;
+	size_t i;
+
+	for (i = 0u; i < body.n && i < 10u; i++) {
+		uint8_t b = body.p[i];
+
+		if (i == 9u && b > 1u) {
+			return false;
+		}
+		v |= (uint64_t)(b & 0x7Fu) << (7u * (unsigned)i);
+		if ((b & 0x80u) == 0u) {
+			if (i != 0u && b == 0u) {
+				return false;
+			}
+			*value = v;
+			*used = i + 1u;
+			return true;
+		}
+	}
+	return false;
 }
 
 static void fuzz_close(kpnp_span body)
@@ -276,14 +307,18 @@ static void fuzz_close(kpnp_span body)
 	kpnp_result r;
 	bool writable;
 	kpnp_span shown;
+	uint64_t reason = 0u;
+	size_t used = 0u;
 
 	memset(&m, 0, sizeof m);
 	m.size = (uint32_t)sizeof m;
 	r = kpnp_close_read(body, &m);
-	CHECK(r == KPNP_OK || codec_error(r));
-	if (r != KPNP_OK) {
+	CHECK(r == KPNP_OK); /* 5.6: no body is an error, and a CLOSE has no limit */
+	if (!scan_varint(body, &reason, &used)) {
+		CHECK(m.reason.v == 1u && m.text.n == 0u); /* no well-formed reason: reason 1, no text */
 		return;
 	}
+	CHECK(m.reason.v == reason && m.text.n == body.n - used);
 	CHECK(m.text.n < body.n && (m.text.n == 0u || m.text.p + m.text.n == body.p + body.n));
 	shown = kpnp_close_text_shown(m.text);
 	CHECK(shown.n <= KPNP_CLOSE_TEXT_MAX && shown.n <= m.text.n && (shown.n == 0u || shown.p == m.text.p));

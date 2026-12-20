@@ -221,8 +221,9 @@ kpnp_result kpnp_class_write(const kpnp_class *c, kpnp_mspan out, size_t *len)
 }
 
 /* 7.5, REQ-TABLE-009: the table number, name, entries and length. A number of 0 or over 65535 is KPNP_E_RANGE once
-   the whole body has been read; entries and length are any value. */
-kpnp_result kpnp_tabledef_read(kpnp_span body, kpnp_tabledef *t)
+   the whole body has been read, and so are entries above the client's max_table_entries (7.6, REQ-LIMIT-003);
+   length is any value. */
+kpnp_result kpnp_tabledef_read(kpnp_span body, uint64_t max_table_entries, kpnp_tabledef *t)
 {
 	kpnp_reader r;
 	kpnp_tabledef got;
@@ -230,7 +231,7 @@ kpnp_result kpnp_tabledef_read(kpnp_span body, kpnp_tabledef *t)
 	kpnp_span name;
 	kpnp_result res;
 
-	if (t == NULL || !kpnp_span_valid(body)) {
+	if (t == NULL || !kpnp_span_valid(body) || max_table_entries < 1u || max_table_entries > KPNP_CLIENT_LIMIT_MAX) {
 		return KPNP_E_INVALID;
 	}
 	res = kpnp_check_size(t->size, sizeof *t, sizeof *t);
@@ -247,7 +248,7 @@ kpnp_result kpnp_tabledef_read(kpnp_span body, kpnp_tabledef *t)
 	if (kpnp_reader_result(&r) != KPNP_OK) {
 		return kpnp_reader_result(&r);
 	}
-	if (id == 0u || id > KPNP_TABLE_NUM_MAX) {
+	if (id == 0u || id > KPNP_TABLE_NUM_MAX || got.entries > max_table_entries) {
 		return KPNP_E_RANGE;
 	}
 	got.id = kpnp_table_id_of((uint32_t)id);
@@ -393,6 +394,8 @@ kpnp_result kpnp_baseline_read(kpnp_span body, const kpnp_rec_ctx *ctx, kpnp_rec
 	memset(&got, 0, sizeof got);
 	got.size = rec->size;
 	got.shape = KPNP_SHAPE_BASELINE;
+	got.wire = rec->wire;
+	got.wire_len = rec->wire_len;
 	res = kpnp_record_read(body, ctx, &got, row, &used);
 	if (res == KPNP_OK && used != body.n) {
 		res = KPNP_E_TRAILING;

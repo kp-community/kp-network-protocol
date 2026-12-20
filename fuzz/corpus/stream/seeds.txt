@@ -24,5 +24,6 @@
 
 # ---- generated from vectors/ by tools/kpnp_fuzzseeds.py: do not edit by hand; run it with --write ----
 0f | 17 81  # bh-wait-varint-cut
+0f | 07  # frame-message-cut-in-length
 # 2 vectors over 4096 bytes have no seed here
 # ---- end of the generated seeds ----

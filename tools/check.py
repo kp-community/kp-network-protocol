@@ -29,9 +29,12 @@ longest first (by the history's medians), and the table shows their steps in thi
             folder in the system temp; on Windows again with WSL's python3 as the step wsl-tools (in a linked
             worktree the real-tree cases get KPNP_GIT_DIR and KPNP_GIT_WORK_TREE, which check_model.py passes to
             git for that checkout: WSL's git cannot follow a worktree's .git file). The step fails when a test
-            module of tools/tests ran no test. The tools.* ctest tests stay registered (a plain ctest runs them)
-            but the presets' ctest runs leave them out (-LE "^tools$"): they test Python code, which no compiler
-            of a preset changes
+            module of tools/tests ran no test. The same step then runs the ctest tests labelled tools that are not
+            modules of tools/tests (they run over the repository's data: the second codec's unit tests, the vectors
+            against it, the vector files and their JSON mirrors, the fuzz seeds), by the same commands as their
+            ctest registrations (DATA_TESTS); each must pass. All tests labelled tools stay registered (a plain
+            ctest runs them) but the presets' ctest runs leave them out (-LE "^tools$"): they test Python code and
+            data, which no compiler of a preset changes
   presets   every preset in CMakePresets.json, as three phases (configure, build, test: cmake --preset, cmake
             --build --preset, ctest --preset --parallel N); on Windows a preset that also runs on Linux runs a
             second time in WSL, as the step wsl-<name>. N is --ctest-jobs: 8 when one or two preset steps run,
@@ -480,6 +483,32 @@ def tools_unittest_argv(python):
     return [python, "-m", "unittest", "discover", "-v", "-s", TOOLS_TESTS, "-p", "test_*.py"]
 
 
+# The ctest tests labelled tools that are not wrappers of a module of tools/tests: each runs a script over the
+# repository's data. {name: argv without the interpreter}, as the tests' registrations in tests/cmake give them
+# (paths relative to the root, where the tools steps run them); a test of tools/tests checks the two agree.
+DATA_TESTS = {
+    "xcodec.unit": ["tests/xcodec/test_x09.py"],
+    "vectors.x09": [
+        *[
+            "tools/kpnp_vectors.py",
+            "check",
+            "--require",
+            "all",
+            "--expect-fail",
+            "tests/xcodec/known_disagreements.txt",
+        ],
+        *["--testee", "{python}", "tests/xcodec/testee_x09.py", "--", "vectors"],
+    ],
+    "vectors.json": ["tools/kpnp_vecfmt.py", "--check", "vectors"],
+    "fuzz.seeds.vectors": ["tools/kpnp_fuzzseeds.py", "--check", "--root", "."],
+}
+
+
+def data_test_commands(python):
+    """[(name, argv)] of every data test, run with PYTHON."""
+    return [(name, [python, *(python if a == "{python}" else a for a in args)]) for name, args in DATA_TESTS.items()]
+
+
 def tools_ran(text, root=None):
     """'' when the unittest output says that every test module of tools/tests ran a test and the run passed, else
     what is wrong."""
@@ -506,6 +535,24 @@ def remove_tree(path):
     shutil.rmtree(path, onerror=writable)
 
 
+def run_data_tests(first, log, env):
+    """FIRST (the result of the unittest run) with the data tests run after it, each in the root: the first one that
+    fails ends the run with its exit status and a first line that names it; the seconds and the output add up."""
+    seconds, text = first.seconds, first.text
+    for name, argv in data_test_commands(sys.executable):
+        result = check_proc.run(argv, log=log, cwd=ROOT, env=env)
+        seconds += result.seconds
+        if result.returncode != 0:
+            why = (
+                result.text
+                if result.returncode is None
+                else f"data test {name} failed: {' '.join(argv)}\n{result.text}"
+            )
+            return check_proc.Result(result.returncode or 1, seconds, f"{text}{why}")
+        text += result.text
+    return check_proc.Result(first.returncode, seconds, text)
+
+
 def run_tools(run, env=None):
     """The tool tests of tools/tests, with the host's Python (tools) or WSL's (wsl-tools). KPNP_BUILD_DIR is not
     set, so the case that reads a build tree skips: the subjects pass after each preset step runs the same command
@@ -518,13 +565,16 @@ def run_tools(run, env=None):
     tmp = child_env = None
     try:
         if run.launch == WSL_TOOLS_STEP:
-            command = wsl_command(env, run.step, check_wsl.tools_lines(ROOT, run.step, tools_unittest_argv("python3")))
+            lines = check_wsl.tools_lines(ROOT, run.step, tools_unittest_argv("python3"), data_test_commands("python3"))
+            command = wsl_command(env, run.step, lines)
         else:
             tmp = tempfile.mkdtemp(prefix="kpnp-tools-")
             child_env = {k: v for k, v in os.environ.items() if k != "KPNP_BUILD_DIR"}
             child_env.update(KPNP_TEST_TMP=tmp, PYTHONDONTWRITEBYTECODE="1")
             command = tools_unittest_argv(sys.executable)
         result = check_proc.run(command, log=log, cwd=ROOT, env=child_env)
+        if tmp and result.returncode == 0:
+            result = run_data_tests(result, log, child_env)
     finally:
         if tmp:
             remove_tree(tmp)

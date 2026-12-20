@@ -27,6 +27,8 @@ typedef struct kpnp_lfield {
 	bool known;                /* the form and encoding are ones this document defines (7.3) */
 	bool exact;                /* 7.4: every field of kind 4, and a field of kind 2 with flags bit 0 */
 	bool has_default;          /* default_add is meaningful (7.4: a registered default of an event field) */
+	bool stateless;            /* 16: the registered field "event" of an entity class, which is not state: every
+	                              record starts it from kpnp_lfield_start, whatever row it starts from */
 	kpnp_name name;
 } kpnp_lfield;
 

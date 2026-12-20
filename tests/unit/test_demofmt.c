@@ -218,9 +218,9 @@ static void malformed_record_header(void)
 		a2_demo d;
 		kpnp_demo_iter it;
 		kpnp_demo_record r = record_slot();
-		static const uint8_t good[] = {0x07, 0x00, 0x01, 0xAA};
+		static const uint8_t good[] = {0x01, 0x00, 0x01, 0xAA};
 
-		/* alone, and after one good record (an unknown kind 7, time 0) */
+		/* alone, and after one good record (kind 1, time 0) */
 		d.n = 0u;
 		append(&d, signature, KPNP_DEMO_SIGNATURE_LEN);
 		append(&d, bad[i].p, bad[i].n);
@@ -234,7 +234,7 @@ static void malformed_record_header(void)
 		append(&d, bad[i].p, bad[i].n);
 		it = begin(d.b, d.n);
 		TEST_ASSERT(kpnp_demo_next(&it, &r) == KPNP_OK);
-		TEST_CHECK(r.kind == 7u && r.body.n == 1u && r.body.p[0] == 0xAAu);
+		TEST_CHECK(r.kind == 1u && r.body.n == 1u && r.body.p[0] == 0xAAu);
 		TEST_CHECK_(kpnp_demo_next(&it, &r) == KPNP_EMPTY && it.end == KPNP_DEMO_BROKEN && it.count == 1u,
 		            "after one record %u", (unsigned)i);
 	}
@@ -266,8 +266,8 @@ static void malformed_record_header(void)
 	}
 }
 
-/* 13, open_demo_structure (open in the RFC): the signature, the first time, kind 5. */
-static void open_demo_structure(void)
+/* 13, REQ-DEMO-005, B.46: the signature, the first time, the kinds of the first two records, kind 5. */
+static void demo_structure(void)
 {
 	a2_demo d;
 	kpnp_demo_iter it;
@@ -292,7 +292,7 @@ static void open_demo_structure(void)
 		TEST_CHECK(kpnp_demo_begin(&it, kpnp_span_of(old_style, 8u)) == KPNP_E_MALFORMED);
 	}
 
-	/* the first record's time must be 0: RANGE, and the walk stays where it was */
+	/* the first record's time must be 0 (a whole record): RANGE, and the walk stays where it was */
 	{
 		static const uint8_t late[] = {0x01, 0x01, 0x00};
 
@@ -303,6 +303,16 @@ static void open_demo_structure(void)
 		TEST_CHECK(kpnp_demo_next(&it, &r) == KPNP_E_RANGE && it.count == 0u && it.end == KPNP_DEMO_RUNNING);
 		TEST_CHECK(kpnp_demo_next(&it, &r) == KPNP_E_RANGE);
 	}
+}
+
+/* 13, REQ-DEMO-003, REQ-DEMO-005: a record after the first two may have any time; a record of kind 5 ends play whatever
+   its body and what follows it is ignored; a file with no kind 5, or a kind 5 that is cut, is a cut file. */
+static void demo_later_records(void)
+{
+	a2_demo d;
+	kpnp_demo_iter it;
+	kpnp_demo_record r = record_slot();
+
 	/* a later record may have any time */
 	{
 		static const uint8_t rec[] = {0x01, 0x00, 0x00, 0x02, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00};
@@ -318,26 +328,29 @@ static void open_demo_structure(void)
 	}
 	/* kind 5's body is ignored (it is returned), and the records after it are ignored: the walk is over */
 	{
-		static const uint8_t after_end[] = {0x01, 0x00, 0x00, 0x05, 0x07, 0x03, 0xAA, 0xBB, 0xCC, 0x01, 0x00, 0x00, 0x80, 0x00};
+		static const uint8_t after_end[] = {0x01, 0x00, 0x00, 0x02, 0x00, 0x00, 0x05, 0x07, 0x03, 0xAA, 0xBB, 0xCC,
+		                                    0x01, 0x00, 0x00, 0x80, 0x00};
 
 		d.n = 0u;
 		append(&d, signature, KPNP_DEMO_SIGNATURE_LEN);
 		append(&d, after_end, sizeof after_end);
 		it = begin(d.b, d.n);
 		TEST_ASSERT(kpnp_demo_next(&it, &r) == KPNP_OK && r.kind == 1u);
+		TEST_ASSERT(kpnp_demo_next(&it, &r) == KPNP_OK && r.kind == 2u);
 		TEST_ASSERT(kpnp_demo_next(&it, &r) == KPNP_OK);
 		TEST_CHECK(r.kind == 5u && r.time_us == 7u && r.body.n == 3u);
-		TEST_CHECK(kpnp_demo_next(&it, &r) == KPNP_EMPTY && it.end == KPNP_DEMO_EOF && it.count == 2u);
+		TEST_CHECK(kpnp_demo_next(&it, &r) == KPNP_EMPTY && it.end == KPNP_DEMO_EOF && it.count == 3u);
 		TEST_CHECK(kpnp_demo_next(&it, &r) == KPNP_EMPTY && it.end == KPNP_DEMO_EOF);
 	}
 	/* a kind 5 that is itself cut is a cut file */
 	{
-		static const uint8_t cut_end[] = {0x01, 0x00, 0x00, 0x05, 0x07, 0x03, 0xAA};
+		static const uint8_t cut_end[] = {0x01, 0x00, 0x00, 0x02, 0x00, 0x00, 0x05, 0x07, 0x03, 0xAA};
 
 		d.n = 0u;
 		append(&d, signature, KPNP_DEMO_SIGNATURE_LEN);
 		append(&d, cut_end, sizeof cut_end);
 		it = begin(d.b, d.n);
+		TEST_ASSERT(kpnp_demo_next(&it, &r) == KPNP_OK);
 		TEST_ASSERT(kpnp_demo_next(&it, &r) == KPNP_OK);
 		TEST_CHECK(kpnp_demo_next(&it, &r) == KPNP_EMPTY && it.end == KPNP_DEMO_CUT);
 	}
@@ -346,18 +359,102 @@ static void open_demo_structure(void)
 	TEST_CHECK(kpnp_demo_next(&it, &r) == KPNP_EMPTY && it.end == KPNP_DEMO_CUT && it.count == 0u);
 }
 
+/* 13, B.46: a whole first record that is not of kind 1, and a whole second record that is not of kind 2, are refused
+   with KPNP_E_RANGE; the walk stays where it was. A kind 5 in either place is refused too. */
+static void demo_order_refused(void)
+{
+	a2_demo d;
+	kpnp_demo_iter it;
+	kpnp_demo_record r = record_slot();
+	size_t i;
+
+	{
+		static const struct {
+			const char *what;
+			const char *p;
+			size_t n;
+			uint64_t ok_before; /* the records that read before the refusal */
+		} rows[] = {
+		    {"kind 2 first", "\x02\x00\x00", 3u, 0u},
+		    {"unknown kind first", "\x09\x00\x01\xAA", 4u, 0u},
+		    {"kind 0 first", "\x00\x00\x00", 3u, 0u},
+		    {"kind 5 first", "\x05\x00\x00", 3u, 0u},
+		    {"kind 1 then kind 1", "\x01\x00\x00\x01\x00\x00", 6u, 1u},
+		    {"kind 1 then kind 3", "\x01\x00\x00\x03\x00\x00", 6u, 1u},
+		    {"kind 1 then unknown", "\x01\x00\x00\x09\x00\x00", 6u, 1u},
+		    {"kind 1 then kind 5", "\x01\x00\x00\x05\x00\x00", 6u, 1u},
+		    {"kind 1 time 0 then kind 5 with a body", "\x01\x00\x00\x05\x00\x01\xAA", 7u, 1u},
+		};
+
+		for (i = 0u; i < COUNT_OF(rows); i++) {
+			uint64_t k;
+
+			d.n = 0u;
+			append(&d, signature, KPNP_DEMO_SIGNATURE_LEN);
+			append(&d, rows[i].p, rows[i].n);
+			it = begin(d.b, d.n);
+			for (k = 0u; k < rows[i].ok_before; k++) {
+				TEST_ASSERT(kpnp_demo_next(&it, &r) == KPNP_OK);
+			}
+			TEST_CHECK_(kpnp_demo_next(&it, &r) == KPNP_E_RANGE && it.count == rows[i].ok_before &&
+			                it.end == KPNP_DEMO_RUNNING,
+			            "%s", rows[i].what);
+			TEST_CHECK_(kpnp_demo_next(&it, &r) == KPNP_E_RANGE, "%s, again", rows[i].what);
+		}
+	}
+}
+
+/* 13, B.46: a record that is cut is not tested, so a file cut inside its first record or its second is a cut file
+   (REQ-DEMO-003), whatever kind or time were read. */
+static void demo_cut_not_refused(void)
+{
+	a2_demo d;
+	kpnp_demo_iter it;
+	kpnp_demo_record r = record_slot();
+	size_t i;
+
+	{
+		static const struct {
+			const char *what;
+			const char *p;
+			size_t n;
+			uint64_t ok_before;
+		} cuts[] = {
+		    {"kind 2 first, body cut", "\x02\x00\x03\x01", 4u, 0u},
+		    {"time 1 first, body cut", "\x01\x01\x03\x01", 4u, 0u},
+		    {"header cut after a time of 1", "\x01\x01", 2u, 0u},
+		    {"header cut after a kind 2", "\x02\x00", 2u, 0u},
+		    {"kind 1 then kind 1 cut", "\x01\x00\x00\x01\x00\x03\x01", 7u, 1u},
+		    {"kind 1 then a header cut", "\x01\x00\x00\x01", 4u, 1u},
+		};
+
+		for (i = 0u; i < COUNT_OF(cuts); i++) {
+			uint64_t k;
+
+			d.n = 0u;
+			append(&d, signature, KPNP_DEMO_SIGNATURE_LEN);
+			append(&d, cuts[i].p, cuts[i].n);
+			it = begin(d.b, d.n);
+			for (k = 0u; k < cuts[i].ok_before; k++) {
+				TEST_ASSERT(kpnp_demo_next(&it, &r) == KPNP_OK);
+			}
+			TEST_CHECK_(kpnp_demo_next(&it, &r) == KPNP_EMPTY && it.end == KPNP_DEMO_CUT, "%s", cuts[i].what);
+		}
+	}
+}
+
 /* 13, REQ-DEMO-001: a record of a kind this document does not define is returned, with its time and body, for the
    caller to skip; the time of a record that is skipped still counts, so the times of all the records add up. */
 static void unknown_kinds_returned(void)
 {
 	static const uint8_t recs[] = {
 	    0x01, 0x00, 0x01, 0x11,        /* kind 1, time 0, one byte */
-	    0x00, 0x05, 0x02, 0x22, 0x33,  /* kind 0, time 5 */
+	    0x02, 0x05, 0x02, 0x22, 0x33,  /* kind 2, time 5 */
 	    0x2A, 0x0A, 0x00,              /* kind 42, time 10, empty */
 	    0x80, 0x01, 0x03, 0x01, 0x44,  /* kind 128, time 3 */
 	    0x05, 0x01, 0x00,              /* kind 5, time 1 */
 	};
-	static const uint64_t kinds[] = {1u, 0u, 42u, 128u, 5u};
+	static const uint64_t kinds[] = {1u, 2u, 42u, 128u, 5u};
 	static const uint64_t times[] = {0u, 5u, 10u, 3u, 1u};
 	a2_demo d;
 	kpnp_demo_iter it;
@@ -391,41 +488,46 @@ static void record_write_edges(void)
 		kpnp_demo_record got = record_slot();
 		kpnp_demo_iter it;
 		uint8_t buf[64];
-		uint8_t file[80];
+		uint8_t file[96];
 		size_t len = 0u;
+		size_t head = 0u;
 		size_t m;
 
+		/* the first two records, then the one under test as the third: any kind */
+		memcpy(file, signature, 8u);
+		rec.kind = 1u;
+		TEST_ASSERT(kpnp_demo_record_write(&rec, kpnp_mspan_of(file + 8, 40u), &len) == KPNP_OK);
+		head = 8u + len;
+		rec.kind = 2u;
+		TEST_ASSERT(kpnp_demo_record_write(&rec, kpnp_mspan_of(file + head, 40u), &len) == KPNP_OK);
+		head += len;
 		rec.kind = values[i];
-		rec.time_us = 0u; /* the first record's */
+		rec.time_us = 0u;
 		rec.body = kpnp_span_of(body, sizeof body);
 		TEST_ASSERT(kpnp_demo_record_write(&rec, kpnp_mspan_of(buf, sizeof buf), &len) == KPNP_OK);
-		memcpy(file, signature, 8u);
-		memcpy(file + 8, buf, len);
-		it = begin(file, 8u + len);
+		memcpy(file + head, buf, len);
+		it = begin(file, head + len);
+		TEST_ASSERT(kpnp_demo_next(&it, &got) == KPNP_OK);
+		TEST_ASSERT(kpnp_demo_next(&it, &got) == KPNP_OK);
 		TEST_ASSERT(kpnp_demo_next(&it, &got) == KPNP_OK);
 		TEST_CHECK_(got.kind == values[i] && got.time_us == 0u && got.body.n == 3u && memcmp(got.body.p, body, 3u) == 0,
 		            "kind %llu", (unsigned long long)values[i]);
 		for (m = 0u; m < len; m++) {
 			size_t l2 = 99u;
+			uint8_t room[64];
 
-			memset(file, 0xEE, sizeof file);
-			TEST_CHECK_(kpnp_demo_record_write(&rec, kpnp_mspan_of(file, m), &l2) == KPNP_E_BUFFER && l2 == 99u &&
-			                file[0] == 0xEEu,
+			memset(room, 0xEE, sizeof room);
+			TEST_CHECK_(kpnp_demo_record_write(&rec, kpnp_mspan_of(room, m), &l2) == KPNP_E_BUFFER && l2 == 99u &&
+			                room[0] == 0xEEu,
 			            "kind %llu in %u of %u bytes", (unsigned long long)values[i], (unsigned)m, (unsigned)len);
 		}
-		/* the time in the second record may be any value */
+		/* the time of a record after the first may be any value */
 		rec.kind = 9u;
 		rec.time_us = values[i];
 		TEST_ASSERT(kpnp_demo_record_write(&rec, kpnp_mspan_of(buf, sizeof buf), &len) == KPNP_OK);
-		memcpy(file, signature, 8u);
-		{
-			kpnp_demo_record first = record_slot();
-			size_t l1 = 0u;
-
-			TEST_ASSERT(kpnp_demo_record_write(&first, kpnp_mspan_of(file + 8, 40u), &l1) == KPNP_OK);
-			memcpy(file + 8u + l1, buf, len);
-			it = begin(file, 8u + l1 + len);
-		}
+		memcpy(file + head, buf, len);
+		it = begin(file, head + len);
+		TEST_ASSERT(kpnp_demo_next(&it, &got) == KPNP_OK);
 		TEST_ASSERT(kpnp_demo_next(&it, &got) == KPNP_OK);
 		TEST_ASSERT(kpnp_demo_next(&it, &got) == KPNP_OK);
 		TEST_CHECK(got.kind == 9u && got.time_us == values[i] && got.body.n == 3u);
@@ -483,7 +585,10 @@ TEST_LIST = {
 	{"a2_demo_both_ways", a2_demo_both_ways},
 	{"cut_at_every_byte", cut_at_every_byte},
 	{"malformed_record_header", malformed_record_header},
-	{"open_demo_structure", open_demo_structure},
+	{"demo_structure", demo_structure},
+	{"demo_later_records", demo_later_records},
+	{"demo_order_refused", demo_order_refused},
+	{"demo_cut_not_refused", demo_cut_not_refused},
 	{"unknown_kinds_returned", unknown_kinds_returned},
 	{"record_write_edges", record_write_edges},
 	{"demo_args", demo_args},

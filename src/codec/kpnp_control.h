@@ -8,6 +8,7 @@
 #define KPNP_CODEC_CONTROL_PRIV_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "base/kpnp_bytes.h"
@@ -51,6 +52,15 @@ static inline bool kpnp_reg_value_ok(const kpnp_reg_param *reg, uint64_t v)
 /* 4.5, REQ-HELLO-004, REQ-HELLO-005: the value of a parameter the registry types "varint": exactly one varint
    (anything else is KPNP_E_MALFORMED), within the range of the registry (KPNP_E_RANGE). */
 kpnp_result kpnp_param_varint_read(const kpnp_reg_param *reg, kpnp_span value, uint64_t *out);
+
+/* 4.5, 4.6: whether a parameter before `later` among the first `count` parameters of body has its identifier
+   (KPNP_E_RANGE), the scan HELLO and PARAM share. ext_repeats lets "ext" repeat (HELLO compares those by name and
+   base itself). The cost is linear in count; a body is at most KPNP_HELLO_BODY_MAX bytes. */
+kpnp_result kpnp_params_repeat(kpnp_span body, size_t count, const kpnp_param_view *later, bool ext_repeats);
+
+/* 4.6 (B.44): a copy of the registry entry with the range the side `from` is held to in a PARAM: a server's
+   "snap_usec" has no upper bound. */
+kpnp_reg_param kpnp_param_reg_for(const kpnp_reg_param *reg, kpnp_reg_from from);
 
 /* 4.5: a parameter whose value is one varint. */
 void kpnp_param_put_varint(kpnp_writer *w, uint64_t id, uint64_t v);

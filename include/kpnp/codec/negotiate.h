@@ -79,8 +79,9 @@ typedef struct kpnp_versions {
 } kpnp_versions;
 
 /* 4.1: reads a connect word (the argument kpnp_connect_word_find gives, "kpnp=" included) by the grammar of 4.1:
-   case as written, versions 1 to 999 with no leading zero, at most eight; KPNP_E_MALFORMED otherwise. A version
-   listed twice is accepted and kept (the grammar allows it). The caller sets out->size. */
+   case as written, versions 1 to 999 with no leading zero, at most eight as written; KPNP_E_MALFORMED otherwise. A
+   version listed twice is accepted and listed once, at its first place ("kpnp=2,1,2" lists 2 and 1). The caller sets
+   out->size. */
 KPNP_API kpnp_result kpnp_connect_word_parse(kpnp_span word, kpnp_versions *out);
 /* 4.1: writes "kpnp=" and the list. KPNP_E_INVALID for a count of 0 or over 8, a version of 0 or over 999, or one
    repeated; a version of 0 or above 999 is KPNP_E_INVALID. out receives the bytes, len their count (0 when the

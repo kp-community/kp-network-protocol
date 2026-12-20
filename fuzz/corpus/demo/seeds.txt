@@ -10,6 +10,12 @@
 4b 50 4e 50 0d 0a 1a 0a 2a 00 01 aa 05 07 03 01 02 03 01 00 00  # an unknown kind, then an end record with a body and a record after it
 4b 50 4e 50 0d 0a 1a 0a 01 00 ff 7f aa  # a length that runs past the end
 20 00 00 00 01 02 03 04  # not a demo
+4b 50 4e 50 0d 0a 1a 0a 02 00 00 01 00 00  # a whole first record of kind 2
+4b 50 4e 50 0d 0a 1a 0a 01 00 00 03 00 00  # a whole second record of kind 3
+4b 50 4e 50 0d 0a 1a 0a 01 00 00 05 00 00 02 00 00  # a second record of kind 5
+4b 50 4e 50 0d 0a 1a 0a 02 00 03 01  # a first record of kind 2 that is cut
+4b 50 4e 50 0d 0a 1a 0a 01 01  # a first header cut after a time of 1
+4b 50 4e 50 0d 0a 1a 0a 01 00 00 02 00 00 05 00 02 aa bb 09 00 00  # kind 5 with a body, and a record after it
 
 # ---- generated from vectors/ by tools/kpnp_fuzzseeds.py: do not edit by hand; run it with --write ----
 4b 50 4e 50 0d 0a 1a 0a 01 00 03 01 01 01 02 00 03 01 01 01 05 c0 84 3d 00  # bh-demo-whole
@@ -17,4 +23,9 @@
 4b 50 4e 50 0d 0a 1a 0a 01 00 03 01 01 01 02 00 03 01  # bh-demo-cut-in-record
 4b 50 4e 50 0d 0a 1a 0a 01 00 03 01 01 01 02 00 03 01 01 01 09 00 02 aa bb 05 c0 84 3d 00  # bh-demo-unknown-kind
 4b 50 4e 58 0d 0a 1a 0a 05 00 00  # bh-bad-demo-signature
+4b 50 4e 50 0d 0a 1a 0a 02 00 03 01 01 01 01 00 03 01 01 01  # demo-kind2-first
+4b 50 4e 50 0d 0a 1a 0a 09 00 02 aa bb 01 00 03 01 01 01 02 00 03 01 01 01  # demo-unknown-first
+4b 50 4e 50 0d 0a 1a 0a 01 00 03 01 01 01 05 00 00  # demo-kind5-second
+4b 50 4e 50 0d 0a 1a 0a 01 01 03 01 01 01  # demo-first-time-1
+4b 50 4e 50 0d 0a 1a 0a 01 00 03 01 01 01 02 00 03 01 01 01 05 00 02 aa bb 09 00 00  # demo-kind5-body
 # ---- end of the generated seeds ----

@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.decl_level: the LEVEL (7.1) and MANIFEST (12.1) bodies through kpnp/codec/decl.h. Bodies are built here byte
-   by byte, apart from the library's writers, and A.2's come from the shared fixtures. Cases named open_* test a
-   reading the RFC leaves open. */
+   by byte, apart from the library's writers, and A.2's come from the shared fixtures. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -268,8 +267,8 @@ static void map_name(void)
 	CHECK_R(read_lv(&v, MAX_ENTITIES), KPNP_E_MALFORMED);
 }
 
-/* 7.1 gives the map name only an upper bound: an empty one is read. */
-static void open_empty_map_name(void)
+/* 7.1, REQ-LEVEL-011: the map name can be empty; 63 bytes is its bound. */
+static void empty_map_name(void)
 {
 	lv v = a2_lv();
 	body x;
@@ -315,8 +314,8 @@ static void movement_name(void)
 	CHECK_R(read_level(&x, MAX_ENTITIES, &m), KPNP_E_RANGE);
 }
 
-/* 7.1 says a movement is a name, and a protocol error is not stated for one that is not: it is refused. */
-static void open_bad_movement_name(void)
+/* 7.1, 7.4, 6.1, REQ-INT-007: a movement is a name, and one that breaks the name rule is a protocol error. */
+static void bad_movement_name(void)
 {
 	lv v = a2_lv();
 
@@ -575,8 +574,8 @@ static void manifest_path(void)
 	CHECK_R(next(&it, &e), KPNP_E_MALFORMED);
 }
 
-/* 12.1 gives a path only an upper bound: an empty one is read. */
-static void open_empty_manifest_path(void)
+/* 12.1: an empty path is valid in a MANIFEST (the checks of 12.5 refuse it for a file). */
+static void empty_manifest_path(void)
 {
 	kpnp_manifest_iter it;
 	kpnp_manifest_item e;
@@ -741,17 +740,17 @@ TEST_LIST = {
 	{"max_entities_argument", max_entities_argument},
 	{"game_directory", game_directory},
 	{"map_name", map_name},
-	{"open_empty_map_name", open_empty_map_name},
+	{"empty_map_name", empty_map_name},
 	{"title", title},
 	{"movement_name", movement_name},
-	{"open_bad_movement_name", open_bad_movement_name},
+	{"bad_movement_name", bad_movement_name},
 	{"move_id", move_id},
 	{"shape", shape},
 	{"level_writer", level_writer},
 	{"a2_manifest_both_ways", a2_manifest_both_ways},
 	{"manifest_count", manifest_count},
 	{"manifest_path", manifest_path},
-	{"open_empty_manifest_path", open_empty_manifest_path},
+	{"empty_manifest_path", empty_manifest_path},
 	{"manifest_entries", manifest_entries},
 	{"manifest_writer", manifest_writer},
 	{"manifest_tally", manifest_tally},

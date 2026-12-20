@@ -123,7 +123,7 @@ static bool run_read(const char *p)
 	val.v = start;
 	val.bytes = kpnp_span_of(NULL, 0u);
 	kpnp_reader_init(&r, kpnp_span_of(b, n));
-	res = kpnp_field_read(&r, &s.f, max_entities, &val);
+	res = kpnp_field_read(&r, &s.f, max_entities, &val, NULL);
 	if (res == KPNP_OK) {
 		printf("%d %llu\n", (int)res, (unsigned long long)val.v);
 	} else {

@@ -61,6 +61,34 @@ value:
   args/3 = x"5C 6E 61 6D 65 5C 4A 6F 65 20 42 6C 6F 67 67 73"
   args/4 = x"6B 70 6E 70 3D 31"
 
+vector: word-repeated-version
+section: 4.1
+req: REQ-CONNECT-001
+kind: connect
+type: request
+from: client
+bytes: FF FF FF FF 63 6F 6E 6E 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5C 6E 61 6D 65 5C 4A 6F 65 20 42 6C 6F 67 67 73 22 20 6B 70 6E 70 3D 32 2C 31 2C 32 0A
+outcome: accept
+origin: hand
+why: a version listed twice is read once, at its first place; the grammar allows the repeat, though a client must not send it
+value:
+  word = "kpnp=2,1,2"
+  versions/0 = 2
+  versions/1 = 1
+
+vector: connect-prefix-upper
+section: 4.1
+req: REQ-CONNECT-019
+kind: connect
+type: request
+from: client
+bytes: FF FF FF FF 63 6F 6E 6E 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5C 6E 61 6D 65 5C 4A 6F 65 20 42 6C 6F 67 67 73 22 20 4B 50 4E 50 3D 31 0A
+outcome: accept
+origin: hand
+why: the prefix is matched in lower case only, so "KPNP=1" is no connect word
+value:
+  word = none
+
 vector: connect-answer-kpnp
 section: 4.2,4.3
 kind: connect
@@ -70,6 +98,34 @@ bytes: 63 6C 69 65 6E 74 5F 63 6F 6E 6E 65 63 74 20 6B 70 6E 70 3D 31 20 63 69 6
 outcome: accept
 origin: hand
 why: the accept line of Section 4.2 for a client that sent the list 1: the connection uses KPNP, version 1, identifier 5e01c2a7
+value:
+  sent/0 = 1
+  kind = kpnp
+  version = 1
+  conn = 1577173671
+
+vector: connect-answer-line-ends-at-zero-byte
+section: 4.3
+kind: connect
+type: answer
+from: server
+bytes: 63 6C 69 65 6E 74 5F 63 6F 6E 6E 65 63 74 00 20 6B 70 6E 70 3D 31
+outcome: accept
+origin: hand
+why: the client reads the answer's line up to the first zero byte, so the words after it are not read and the answer is one of protocol 32
+value:
+  sent/0 = 1
+  kind = p32
+
+vector: connect-answer-kpnp-then-zero-byte
+section: 4.2,4.3
+kind: connect
+type: answer
+from: server
+bytes: 63 6C 69 65 6E 74 5F 63 6F 6E 6E 65 63 74 20 6B 70 6E 70 3D 31 20 63 69 64 3D 35 65 30 31 63 32 61 37 00
+outcome: accept
+origin: hand
+why: the accept line followed by a zero byte: the client reads the line up to the zero byte, so it is the accept line
 value:
   sent/0 = 1
   kind = kpnp

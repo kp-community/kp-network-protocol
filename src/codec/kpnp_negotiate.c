@@ -162,20 +162,39 @@ static bool read_version(kpnp_span word, size_t *pos, uint32_t *v)
 	return true;
 }
 
-/* 4.1: connect-word = %s"kpnp=" version *7("," version); the whole span, nothing before or after. */
+/* 4.1: whether the list already holds version v. */
+static bool versions_hold(const kpnp_versions *list, uint32_t v)
+{
+	uint32_t i;
+
+	for (i = 0u; i < list->count; i++) {
+		if (list->v[i].v == v) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* 4.1: connect-word = %s"kpnp=" version *7("," version); the whole span, nothing before or after. A version listed
+   again keeps its first place only (REQ-CONNECT-001): the grammar's count is of the versions as written, the list
+   holds each once. */
 static bool read_word(kpnp_span word, kpnp_versions *out)
 {
 	size_t pos = KPNP_WORD_PREFIX_LEN;
+	uint32_t written = 0u;
 	uint32_t v = 0u;
 
 	if (!kpnp_span_begins(word, KPNP_WORD_PREFIX, KPNP_WORD_PREFIX_LEN)) {
 		return false;
 	}
 	for (;;) {
-		if (out->count >= KPNP_CONNECT_VERSIONS_MAX || !read_version(word, &pos, &v)) {
+		if (written >= KPNP_CONNECT_VERSIONS_MAX || !read_version(word, &pos, &v)) {
 			return false;
 		}
-		out->v[out->count++] = kpnp_proto_ver_of(v);
+		written++;
+		if (!versions_hold(out, v)) {
+			out->v[out->count++] = kpnp_proto_ver_of(v);
+		}
 		if (pos == word.n) {
 			return true;
 		}
@@ -187,8 +206,8 @@ static bool read_word(kpnp_span word, kpnp_versions *out)
 }
 
 /* 4.1, REQ-CONNECT-006, REQ-CONNECT-007: a word outside the grammar is KPNP_E_MALFORMED (the server treats it as
-   absent), and *out then lists nothing. A version listed twice is read and kept: the grammar allows it, though a
-   client must not send it (REQ-CONNECT-001). */
+   absent), and *out then lists nothing. A version listed twice is read once, at its first place: the grammar allows
+   it, though a client must not send it (REQ-CONNECT-001). */
 kpnp_result kpnp_connect_word_parse(kpnp_span word, kpnp_versions *out)
 {
 	kpnp_versions got;

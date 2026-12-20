@@ -153,13 +153,15 @@ static void walk_records(parsed *p, kpnp_body_iter *it, next_fn next, kpnp_span 
 	}
 }
 
+#define SNAP_MAX_PARTS 32u /* the default "max_parts" */
+
 static kpnp_result walk_snap(parsed *p, kpnp_span body, kpnp_body_iter *it)
 {
 	static kpnp_wval scratch[KPNP_CLASS_MAX_FIELDS];
 	kpnp_result res;
 
 	p->snap.size = (uint32_t)sizeof p->snap;
-	res = kpnp_snap_begin(it, &p->snap, body);
+	res = kpnp_snap_begin(it, &p->snap, body, SNAP_MAX_PARTS);
 	if (res != KPNP_OK) {
 		return res;
 	}
@@ -315,7 +317,7 @@ static bool same_head(const parsed *a, const parsed *b)
 	switch (a->kind) {
 	case BODY_SNAP:
 		return a->snap.level.v == b->snap.level.v && a->snap.number.v == b->snap.number.v &&
-		       a->snap.base.v == b->snap.base.v && a->snap.tick.v == b->snap.tick.v && a->snap.pf == b->snap.pf &&
+		       a->snap.base_back.v == b->snap.base_back.v && a->snap.tick.v == b->snap.tick.v && a->snap.pf == b->snap.pf &&
 		       a->snap.input.v == b->snap.input.v && kpnp_span_eq(a->snap.vis, b->snap.vis) &&
 		       (!a->part0 || same_record(a, &a->player, &b->player));
 	case BODY_EVENT:

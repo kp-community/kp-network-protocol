@@ -46,6 +46,17 @@ outcome: discard
 origin: hand
 why: the length of the message is the varint 80 00, not in its shortest form; a malformed length in a datagram makes the datagram one that is discarded
 
+vector: frame-message-cut-in-length
+section: 6.2
+req: REQ-HDR-009 REQ-INT-004
+kind: message
+type: CLOSE
+from: server
+bytes: 07
+outcome: discard
+origin: hand
+why: a message in a datagram that ends inside its length (the type 7, then nothing): the datagram is discarded as a whole, it is no protocol error
+
 vector: frame-length-cut
 section: 6.1,6.2
 req: REQ-HDR-009 REQ-INT-004

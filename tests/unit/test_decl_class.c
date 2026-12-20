@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.decl_class: the CLASSDEF (7.2), TABLEDEF and TABLESET (7.5) and BASELINE (8.5) bodies through
    kpnp/codec/decl.h. Bodies are built here byte by byte, apart from the library's writers; A.2's come from the shared
-   fixtures. Cases named open_* test a reading the RFC leaves open. */
+   fixtures. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -158,7 +158,7 @@ static void a2_tabledefs_both_ways(void)
 		TEST_CASE_("table %u", (unsigned)n);
 		memset(&t, 0, sizeof t);
 		t.size = (uint32_t)sizeof t;
-		CHECK_R(kpnp_tabledef_read(bytes, &t), KPNP_OK);
+		CHECK_R(kpnp_tabledef_read(bytes, KPNP_CLIENT_LIMIT_MAX, &t), KPNP_OK);
 		TEST_CHECK(t.id.v == n && t.entries == fx.a2.table[n].entries && t.length == fx.a2.table[n].length);
 		TEST_CHECK(t.name.len == fx.a2.table[n].name.len && strcmp(t.name.text, fx.a2.table[n].name.text) == 0);
 		CHECK_R(kpnp_tabledef_write(&fx.a2.table[n], kpnp_mspan_of(out, sizeof out), &len), KPNP_OK);
@@ -324,9 +324,9 @@ static void compile_errors_reach_the_reader(void)
 	class_refused(&x, KPNP_E_RANGE); /* a registered index field in another encoding */
 }
 
-/* 7.2, REQ-CLASS-010, REQ-CLASS-011: a class number of 0, over 65535 or over 2^32 - 1 is KPNP_E_RANGE (open: the
-   RFC bounds it at 65535 and says nothing of the order of the checks). */
-static void open_class_number_range(void)
+/* 7.2, REQ-CLASS-010, REQ-CLASS-020: a class number of 0 or over 65535 is KPNP_E_RANGE, however wide the number; 65535
+   is accepted. */
+static void class_number_range(void)
 {
 	static const uint64_t bad[] = {0u, 65536u, UINT64_C(0xFFFFFFFF), UINT64_C(0x100000000), UINT64_MAX};
 	body x;
@@ -383,8 +383,9 @@ static void trailing_bytes_ignored(void)
 	TEST_CHECK(c != NULL && class_is(c, &fx.a2.def[5]));
 }
 
-/* 6.1, 7.2: a class name or a field name that breaks the name rules is a protocol error (KPNP_E_MALFORMED for a grammar error, KPNP_E_RANGE for a length outside 1 to 63). */
-static void open_bad_field_name(void)
+/* 6.1, 7.2, REQ-INT-007: a class name or a field name that breaks the name rule is a protocol error (the reader gives
+   KPNP_E_MALFORMED for a grammar error and KPNP_E_RANGE for a length outside 1 to 63). */
+static void bad_field_name(void)
 {
 	body x;
 	const kpnp_class *c = NULL;
@@ -453,7 +454,7 @@ static kpnp_result read_table(const body *x, kpnp_tabledef *t)
 {
 	memset(t, 0, sizeof *t);
 	t->size = (uint32_t)sizeof *t;
-	return kpnp_tabledef_read(span_of(x), t);
+	return kpnp_tabledef_read(span_of(x), KPNP_CLIENT_LIMIT_MAX, t);
 }
 
 static void table_head(body *x, uint64_t id, const char *name, uint64_t entries, uint64_t length)
@@ -484,8 +485,31 @@ static void tabledef_number(void)
 	CHECK_R(read_table(&x, &t), KPNP_OK);
 }
 
-/* 7.5, open: a table of 0 entries is accepted; entries and length are any value; bytes after are ignored. */
-static void open_empty_table(void)
+/* REQ-LIMIT-003: a table of more entries than the client's max_table_entries is KPNP_E_RANGE; the limit itself is
+   1 to KPNP_CLIENT_LIMIT_MAX. */
+static void tabledef_entries_limit(void)
+{
+	body x;
+	kpnp_tabledef t;
+
+	table_head(&x, 1u, "kp.sounds", 131072u, 0u);
+	memset(&t, 0, sizeof t);
+	t.size = (uint32_t)sizeof t;
+	CHECK_R(kpnp_tabledef_read(span_of(&x), 65536u, &t), KPNP_E_RANGE);
+	CHECK_R(kpnp_tabledef_read(span_of(&x), 131071u, &t), KPNP_E_RANGE);
+	CHECK_R(kpnp_tabledef_read(span_of(&x), 131072u, &t), KPNP_OK);
+	TEST_CHECK(t.entries == 131072u);
+	table_head(&x, 1u, "kp.sounds", 65536u, 0u);
+	CHECK_R(kpnp_tabledef_read(span_of(&x), 65536u, &t), KPNP_OK);
+	CHECK_R(kpnp_tabledef_read(span_of(&x), 0u, &t), KPNP_E_INVALID);
+	CHECK_R(kpnp_tabledef_read(span_of(&x), (uint64_t)KPNP_CLIENT_LIMIT_MAX + 1u, &t), KPNP_E_INVALID);
+	table_head(&x, 0u, "kp.sounds", 131072u, 0u);
+	CHECK_R(kpnp_tabledef_read(span_of(&x), 65536u, &t), KPNP_E_RANGE);
+}
+
+/* 7.5, 7.3 (encoding 4), REQ-FRAME-009: a table of 0 entries is valid; entries and length are any value up to the
+   limit; bytes after the last field are ignored. */
+static void empty_table(void)
 {
 	body x;
 	kpnp_tabledef t;
@@ -493,14 +517,15 @@ static void open_empty_table(void)
 	table_head(&x, 3u, "t.empty", 0u, 0u);
 	CHECK_R(read_table(&x, &t), KPNP_OK);
 	TEST_CHECK(t.entries == 0u && t.length == 0u);
-	table_head(&x, 3u, "t.big", UINT64_MAX, UINT64_MAX);
+	table_head(&x, 3u, "t.big", KPNP_CLIENT_LIMIT_MAX, UINT64_MAX);
 	put_byte(&x, 0x55u);
 	CHECK_R(read_table(&x, &t), KPNP_OK);
-	TEST_CHECK(t.entries == UINT64_MAX && t.length == UINT64_MAX);
+	TEST_CHECK(t.entries == KPNP_CLIENT_LIMIT_MAX && t.length == UINT64_MAX);
 }
 
-/* 7.5, open: two tables with one name are accepted by the reader (a body is read alone). */
-static void open_table_names(void)
+/* 7.5: two tables with one name are not an error (only a table number declared twice is, and a reader takes a body
+   alone); both bodies are read. */
+static void table_names(void)
 {
 	body x;
 	kpnp_tabledef t;
@@ -527,7 +552,7 @@ static void tabledef_name_and_cuts(void)
 		memset(&t, 0x5A, sizeof t);
 		t.size = (uint32_t)sizeof t;
 		before = t;
-		CHECK_R(kpnp_tabledef_read(kpnp_span_of(x.b, cut), &t), KPNP_E_SHORT);
+		CHECK_R(kpnp_tabledef_read(kpnp_span_of(x.b, cut), KPNP_CLIENT_LIMIT_MAX, &t), KPNP_E_SHORT);
 		TEST_CHECK(memcmp(&t, &before, sizeof t) == 0);
 	}
 }
@@ -782,15 +807,16 @@ TEST_LIST = {
 	{"count_255", count_255},
 	{"cut_at_every_byte", cut_at_every_byte},
 	{"compile_errors_reach_the_reader", compile_errors_reach_the_reader},
-	{"open_class_number_range", open_class_number_range},
+	{"class_number_range", class_number_range},
 	{"unknown_bits_and_rate_ignored", unknown_bits_and_rate_ignored},
 	{"trailing_bytes_ignored", trailing_bytes_ignored},
-	{"open_bad_field_name", open_bad_field_name},
+	{"bad_field_name", bad_field_name},
 	{"arena_full", arena_full},
 	{"classdef_writer", classdef_writer},
 	{"tabledef_number", tabledef_number},
-	{"open_empty_table", open_empty_table},
-	{"open_table_names", open_table_names},
+	{"tabledef_entries_limit", tabledef_entries_limit},
+	{"empty_table", empty_table},
+	{"table_names", table_names},
 	{"tabledef_name_and_cuts", tabledef_name_and_cuts},
 	{"tabledef_writer", tabledef_writer},
 	{"tableset_rules", tableset_rules},

@@ -88,7 +88,7 @@ TYPES = {
 }
 APPLIED = ("CLASSDEF", "TABLEDEF", "TABLESET", "BASELINE")
 ORIGINS = ("a2", "hand", "agreed")
-POLICIES = tuple(f"B.{n}" for n in range(32, 41))
+POLICIES = tuple(f"B.{n}" for n in range(32, 50))
 
 NAME = re.compile(r"[a-z][a-z0-9-]*")
 NAME_SEG = r"[0-9]*[A-Za-z_.][A-Za-z0-9_.]*"  # a name has a character that is not a digit
@@ -459,7 +459,7 @@ def check_vector(item, requirements):
         yield at("conn"), "conn is eight lower-case hex digits, and only on a datagram"
     for tag in f.get("policy", "").split(",") if "policy" in f else []:
         if tag not in POLICIES:
-            yield at("policy"), f"policy {tag!r} is not one of B.32 to B.40 (a comma list)"
+            yield at("policy"), f"policy {tag!r} is not one of B.32 to B.49 (a comma list)"
     no_answer_ok = kind == "connect" and f.get("type") == "refusal"  # a refusal that is not sent has no bytes
     data = None
     if "bytes" in f:

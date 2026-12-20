@@ -5,14 +5,17 @@
      0  the text of one stuffed-text message (9.4): the walk of its commands is checked against rules worked out apart
         from the splitter: every span lies in the text, the words come in order and none crosses the end of the text,
         the commands are the cuts of the text that hold a word, the action follows a case-blind compare of the first
-        word (a "cmd" text over 1023 bytes and an unregistered word are discarded, with the whole command as arg), an
+        word (a "cmd" text over 1023 bytes or whose first word is a sign-on word of Section 10, and an unregistered
+        word, are discarded, with the whole command as arg), an
         arg obeys the rules of its action (16), and every word of a "play" arg goes through kpnp_stuffed_sound;
      1  GAMEDATA items (9.3): items are read one after another from the bytes; each one written back must give the
         bytes it was read from (the reader accepts only the one form), in exactly that room and not in one byte less, and
         the item cut one byte short is KPNP_E_SHORT;
-        the first-item test of the unit agrees with the byte test it stands for;
+        the first-item test of the unit gives the table's verdict for the low eight bits of an item of kind 1 to 3
+        (the reader's result when it does not read), and never for no items or a first byte of another kind;
      2  a LEGACY unit (9.2): the verdict of its first byte against the table of 9.2;
-     3  a sound name (16): the result is KPNP_OK or KPNP_E_MALFORMED, and a path it makes passes the checks again.
+     3  a sound name (16): the result is KPNP_OK or KPNP_E_MALFORMED, an empty name and a name that ends with "/" are
+        refused, and a path it makes passes the checks again.
 
    The same entry point is linked into the libFuzzer binary fuzz_gamebytes (clang-fuzz) and into the smoke test every
    preset runs (fuzz_smoke_main.c). A broken rule aborts, which the fuzzer reports as a crash. */
@@ -114,17 +117,16 @@ static void check_sounds(kpnp_span arg)
 		kpnp_result r = kpnp_stuffed_sound(word, &p);
 
 		CHECK(r == KPNP_OK || r == KPNP_E_MALFORMED);
+		CHECK((word.n != 0u && word.p[word.n - 1u] != '/') || r == KPNP_E_MALFORMED);
 		words++;
 	}
 }
 
-/* 16 "cmd": whether the bytes of the command after its first word hold a text over the limit: the separators at both
-   ends do not count, and a text that begins with "//" is no word at all. */
-static bool model_cmd_too_long(kpnp_span whole, kpnp_span word)
+/* 16 "cmd": the bytes of the command after its first word, without the separators at both ends. */
+static kpnp_span model_cmd_text(kpnp_span whole, kpnp_span word)
 {
 	const uint8_t *end = word.p + word.n;
 	const uint8_t *stop = whole.p + whole.n;
-	size_t n;
 
 	if (end < stop && word.p > whole.p && word.p[-1] == '"' && *end == '"') {
 		end++; /* the closing quote of a quoted word */
@@ -135,8 +137,39 @@ static bool model_cmd_too_long(kpnp_span whole, kpnp_span word)
 	while (stop > end && is_sep(stop[-1])) {
 		stop--;
 	}
-	n = (size_t)(stop - end);
-	return n > KPNP_COMMAND_TEXT_MAX && !(n >= 2u && end[0] == '/' && end[1] == '/');
+	return kpnp_span_of(end, (size_t)(stop - end));
+}
+
+/* 16 "cmd": whether the text holds more than the limit; a text that begins with "//" is no word at all. */
+static bool model_cmd_too_long(kpnp_span whole, kpnp_span word)
+{
+	kpnp_span t = model_cmd_text(whole, word);
+
+	return t.n > KPNP_COMMAND_TEXT_MAX && !(t.n >= 2u && t.p[0] == '/' && t.p[1] == '/');
+}
+
+/* 16 "cmd", B.45: whether the first word of the text by the argument split is one of the eight sign-on words of
+   Section 10, letter case included. */
+static bool model_cmd_signon(kpnp_span whole, kpnp_span word)
+{
+	static const char *const words[] = {"new",      "configstrings", "baselines", "begin",
+	                                    "download", "nextdl",        "download5", "nextdl2"};
+	kpnp_span t = model_cmd_text(whole, word);
+	kpnp_split_iter it;
+	kpnp_span first;
+	size_t i;
+
+	it.size = (uint32_t)sizeof it;
+	it.pad = 0u;
+	if (kpnp_split_begin(&it, t) != KPNP_OK || kpnp_split_next(&it, &first) != KPNP_OK) {
+		return false;
+	}
+	for (i = 0u; i < COUNT_OF(words); i++) {
+		if (first.n == strlen(words[i]) && memcmp(first.p, words[i], first.n) == 0) {
+			return true;
+		}
+	}
+	return false;
 }
 
 static void check_command(const kpnp_stuffed_cmd *c, kpnp_span whole, kpnp_span text, const uint8_t *prev_end)
@@ -145,8 +178,10 @@ static void check_command(const kpnp_stuffed_cmd *c, kpnp_span whole, kpnp_span 
 
 	CHECK(inside(c->command, text) && inside(c->arg, text) && inside(c->command, whole));
 	CHECK(c->command.p >= prev_end);
-	if (base == KPNP_STUFF_CMD && model_cmd_too_long(whole, c->command)) {
-		CHECK(c->action == KPNP_STUFF_DISCARDED);
+	if (base == KPNP_STUFF_CMD) {
+		bool refused = model_cmd_too_long(whole, c->command) || model_cmd_signon(whole, c->command);
+
+		CHECK((c->action == KPNP_STUFF_DISCARDED) == refused);
 	}
 	if (base == KPNP_STUFF_DISCARDED) {
 		CHECK(c->action == KPNP_STUFF_DISCARDED);
@@ -242,29 +277,26 @@ static void run_items(kpnp_span data)
 		rest = kpnp_span_of(rest.p + used, rest.n - used);
 	}
 
-	/* the test of the unit's first item */
+	/* the test of the unit's first item: no items is a unit that is never sent; the number of an item of kind 1, 2 or 3
+	   is the low eight bits of its integer, the table of 9.2 is the model; any other kind is never sent */
 	memset(&g, 0, sizeof g);
 	g.size = (uint32_t)sizeof g;
+	verdict = 0u;
 	first = kpnp_gamedata_unit_test(data, &verdict);
 	if (data.n == 0u) {
-		CHECK(first == KPNP_E_INVALID);
+		CHECK(first == KPNP_OK && verdict == KPNP_UNIT_NEVER);
 	} else {
 		size_t used = 0u;
-		kpnp_result r = kpnp_gamedata_read(data, &g, &used);
 
-		CHECK(first == r);
-		if (r == KPNP_OK) {
-			uint32_t expect = KPNP_UNIT_NEVER;
+		if (data.p[0] < KPNP_GD_BYTE || data.p[0] > KPNP_GD_LONG) {
+			CHECK(first == KPNP_OK && verdict == KPNP_UNIT_NEVER);
+		} else {
+			kpnp_result r = kpnp_gamedata_read(data, &g, &used);
 
-			if (g.kind == KPNP_GD_BYTE) {
-				uint8_t byte = (uint8_t)((uint64_t)g.num & 0xFFu);
-				uint32_t from_byte = 0u;
-
-				CHECK(kpnp_legacy_unit_test(kpnp_span_of(&byte, 1u), &from_byte) == KPNP_OK);
-				expect = from_byte;
-				CHECK(expect == model_verdict(byte));
+			CHECK(first == r);
+			if (r == KPNP_OK) {
+				CHECK(verdict == model_verdict((unsigned)((uint64_t)g.num & 0xFFu)));
 			}
-			CHECK(verdict == expect);
 		}
 	}
 }
@@ -275,7 +307,7 @@ static void run_legacy(kpnp_span data)
 	kpnp_result r = kpnp_legacy_unit_test(data, &verdict);
 
 	if (data.n == 0u) {
-		CHECK(r == KPNP_E_INVALID);
+		CHECK(r == KPNP_OK && verdict == KPNP_UNIT_NEVER);
 		return;
 	}
 	CHECK(r == KPNP_OK && verdict == model_verdict(data.p[0]));
@@ -289,11 +321,12 @@ static void run_sound(kpnp_span word)
 	kpnp_result r = kpnp_stuffed_sound(word, &p);
 
 	CHECK(r == KPNP_OK || r == KPNP_E_MALFORMED);
+	CHECK((word.n != 0u && word.p[word.n - 1u] != '/') || r == KPNP_E_MALFORMED);
 	if (r != KPNP_OK) {
 		return;
 	}
 	CHECK(p.len <= KPNP_PATH_MAX);
-	if (word.n == 0u || memchr(word.p, '.', word.n) == NULL) {
+	if (memchr(word.p, '.', word.n) == NULL) {
 		CHECK(p.len == word.n + 4u && memcmp(p.text + word.n, ".wav", 4u) == 0);
 	} else {
 		CHECK(p.len == word.n && memcmp(p.text, word.p, word.n) == 0);

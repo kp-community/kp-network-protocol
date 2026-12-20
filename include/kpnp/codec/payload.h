@@ -33,10 +33,12 @@
 
    SNAP: snapshot number 0 is KPNP_E_RANGE; part 0's "pf" says it holds the input number, the player record and
    the visibility bytes; then entity records until the body ends; bytes that do not make a whole record are
-   KPNP_E_SHORT or KPNP_E_TRAILING (REQ-FRAME-008). The rules across parts (REQ-PART-003 to REQ-PART-013) belong to
-   the snapshot decoder, not to this codec. EVENT: records until the end; none is valid (REQ-EVENT-007). INPUT: a
-   count over 32 (REQ-INPUT-009) or over newest (REQ-INPUT-010) is KPNP_E_RANGE; bytes after the last command are
-   KPNP_E_TRAILING (REQ-INPUT-012). CEVENT: records until the end. LEGACY and GAMEDATA: the serial and the rest,
+   KPNP_E_SHORT or KPNP_E_TRAILING (REQ-FRAME-008). kpnp_snap_begin is given the client's "max_parts"
+   and a part number at or above it (7.6, 8.4) is KPNP_E_RANGE from the head. The rules across parts (REQ-PART-003
+   to REQ-PART-013) belong to the snapshot decoder, not to this codec. EVENT and CEVENT: one rule, records until the
+   end; a body with none is valid (REQ-EVENT-007 says it of an EVENT; for a CEVENT the RFC is silent and the walk is
+   the same). INPUT: a count over 32 (REQ-INPUT-009) or over newest (REQ-INPUT-010) is KPNP_E_RANGE; bytes after
+   the last command are KPNP_E_TRAILING (REQ-INPUT-012). LEGACY and GAMEDATA: the serial and the rest,
    uninterpreted. FILEREQ is a "fixed" body (bytes after the fields are ignored). FILEDATA: data over
    KPNP_FILEDATA_MAX is KPNP_E_RANGE; any status is kept. */
 
@@ -52,14 +54,14 @@
 extern "C" {
 #endif
 
-/* 8.1: the head of a SNAP; input and vis belong to part 0. base is as sent: 0, or the number less the base's
-   number. pf is as sent: twice the part number, plus one for the last part. */
+/* 8.1: the head of a SNAP; input and vis belong to part 0. base_back is as sent: 0, or the number less the base's
+   number (a difference, not a snapshot number). pf is as sent: twice the part number, plus one for the last part. */
 typedef struct kpnp_snap_head {
 	uint32_t size;
 	uint32_t pad;
 	kpnp_level_serial level;
 	kpnp_snap_num number;
-	kpnp_snap_num base;
+	kpnp_snap_num base_back;
 	kpnp_tick tick;
 	uint64_t pf;
 	kpnp_cmd_num input;
@@ -139,15 +141,26 @@ typedef struct kpnp_filedata {
 	kpnp_span data;
 } kpnp_filedata;
 
+/* 6.2, 8.3: the number and the base of a SNAP (base_back is as sent). A SNAP whose base_back is not zero and is not
+   below the number, or whose base the client does not hold, is discarded without reading further: a fault after the
+   base is then no protocol error. KPNP_E_SHORT when body ends before the base, KPNP_E_RANGE for number 0, else
+   KPNP_E_INVALID for a null pointer. */
+KPNP_API kpnp_result kpnp_snap_base(kpnp_span body, kpnp_snap_num *number, kpnp_snap_num *base_back);
 /* 8.1 SNAP: reads the head of body into h and starts the walk in it. The caller sets h->size, it->size and it->pad
-   (zero). */
-KPNP_API kpnp_result kpnp_snap_begin(kpnp_body_iter *it, kpnp_snap_head *h, kpnp_span body);
-/* 8.1: part 0 only: the input number, the player record and the visibility bytes (h->input, rec and row, h->vis). */
+   (zero). max_parts is the client's limit (4.5), 1 to KPNP_MAX_PARTS_MAX, else KPNP_E_INVALID; a part number at or
+   above it is KPNP_E_RANGE. */
+KPNP_API kpnp_result kpnp_snap_begin(kpnp_body_iter *it, kpnp_snap_head *h, kpnp_span body, uint64_t max_parts);
+/* 8.1: part 0 only: the input number, the player record and the visibility bytes (h->input, rec and row, h->vis). The
+   record is read as kpnp_record_read does (rec->wire and rec->wire_len are in members); a player record without head
+   bit 1 in a snapshot whose head has base_back 0 is KPNP_E_RANGE (8.2). */
 KPNP_API kpnp_result kpnp_snap_player(kpnp_body_iter *it, const kpnp_rec_ctx *ctx, kpnp_snap_head *h,
                                       kpnp_record *rec, kpnp_wval *row);
-/* 8.2: the next entity record, or KPNP_EMPTY at the end of the body. */
+/* 8.2: the next entity record, or KPNP_EMPTY at the end of the body; rec->wire and rec->wire_len as for
+   kpnp_record_read. An entity record without head bit 1 starts from what ctx->start_of gives for KPNP_START_BASE:
+   nothing (KPNP_EMPTY) in a snapshot with no base. */
 KPNP_API kpnp_result kpnp_snap_next(kpnp_body_iter *it, const kpnp_rec_ctx *ctx, kpnp_record *rec, kpnp_wval *row);
-/* 9.1 EVENT. */
+/* 9.1 EVENT. The next functions of EVENT, INPUT and CEVENT take rec->wire and rec->wire_len as kpnp_record_read
+   does. */
 KPNP_API kpnp_result kpnp_event_begin(kpnp_body_iter *it, kpnp_event_head *h, kpnp_span body);
 KPNP_API kpnp_result kpnp_event_next(kpnp_body_iter *it, const kpnp_rec_ctx *ctx, kpnp_record *rec, kpnp_wval *row);
 /* 10 INPUT: the commands, each from the one before. */

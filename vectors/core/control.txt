@@ -856,6 +856,213 @@ value:
   params/0/value = 2499
   present = {3}
 
+vector: param-server-snap-2000000
+section: 4.6
+req: REQ-PARAM-002
+policy: B.44
+kind: body
+type: PARAM
+from: server
+bytes: 0C 03 80 89 7A
+encode: exact
+outcome: accept
+origin: hand
+why: a server's "snap_usec" has no upper bound; 2000000 is above the 1000000 that bounds a client's
+value:
+  params/0/id = 12
+  params/0/value = 2000000
+  present = {12}
+
+vector: param-client-snap-1000001
+section: 4.6
+req: REQ-HELLO-005
+policy: B.44
+kind: body
+type: PARAM
+from: client
+bytes: 0C 03 C1 84 3D
+outcome: close 1
+origin: hand
+why: a client's "snap_usec" 1000001, above its most of 1000000
+
+vector: param-body-4097
+section: 4.6
+req: REQ-PARAM-008
+policy: B.43
+kind: body
+type: PARAM
+from: client
+bytes: 14 FE 1F AB*4094
+outcome: close 1
+origin: hand
+why: a PARAM body of 4097 bytes, one more than the most of 4096, as for a HELLO
+
+vector: param-65-high-ids
+section: 4.6
+req: REQ-PARAM-003
+policy: B.43
+kind: body
+type: PARAM
+from: client
+bytes: 40 00 41 00 42 00 43 00 44 00 45 00 46 00 47 00 48 00 49 00 4A 00 4B 00 4C 00 4D 00 4E 00 4F 00 50 00 51 00 52 00 53 00 54 00 55 00 56 00 57 00 58 00 59 00 5A 00 5B 00 5C 00 5D 00 5E 00 5F 00 60 00 61 00 62 00 63 00 64 00 65 00 66 00 67 00 68 00 69 00 6A 00 6B 00 6C 00 6D 00 6E 00 6F 00 70 00 71 00 72 00 73 00 74 00 75 00 76 00 77 00 78 00 79 00 7A 00 7B 00 7C 00 7D 00 7E 00 7F 00 80 01 00
+outcome: accept
+origin: hand
+why: 65 parameters with an id of 64 and above, each with an empty value; no count of them is limited, only the body to 4096 bytes
+value:
+  params/0/id = 64
+  params/0/raw = x""
+  params/1/id = 65
+  params/1/raw = x""
+  params/2/id = 66
+  params/2/raw = x""
+  params/3/id = 67
+  params/3/raw = x""
+  params/4/id = 68
+  params/4/raw = x""
+  params/5/id = 69
+  params/5/raw = x""
+  params/6/id = 70
+  params/6/raw = x""
+  params/7/id = 71
+  params/7/raw = x""
+  params/8/id = 72
+  params/8/raw = x""
+  params/9/id = 73
+  params/9/raw = x""
+  params/10/id = 74
+  params/10/raw = x""
+  params/11/id = 75
+  params/11/raw = x""
+  params/12/id = 76
+  params/12/raw = x""
+  params/13/id = 77
+  params/13/raw = x""
+  params/14/id = 78
+  params/14/raw = x""
+  params/15/id = 79
+  params/15/raw = x""
+  params/16/id = 80
+  params/16/raw = x""
+  params/17/id = 81
+  params/17/raw = x""
+  params/18/id = 82
+  params/18/raw = x""
+  params/19/id = 83
+  params/19/raw = x""
+  params/20/id = 84
+  params/20/raw = x""
+  params/21/id = 85
+  params/21/raw = x""
+  params/22/id = 86
+  params/22/raw = x""
+  params/23/id = 87
+  params/23/raw = x""
+  params/24/id = 88
+  params/24/raw = x""
+  params/25/id = 89
+  params/25/raw = x""
+  params/26/id = 90
+  params/26/raw = x""
+  params/27/id = 91
+  params/27/raw = x""
+  params/28/id = 92
+  params/28/raw = x""
+  params/29/id = 93
+  params/29/raw = x""
+  params/30/id = 94
+  params/30/raw = x""
+  params/31/id = 95
+  params/31/raw = x""
+  params/32/id = 96
+  params/32/raw = x""
+  params/33/id = 97
+  params/33/raw = x""
+  params/34/id = 98
+  params/34/raw = x""
+  params/35/id = 99
+  params/35/raw = x""
+  params/36/id = 100
+  params/36/raw = x""
+  params/37/id = 101
+  params/37/raw = x""
+  params/38/id = 102
+  params/38/raw = x""
+  params/39/id = 103
+  params/39/raw = x""
+  params/40/id = 104
+  params/40/raw = x""
+  params/41/id = 105
+  params/41/raw = x""
+  params/42/id = 106
+  params/42/raw = x""
+  params/43/id = 107
+  params/43/raw = x""
+  params/44/id = 108
+  params/44/raw = x""
+  params/45/id = 109
+  params/45/raw = x""
+  params/46/id = 110
+  params/46/raw = x""
+  params/47/id = 111
+  params/47/raw = x""
+  params/48/id = 112
+  params/48/raw = x""
+  params/49/id = 113
+  params/49/raw = x""
+  params/50/id = 114
+  params/50/raw = x""
+  params/51/id = 115
+  params/51/raw = x""
+  params/52/id = 116
+  params/52/raw = x""
+  params/53/id = 117
+  params/53/raw = x""
+  params/54/id = 118
+  params/54/raw = x""
+  params/55/id = 119
+  params/55/raw = x""
+  params/56/id = 120
+  params/56/raw = x""
+  params/57/id = 121
+  params/57/raw = x""
+  params/58/id = 122
+  params/58/raw = x""
+  params/59/id = 123
+  params/59/raw = x""
+  params/60/id = 124
+  params/60/raw = x""
+  params/61/id = 125
+  params/61/raw = x""
+  params/62/id = 126
+  params/62/raw = x""
+  params/63/id = 127
+  params/63/raw = x""
+  params/64/id = 128
+  params/64/raw = x""
+  present = {}
+
+vector: param-id10-twice
+section: 4.6
+req: REQ-PARAM-003
+kind: body
+type: PARAM
+from: server
+bytes: 0A 00 0A 00
+outcome: close 1
+origin: hand
+why: identifier 10 twice with empty values; a PARAM allows no repeat of any identifier and does not read the values of those it ignores
+
+vector: hello-server-offered-two
+section: 4.5
+req: REQ-HELLO-007
+kind: body
+type: HELLO
+from: server
+bytes: 01 02 01 02
+outcome: close 1
+origin: hand
+why: a server's "offered" lists two versions; it gives the one version in use, which a list of two cannot equal
+
 vector: stream-client-1
 section: 6.4
 req: REQ-STREAM-010
@@ -937,6 +1144,16 @@ value:
   offset = 18446744073709551615
   data = x""
 
+vector: stream-past-last-byte
+section: 6.4
+kind: body
+type: STREAM
+from: client
+bytes: 00 FE FF*8 01 78 78
+outcome: close 1
+origin: hand
+why: two bytes at the offset 2^64 - 2 end at 2^64, which reaches past offset 2^64 - 1
+
 vector: stream-last-byte
 section: 6.4
 kind: body
@@ -954,14 +1171,46 @@ value:
 
 vector: close-reason-not-shortest
 section: 5.6
-req: REQ-INT-005
+req: REQ-INT-005 REQ-CLOSE-010
 kind: body
 type: CLOSE
 from: server
 bytes: 80 00 78
-outcome: close 1
+outcome: accept
 origin: hand
-why: the reason is the varint 80 00, not in its shortest form
+why: the reason is the varint 80 00, not in its shortest form, so the body holds no well-formed reason and reads as reason 1 with no text
+value:
+  reason = 1
+  text = ""
+
+vector: close-bad-reason
+section: 5.6
+req: REQ-CLOSE-010
+kind: body
+type: CLOSE
+from: client
+bytes: FF FF
+outcome: accept
+origin: hand
+why: the reason is a varint that is cut short, so the body holds no well-formed reason and reads as reason 1; no answer is sent
+value:
+  reason = 1
+  text = ""
+
+vector: close-reason-seven
+section: 5.6
+req: REQ-CLOSE-011
+kind: body
+type: CLOSE
+from: client
+bytes: 07 6E 6F
+encode: exact
+outcome: accept
+origin: hand
+why: reason 7, the client cannot hold what the level declares, with the text "no"
+value:
+  reason = 7
+  text = "no"
 
 vector: close-text-300
 section: 5.6
