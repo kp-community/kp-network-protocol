@@ -1,0 +1,26 @@
+# idle-30s: server goes silent after 2s; client times out after the 30-second idle period.
+scenario: idle-30s
+seed: 117
+long: yes
+
+link c>s: delay 20ms
+link s>c: delay 20ms
+
+hello at 0
+
+send c stream 0 50 bytes every 200ms until 1s
+send s stream 0 50 bytes every 200ms until 1s
+drop s>c after 2s
+
+run until 35s
+
+expect delivered c>s 0 = 265
+expect delivered s>c 0 = 265
+expect messages c>s 0 = 6
+expect messages s>c 0 = 6
+expect ended c timeout
+expect ended-at c >= 30s
+expect ended s open
+expect stats.c.diagnostics >= 1
+
+hash: 203b2814a6a09b213177c227c388d939df76d062ab34f594440c0e20fed26c3e

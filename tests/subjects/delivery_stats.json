@@ -1,0 +1,15 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.delivery_stats", "case": "initial_stats_and_age", "level": "L2", "covers": ["type:kpnp_conn_stats", "type:kpnp_time_us", "type:kpnp_dur_us"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_stats", "case": "stats_input_rule_and_canary", "level": "L2", "covers": ["type:kpnp_conn_stats"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_stats", "case": "datagram_and_byte_counters", "level": "L2", "covers": ["type:kpnp_conn_stats", "REQ-HDR-005", "REQ-HDR-010"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_stats", "case": "gathers_ackwin_counts", "level": "L2", "covers": ["type:kpnp_conn_stats", "type:kpnp_dur_us"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_stats", "case": "gathers_streams_counts", "level": "L2", "covers": ["type:kpnp_conn_stats"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_stats", "case": "gathers_pacing_and_window_stalled", "level": "L2", "covers": ["type:kpnp_conn_stats", "REQ-RATE-003", "REQ-RATE-004"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_stats", "case": "direct_dropped_and_direct_to_stream", "level": "L2", "covers": ["type:kpnp_conn_stats", "REQ-RATE-006"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_stats", "case": "count_only_codes_never_queue_events", "level": "L2", "covers": ["type:kpnp_diag_info", "REQ-ACK-002", "REQ-CLOSE-008"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_stats", "case": "rtt_no_sample_cases", "level": "L2", "covers": ["type:kpnp_diag_info", "REQ-ACK-003"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_stats", "case": "discard_and_survived_events_and_rate_limit", "level": "L2", "covers": ["type:kpnp_diag_info", "api:kpnp_diag_info_of", "api:kpnp_diag_count", "REQ-ACK-003", "REQ-HDR-005"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_stats", "case": "protocol_and_ended_events_always_emit", "level": "L2", "covers": ["type:kpnp_diag_info", "REQ-UNKNOWN-002", "REQ-TERM-001", "REQ-CLOSE-002", "REQ-ACK-004"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_stats", "case": "next_diag_null_and_empty", "level": "L2", "covers": ["type:kpnp_diag_info"], "presets": "all", "reference": null}
+ ]}

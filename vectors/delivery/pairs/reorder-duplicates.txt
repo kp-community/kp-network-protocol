@@ -1,0 +1,12 @@
+pair: reorder-duplicates
+rfc: 5.3,6.4
+why: a link that delays a third of the datagrams and delivers a third of them twice: duplicates have no effect and bytes that arrive out of order are delivered in order
+conn: 0x5E01C2A7
+seed: 3
+end: 60000000
+own client: window = 65536, rate = 250000
+own server: window = 65536, rate = 250000
+link c>s: delay = 20000, jitter = 10000, reorder = 300, dup = 300
+link s>c: delay = 20000, jitter = 10000, reorder = 300, dup = 300
+send client: at 0 stream 0 type 48 bytes 8000
+send server: at 0 stream 0 type 48 bytes 8000

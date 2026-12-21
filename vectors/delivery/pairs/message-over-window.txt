@@ -1,0 +1,12 @@
+pair: message-over-window
+rfc: 6.4
+why: a message of 60000 bytes through a window of 4096: the sender keeps to U + W, the receiver delivers each byte once as the window moves
+conn: 0x5E01C2A7
+seed: 5
+end: 60000000
+own client: window = 4096, max_message = 65536, rate = 1000000
+own server: window = 4096, max_message = 65536, rate = 1000000
+link c>s: delay = 20000
+link s>c: delay = 20000
+send client: at 0 stream 0 type 48 bytes 60000
+send server: at 0 stream 0 type 48 bytes 60000

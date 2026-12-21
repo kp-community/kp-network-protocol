@@ -1,0 +1,31 @@
+# loss-5: 5% bidirectional loss with jitter on stream 0, stream 1 and direct traffic.
+scenario: loss-5
+seed: 102
+
+link c>s: loss 50 delay 20ms jitter 5ms
+link s>c: loss 50 delay 20ms jitter 5ms
+
+hello at 0
+
+send c stream 0 200 bytes every 20ms until 2s
+send s stream 0 200 bytes every 20ms until 2s
+send s stream 1 400 bytes every 40ms until 2s
+direct s 100 bytes every 50ms expires 200ms until 2s
+
+run until 6s
+
+expect delivered c>s 0 = 20305
+expect delivered s>c 0 = 20305
+expect delivered s>c 1 = 20150
+expect messages c>s 0 = 101
+expect messages s>c 0 = 101
+expect messages s>c 1 = 50
+expect direct s>c > 0
+expect stats.c.lost_by_count + lost_by_time > 0
+expect stats.s.lost_by_count + lost_by_time > 0
+expect stats.c.stream0_resent > 0
+expect stats.s.stream0_resent > 0
+expect ended c open
+expect ended s open
+
+hash: 242b27e7eb335af1636642df444555eb4dfe9dbe23191e4c0597a9bbdf00c015

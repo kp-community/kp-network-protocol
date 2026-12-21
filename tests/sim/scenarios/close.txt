@@ -1,0 +1,25 @@
+# close: client closes with reason 2; both sides discard late arrivals after CLOSE and record the reason.
+scenario: close
+seed: 119
+
+link c>s: delay 40ms
+link s>c: delay 40ms
+
+hello at 0
+
+send c stream 0 50 bytes every 100ms until 400ms
+direct s 16 bytes every 10ms expires 100ms until 1s
+close c at 500ms reason 2
+
+run until 6s
+
+expect delivered c>s 0 = 213
+expect messages c>s 0 = 5
+expect ended c closed 2
+expect ended-at c = 500ms
+expect ended s peer 2
+expect ended-at s = 540ms
+expect stats.c.datagrams_discarded >= 1
+expect stats.s.datagrams_discarded >= 2
+
+hash: 044fec01890dc3a8f878a40bea4c090fe4a220b9488a3a13c723fdc1204d8530

@@ -1,0 +1,2 @@
+# Exchange vectors on which the delivery model and the vectors disagree, one to a line: <area>/<vector>, a tab and the
+# reason (the --expect-fail file of the driver). None at present: the model passes every vector of vectors/delivery.

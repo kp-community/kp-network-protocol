@@ -1,0 +1,31 @@
+# window-overflow: stream traffic exceeding ten times the peer's advertised flow window.
+scenario: window-overflow
+seed: 108
+
+client: window 4096 send_queue 131072
+server: window 4096 send_queue 131072
+
+link c>s: delay 20ms
+link s>c: delay 20ms
+
+hello at 0
+
+send c stream 0 1000 bytes every 5ms until 450ms
+send s stream 0 1000 bytes every 5ms until 450ms
+
+run until 4s
+
+expect delivered c>s 0 = 90275
+expect delivered s>c 0 = 90275
+expect messages c>s 0 = 91
+expect messages s>c 0 = 91
+expect stats.c.window_stalled > 0
+expect stats.s.window_stalled > 0
+expect stats.c.lost_by_count + lost_by_time = 0
+expect stats.s.lost_by_count + lost_by_time = 0
+expect stats.c.stream0_resent = 0
+expect stats.s.stream0_resent = 0
+expect ended c open
+expect ended s open
+
+hash: e37aae861424c1c72927522c119fb3f4fe949fb137baa471faa9307d831b57e4

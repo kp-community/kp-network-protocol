@@ -1,0 +1,29 @@
+# ack-delay-255: idle keep-alives spaced at 500ms saturate the 255ms wire ack_delay field.
+scenario: ack-delay-255
+seed: 123
+
+client: keepalive 500ms
+server: keepalive 500ms
+
+link c>s: delay 20ms
+link s>c: delay 20ms
+
+hello at 0
+
+run until 6s
+
+expect delivered c>s 0 = 5
+expect delivered s>c 0 = 5
+expect messages c>s 0 = 1
+expect messages s>c 0 = 1
+expect stats.c.datagrams_sent >= 12
+expect stats.s.datagrams_sent >= 12
+expect stats.c.peer_ack_delay_max = 255ms
+expect stats.s.peer_ack_delay_max = 255ms
+# rtt_samples = 1 comes from the initial HELLO ack (at default ack_delay); later delay=255 keep-alives add no samples.
+expect stats.c.rtt_samples = 1
+expect stats.s.rtt_samples = 1
+expect ended c open
+expect ended s open
+
+hash: 289386217d5616e8d58f0469543323fcf93d582ebde66e7612c523882fb68b94

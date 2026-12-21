@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_ackwin.
+op_send_4="\x00\x04"
+op_advance_1s="\xA1"
+op_ack_rel="\x42\x1F"
+op_ack_far_ffff="\x03\xFF\xFF\x0E"
+op_ack_far_wrap="\x03\x00\x80\x0A"
+op_on_time="\x04"
+op_recv_wrap="\xE5\x00"
+op_recv_dup="\xC5\x00"
+op_ack_fields="\x07"
+op_burst_max="\xF8"
+op_backwards="\x39"
+op_wrong_seq="\x1A"

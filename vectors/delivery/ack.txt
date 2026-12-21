@@ -1,0 +1,187 @@
+# Exchange vectors: the acknowledgement fields, what is owed and when, and the datagrams a side discards by sequence
+# (Sections 5.1 and 5.3). Upper bounds only, as vectors/README.md has it.
+
+vector: ack-names-the-highest-sequence
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-001
+origin: hand
+why: the first datagram a side receives has sequence 7, so 0 to 6 never arrived: ack names the highest sequence received
+  and no bit is set for the sequences below it that did not arrive
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 07 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0..25000 expect datagram: flags has 0, ack = 7, ack_bits = 0x00000000
+end: 1000000
+
+vector: ack-bits-with-a-gap
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-001
+origin: hand
+why: bit n of ack bits is set when the sequence ack - 1 - n arrived: sequences 0 and 2 arrived, so bit 0 (sequence 1) is
+  clear and bit 1 (sequence 0) is set
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 02 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0..25000 expect datagram: ack = 2, ack_bits = 0x00000002
+end: 1000000
+
+vector: ack-stays-at-the-highest-after-a-late-one
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-001
+origin: hand
+why: a datagram that arrives later but has a lower sequence than the highest received does not lower ack: sequence 5 then
+  sequence 3 gives ack 5 with bit 1 (sequence 3) set
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 05 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 03 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0..25000 expect datagram: ack = 5, ack_bits = 0x00000002
+end: 1000000
+
+vector: ack-bits-after-33-datagrams
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-001 REQ-ACK-005
+origin: hand
+why: after sequences 0 to 32 all arrived at one time, the acknowledgement names 32 and sets all 32 bits, the sequences 31
+  down to 0; the 16th datagram after the first one also forces it to go out at once
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 01 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 02 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 03 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 04 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 05 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 06 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 07 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 08 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 09 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 0A 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 0B 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 0C 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 0D 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 0E 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 0F 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 10 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 11 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 12 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 13 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 14 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 15 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 16 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 17 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 18 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 19 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 1A 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 1B 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 1C 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 1D 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 1E 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 1F 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 20 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0..25000 expect datagram: ack = 32, ack_bits = 0xFFFFFFFF
+end: 1000000
+
+vector: ack-bits-over-the-wrap
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-001
+origin: hand
+why: sequences are compared modulo 65536: after 65534, 65535, 0 and 1 the highest received is 1 and the bits cover 0,
+  65535 and 65534
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E FE FF" -> accept
+step: at 0 recv x"40 A7 C2 01 5E FF FF" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 00 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 01 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0..25000 expect datagram: ack = 1, ack_bits = 0x00000007
+end: 1000000
+
+vector: ack-older-than-32-is-discarded
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-002 REQ-HDR-010
+origin: hand
+why: a datagram whose sequence is more than 32 below the highest received is discarded and has no effect: sequence 67 (33
+  below 100) is discarded and its bytes are not delivered; sequence 68 (32 below) is received and is bit 31
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 64 00" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 43 00" stream 0 0 x"09 03 01 01 01" -> discard
+step: at 0 recv x"40 A7 C2 01 5E 44 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 expect delivered 0 x"09 03 01 01 01"
+step: at 0..25000 expect datagram: ack = 100, ack_bits = 0x80000000
+end: 1000000
+
+vector: ack-owed-by-the-sixteenth-datagram
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-005
+origin: hand
+why: an acknowledgement owed for a datagram with a STREAM message goes out no later than the arrival of the sixteenth
+  datagram after it, whatever those hold; the side has sent no HELLO, so its ack_delay is the default 25 ms (the 100
+  declared is not in force yet) and the sixteen datagrams arrive 1 ms after the 1 ms owed one, well before it
+setup: side = server, conn = 0x5E01C2A7, own/ack_delay = 100, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 1000 recv x"40 A7 C2 01 5E 01 00" stream 0 5 x"1F 00" -> accept
+step: at 1000..2000 expect datagram: flags has 0
+step: at 2000 recv x"40 A7 C2 01 5E 02 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 03 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 04 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 05 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 06 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 07 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 08 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 09 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 0A 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 0B 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 0C 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 0D 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 0E 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 0F 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 10 00" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 11 00" -> accept
+end: 1000000
+
+vector: ack-before-the-own-hello-is-sent-uses-the-default
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-005
+origin: hand
+why: until a side has sent its HELLO its ack_delay is the default of 25 ms, whatever it declared: with 100 declared and
+  no HELLO sent the acknowledgement is still due within 25 ms
+setup: side = server, conn = 0x5E01C2A7, own/ack_delay = 100, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0..25000 expect datagram: flags has 0, ack = 0
+end: 1000000
+
+vector: ack-delay-of-zero-after-the-hello-is-sent
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-005
+origin: hand
+why: once a side has sent its HELLO the ack_delay it declared holds: with 0 declared, a datagram with a STREAM message is
+  acknowledged at the time it arrives
+setup: side = server, conn = 0x5E01C2A7, own/ack_delay = 0, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 send stream 0 9 x"010101"
+step: at 0..500000 expect datagram: stream 0 covers 0..5
+step: at 600000 recv x"40 A7 C2 01 5E 01 00" stream 0 5 x"1F 00" -> accept
+step: at 600000..600000 expect datagram: ack = 1
+end: 1000000
+
+vector: sender-flags-and-sequence-numbers
+kind: exchange
+rfc: 5.1,5.3
+req: REQ-HDR-001 REQ-HDR-002 REQ-HDR-003 REQ-HDR-012 REQ-ACK-005
+origin: hand
+why: a sender sends bits 1 to 5 and 7 as zero and bit 6 as one, numbers its datagrams from zero and adds one for each
+  (the always-on rules read every datagram for these); three datagrams with a STREAM message arrive 100 ms apart, so
+  each owes an acknowledgement of its own within 25 ms and at least three datagrams go out, the first with sequence 0
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0..25000 expect datagram: seq = 0
+step: at 0..225000 expect at least 3 datagrams
+step: at 100000 recv x"40 A7 C2 01 5E 01 00" stream 0 5 x"1F 00" -> accept
+step: at 200000 recv x"40 A7 C2 01 5E 02 00" stream 0 7 x"1F 00" -> accept
+end: 1000000

@@ -1,0 +1,33 @@
+# loss-20: 20% bidirectional loss; verifies recovery and bounded loss detection.
+scenario: loss-20
+seed: 103
+
+client: window 32768 send_queue 131072
+server: window 32768 send_queue 131072
+
+link c>s: loss 200 delay 20ms
+link s>c: loss 200 delay 20ms
+
+hello at 0
+
+send c stream 0 500 bytes every 20ms until 4s
+send s stream 0 500 bytes every 20ms until 4s
+
+run until 10s
+
+expect delivered c>s 0 = 100605
+expect delivered s>c 0 = 100605
+expect messages c>s 0 = 201
+expect messages s>c 0 = 201
+expect stats.c.stream0_resent > 0
+expect stats.s.stream0_resent > 0
+# Each side's lost count stays between 10% and 30% of its stream datagrams (datagrams_sent - empty_sent):
+# c: 250 - 6 = 244 (10% = 24, 30% = 73; actual 51); s: 257 - 7 = 250 (10% = 25, 30% = 75; actual 62).
+expect stats.c.lost_by_count + lost_by_time >= 24
+expect stats.c.lost_by_count + lost_by_time <= 73
+expect stats.s.lost_by_count + lost_by_time >= 25
+expect stats.s.lost_by_count + lost_by_time <= 75
+expect ended c open
+expect ended s open
+
+hash: 03592dd0c0fa82a537bc482312395543369ce3b6243471fef774ad7b3c4aacd1

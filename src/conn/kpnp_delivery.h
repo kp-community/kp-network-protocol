@@ -1,0 +1,177 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* One connection's datagrams and streams (Sections 5.1 to 5.6 and 6.1 to 6.5): the object that turns the datagrams
+   that arrive into messages and the messages to send into datagrams. It joins the acknowledgement window, the two
+   reliable streams and the pacing of size and rate (sm/), and reads and writes the header and the framing with
+   the codecs. It opens no socket and reads no clock: the caller gives each datagram that arrived and the time, and
+   takes the datagrams to send. It has no public API of its own; the session and the endpoints compose it.
+   "Delivered" is used as Section 2 defines it, for stream bytes only. Level 3.
+
+   Time never goes backwards for one object: a call with an earlier now than the latest is KPNP_E_INVALID and
+   changes nothing. A fault the peer caused and delivery finds (a stream rule of 6.4, a message from the wrong side
+   or in the wrong place, an odd unknown type, a message past max_message, a malformed stream message) closes the
+   connection with reason 1 (REQ-TERM-001), returns KPNP_E_PROTOCOL and records the diagnostic code. The object's
+   struct is in conn/kpnp_delivery_impl.h. */
+
+#ifndef KPNP_DELIVERY_H
+#define KPNP_DELIVERY_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "kpnp/arena.h"
+#include "kpnp/diag.h"
+#include "kpnp/registry.h"
+#include "kpnp/types.h"
+#include "sm/kpnp_pacing.h"
+
+/* What a side declares in its HELLO, or learns from the peer's, as delivery uses it (4.5, 4.6). The endpoint
+   converts its kpnp_limits (kpnp/kpnp.h, which this level cannot include). */
+typedef struct kpnp_delivery_limits {
+	uint32_t mtu;
+	kpnp_rate rate;
+	uint64_t window;
+	uint64_t max_message;
+	kpnp_dur_us ack_delay;
+} kpnp_delivery_limits;
+
+typedef struct kpnp_delivery_config {
+	kpnp_reg_from side;                 /* KPNP_FROM_CLIENT or KPNP_FROM_SERVER: this side */
+	kpnp_conn_id conn;
+	kpnp_delivery_limits own;           /* what this side declares in its HELLO */
+	size_t send_queue[2];               /* bytes queued per stream this side sends (the sender's policy) */
+	size_t direct_queue;                /* bytes of direct messages waiting for a datagram (the sender's policy) */
+	size_t history;                     /* the acknowledgement window's history */
+	kpnp_pacing_config pacing;
+	uint32_t grease;                    /* 1: send one reserved type 48 to 62 after the HELLO (6.3, REQ-UNKNOWN-006) */
+} kpnp_delivery_config;
+
+/* How a connection ended: the values of kpnp.h's KPNP_CAUSE_PEER, _CALLER, _PROTOCOL and _TIMEOUT. */
+typedef enum kpnp_delivery_cause {
+	KPNP_DCAUSE_PEER = 1,     /* a CLOSE was received */
+	KPNP_DCAUSE_CALLER = 2,   /* this side closed (kpnp_delivery_close) */
+	KPNP_DCAUSE_PROTOCOL = 3, /* this side found a protocol error: reason 1 */
+	KPNP_DCAUSE_TIMEOUT = 4   /* given up with no CLOSE: 16384 datagrams (5.3) or silence (5.6) */
+} kpnp_delivery_cause;
+
+/* kpnp_delivery_end: how the connection ended. text points into the object and is valid until the next non-const
+   call on it; diag is the KPNP_DIAG_* code of a protocol error or a giving up, else 0. */
+typedef struct kpnp_delivery_end_info {
+	kpnp_delivery_cause cause;
+	kpnp_close_reason reason; /* zero for a giving up, which sent no CLOSE */
+	kpnp_span text;
+	uint32_t diag;
+	kpnp_time_us when;
+} kpnp_delivery_end_info;
+
+/* One message for the session (6.5): its type, its place, the stream for S0 and S1 (zero for D), and its body. */
+typedef struct kpnp_delivery_msg {
+	kpnp_msg_type type;
+	kpnp_reg_place place;
+	kpnp_stream_id stream;
+	kpnp_span body;
+} kpnp_delivery_msg;
+
+/* A diagnostic found (kpnp/diag.h), for the endpoint's event: diag is a KPNP_DIAG_* code, code the result behind
+   it, msg_type the message's type when has_msg_type is 1. text is a line for a person, valid until the next
+   non-const call on the object. */
+typedef struct kpnp_delivery_diag {
+	uint32_t diag;
+	kpnp_result code;
+	kpnp_msg_type msg_type;
+	uint32_t has_msg_type;
+	kpnp_span text;
+	kpnp_time_us when;
+} kpnp_delivery_diag;
+
+typedef struct kpnp_delivery kpnp_delivery;
+
+/* The bytes one object takes: itself, the acknowledgement window, both streams each way, the pacing record, the
+   direct queue and the per-code diagnostic arrays; SIZE_MAX when they pass what a size_t holds. */
+size_t kpnp_delivery_size(const kpnp_delivery_config *cfg);
+
+/* Creates the object in one block of the arena, sized by kpnp_delivery_size (the connection's arena); nothing
+   allocates afterwards. KPNP_E_NOMEM when the block passes the arena's budget; KPNP_E_INVALID for NULL. */
+kpnp_result kpnp_delivery_create(kpnp_arena *a, const kpnp_delivery_config *cfg, kpnp_time_us now,
+	kpnp_delivery **out);
+
+/* ---- the receive path ---- */
+
+/* 5.1, 5.3, 6.2: a datagram that arrived, at now. KPNP_OK: received and read whole; its messages wait for
+   kpnp_delivery_next, and a CLOSE in it has taken effect (kpnp_delivery_end). KPNP_DISCARDED: no effect (the checks
+   of 5.1, 5.3 and 6.2, in that order). KPNP_E_PROTOCOL: received, and a fault of the peer found in a message of it,
+   direct or of a stream it delivered: closed with reason 1; the messages read before the fault are still handed up
+   and none after it (5.6). KPNP_E_CLOSED: the connection has ended or is closing; the datagram is discarded
+   (REQ-CLOSE-008). KPNP_E_STATE: messages of the datagram received before are still to be taken; nothing changes.
+   The caller takes every message with kpnp_delivery_next, to KPNP_EMPTY, before it gives the next datagram, and keeps
+   the bytes of dg valid until then: the direct messages are handed up from them. */
+kpnp_result kpnp_delivery_datagram(kpnp_delivery *d, kpnp_span dg, kpnp_time_us now);
+
+/* 5.5, REQ-RATE-012: the socket cut a datagram short. The caller does not pass it to kpnp_delivery_datagram: this
+   counts it discarded and does no more (no sequence recorded, nothing acknowledged, no protocol error), whatever its
+   bytes would have framed as. KPNP_DISCARDED, or KPNP_E_CLOSED when the connection has ended. */
+kpnp_result kpnp_delivery_cut(kpnp_delivery *d, kpnp_time_us now);
+
+/* 6.2 to 6.5: the next message for the session from the datagram received last, in the order it was read (6.4): a
+   direct message (not STREAM, PAD or CLOSE) where it stands, and each stream message where the STREAM message that
+   delivered its last byte stands, the messages one STREAM message made whole in their stream's order. So a LEVEL
+   made whole before a SNAP comes first. None that the reading of the datagram did not reach, and none that the rules
+   of 6.3 and 6.5 skip. KPNP_EMPTY when none is left. m->body is valid until the next non-const call on d. Faults are
+   found by kpnp_delivery_datagram, not here. */
+kpnp_result kpnp_delivery_next(kpnp_delivery *d, kpnp_delivery_msg *m);
+
+/* ---- the send path ---- */
+
+/* 6.1, 6.4: one whole message on stream 0 or 1 (KPNP_E_LIMIT or KPNP_E_BUFFER as sm/kpnp_streams.h). For this and
+   kpnp_delivery_direct, KPNP_E_INVALID for a type this side may not send there (6.3, 6.5): a core type of the other
+   side or of another place, a type with the lowest bit set that this document does not define (REQ-UNKNOWN-003),
+   and STREAM or CLOSE, which delivery writes itself. */
+kpnp_result kpnp_delivery_stream(kpnp_delivery *d, kpnp_stream_id s, kpnp_msg_type t, kpnp_span body);
+
+/* 5.5: one message for the next datagrams, dropped (and counted) if still unsent at expires. An EVENT, LEGACY,
+   GAMEDATA or CEVENT too large for a datagram of the peer's mtu goes on stream 0 instead (REQ-RATE-006 names the
+   server's three; 6.5 lets CEVENT travel in S0 as well); any other message too large is KPNP_E_INVALID. */
+kpnp_result kpnp_delivery_direct(kpnp_delivery *d, kpnp_msg_type t, kpnp_span body, kpnp_time_us expires);
+
+/* 4.5, 4.6: what the session learnt from the peer's HELLO and PARAM: mtu, rate, window, max_message, ack_delay.
+   Until it is called the limits of 4.5 hold (REQ-HELLO-013: mtu 576, no stream byte at offset 4096 or more, 25000
+   bytes a second) and the peer's ack_delay is the default, 25 ms. */
+kpnp_result kpnp_delivery_peer_hello(kpnp_delivery *d, const kpnp_delivery_limits *peer, kpnp_time_us now);
+kpnp_result kpnp_delivery_peer_rate(kpnp_delivery *d, kpnp_rate r, kpnp_time_us now);
+
+/* 5.5: the next datagram to send at now into out, or KPNP_EMPTY. What fills it, in this order (the sender's policy,
+   kpnp_delivery_policy.c): CLOSE while closing; the acknowledgement fields always once a datagram was received
+   (REQ-ACK-001); stream 0, lost bytes first, in at most half the room while direct messages wait, and in none when
+   the oldest of them did not fit beside it in the datagram before; direct messages, oldest first; the rest of
+   stream 0; lost and new bytes of stream 1; the reserved type once; PAD as a keep-alive when nothing else is due and no empty datagram
+   may go. A datagram with no message only when an acknowledgement is due or a keep-alive is due and the credit
+   allows. When the datagram holding the last byte of the first stream-0 message (the HELLO, 4.5) is sent for the
+   first time, the own ack_delay takes effect (5.3). KPNP_E_BUFFER: out is smaller than the peer's mtu; nothing
+   changes. */
+kpnp_result kpnp_delivery_poll(kpnp_delivery *d, kpnp_time_us now, kpnp_mspan out, size_t *len);
+
+/* The earliest time poll or a timer has work; kpnp_time_never() of base/kpnp_arith.h when there is none. */
+kpnp_time_us kpnp_delivery_wake(const kpnp_delivery *d);
+
+/* 5.6: closes with reason r and text: three CLOSE datagrams (REQ-CLOSE-006), then nothing (REQ-CLOSE-017, REQ-CLOSE-018). */
+kpnp_result kpnp_delivery_close(kpnp_delivery *d, kpnp_close_reason r, kpnp_span text, kpnp_time_us now);
+
+/* How the connection ended, once it has. KPNP_E_STATE while it is open. */
+kpnp_result kpnp_delivery_end(const kpnp_delivery *d, kpnp_delivery_end_info *e);
+
+/* U of stream s this side sends, for the baselines of Section 8.5. */
+kpnp_stream_off kpnp_delivery_unacked(const kpnp_delivery *d, kpnp_stream_id s);
+
+/* D of stream s this side receives (Section 2, "delivered"); zero for a stream it does not receive. */
+kpnp_stream_off kpnp_delivery_delivered(const kpnp_delivery *d, kpnp_stream_id s);
+
+/* ---- diagnostics and statistics ---- */
+
+/* kpnp/diag.h: the next diagnostic event queued, or KPNP_EMPTY. Count-only codes never become events; for the
+   others the first of each code is queued, then at most one per code per second. */
+kpnp_result kpnp_delivery_next_diag(kpnp_delivery *d, kpnp_delivery_diag *g);
+
+/* kpnp/diag.h: the connection's statistics, filled by the input rule of that header; age is from the latest now
+   the object was given. */
+kpnp_result kpnp_delivery_stats(const kpnp_delivery *d, kpnp_conn_stats *out);
+
+#endif /* KPNP_DELIVERY_H */

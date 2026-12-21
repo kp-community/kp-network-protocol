@@ -1,0 +1,24 @@
+# discard-not-acked: corrupted datagram is discarded without acknowledgement and its stream bytes are resent.
+scenario: discard-not-acked
+seed: 125
+
+link c>s: delay 20ms
+link s>c: delay 20ms
+
+hello at 0
+
+send c stream 0 100 bytes every 100ms until 300ms
+corrupt c>s seq 0
+
+run until 2s
+
+expect delivered c>s 0 = 311
+expect messages c>s 0 = 4
+expect stats.s.datagrams_discarded = 1
+expect stats.c.datagrams_discarded = 0
+expect stats.c.stream0_resent >= 107
+expect stats.c.lost_by_count + lost_by_time >= 1
+expect ended c open
+expect ended s open
+
+hash: 21ee47bfc75419776fa93a54fb7b7362de7fd2f0459fb0a554af62d50c6ca6e7

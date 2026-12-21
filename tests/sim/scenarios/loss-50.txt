@@ -1,0 +1,36 @@
+# loss-50: 50% bidirectional loss transferring 1 MiB each way on stream 0, 2 MiB on stream 1 and direct traffic.
+scenario: loss-50
+seed: 104
+long: yes
+
+client: rate 500000 window 65536 ack_delay 10 send_queue 131072
+server: rate 500000 window 65536 ack_delay 10 send_queue 131072 send_queue1 131072
+
+link c>s: loss 500 delay 10ms
+link s>c: loss 500 delay 10ms
+
+hello at 0
+
+send c stream 0 2048 bytes every 100ms until 51200ms
+send s stream 0 2048 bytes every 100ms until 51200ms
+send s stream 1 4096 bytes every 100ms until 51200ms
+direct s 200 bytes every 50ms expires 100ms until 51200ms
+
+run until 65s
+
+expect delivered c>s 0 = 1050117
+expect delivered s>c 0 = 1050117
+expect delivered s>c 1 = 2098688
+expect messages c>s 0 = 513
+expect messages s>c 0 = 513
+expect messages s>c 1 = 512
+expect direct s>c > 0
+expect stats.c.lost_by_count + lost_by_time > 0
+expect stats.s.lost_by_count + lost_by_time > 0
+expect stats.c.stream0_resent > 0
+expect stats.s.stream0_resent > 0
+expect stats.s.stream1_resent > 0
+expect ended c open
+expect ended s open
+
+hash: 5a297c142a0e7b7885f15fb6c9bc556ccc849757b4c6b5b6655bd8ff4a186b2f

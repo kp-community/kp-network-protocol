@@ -5,6 +5,9 @@
                                        [--timeout S] PATHS
     python tools/kpnp_vectors.py fill  --testee CMD [ARG...] --testee CMD [ARG...] PATHS
     python tools/kpnp_vectors.py list  [--policy B.34] [--area AREA] [--kind KIND] [--origin ORIGIN] PATHS
+    python tools/kpnp_vectors.py xcheck --testee CMD [ARG...] [--require AREA|delivery|all] [--expect-fail FILE]
+                                        [--junit FILE] [--draft DRAFT] PATHS
+    python tools/kpnp_vectors.py xpair  --a CMD [ARG...] --b CMD [ARG...] [--draft DRAFT] PATHS
 
 PATHS are vector directories (the one that holds core/) or source files of one (core/prim.txt); put `--` before them
 when they follow --testee. `check` starts the testee once, replays each vector's setup, decodes the vector's bytes
@@ -21,6 +24,14 @@ each testee given and prints the bytes where they all agree (it never edits a so
 the testees do not all agree). `list` prints the vectors
 selected. The JSON mirror is kpnp_vecfmt's (--check and --write).
 
+`xcheck` runs the exchange vectors of vectors/delivery (PATHS: the vectors folder, its delivery/ folder or a file in it)
+against a testee of the delivery pipe (vectors/README.md, "The delivery pipe"): it feeds each vector's steps, polls the
+testee at every step's time and at every wake it reports, records every datagram with the time it was polled, and then
+evaluates the `expect` steps over that record and the always-on rules over every datagram (tools/kpnp_xvec.py). A vector
+tagged `policy: alike` is reported and never a failure. `xpair` pairs two testees (--a and --b, each a command line or
+one quoted string) over a virtual link and runs each pair script of PATHS twice, each testee once as the client; a
+testee that answers unsupported leaves the run pending, which fails it.
+
 The exit status is 0 when nothing failed, 1 when a vector failed, a format fault was found or a required area has a
 vector pending, and 2 for a wrong command line. Standard library only; the parser is kpnp_vecfmt's.
 """
@@ -28,9 +39,11 @@ vector pending, and 2 for a wrong command line. Standard library only; the parse
 import argparse
 import contextlib
 import copy
+import heapq
 import os
 import queue
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -39,6 +52,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kpnp_vecfmt as vf  # the parser of the vector format
+import kpnp_xvec as xvec  # the reader and checker of exchange vectors
 
 DEFAULT_TIMEOUT = 10.0  # seconds one answer may take after the first
 START_TIMEOUT_ENV = "KPNP_START_TIMEOUT"
@@ -283,6 +297,11 @@ class Testee:
             raise TesteeError(f"the testee closed its input: {err}") from err
         return self._answer(op)
 
+    @staticmethod
+    def literal(text):
+        """The literal of one `path = literal` line of an answer."""
+        return vf.parse_literal(text)
+
     def _limit_name(self):
         if self.first:
             return f"the start-up limit, set by {START_TIMEOUT_ENV} or --start-timeout"
@@ -321,7 +340,7 @@ class Testee:
                 self.kill()
                 raise TesteeError(f"the answer gives {path} twice")
             try:
-                params[path] = vf.parse_literal(text)
+                params[path] = self.literal(text)
             except vf.FormatError as err:
                 self.kill()
                 raise TesteeError(f"{path}: {err.message}") from err
@@ -417,8 +436,9 @@ def op_line(op, item):
 
 
 class Result:
-    def __init__(self, area, name, status, message=""):
+    def __init__(self, area, name, status, message="", alike=False):
         self.area, self.name, self.status, self.message = area, name, status, message  # pass, fail, pending
+        self.alike = alike  # an exchange vector tagged policy: alike: reported, never a failure
 
 
 def shown(lit):
@@ -665,10 +685,10 @@ def write_junit(path, results, required):
     failures = skipped = 0
     for r in results:
         case = ET.SubElement(suite, "testcase", classname=r.area, name=r.name)
-        if r.status == "fail" or (r.status == "pending" and r.area in required):
+        if (r.status == "fail" or (r.status == "pending" and r.area in required)) and not r.alike:
             failures += 1
             ET.SubElement(case, "failure", message=clean(r.message) or "required, and the testee answered unsupported")
-        elif r.status == "pending":
+        elif r.status in ("pending", "fail"):
             skipped += 1
             ET.SubElement(case, "skipped", message=clean(r.message))
     suite.set("failures", str(failures))
@@ -743,8 +763,13 @@ def expected_failures(path):
 
 def report(results, required, junit, verbose=False, expected=None):
     expected = expected or {}
-    failed = [r for r in results if r.status == "fail" or (r.status == "pending" and r.area in required)]
+    failed = [
+        r for r in results if (r.status == "fail" or (r.status == "pending" and r.area in required)) and not r.alike
+    ]
     bad = [r for r in failed if f"{r.area}/{r.name}" not in expected]
+    for r in results:
+        if r.alike and r.status != "pass":
+            print(f"alike {r.area}/{r.name}: {r.status}: {r.message}")
     for r in bad:
         print(
             f"FAIL {r.area}/{r.name}: {r.message or 'required, and the testee answered unsupported'}", file=sys.stderr
@@ -839,6 +864,586 @@ def cmd_list(args):
     return 0
 
 
+# ---- exchange vectors: xcheck and xpair ----------------------------------------------------------------------------
+
+MAX_POLLS_AT_ONE_TIME = 64  # polls at one time that give no datagram before the driver calls the wake stuck
+MAX_DATAGRAMS_AT_ONE_TIME = 65536  # datagrams one poll time may give before the driver calls the testee stuck
+SILENCE_US = 30_000_000  # 5.6: no give-up for silence before 30 seconds without a received datagram
+GIVE_UPS = ("lost", "silence", "abandoned")  # a testee's words for a give-up, read as timeout
+HELLO_BODY = bytes.fromhex("010101")  # offered: version 1; the first message of stream 0 of a pair run (type 9)
+HELLO_TYPE = 9
+HELLO_BYTES = vf.message_bytes(HELLO_TYPE, HELLO_BODY)
+
+
+class XTestee(Testee):
+    """A testee of the delivery pipe: its answers may write hex bytes without spaces."""
+
+    @staticmethod
+    def literal(text):
+        return vf.parse_pipe_literal(text)
+
+
+def num(value):
+    return vf.Lit("u", value)
+
+
+def hexlit(data):
+    return vf.Lit("hex", data)
+
+
+def ask_x(testee, op, now, params=()):
+    """One request of the delivery pipe at time now; Pending when the testee does not do it yet, Failed on `error`."""
+    answer = testee.ask(op, [("now", num(now)), *params])
+    if answer.word == "unsupported":
+        raise Pending(f"{op} is unsupported")
+    if answer.word == "error":
+        raise Failed(f"{op}: error {answer.rest}")
+    return answer
+
+
+def open_params(setup):
+    params = [("side", vf.Lit("sym", setup["side"])), ("conn", vf.Lit("x32", setup["conn"]))]
+    params += [(f"own/{name}", num(value)) for name, value in setup["own"].items()]
+    params += [(f"peer/{name}", num(value)) for name, value in (setup["peer"] or {}).items()]
+    return params
+
+
+def lit_text(lit):
+    return lit.val.decode("latin-1") if lit is not None and lit.tag in ("str", "sym") else None
+
+
+def recv_answer(answer):
+    """(outcome, messages, delivered) of an answer to recv; Failed when it is none of the three outcomes."""
+    outcome = {"ok": "accept", "discard": "discard", "close": "close 1"}.get(answer.word)
+    if outcome is None or (answer.word == "close" and answer.rest != "1"):
+        raise Failed(f"recv: answered {answer.status!r}: expected ok, discard or close 1")
+    found = {}
+    delivered = {}
+    for path, lit in answer.params.items():
+        match = re.fullmatch(r"msg/(\d+)/(type|place|body)", path)
+        if match:
+            found.setdefault(int(match.group(1)), {})[match.group(2)] = lit
+            continue
+        match = re.fullmatch(r"delivered/(\d+)", path)
+        if match and lit.tag == "hex":
+            delivered[int(match.group(1))] = lit.val
+    if any(set(found[i]) != {"type", "place", "body"} for i in found):
+        raise Failed("recv: a msg/<i> without its type, place and body")
+    messages = tuple((found[i]["type"].val, lit_text(found[i]["place"]), found[i]["body"].val) for i in sorted(found))
+    return outcome, messages, delivered
+
+
+def ended_answer(answer):
+    """None while the connection is open, else (cause, reason) with a give-up's own word read as timeout."""
+    if answer.word == "open":
+        return None
+    if answer.word != "ok":
+        raise Failed(f"ended: answered {answer.status!r}")
+    cause = lit_text(answer.params.get("cause"))
+    reason = answer.params.get("reason")
+    if cause is None or reason is None:
+        raise Failed("ended: the answer has no cause and reason")
+    return ("timeout" if cause in GIVE_UPS else cause, reason.val if reason.tag == "u" else None)
+
+
+def poll_answer(answer):
+    """(bytes or None, wake) of an answer to poll."""
+    data, wake = answer.params.get("bytes"), answer.params.get("wake")
+    if data is None or wake is None or wake.tag != "u" or data.tag not in ("hex", "none"):
+        raise Failed('poll: the answer needs bytes = x"..." or none, and wake = <number>')
+    return (data.val if data.tag == "hex" else None), wake.val
+
+
+def step_send(testee, step, t, check):
+    """A send step. A testee may refuse a stream message whose body is longer than the peer's max_message (4096 until
+    its HELLO is read, Sections 4.5 and 6.2) with `error`: the message is then not sent, an accepted outcome."""
+    params = [("type", num(step["type"])), ("body", hexlit(step["body"]))]
+    if step["op"] == "send_stream":
+        params.append(("stream", num(step["stream"])))
+    else:
+        until = num(step["until"]) if step["until"] is not None else vf.Lit("none", None)
+        params += [("direct", num(1)), ("expires", until)]
+    try:
+        ask_x(testee, "send", t, params)
+    except Failed:
+        limit = 4096 if check.peer is None else check.peer["max_message"]
+        if step["op"] != "send_stream" or len(step["body"]) <= limit:
+            raise
+
+
+def step_recv(testee, step, t, run, check):
+    answer = ask_x(testee, "recv", t, [("bytes", hexlit(step["bytes"]))])
+    outcome, messages, delivered = recv_answer(answer)
+    if step["outcome"] != "any" and outcome != step["outcome"]:
+        raise Failed(f"recv: expected {step['outcome']}, got {outcome}")
+    run.recvs.append(xvec.Recv(t, outcome, messages, delivered))
+    check.received(t, outcome, step["bytes"])
+
+
+def peer_params(values):
+    return [(f"peer/{name}", num(value)) for name, value in values.items()]
+
+
+def apply_step(testee, step, t, run, check):
+    """One action step at time t (the expect steps are evaluated after the run); a fault names the step's line."""
+    op = step["op"]
+    try:
+        if op == "recv":
+            step_recv(testee, step, t, run, check)
+        elif op in ("send_stream", "send_direct"):
+            step_send(testee, step, t, check)
+        elif op == "hello":
+            ask_x(testee, "hello_peer", t, peer_params(step["values"]))
+            check.set_peer(step["values"])
+        elif op == "rate":
+            ask_x(testee, "rate", t, [("rate", num(step["rate"]))])
+        elif op == "close":
+            ask_x(testee, "close", t, [("reason", num(step["reason"])), ("text", vf.Lit("str", step["text"]))])
+    except Failed as err:
+        raise Failed(f"line {step['line']}: {err}") from None
+
+
+def poll_until_idle(testee, t, take):
+    """Polls at time t until the testee has nothing to send and reports a later wake, which it returns; gives each
+    datagram to take. A wake that does not move on in 64 polls without a datagram, or a testee that never stops
+    sending at one time, is a fault."""
+    idle = sent = 0
+    while True:
+        data, wake = poll_answer(ask_x(testee, "poll", t))
+        if data is not None:
+            sent += 1
+            if sent > MAX_DATAGRAMS_AT_ONE_TIME:
+                raise Failed(f"poll: more than {MAX_DATAGRAMS_AT_ONE_TIME} datagrams at {t}")
+            take(data)
+        elif wake > t:
+            return wake
+        else:
+            idle += 1
+            if idle == MAX_POLLS_AT_ONE_TIME:
+                raise Failed(f"poll: {MAX_POLLS_AT_ONE_TIME} polls at {t} and the wake never moved on")
+
+
+def poll_side(testee, t, run, check, schedule, end):
+    """Polls at time t until the testee is idle, records each datagram and schedules the wake."""
+    wake = poll_until_idle(testee, t, lambda data: run.datagrams.append((t, data, check.sent(t, data))))
+    if wake <= end:
+        schedule(wake)
+
+
+def execute(testee, vec):
+    """Feeds one exchange vector to the testee, polling at every step's time and every wake it reports; returns the
+    Run, which the expect steps are then evaluated over."""
+    ask_x(testee, "open", 0, open_params(vec.setup))
+    run = xvec.Run()
+    check = xvec.AlwaysOn(vec.setup["peer"])
+    todo = {0, vec.end}
+    actions = {}
+    for step in xvec.expand(vec.steps):
+        todo |= {step["at"], step["to"]}
+        if not step["op"].startswith("expect"):
+            actions.setdefault(step["at"], []).append(step)
+    done = set()
+    while todo - done:
+        t = min(todo - done)
+        done.add(t)
+        for step in actions.get(t, ()):
+            apply_step(testee, step, t, run, check)
+        poll_side(testee, t, run, check, todo.add, vec.end)
+        run.ends.append((t, ended_answer(ask_x(testee, "ended", t))))
+    run.faults = check.found
+    return run
+
+
+def run_exchange(testee, area, vec):
+    """One exchange vector against the testee: a Result."""
+    alike = bool({"alike", "should"} & set(vf.listing(vec.fields.get("policy", ""))))
+    try:
+        run = execute(testee, vec)
+    except Pending as err:
+        return Result(area, vec.name, "pending", str(err), alike)
+    except Failed as err:
+        return Result(area, vec.name, "fail", str(err), alike)
+    problems = xvec.evaluate(vec.steps, run) + run.faults
+    if problems:
+        return Result(area, vec.name, "fail", "; ".join(problems[:4]), alike)
+    return Result(area, vec.name, "pass", "", alike)
+
+
+def command_words(words):
+    """The command line of a testee given as words, or as one string that holds the whole line."""
+    if len(words) == 1 and " " in words[0].strip():
+        return [w.strip("\"'") for w in shlex.split(words[0], posix=False)]
+    return words
+
+
+def xroots(paths):
+    """[(root, areas or None)]: the vectors directory that holds delivery/ for each path, and the areas chosen."""
+    chosen = {}
+    for path in paths:
+        full = os.path.abspath(path)
+        if os.path.isfile(full) and full.endswith(".txt") and os.path.basename(os.path.dirname(full)) == "delivery":
+            root = os.path.dirname(os.path.dirname(full))
+            if chosen.get(root, ()) is not None:
+                chosen.setdefault(root, set()).add(os.path.basename(full)[:-4])
+        elif os.path.isdir(full) and os.path.basename(full) == "delivery":
+            chosen[os.path.dirname(full)] = None
+        elif os.path.isdir(os.path.join(full, "delivery")):
+            chosen[full] = None
+        else:
+            usage(f"{path} is neither a vectors folder with delivery/ in it, nor delivery/ itself, nor a file in it")
+    return list(chosen.items())
+
+
+def load_xroots(paths, requirements):
+    """[(root, [(area, vector)])] and the findings of the format check as lines."""
+    worlds, lines = [], []
+    for root, files in xroots(paths):
+        areas, _, found = vf.load_delivery(root, requirements)
+        lines += [f"{rel}:{line}: {msg}" if line else f"{rel}: {msg}" for rel, line, msg in found]
+        selected = [(a, v) for a, vectors in areas.items() if files is None or a in files for v in vectors]
+        worlds.append((root, selected))
+    return worlds, lines
+
+
+def x_required(args, areas):
+    """The areas that must have no vector pending: those named, or all of them for `all` and `delivery`."""
+    wanted = {a for chunk in args.require for a in chunk.split(",") if a}
+    required = set(areas) if wanted & {"all", "delivery"} else wanted
+    unknown = required - set(areas)
+    if unknown:
+        usage(f"--require names no area: {', '.join(sorted(unknown))}")
+    return required
+
+
+def cmd_xcheck(args):
+    worlds, lines = load_xroots(args.paths, requirements_of(args.requirements))
+    for line in lines:
+        print(line, file=sys.stderr)
+    required = x_required(args, {a for _, selected in worlds for a, _ in selected})
+    if lines:
+        return 1
+    expected = expected_failures(args.expect_fail) if args.expect_fail else {}
+    results = []
+    testee = XTestee(command_words(command_of(args)), args.timeout, args.start_timeout)
+    session = Session(testee, None)
+    try:
+        for root, selected in worlds:
+            draft = None if args.draft == "any" else args.draft or draft_of(root)
+            try:
+                testee.start()
+                session.hello(draft)
+            except TesteeError as err:
+                print(f"kpnp_vectors: {err}", file=sys.stderr)
+                return 1
+            for area, vec in selected:
+                results.append(run_guarded(session, testee, area, vec, draft))
+    finally:
+        testee.stop()
+    return report(results, required, args.junit, args.verbose, expected)
+
+
+def run_guarded(session, testee, area, vec, draft):
+    try:
+        return run_exchange(testee, area, vec)
+    except TesteeError as err:
+        try:
+            session.restart(draft)
+        except TesteeError as again:
+            err = TesteeError(f"{err}; and it did not restart: {again}")
+        return Result(area, vec.name, "fail", str(err))
+
+
+# ---- xpair: two testees over a virtual link ------------------------------------------------------------------------
+
+
+class Mix:
+    """SplitMix64: the generator of a pair run's jitter, loss, reordering and duplication (vectors/README.md)."""
+
+    MASK = 0xFFFFFFFFFFFFFFFF
+
+    def __init__(self, seed):
+        self.state = seed & self.MASK
+
+    def next(self):
+        self.state = (self.state + 0x9E3779B97F4A7C15) & self.MASK
+        z = self.state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & self.MASK
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & self.MASK
+        return z ^ (z >> 31)
+
+    def below(self, n):
+        return self.next() % n if n > 0 else 0
+
+
+def pattern(seed, stream, index, length):
+    """The body of a scripted message: bytes that show a misordering or a lost byte."""
+    return bytes((i * 7 + seed + 13 * stream + 31 * index) % 251 for i in range(length))
+
+
+def other(role):
+    return "server" if role == "client" else "client"
+
+
+class PairSide:
+    """One side of a pair run: its testee, the bytes it was told to send into each stream, and those delivered to it."""
+
+    def __init__(self, testee, check):
+        self.testee, self.check = testee, check
+        self.sent = {0: b"", 1: b""}
+        self.got = {0: b"", 1: b""}
+        self.hello_sent = False
+        self.peer_known = False
+        self.waiting = []  # scripted sends that came before this side's own HELLO could go
+        self.end = None  # the last answer of ended
+        self.ended_at = None  # the time ended first answered other than open
+        self.heard = 0  # the time of the last datagram it received (5.6's silence), from open
+        self.count = 0  # scripted messages queued, for their patterns
+        self.file_offset = 0  # the offset in the scripted file of the next FILEDATA's data
+
+    def queue_stream(self, now, stream, mtype, body):
+        params = [("type", num(mtype)), ("body", hexlit(body)), ("stream", num(stream))]
+        ask_x(self.testee, "send", now, params)
+        self.sent[stream] += vf.message_bytes(mtype, body)
+
+
+class PairRun:
+    """The virtual clock, the link and the two sides of one run of a pair script."""
+
+    def __init__(self, pair, sides):
+        self.pair, self.sides = pair, sides  # sides: {"client": PairSide, "server": PairSide}
+        self.rng = Mix(pair.seed)
+        self.events = []
+        self.order = 0
+
+    def at(self, when, kind, role, payload=None):
+        if when <= self.pair.end:
+            self.order += 1
+            heapq.heappush(self.events, (when, self.order, kind, role, payload))
+
+    def transmit(self, when, role, data):
+        link = self.pair.link["c>s" if role == "client" else "s>c"]
+        delay = link.get("delay", 0)
+        if self.rng.below(1000) < link.get("loss", 0):
+            return
+        wait = delay + self.rng.below(link.get("jitter", 0) + 1)
+        if self.rng.below(1000) < link.get("reorder", 0):
+            wait += 2 * delay + 20000
+        self.at(when + wait, "deliver", other(role), data)
+        if self.rng.below(1000) < link.get("dup", 0):
+            self.at(when + wait + delay // 2 + 1000, "deliver", other(role), data)
+
+    def poll(self, when, role):
+        side = self.sides[role]
+
+        def take(data):
+            side.check.sent(when, data)
+            self.transmit(when, role, data)
+
+        try:
+            self.at(poll_until_idle(side.testee, when, take), "poll", role)
+        except Failed as err:
+            raise Failed(f"{role}: {err}") from None
+
+    def send_hello(self, when, role):
+        side = self.sides[role]
+        side.queue_stream(when, 0, HELLO_TYPE, HELLO_BODY)
+        side.hello_sent = True
+        self.flush(when, side)
+
+    def flush(self, when, side):
+        """The scripted messages go once the side has sent its HELLO and read the peer's (4.5: until then 4096 bytes
+        is the most a message may hold)."""
+        if side.hello_sent and side.peer_known:
+            for stream, mtype, body in side.waiting:
+                side.queue_stream(when, stream, mtype, body)
+            side.waiting = []
+
+    def script_send(self, when, role, entry):
+        side = self.sides[role]
+        _, _, stream, mtype, length, _ = entry
+        body = pattern(self.pair.seed, stream, side.count, length)
+        side.count += 1
+        if mtype == vf.FILEDATA_TYPE:  # 12.3: serial, entry, offset and status 0, then the data
+            head = b"".join(vf.varint_bytes(v) for v in (1, 0, side.file_offset, 0))
+            side.file_offset += length
+            body = head + body
+        side.waiting.append((stream, mtype, body))
+        self.flush(when, side)
+
+    def deliver(self, when, role, data):
+        side = self.sides[role]
+        outcome, _, delivered = recv_answer(ask_x(side.testee, "recv", when, [("bytes", hexlit(data))]))
+        side.check.received(when, outcome, data)
+        if outcome != "discard":
+            side.heard = when
+        for stream, chunk in delivered.items():
+            side.got[stream] = side.got.get(stream, b"") + chunk
+        if not side.peer_known and side.got[0].startswith(HELLO_BYTES):
+            self.peer_hello(when, role)
+
+    def peer_hello(self, when, role):
+        """What a session does once it has read the peer's HELLO: delivery is told the peer's values."""
+        side = self.sides[role]
+        side.peer_known = True
+        peer_own = self.pair.own[other(role)]
+        ask_x(side.testee, "hello_peer", when, peer_params(peer_own))
+        side.check.set_peer(peer_own)
+        if role == "server" and not side.hello_sent:
+            self.send_hello(when, role)
+        self.flush(when, side)
+
+    def step(self):
+        when, _, kind, role, payload = heapq.heappop(self.events)
+        side = self.sides[role]
+        if kind == "deliver":
+            self.deliver(when, role, payload)
+        elif kind == "send":
+            self.script_send(when, role, payload)
+        elif kind == "close":
+            _, _, reason, text, _ = payload
+            ask_x(side.testee, "close", when, [("reason", num(reason)), ("text", vf.Lit("str", text))])
+        elif kind == "hello":
+            self.send_hello(when, role)
+        self.poll(when, role)
+        side.end = ended_answer(ask_x(side.testee, "ended", when))
+        if side.end is not None and side.ended_at is None:
+            side.ended_at = when
+
+    def run(self):
+        for role, side in self.sides.items():
+            setup = {"side": role, "conn": self.pair.conn, "own": self.pair.own[role], "peer": None}
+            ask_x(side.testee, "open", 0, open_params(setup))
+        self.at(0, "hello", "client")
+        for entry in self.pair.sends:
+            self.at(entry[1], "send", entry[0], entry)
+        for entry in self.pair.closes:
+            self.at(entry[1], "close", entry[0], entry)
+        for role in self.sides:
+            self.at(0, "poll", role)
+        while self.events:
+            self.step()
+        return self.findings()
+
+    def findings(self):
+        out = []
+        for role, side in self.sides.items():
+            peer = self.sides[other(role)]
+            for stream in (0, 1):
+                if side.got[stream] != peer.sent[stream]:
+                    out.append(
+                        f"{role}: stream {stream} delivered {len(side.got[stream])} bytes, {len(peer.sent[stream])} "
+                        f"were sent, {first_difference(side.got[stream], peer.sent[stream])}"
+                    )
+            out += [f"{role}: {text}" for text in side.check.found]
+            out += self.end_findings(role, side)
+        return out
+
+    def end_findings(self, role, side):
+        """A close line ends the closer as closed and the other as peer. With none, a side stays open or gives up
+        for silence (keep-alives are a SHOULD, 5.6), but not before 30 seconds without a datagram, as far as the
+        driver sees it: the give-up shows at the side's next poll."""
+        if self.pair.closes:
+            closer, _, reason, _, _ = self.pair.closes[0]
+            want = ("closed" if closer == role else "peer", reason)
+            return [] if side.end == want else [f"{role}: the connection ended as {side.end}, wanted {want}"]
+        if side.end is None:
+            return []
+        if side.end == ("timeout", None) and side.ended_at - side.heard >= SILENCE_US:
+            return []
+        quiet = (side.ended_at - side.heard) / 1e6
+        return [f"{role}: the connection ended as {side.end} at {side.ended_at}, {quiet:g} s after its last datagram"]
+
+
+def first_difference(got, sent):
+    for i, (a, b) in enumerate(zip(got, sent, strict=False)):
+        if a != b:
+            return f"the first difference at byte {i}"
+    return "the shorter is a prefix of the other"
+
+
+def pairs_draft(files):
+    """The draft of the vectors' README when the scripts lie in its delivery/pairs/ folder, else None."""
+    for path in files:
+        folder = os.path.dirname(os.path.dirname(path))
+        if os.path.basename(folder) == "delivery":
+            return draft_of(os.path.dirname(folder))
+    return None
+
+
+def pair_files(paths):
+    files = []
+    for path in paths:
+        full = os.path.abspath(path)
+        if os.path.isdir(full):
+            files += sorted(os.path.join(full, n) for n in os.listdir(full) if n.endswith(".txt"))
+        elif os.path.isfile(full):
+            files.append(full)
+        else:
+            usage(f"{path} is neither a pair script nor a folder of them")
+    return files
+
+
+def load_pairs(paths):
+    """([Pair], findings as lines)."""
+    pairs, lines = [], []
+    for path in pair_files(paths):
+        rel = os.path.basename(path)
+        with open(path, "rb") as handle:
+            data = handle.read()
+        try:
+            pair = vf.parse_pair_file(data, rel)
+        except vf.FormatError as err:
+            lines.append(f"{rel}:{err.line}: {err.message}")
+            continue
+        lines += [f"{rel}:{line}: {message}" for line, message in vf.check_pair(pair)]
+        pairs.append(pair)
+    return pairs, lines
+
+
+def xpair_one(pair, testees, a_client):
+    """One run of a pair script, testee A as the client and B as the server or the reverse: (name, findings)."""
+    name = f"{pair.name} ({'a' if a_client else 'b'} as client)"
+    client, server = (testees[0], testees[1]) if a_client else (testees[1], testees[0])
+    sides = {"client": PairSide(client, xvec.AlwaysOn()), "server": PairSide(server, xvec.AlwaysOn())}
+    try:
+        return name, PairRun(pair, sides).run()
+    except Pending as err:
+        return name, [f"pending: {err}"]
+    except Failed as err:
+        return name, [f"failed: {err}"]
+
+
+def cmd_xpair(args):
+    pairs, lines = load_pairs(args.paths)
+    for line in lines:
+        print(line, file=sys.stderr)
+    if lines:
+        return 1
+    if not pairs:
+        usage("xpair finds no pair script")
+    testees = [XTestee(command_words(c), args.timeout, args.start_timeout) for c in (args.a, args.b)]
+    draft = None if args.draft == "any" else args.draft or pairs_draft(pair_files(args.paths))
+    results = []
+    try:
+        for testee in testees:
+            testee.start()
+            Session(testee, None).hello(draft)
+        results = [xpair_one(pair, testees, a_client) for pair in pairs for a_client in (True, False)]
+    except TesteeError as err:
+        print(f"kpnp_vectors: {err}", file=sys.stderr)
+        return 1
+    finally:
+        for testee in testees:
+            testee.stop()
+    failed = [name for name, problems in results if problems]
+    for name, problems in results:
+        print(f"{'FAIL' if problems else 'pass'} {name}")
+        for text in problems[:6]:
+            print(f"  {text}", file=sys.stderr)
+    print(f"pairs: {len(results) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed else 0
+
+
 def parser():
     top = argparse.ArgumentParser(description="Run the KPNP test vectors against a testee.")
     top.add_argument("--requirements", default=vf.REQUIREMENTS, help="the requirements file (default: tests/data)")
@@ -863,6 +1468,28 @@ def parser():
             p.add_argument("--junit", metavar="FILE", help="write a junit file, one case for each vector")
             p.add_argument("--expect-fail", metavar="FILE", help="vectors known to fail, with a reason each")
             p.add_argument("--verbose", "-v", action="store_true", help="say why each vector is pending")
+    for name in ("xcheck", "xpair"):
+        p = sub.add_parser(name)
+        p.add_argument(
+            "--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds a request may take after the first"
+        )
+        p.add_argument(
+            "--start-timeout",
+            type=float,
+            default=default_start_timeout(),
+            help=f"seconds the first answer (hello) may take (default: ${START_TIMEOUT_ENV}, else 120)",
+        )
+        p.add_argument("--draft", help="the draft the testee must name (default: the vectors' README; any: none)")
+        if name == "xcheck":
+            p.add_argument("--testee", action="append", nargs="+", metavar="CMD", help="the testee's command line")
+            p.add_argument("--require", action="append", default=[], metavar="AREA", help="an area, delivery or all")
+            p.add_argument("--junit", metavar="FILE", help="write a junit file, one case for each vector")
+            p.add_argument("--expect-fail", metavar="FILE", help="vectors known to fail, with a reason each")
+            p.add_argument("--verbose", "-v", action="store_true", help="say why each vector is pending")
+        else:
+            p.add_argument("--a", nargs="+", required=True, metavar="CMD", help="the first testee's command line")
+            p.add_argument("--b", nargs="+", required=True, metavar="CMD", help="the second testee's command line")
+        p.add_argument("paths", nargs="+", metavar="PATHS")
     lst = sub.add_parser("list")
     for flag in ("policy", "area", "kind", "origin"):
         lst.add_argument(f"--{flag}")
@@ -874,7 +1501,8 @@ def main(argv=None):
     args = parser().parse_args(argv)
     if getattr(args, "require", None) is not None:
         args.require = [a for chunk in args.require for a in chunk.split(",")]
-    return {"check": cmd_check, "fill": cmd_fill, "list": cmd_list}[args.command](args)
+    commands = {"check": cmd_check, "fill": cmd_fill, "list": cmd_list, "xcheck": cmd_xcheck, "xpair": cmd_xpair}
+    return commands[args.command](args)
 
 
 if __name__ == "__main__":

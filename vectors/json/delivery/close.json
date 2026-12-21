@@ -1,0 +1,905 @@
+{
+ "schema": 1,
+ "file": "delivery/close.txt",
+ "vectors": [
+  {
+   "name": "close-carries-the-reason",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "the session's close goes out as a CLOSE message with the reason it gave, within the peer's mtu",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "close",
+     "reason": 4,
+     "text": {
+      "str": "72656D6F766564"
+     }
+    },
+    {
+     "at": 100000,
+     "to": 600000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 4
+      },
+      {
+       "pred": "size",
+       "op": "<=",
+       "value": 576
+      }
+     ]
+    },
+    {
+     "at": 100000,
+     "op": "expect_ended",
+     "cause": "closed",
+     "reason": 4
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "close-stops-the-resends",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-018"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a side that has sent CLOSE sends nothing further except repeats of the CLOSE: the unacknowledged HELLO bytes are not sent again, although P ran out after the CLOSE (the CLOSE goes out by 600000, so after one second only repeats can follow, and a repeat carries no stream byte)",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "send_stream",
+     "stream": 0,
+     "type": 9,
+     "body": {
+      "hex": "010101"
+     }
+    },
+    {
+     "at": 100000,
+     "op": "close",
+     "reason": 0,
+     "text": {
+      "str": "627965"
+     }
+    },
+    {
+     "at": 100000,
+     "to": 600000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 0
+      }
+     ]
+    },
+    {
+     "at": 1000000,
+     "to": 6000000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "no_message"
+      }
+     ]
+    },
+    {
+     "at": 1000000,
+     "to": 6000000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "stream_covers",
+       "stream": 0,
+       "first": 0,
+       "end": 5
+      }
+     ]
+    }
+   ],
+   "end": 6000000
+  },
+  {
+   "name": "close-then-a-datagram-is-discarded-and-not-answered",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-008",
+    "REQ-CLOSE-018"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a side that has sent CLOSE discards datagrams of the connection and sends nothing for them, an acknowledgement included: a datagram with a STREAM message arrives after the CLOSE, and only repeats of the CLOSE (which carry a message) follow",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "close",
+     "reason": 0,
+     "text": {
+      "str": "627965"
+     }
+    },
+    {
+     "at": 100000,
+     "to": 600000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 0
+      }
+     ]
+    },
+    {
+     "at": 700000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100010400051F00"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 700000,
+     "to": 6000000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "no_message"
+      }
+     ]
+    }
+   ],
+   "end": 6000000
+  },
+  {
+   "name": "peer-close-ends-with-its-reason",
+   "rfc": [
+    "5.6",
+    "4.5"
+   ],
+   "req": [
+    "REQ-CLOSE-015",
+    "REQ-CLOSE-017"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a received CLOSE ends the connection with its reason and the side says nothing more; the CLOSE is the first datagram and no HELLO came before it, and it is acted on like any other",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E000007080472656D6F766564"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "peer",
+     "reason": 4
+    },
+    {
+     "at": 0,
+     "to": 3000000,
+     "op": "expect_no_datagram",
+     "preds": []
+    }
+   ],
+   "end": 3000000
+  },
+  {
+   "name": "peer-close-with-no-reason-is-reason-1",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-012",
+    "REQ-CLOSE-017"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a CLOSE whose body holds no well-formed reason is read as reason 1, carries no text, and is not answered: an empty body",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000700"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "peer",
+     "reason": 1
+    },
+    {
+     "at": 0,
+     "to": 3000000,
+     "op": "expect_no_datagram",
+     "preds": []
+    }
+   ],
+   "end": 3000000
+  },
+  {
+   "name": "peer-close-with-a-malformed-reason-is-reason-1",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-012"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a CLOSE whose reason is a varint not in its fewest bytes (80 00) is read as reason 1, as an empty body is",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000070480004142"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "peer",
+     "reason": 1
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "close-acts-on-the-messages-before-it",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-014"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a CLOSE takes effect where it stands: the stream bytes before it in the datagram are delivered",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101070503676F6E65"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_delivered",
+     "stream": 0,
+     "data": {
+      "hex": "0903010101"
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "peer",
+     "reason": 3
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "close-ignores-the-messages-after-it",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-014"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "the receiver ignores the messages after a CLOSE: stream bytes behind it are not delivered",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000070503676F6E65010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_delivered",
+     "stream": 0,
+     "data": {
+      "hex": ""
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "peer",
+     "reason": 3
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "a-fault-before-a-close-ends-the-connection-as-an-error",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-016",
+    "REQ-TERM-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a protocol error ends the reading of its datagram, a CLOSE after it included: the connection ends as a protocol error with reason 1 and not as the peer's close with reason 3",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00003100070503676F6E65"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "a-fault-after-a-close-is-not-read",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-014"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a CLOSE takes effect where it stands, so the odd unknown type 49 after it is ignored and the end is the peer's close",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000070503676F6E653100"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "peer",
+     "reason": 3
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "close-is-sent-three-times",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-006"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "policy": [
+    "should"
+   ],
+   "why": "the sender should send the CLOSE in three datagrams, the repeats within five seconds of the first (Section 5.6 bounds them), because one can be lost",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "close",
+     "reason": 0,
+     "text": {
+      "str": "627965"
+     }
+    },
+    {
+     "at": 100000,
+     "to": 5700000,
+     "op": "expect_count",
+     "mode": "least",
+     "n": 3,
+     "unit": "datagrams",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 0
+      }
+     ]
+    }
+   ],
+   "end": 6000000
+  },
+  {
+   "name": "silence-is-counted-from-the-last-datagram",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-002"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a side does not give a connection up until it has received nothing for 30 seconds: the last datagram arrives at 10 s, and at 39 s the connection is still open",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 10000000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 39000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 39000000
+  },
+  {
+   "name": "a-datagram-a-second-keeps-the-connection-alive",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "policy": [
+    "should"
+   ],
+   "why": "a side should send at least one datagram a second on an open connection: three seconds of silence from the peer, and a datagram goes out in each second",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 200000,
+     "to": 1200000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "flags_has",
+       "bit": 0
+      }
+     ]
+    },
+    {
+     "at": 1200000,
+     "to": 2200000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "flags_has",
+       "bit": 0
+      }
+     ]
+    },
+    {
+     "at": 2200000,
+     "to": 3200000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "flags_has",
+       "bit": 0
+      }
+     ]
+    }
+   ],
+   "end": 3200000
+  },
+  {
+   "name": "peer-close-with-an-unknown-reason-is-reason-1",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-009"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a client reads a reason it does not know as reason 1: reason 8",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E000007020878"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "peer",
+     "reason": 1
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "peer-close-with-a-text-over-255-bytes-closes",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-003"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a receiver shows at most the first 255 bytes of a CLOSE text and closes all the same: reason 0, 300 bytes of text",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E000007AD0200414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "peer",
+     "reason": 0
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "peer-close-with-a-zero-byte-in-the-text-closes",
+   "rfc": [
+    "5.6",
+    "6.1"
+   ],
+   "req": [
+    "REQ-CLOSE-003",
+    "REQ-INT-006"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a zero byte in the text of a CLOSE is not an error, unlike in any other text: the connection ends with the reason",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000070400410042"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "peer",
+     "reason": 0
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "datagrams-after-the-peers-close-are-discarded",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-008",
+    "REQ-CLOSE-017"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "after a CLOSE is received a side discards the datagrams of the connection and sends nothing at all",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000070400627965"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "to": 3000000,
+     "op": "expect_no_datagram",
+     "preds": []
+    },
+    {
+     "at": 1000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100010700000903010101"
+     },
+     "outcome": "discard"
+    }
+   ],
+   "end": 3000000
+  },
+  {
+   "name": "datagrams-after-an-error-are-discarded",
+   "rfc": [
+    "5.6",
+    "2"
+   ],
+   "req": [
+    "REQ-CLOSE-008",
+    "REQ-CLOSE-018",
+    "REQ-TERM-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "after a protocol error the side's CLOSE goes out and the datagrams of the connection that arrive within five seconds are discarded and not answered: only repeats of the CLOSE (which carry a message) follow",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00003100"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    },
+    {
+     "at": 1000000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100010700000903010101"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 1000000,
+     "to": 6000000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "no_message"
+      }
+     ]
+    }
+   ],
+   "end": 6000000
+  }
+ ]
+}

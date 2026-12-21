@@ -1,0 +1,10 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.delivery_args", "case": "ackwin_null_arguments", "level": "L2", "covers": ["type:kpnp_time_us", "type:kpnp_seq"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_args", "case": "streams_null_arguments", "level": "L2", "covers": ["type:kpnp_stream_id", "type:kpnp_stream_off"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_args", "case": "pacing_stubs_are_neutral", "level": "L2", "covers": ["type:kpnp_rate", "type:kpnp_time_us"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_args", "case": "delivery_null_arguments", "level": "L2", "covers": ["type:kpnp_conn_id", "type:kpnp_time_us"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_args", "case": "sizes_grow_and_saturate", "level": "L2", "covers": ["type:kpnp_dur_us"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_args", "case": "create_refuses_what_the_arena_cannot_hold", "level": "L2", "covers": ["type:kpnp_rate"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_args", "case": "grease_type_is_reserved_and_even", "level": "L2", "covers": ["type:kpnp_msg_type"], "presets": "all", "reference": null}
+ ]}

@@ -1,0 +1,33 @@
+# local: ignore_rate bypasses pacing on a low-delay link while the flow window still bounds bytes in flight.
+scenario: local
+seed: 127
+
+client: rate 2500 window 4096 ignore_rate 1 send_queue 65536
+server: rate 2500 window 4096 ignore_rate 1 send_queue 65536
+
+link c>s: delay 5ms mtu 1200
+link s>c: delay 5ms mtu 1200
+
+hello at 0
+
+send c stream 0 500 bytes every 1ms until 100ms
+send s stream 0 500 bytes every 1ms until 100ms
+
+run until 500ms
+
+expect delivered c>s 0 = 50305
+expect delivered s>c 0 = 50305
+expect messages c>s 0 = 101
+expect messages s>c 0 = 101
+expect stats.c.paced = 0
+expect stats.s.paced = 0
+expect stats.c.window_stalled > 0
+expect stats.s.window_stalled > 0
+expect stats.c.lost_by_count + lost_by_time = 0
+expect stats.s.lost_by_count + lost_by_time = 0
+expect stats.c.stream0_resent = 0
+expect stats.s.stream0_resent = 0
+expect ended c open
+expect ended s open
+
+hash: 2831523e11f7e873aafb8e9ace5b9bbd32241b9b35fa47c8ead56fd4aa7ff213

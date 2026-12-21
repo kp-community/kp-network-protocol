@@ -1,0 +1,13 @@
+pair: close
+rfc: 5.6
+why: the client closes with reason 0 after the messages were delivered; the server ends as peer, and neither sends anything further after the repeats of the CLOSE
+conn: 0x5E01C2A7
+seed: 9
+end: 12000000
+own client: window = 65536, rate = 250000
+own server: window = 65536, rate = 250000
+link c>s: delay = 20000
+link s>c: delay = 20000
+send client: at 0 stream 0 type 48 bytes 2000
+send server: at 0 stream 0 type 48 bytes 2000
+close client: at 3000000 reason 0 text "done"

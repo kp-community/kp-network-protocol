@@ -1,0 +1,25 @@
+# one-way-loss: all return traffic lost from the start; client gives up after 16383 unacked datagrams.
+scenario: one-way-loss
+seed: 118
+long: yes
+
+link c>s: delay 10ms
+link s>c: loss 1000 delay 10ms
+
+hello at 0
+
+direct c 4 bytes every 1ms expires 10ms
+
+run until 20s
+
+expect delivered c>s 0 = 5
+expect messages c>s 0 = 1
+expect ended c timeout
+expect ended-at c < 20s
+expect ended s open
+expect stats.c.datagrams_sent = 16383
+expect stats.c.datagrams_received = 0
+expect stats.s.datagrams_received = 16383
+expect stats.c.diagnostics >= 1
+
+hash: 8451e674ae8a8758965905e9874cd13b6af1d4b8656ff0ec351e250f5d562bc8

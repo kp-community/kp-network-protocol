@@ -1,0 +1,32 @@
+# pre-hello: traffic sent for two seconds under conservative pre-HELLO limits before peer HELLO applies.
+scenario: pre-hello
+seed: 111
+
+client: mtu 1200 rate 125000 window 16384 max_message 65536
+server: mtu 1200 rate 125000 window 16384 max_message 65536
+
+link c>s: delay 10ms
+link s>c: delay 10ms
+
+hello at 2s
+
+send c stream 0 500 bytes every 10ms until 200ms
+send s stream 0 500 bytes every 10ms until 200ms
+direct c 400 bytes every 10ms expires 50ms until 2s
+
+run until 4s
+
+expect delivered c>s 0 = 10065
+expect delivered s>c 0 = 10065
+expect messages c>s 0 = 21
+expect messages s>c 0 = 21
+expect direct c>s > 0
+expect stats.s.window_stalled > 0
+expect stats.s.paced > 0
+expect stats.c.paced > 0
+expect stats.c.lost_by_count + lost_by_time = 0
+expect stats.s.lost_by_count + lost_by_time = 0
+expect ended c open
+expect ended s open
+
+hash: 8f6084aae83dfbebb4c153d84cfdb005a7ef0592f0409d2aa69b09572de3c259

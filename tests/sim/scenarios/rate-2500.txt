@@ -1,0 +1,31 @@
+# rate-2500: paced bidirectional stream 0 traffic at the minimum allowed rate of 2500 bytes/s.
+scenario: rate-2500
+seed: 112
+
+client: rate 2500 send_queue 65536
+server: rate 2500 send_queue 65536
+
+link c>s: delay 20ms mtu 1200
+link s>c: delay 20ms mtu 1200
+
+hello at 0
+
+send c stream 0 500 bytes every 50ms until 1s
+send s stream 0 500 bytes every 50ms until 1s
+
+run until 8s
+
+expect delivered c>s 0 = 10065
+expect delivered s>c 0 = 10065
+expect messages c>s 0 = 21
+expect messages s>c 0 = 21
+expect stats.c.paced > 0
+expect stats.s.paced > 0
+expect stats.c.lost_by_count + lost_by_time = 0
+expect stats.s.lost_by_count + lost_by_time = 0
+expect stats.c.stream0_resent = 0
+expect stats.s.stream0_resent = 0
+expect ended c open
+expect ended s open
+
+hash: 53a3829b571e04705ac3768b985c8e6e3b5033da8080074ad4cfbe9218612371

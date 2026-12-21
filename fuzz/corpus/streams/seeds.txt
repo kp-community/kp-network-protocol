@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Hand-written seeds for fuzz_streams (cfg | queue+maxmsg | ops).
+10 55 | 00 10 02 00 20 04 11 11 11 34 00 01 33 01 02 02 00 00 32 01 02 05  # mode 0 tx->rx, win=256, segs=2 (seg_fold_tail), partial loss/ack/slice
+12 55 | 00 40 02 80 02 04 D1 D1 02 00 00 02 01 00 05 D6  # mode 0 stream 1, win=256, empty chunk at UINT64_MAX
+0C 66 | 80 08 02 D1 D1 D1 D1 02 01 00 02 00 00 33 00 05 82 00 00 05  # mode 0 win=64, msg>window, out-of-order + conflicting copy below D
+01 04 | D0 00 D0 08 C0 04 B0 10 A0 20 81 01 10 02 03  # mode 1 raw rx edges near UINT64_MAX and overlaps
+09 03 | 00 10 01 08 01 10 02 03 81 05 20 02 03  # mode 1 raw rx overlapping/conflicting writes + scan/next

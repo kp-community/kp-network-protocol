@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_streams.
+op_queue_small="\x00\x10\x02"
+op_queue_large="\x80\x04\x02"
+op_fill_tiny="\x11"
+op_fill_full="\xD1"
+op_deliver_full="\x02\x00\x00"
+op_deliver_slice="\x22\x00\x05"
+op_ack_partial="\x33\x00\x01"
+op_loss_partial="\x34\x00\x01"
+op_drain="\x05"
+op_empty_u64max="\xD6"
+raw_edge_u64max="\xD0\x08"
+raw_edge_empty="\xD0\x00"
+raw_overlap="\x81\x01\x10"
+raw_scan="\x02"
+raw_next="\x03"

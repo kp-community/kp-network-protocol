@@ -1,0 +1,709 @@
+{
+ "schema": 1,
+ "file": "delivery/place.txt",
+ "vectors": [
+  {
+   "name": "message-from-the-wrong-side-input-at-a-client",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-004",
+    "REQ-TERM-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "INPUT is a client message: it arrives at a client and is a protocol error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000501AA"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "message-from-the-wrong-side-level-in-a-clients-stream",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-004",
+    "REQ-TERM-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "LEVEL is a server message: it stands in the client's stream 0 behind the HELLO and the server ends the connection",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000109000009030101010B00"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "message-in-the-wrong-place-hello-directly-in-a-datagram",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-005",
+    "REQ-TERM-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "HELLO travels in stream 0 only: directly in a datagram it is in the wrong place",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000903010101"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "message-in-the-wrong-place-hello-in-stream-1",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-005",
+    "REQ-TERM-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "stream 1 carries file data and nothing else of the core types: a HELLO in it is in the wrong place",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010701000903010101"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "message-in-the-wrong-place-filedata-in-stream-0",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-005",
+    "REQ-TERM-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "FILEDATA is a message of stream 1: in stream 0 it is in the wrong place, from the right side though it is",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010A00000903010101230100"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "message-in-the-wrong-place-close-in-a-stream",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-005",
+    "REQ-TERM-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "CLOSE is sent directly in a datagram: inside a stream it is in the wrong place, and the side that finds it closes with reason 1",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010A00000903010101070100"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "odd-unknown-type-below-64-is-a-protocol-error",
+   "rfc": [
+    "6.3"
+   ],
+   "req": [
+    "REQ-UNKNOWN-002",
+    "REQ-UNKNOWN-004",
+    "REQ-TERM-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a type below 64 that Section 6.5 does not list, with its lowest bit set, is a protocol error: 49, directly in a datagram",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00003101AA"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "odd-unknown-type-above-64-is-a-protocol-error",
+   "rfc": [
+    "6.3"
+   ],
+   "req": [
+    "REQ-UNKNOWN-002",
+    "REQ-TERM-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a receiver that does not implement a type with its lowest bit set cannot carry on without it: 65, directly in a datagram",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00004100"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "odd-unknown-type-in-a-stream-is-a-protocol-error",
+   "rfc": [
+    "6.3"
+   ],
+   "req": [
+    "REQ-UNKNOWN-002",
+    "REQ-TERM-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "the same inside stream 0, behind the HELLO: the type 65",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000109000009030101014100"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "even-unknown-types-are-skipped-and-the-next-is-read",
+   "rfc": [
+    "6.3"
+   ],
+   "req": [
+    "REQ-UNKNOWN-001",
+    "REQ-UNKNOWN-004",
+    "REQ-UNKNOWN-005"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a type with its lowest bit zero that the receiver does not implement is skipped by its length, whatever its body, and the messages after it are read: 42, 48 and 64 directly in a datagram, then LEGACY, then a STREAM message",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00002A01AA30004002BBCC1B0101010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_message",
+     "type": 27,
+     "place": "D",
+     "body": {
+      "hex": "01"
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_delivered",
+     "stream": 0,
+     "data": {
+      "hex": "0903010101"
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "even-unknown-type-in-a-stream-is-skipped",
+   "rfc": [
+    "6.3"
+   ],
+   "req": [
+    "REQ-UNKNOWN-001",
+    "REQ-UNKNOWN-005"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "the same inside stream 0: a reserved type 48 with a body, then USERINFO that is handed up",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010D000009030101013002AABB1F00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_message",
+     "type": 31,
+     "place": "S0",
+     "body": {
+      "hex": ""
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "client-messages-are-handed-up-in-their-places",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-004",
+    "REQ-MSG-005"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a server hands up the client's messages that stand in the places Section 6.5 gives them: ENTER and COMMAND in stream 0, INPUT and CEVENT directly",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010C0000090301010119001D01AA050101290102"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_message",
+     "type": 25,
+     "place": "S0",
+     "body": {
+      "hex": ""
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_message",
+     "type": 29,
+     "place": "S0",
+     "body": {
+      "hex": "AA"
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_message",
+     "type": 5,
+     "place": "D",
+     "body": {
+      "hex": "01"
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_message",
+     "type": 41,
+     "place": "D",
+     "body": {
+      "hex": "02"
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "server-messages-are-handed-up-in-their-places",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-004",
+    "REQ-MSG-005"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a client hands up the server's messages that stand in the places Section 6.5 gives them: LEVEL and GAMEDATA in stream 0, EVENT and SNAP directly, FILEDATA in stream 1",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010D000009030101010B01AA2701BB010501002301CC020101030102"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_message",
+     "type": 11,
+     "place": "S0",
+     "body": {
+      "hex": "AA"
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_message",
+     "type": 39,
+     "place": "S0",
+     "body": {
+      "hex": "BB"
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_message",
+     "type": 35,
+     "place": "S1",
+     "body": {
+      "hex": "CC"
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_message",
+     "type": 2,
+     "place": "D",
+     "body": {
+      "hex": "01"
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_message",
+     "type": 3,
+     "place": "D",
+     "body": {
+      "hex": "02"
+     }
+    },
+    {
+     "at": 0,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "direct-messages-sit-wholly-inside-a-datagram",
+   "rfc": [
+    "5.1",
+    "6.2"
+   ],
+   "req": [
+    "REQ-FRAME-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a message that travels directly in a datagram is placed wholly inside it: two LEGACY messages of 500 bytes do not fit one datagram of 576 bytes, so none may be cut across two; the always-on rules read every datagram the side sends and fail one that does not parse, and whether and when the messages go is the sender's policy",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "send_direct",
+     "type": 27,
+     "body": {
+      "hex": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "until": {
+      "none": true
+     }
+    },
+    {
+     "at": 0,
+     "op": "send_direct",
+     "type": 27,
+     "body": {
+      "hex": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+     },
+     "until": {
+      "none": true
+     }
+    },
+    {
+     "at": 500000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  }
+ ]
+}

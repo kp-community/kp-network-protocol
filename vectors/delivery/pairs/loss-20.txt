@@ -1,0 +1,14 @@
+pair: loss-20
+rfc: 5.3,5.4,6.4
+why: a link that loses one datagram in five each way, with jitter: lost stream bytes are sent again until every byte is delivered once, in order
+conn: 0x5E01C2A7
+seed: 7
+end: 120000000
+own client: window = 65536, rate = 250000
+own server: window = 65536, rate = 250000
+link c>s: delay = 20000, jitter = 5000, loss = 200
+link s>c: delay = 20000, jitter = 5000, loss = 200
+send client: at 0 stream 0 type 48 bytes 8000
+send server: at 0 stream 0 type 48 bytes 8000
+send server: at 0 stream 1 type 35 bytes 10000
+send server: at 0 stream 1 type 35 bytes 10000

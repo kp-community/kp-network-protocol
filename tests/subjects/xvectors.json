@@ -1,0 +1,15 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "vectors.xvec", "case": null, "level": "L2",
+   "covers": ["tool:kpnp_xvec"], "presets": "all", "reference": null},
+  {"test": "vectors.xdriver", "case": null, "level": "L2",
+   "covers": ["tool:kpnp_vectors"], "presets": "all", "reference": null},
+  {"test": "vectors.xpair_driver", "case": null, "level": "L2",
+   "covers": ["tool:kpnp_vectors"], "presets": "all", "reference": null},
+  {"test": "vectors.d", "case": null, "level": "L1",
+   "covers": ["tool:kpnp_vectors"], "presets": "all", "reference": null},
+  {"test": "vectors.pair_cc", "case": null, "level": "L1",
+   "covers": ["tool:kpnp_vectors"], "presets": "all", "reference": null},
+  {"test": "vectors.pair_cm", "case": null, "level": "L1",
+   "covers": ["tool:kpnp_vectors"], "presets": "all", "reference": null}
+ ]}

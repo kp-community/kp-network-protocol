@@ -499,6 +499,12 @@ DATA_TESTS = {
         ],
         *["--testee", "{python}", "tests/xcodec/testee_x09.py", "--", "vectors"],
     ],
+    "xdelivery.unit": ["tests/xdelivery/test_xd11.py"],
+    "vectors.xd11": [
+        *["tools/kpnp_vectors.py", "xcheck", "--require", "delivery"],
+        *["--expect-fail", "tests/xdelivery/known_disagreements.txt"],
+        *["--testee", "{python}", "tests/xdelivery/testee_xd11.py", "--", "vectors/delivery"],
+    ],
     "vectors.json": ["tools/kpnp_vecfmt.py", "--check", "vectors"],
     "fuzz.seeds.vectors": ["tools/kpnp_fuzzseeds.py", "--check", "--root", "."],
 }

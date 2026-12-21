@@ -1,0 +1,15 @@
+pair: clean
+rfc: 5.3,5.4,6.4
+why: both sides send messages on stream 0, and the server FILEDATA on stream 1 as well, over a link that loses nothing; every byte is delivered once, in order
+conn: 0x5E01C2A7
+seed: 1
+end: 10000000
+own client: window = 65536, rate = 250000
+own server: window = 65536, rate = 250000
+link c>s: delay = 20000
+link s>c: delay = 20000
+send client: at 0 stream 0 type 48 bytes 3000
+send client: at 500000 stream 0 type 50 bytes 100
+send server: at 0 stream 0 type 48 bytes 3000
+send server: at 0 stream 1 type 35 bytes 10000
+send server: at 0 stream 1 type 35 bytes 10000

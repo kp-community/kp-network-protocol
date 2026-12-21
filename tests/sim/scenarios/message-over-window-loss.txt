@@ -1,0 +1,29 @@
+# message-over-window-loss: messages far larger than the flow window with 20% bidirectional loss.
+scenario: message-over-window-loss
+seed: 110
+
+client: window 4096 max_message 65536 ack_delay 10 send_queue 131072
+server: window 4096 max_message 65536 ack_delay 10 send_queue 131072
+
+link c>s: loss 200 delay 10ms
+link s>c: loss 200 delay 10ms
+
+hello at 0
+
+send c stream 0 60000 bytes every 200ms until 400ms
+send s stream 0 60000 bytes every 200ms until 400ms
+
+run until 12s
+
+expect delivered c>s 0 = 120013
+expect delivered s>c 0 = 120013
+expect messages c>s 0 = 3
+expect messages s>c 0 = 3
+expect stats.c.stream0_resent > 0
+expect stats.s.stream0_resent > 0
+expect stats.c.lost_by_count + lost_by_time > 0
+expect stats.s.lost_by_count + lost_by_time > 0
+expect ended c open
+expect ended s open
+
+hash: 433a9b1a0cf4e5cd5000ce845b76db517cfef8c6b1ee7bdfc61bafb11aef20c6

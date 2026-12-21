@@ -1,0 +1,261 @@
+# Exchange vectors: the two streams, the window at both ends and what a receiver does with the bytes (Sections 6.2
+# and 6.4). An empty datagram of reserved type 48 is not used here; the bodies are the receiver's own.
+
+vector: stream-bytes-in-any-order-are-held
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-004
+origin: hand
+why: a receiver holds every byte below D + W in whatever order it arrives and delivers them in order: the last message
+  first, then the second, then the HELLO fill the holes
+setup: side = server, conn = 0x5E01C2A7, own/window = 4096, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 7 x"1F 01 AA" -> accept
+step: at 0 expect delivered 0 x""
+step: at 1000 recv x"40 A7 C2 01 5E 01 00" stream 0 5 x"1F 00" -> accept
+step: at 1000 expect delivered 0 x""
+step: at 2000 recv x"40 A7 C2 01 5E 02 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 2000 expect delivered 0 x"09 03 01 01 01 1F 00 1F 01 AA"
+step: at 2000 expect message 9 S0 x"010101"
+step: at 2000 expect message 31 S0 x""
+step: at 2000 expect message 31 S0 x"AA"
+end: 1000000
+
+vector: stream-last-byte-of-the-window-is-held
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-004 REQ-STREAM-008
+origin: hand
+why: with D = 0 and W = 4096 the byte at offset 4095 is the last the receiver accepts
+setup: side = server, conn = 0x5E01C2A7, own/window = 4096, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 4095 x"AA" -> accept
+step: at 0 expect ended open
+end: 1000000
+
+vector: stream-byte-at-d-plus-w-is-a-protocol-error
+kind: exchange
+rfc: 6.4,2
+req: REQ-STREAM-008 REQ-STREAM-009 REQ-TERM-001
+origin: hand
+why: a STREAM message with a byte at offset D + W is not dropped silently: it is a protocol error, closed with reason 1
+setup: side = server, conn = 0x5E01C2A7, own/window = 4096, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 4096 x"AA" -> close 1
+step: at 0..500000 expect datagram: close 1
+step: at 0 expect ended error 1
+end: 1000000
+
+vector: stream-window-moves-with-delivery
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-004 REQ-STREAM-008
+origin: hand
+why: D moves as bytes are delivered: after the five bytes of the HELLO D is 5, so offset 4100 is accepted and offset 4101
+  is the first one over
+setup: side = server, conn = 0x5E01C2A7, own/window = 4096, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 1000 recv x"40 A7 C2 01 5E 01 00" stream 0 4100 x"AA" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 02 00" stream 0 4101 x"AA" -> close 1
+step: at 2000 expect ended error 1
+end: 1000000
+
+vector: stream-messages-of-a-datagram-are-read-in-order
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-014 REQ-STREAM-008
+origin: hand
+why: the STREAM messages of one datagram are read in the order they stand and D for each is as the ones before left it:
+  the first delivers five bytes, so the second at offset 4100 is below D + W
+setup: side = server, conn = 0x5E01C2A7, own/window = 4096, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" stream 0 4100 x"AA" -> accept
+step: at 0 expect ended open
+end: 1000000
+
+vector: stream-bytes-already-held-have-no-effect
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-004
+origin: hand
+why: bytes the receiver already holds are accepted without any effect and are not compared with what it holds: a second
+  STREAM message for offsets 0 to 4 with another last byte changes nothing and is no error
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 1000 recv x"40 A7 C2 01 5E 01 00" stream 0 0 x"09 03 01 01 02" -> accept
+step: at 1000 expect delivered 0 x"09 03 01 01 01"
+step: at 1000 expect ended open
+end: 1000000
+
+vector: stream-offset-and-length-past-2-to-64-is-a-protocol-error
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-013 REQ-STREAM-008 REQ-TERM-001
+origin: hand
+why: a STREAM message whose offset plus its byte count is more than 2^64 - 1 is a protocol error: one byte at offset 2^64
+  - 1
+setup: side = server, conn = 0x5E01C2A7, own/window = 4096, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" msg 1 x"00 FF FF FF FF FF FF FF FF FF 01 AA" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: stream-two-is-a-protocol-error
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-010 REQ-TERM-001
+origin: hand
+why: a STREAM message for a stream that does not exist is a protocol error
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 2 0 x"AA" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: stream-one-from-a-client-is-a-protocol-error
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-010 REQ-STREAM-011 REQ-TERM-001
+origin: hand
+why: only the server sends stream 1: a STREAM message for stream 1 that reaches the server is a protocol error
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 1 0 x"AA" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: stream-empty-message-for-an-unknown-stream-is-a-protocol-error
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-015 REQ-TERM-001
+origin: hand
+why: a STREAM message with no byte carries nothing, but its stream number is tested like any other
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 2 0 x"" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: stream-empty-message-is-accepted-at-any-offset
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-015
+origin: hand
+why: a STREAM message with no byte is accepted at any offset, one far beyond D + W included
+setup: side = server, conn = 0x5E01C2A7, own/window = 4096, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 100000 x"" -> accept
+step: at 0 expect ended open
+end: 1000000
+
+vector: stream-message-longer-than-the-window
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-004 REQ-STREAM-006
+origin: hand
+why: a message whose body is longer than the window is read as its bytes are delivered: 6000 bytes, window 4096, sent in
+  order and each below D + W
+setup: side = server, conn = 0x5E01C2A7, own/window = 4096, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 1F F0 2E AA*1000" -> accept
+step: at 1000 recv x"40 A7 C2 01 5E 01 00" stream 0 1008 x"AA*1000" -> accept
+step: at 2000 recv x"40 A7 C2 01 5E 02 00" stream 0 2008 x"AA*1000" -> accept
+step: at 3000 recv x"40 A7 C2 01 5E 03 00" stream 0 3008 x"AA*1000" -> accept
+step: at 4000 recv x"40 A7 C2 01 5E 04 00" stream 0 4008 x"AA*1000" -> accept
+step: at 5000 recv x"40 A7 C2 01 5E 05 00" stream 0 5008 x"AA*1000" -> accept
+step: at 5000 expect delivered 0 x"09 03 01 01 01 1F F0 2E AA*6000"
+step: at 5000 expect message 31 S0 x"AA*6000"
+end: 1000000
+
+vector: stream-message-over-max-message-is-a-protocol-error
+kind: exchange
+rfc: 6.2
+req: REQ-FRAME-004 REQ-TERM-001
+origin: hand
+why: a message in a stream whose body is longer than the receiver's max_message is a protocol error found as soon as the
+  length is read: 4097 bytes announced with the lowest max_message and none of the body sent
+setup: side = server, conn = 0x5E01C2A7, own/max_message = 4096, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 1F 81 20" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: stream-message-of-max-message-is-accepted
+kind: exchange
+rfc: 6.2
+req: REQ-FRAME-004
+origin: hand
+why: a message whose body is exactly max_message long is no fault
+setup: side = server, conn = 0x5E01C2A7, own/max_message = 4096, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 1F 80 20 AA*4096" -> accept
+step: at 0 expect message 31 S0 x"AA*4096"
+step: at 0 expect ended open
+end: 1000000
+
+vector: stream-bytes-before-a-fault-are-delivered
+kind: exchange
+rfc: 6.4,5.6
+req: REQ-CLOSE-016 REQ-TERM-001
+origin: hand
+why: a receiver acts on what stands before a protocol error in the datagram: the bytes of the HELLO are delivered and
+  handed up, the odd unknown type 49 after them closes with reason 1
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" msg 49 x"" -> close 1
+step: at 0 expect delivered 0 x"09 03 01 01 01"
+step: at 0 expect message 9 S0 x"010101"
+step: at 0 expect ended error 1
+end: 1000000
+
+vector: stream-sender-keeps-below-u-plus-the-peers-window
+kind: exchange
+rfc: 6.4,4.5
+req: REQ-STREAM-003
+origin: hand
+why: a sender sends no byte at offset U + W or more, W being the window of the peer's HELLO and U = 0 as nothing is
+  acknowledged: with 6000, no byte at offset 6000 although 8000 are queued
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 hello window = 6000
+step: at 0 send stream 0 9 x"010101"
+step: at 0 send stream 0 48 x"00*8000"
+step: at 0..500000 expect datagram: stream 0 covers 0..5
+step: at 0..1000000 expect no datagram: stream 0 covers 6000..6001
+end: 1000000
+
+vector: stream-malformed-length-in-a-stream-is-a-protocol-error
+kind: exchange
+rfc: 6.1,6.2
+req: REQ-INT-005 REQ-TERM-001
+origin: hand
+why: a malformed varint in a message of a stream is a protocol error, not a discard: the length 80 00 is not in its
+  fewest bytes
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 1F 80 00" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: stream-malformed-type-in-a-stream-is-a-protocol-error
+kind: exchange
+rfc: 6.1,6.2
+req: REQ-INT-005 REQ-TERM-001
+origin: hand
+why: the same for a type: 80 00 is not in its fewest bytes
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 80 00 00" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: stream-varint-cut-short-in-a-stream-waits
+kind: exchange
+rfc: 6.1
+req: REQ-INT-005 REQ-STREAM-004
+origin: hand
+why: in a stream a length that the bytes delivered so far cut short is not malformed: the receiver waits for the rest,
+  which comes in the next datagram (the length 81 01 is 129)
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 1F 81" -> accept
+step: at 0 expect ended open
+step: at 1000 recv x"40 A7 C2 01 5E 01 00" stream 0 7 x"01 AA*129" -> accept
+step: at 1000 expect message 31 S0 x"AA*129"
+step: at 1000 expect ended open
+end: 1000000
+
+vector: stream-empty-message-at-2-to-64-minus-1-is-accepted
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-015 REQ-STREAM-013
+origin: hand
+why: a STREAM message with no byte at offset 2^64 - 1 ends at 2^64 - 1, not past it, and carries nothing: it is accepted
+  at any offset
+setup: side = server, conn = 0x5E01C2A7, own/window = 4096, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" msg 1 x"00 FF FF FF FF FF FF FF FF FF 01" -> accept
+step: at 0 expect ended open
+end: 1000000

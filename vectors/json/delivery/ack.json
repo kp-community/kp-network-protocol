@@ -1,0 +1,996 @@
+{
+ "schema": 1,
+ "file": "delivery/ack.txt",
+ "vectors": [
+  {
+   "name": "ack-names-the-highest-sequence",
+   "rfc": [
+    "5.3"
+   ],
+   "req": [
+    "REQ-ACK-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "the first datagram a side receives has sequence 7, so 0 to 6 never arrived: ack names the highest sequence received and no bit is set for the sequences below it that did not arrive",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0700010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "to": 25000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "flags_has",
+       "bit": 0
+      },
+      {
+       "pred": "ack",
+       "op": "=",
+       "value": 7
+      },
+      {
+       "pred": "ack_bits",
+       "op": "=",
+       "value": 0
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "ack-bits-with-a-gap",
+   "rfc": [
+    "5.3"
+   ],
+   "req": [
+    "REQ-ACK-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "bit n of ack bits is set when the sequence ack - 1 - n arrived: sequences 0 and 2 arrived, so bit 0 (sequence 1) is clear and bit 1 (sequence 0) is set",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0200010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "to": 25000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "ack",
+       "op": "=",
+       "value": 2
+      },
+      {
+       "pred": "ack_bits",
+       "op": "=",
+       "value": 2
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "ack-stays-at-the-highest-after-a-late-one",
+   "rfc": [
+    "5.3"
+   ],
+   "req": [
+    "REQ-ACK-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a datagram that arrives later but has a lower sequence than the highest received does not lower ack: sequence 5 then sequence 3 gives ack 5 with bit 1 (sequence 3) set",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0500"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0300010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "to": 25000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "ack",
+       "op": "=",
+       "value": 5
+      },
+      {
+       "pred": "ack_bits",
+       "op": "=",
+       "value": 2
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "ack-bits-after-33-datagrams",
+   "rfc": [
+    "5.3"
+   ],
+   "req": [
+    "REQ-ACK-001",
+    "REQ-ACK-005"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "after sequences 0 to 32 all arrived at one time, the acknowledgement names 32 and sets all 32 bits, the sequences 31 down to 0; the 16th datagram after the first one also forces it to go out at once",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0200"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0300"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0400"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0500"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0600"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0700"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0800"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0900"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0A00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0B00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0C00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0D00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0E00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0F00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1100"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1200"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1300"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1400"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1500"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1600"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1700"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1800"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1900"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1A00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1B00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1C00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1D00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1E00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1F00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E2000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "to": 25000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "ack",
+       "op": "=",
+       "value": 32
+      },
+      {
+       "pred": "ack_bits",
+       "op": "=",
+       "value": 4294967295
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "ack-bits-over-the-wrap",
+   "rfc": [
+    "5.3"
+   ],
+   "req": [
+    "REQ-ACK-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "sequences are compared modulo 65536: after 65534, 65535, 0 and 1 the highest received is 1 and the bits cover 0, 65535 and 65534",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015EFEFF"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015EFFFF"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "to": 25000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "ack",
+       "op": "=",
+       "value": 1
+      },
+      {
+       "pred": "ack_bits",
+       "op": "=",
+       "value": 7
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "ack-older-than-32-is-discarded",
+   "rfc": [
+    "5.3"
+   ],
+   "req": [
+    "REQ-ACK-002",
+    "REQ-HDR-010"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a datagram whose sequence is more than 32 below the highest received is discarded and has no effect: sequence 67 (33 below 100) is discarded and its bytes are not delivered; sequence 68 (32 below) is received and is bit 31",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E6400"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E4300010700000903010101"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E4400010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_delivered",
+     "stream": 0,
+     "data": {
+      "hex": "0903010101"
+     }
+    },
+    {
+     "at": 0,
+     "to": 25000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "ack",
+       "op": "=",
+       "value": 100
+      },
+      {
+       "pred": "ack_bits",
+       "op": "=",
+       "value": 2147483648
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "ack-owed-by-the-sixteenth-datagram",
+   "rfc": [
+    "5.3"
+   ],
+   "req": [
+    "REQ-ACK-005"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "an acknowledgement owed for a datagram with a STREAM message goes out no later than the arrival of the sixteenth datagram after it, whatever those hold; the side has sent no HELLO, so its ack_delay is the default 25 ms (the 100 declared is not in force yet) and the sixteen datagrams arrive 1 ms after the 1 ms owed one, well before it",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {
+     "ack_delay": 100
+    },
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100010400051F00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1000,
+     "to": 2000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "flags_has",
+       "bit": 0
+      }
+     ]
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0200"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0300"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0400"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0500"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0600"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0700"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0800"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0900"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0A00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0B00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0C00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0D00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0E00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0F00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E1100"
+     },
+     "outcome": "accept"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "ack-before-the-own-hello-is-sent-uses-the-default",
+   "rfc": [
+    "5.3"
+   ],
+   "req": [
+    "REQ-ACK-005"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "until a side has sent its HELLO its ack_delay is the default of 25 ms, whatever it declared: with 100 declared and no HELLO sent the acknowledgement is still due within 25 ms",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {
+     "ack_delay": 100
+    },
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "to": 25000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "flags_has",
+       "bit": 0
+      },
+      {
+       "pred": "ack",
+       "op": "=",
+       "value": 0
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "ack-delay-of-zero-after-the-hello-is-sent",
+   "rfc": [
+    "5.3"
+   ],
+   "req": [
+    "REQ-ACK-005"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "once a side has sent its HELLO the ack_delay it declared holds: with 0 declared, a datagram with a STREAM message is acknowledged at the time it arrives",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {
+     "ack_delay": 0
+    },
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "send_stream",
+     "stream": 0,
+     "type": 9,
+     "body": {
+      "hex": "010101"
+     }
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "stream_covers",
+       "stream": 0,
+       "first": 0,
+       "end": 5
+      }
+     ]
+    },
+    {
+     "at": 600000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100010400051F00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 600000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "ack",
+       "op": "=",
+       "value": 1
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "sender-flags-and-sequence-numbers",
+   "rfc": [
+    "5.1",
+    "5.3"
+   ],
+   "req": [
+    "REQ-HDR-001",
+    "REQ-HDR-002",
+    "REQ-HDR-003",
+    "REQ-HDR-012",
+    "REQ-ACK-005"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a sender sends bits 1 to 5 and 7 as zero and bit 6 as one, numbers its datagrams from zero and adds one for each (the always-on rules read every datagram for these); three datagrams with a STREAM message arrive 100 ms apart, so each owes an acknowledgement of its own within 25 ms and at least three datagrams go out, the first with sequence 0",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "to": 25000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "seq",
+       "op": "=",
+       "value": 0
+      }
+     ]
+    },
+    {
+     "at": 0,
+     "to": 225000,
+     "op": "expect_count",
+     "mode": "least",
+     "n": 3,
+     "unit": "datagrams",
+     "preds": []
+    },
+    {
+     "at": 100000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100010400051F00"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 200000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0200010400071F00"
+     },
+     "outcome": "accept"
+    }
+   ],
+   "end": 1000000
+  }
+ ]
+}

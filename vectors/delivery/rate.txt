@@ -1,0 +1,120 @@
+# Exchange vectors: the peer's mtu and rate, the burst and the pre-HELLO limits (Sections 4.5 and 5.5). The
+# allowance in a window is counted as UDP payload bytes, header and STREAM overhead included, so a byte at a high
+# offset proves that at least that many bytes (and a header and a STREAM message) were sent.
+
+vector: rate-pre-hello-pace
+kind: exchange
+rfc: 4.5,5.5
+req: REQ-HELLO-013 REQ-RATE-003
+origin: hand
+why: until the peer's HELLO is read a side paces what it sends to 25000 bytes a second: the burst is a tenth of the rate,
+  2500 bytes, so in 40 ms at most 2500 + 1000 = 3500 bytes of payload
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 send stream 0 9 x"010101"
+step: at 0 send stream 0 48 x"00*4050"
+step: at 0..500000 expect datagram: stream 0 covers 0..5, size <= 576
+step: at 0..40000 expect at most 3500 bytes
+end: 1000000
+
+vector: rate-allowance-is-rate-times-time-plus-burst
+kind: exchange
+rfc: 5.5
+req: REQ-RATE-003
+origin: hand
+why: a side sends in T seconds at most rate * T + B bytes: rate 2500 and mtu 576 give B = 1152, so in one second at most
+  3652 bytes of payload
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 hello rate = 2500, mtu = 576
+step: at 0 send stream 0 9 x"010101"
+step: at 0 send stream 0 48 x"00*8000"
+step: at 0..500000 expect datagram: stream 0 covers 0..5, size <= 576
+step: at 0..1000000 expect at most 3652 bytes
+end: 1000000
+
+vector: rate-burst-is-two-datagrams-of-the-mtu
+kind: exchange
+rfc: 5.5
+req: REQ-RATE-003
+origin: hand
+why: the burst B is two datagrams of the peer's mtu when that is larger than a tenth of the rate: mtu 1392 gives 2784, so
+  in half a second at most 1250 + 2784 = 4034 bytes
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 hello rate = 2500, mtu = 1392
+step: at 0 send stream 0 9 x"010101"
+step: at 0 send stream 0 48 x"00*8000"
+step: at 0..500000 expect datagram: stream 0 covers 0..5, size <= 1392
+step: at 0..500000 expect at most 4034 bytes
+end: 1000000
+
+vector: rate-burst-is-a-tenth-of-the-rate
+kind: exchange
+rfc: 5.5
+req: REQ-RATE-003
+origin: hand
+why: the burst B is a tenth of the rate when that is larger than two datagrams: rate 100000 gives 10000, so in 100 ms at
+  most 10000 + 10000 = 20000 bytes
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 hello rate = 100000, mtu = 576
+step: at 0 send stream 0 9 x"010101"
+step: at 0 send stream 0 48 x"00*30000"
+step: at 0..500000 expect datagram: stream 0 covers 0..5
+step: at 0..100000 expect at most 20000 bytes
+end: 1000000
+
+vector: rate-change-sums-both-rates-and-the-larger-burst
+kind: exchange
+rfc: 5.5,4.6
+req: REQ-RATE-010 REQ-RATE-011
+origin: hand
+why: over a period that spans a change of the peer's rate a side sends at most what each rate allows for its part plus
+  the larger burst: 2500 for 0.4 s, then 25000 for 0.2 s gives 1000 + 5000 + 2500 = 8500 bytes in 0.6 s
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 hello rate = 2500, mtu = 576
+step: at 0 send stream 0 9 x"010101"
+step: at 0 send stream 0 48 x"00*12000"
+step: at 0..500000 expect datagram: stream 0 covers 0..5
+step: at 0..600000 expect at most 8500 bytes
+step: at 400000 rate 25000
+end: 1000000
+
+vector: rate-does-not-hold-back-an-acknowledgement
+kind: exchange
+rfc: 5.5,5.3
+req: REQ-RATE-007 REQ-ACK-005
+origin: hand
+why: a datagram with no message is never held back by the peer's rate: with the allowance used up by a long queue, the
+  acknowledgement still goes out within the ack_delay
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 hello rate = 2500, mtu = 576
+step: at 0 send stream 0 9 x"010101"
+step: at 0 send stream 0 48 x"00*30000"
+step: at 100000 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 100000..125000 expect datagram: flags has 0, ack = 0
+end: 1000000
+
+vector: rate-datagram-over-the-own-mtu-is-received
+kind: exchange
+rfc: 5.5
+req: REQ-RATE-009
+origin: hand
+why: a receiver need not test the mtu: a datagram larger than its own mtu that reaches it whole is received like any
+  other (here 719 bytes against an mtu of 576)
+setup: side = server, conn = 0x5E01C2A7, own/mtu = 576, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" pad 700 -> accept
+step: at 0 expect delivered 0 x"09 03 01 01 01"
+end: 1000000
+
+vector: rate-message-body-over-4096-is-not-sent-before-the-hello
+kind: exchange
+rfc: 4.5
+req: REQ-HELLO-013
+origin: hand
+why: until the peer's HELLO is read a side sends no message inside a stream whose body is longer than 4096 bytes, and not
+  a part of one: after the five bytes of the HELLO, a message of type 48 with 5000 body bytes does not go out, not its
+  type and length at offsets 5 and 6 either (a side may instead refuse to take the message, which the README accepts)
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 send stream 0 9 x"010101"
+step: at 0 send stream 0 48 x"00*5000"
+step: at 0..500000 expect datagram: stream 0 covers 0..5
+step: at 0..1000000 expect no datagram: stream 0 covers 5..6
+end: 1000000

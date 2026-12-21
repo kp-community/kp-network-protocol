@@ -1,0 +1,31 @@
+# rate-25000: paced bidirectional stream 0 traffic at 25000 bytes/s.
+scenario: rate-25000
+seed: 113
+
+client: rate 25000 send_queue 131072
+server: rate 25000 send_queue 131072
+
+link c>s: delay 20ms mtu 1200
+link s>c: delay 20ms mtu 1200
+
+hello at 0
+
+send c stream 0 1000 bytes every 10ms until 1s
+send s stream 0 1000 bytes every 10ms until 1s
+
+run until 8s
+
+expect delivered c>s 0 = 100305
+expect delivered s>c 0 = 100305
+expect messages c>s 0 = 101
+expect messages s>c 0 = 101
+expect stats.c.paced > 0
+expect stats.s.paced > 0
+expect stats.c.lost_by_count + lost_by_time = 0
+expect stats.s.lost_by_count + lost_by_time = 0
+expect stats.c.stream0_resent = 0
+expect stats.s.stream0_resent = 0
+expect ended c open
+expect ended s open
+
+hash: fb4b066b2842ed3d1c0b7ecbef486ee7a6f6793e45b32cd6f13ad321cb37dae7

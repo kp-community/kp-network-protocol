@@ -1,0 +1,23 @@
+# smoke: both sides send a HELLO and ten messages of 100 bytes on a clean link, and nothing ends.
+# The stream of each side is its HELLO (5 bytes) and ten messages of 102 bytes (type, length, body): 1025 bytes.
+scenario: smoke
+seed: 1
+
+link c>s: delay 20ms
+link s>c: delay 20ms
+
+hello at 0
+
+send c stream 0 100 bytes every 100ms until 1s
+send s stream 0 100 bytes every 100ms until 1s
+
+run until 3s
+
+expect delivered c>s 0 = 1025
+expect delivered s>c 0 = 1025
+expect messages c>s 0 = 11
+expect messages s>c 0 = 11
+expect ended c open
+expect ended s open
+
+hash: 3d24a48645e6cb1f8ef69f0c117c205baaf3a11d42918d704f27e9a2b4c4d1fa

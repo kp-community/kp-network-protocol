@@ -1,0 +1,28 @@
+# reorder: 30% packet reordering; verifies out-of-order holding and clean in-order delivery.
+scenario: reorder
+seed: 106
+
+link c>s: delay 20ms reorder 300 reorder_delay 80ms
+link s>c: delay 20ms reorder 300 reorder_delay 80ms
+
+hello at 0
+
+send c stream 0 200 bytes every 10ms until 2s
+send s stream 0 200 bytes every 10ms until 2s
+
+run until 5s
+
+expect delivered c>s 0 = 40605
+expect delivered s>c 0 = 40605
+expect messages c>s 0 = 201
+expect messages s>c 0 = 201
+expect stats.c.reorder_max > 0
+expect stats.s.reorder_max > 0
+expect stats.c.stream_held_max > 0
+expect stats.s.stream_held_max > 0
+expect stats.c.datagrams_discarded = 0
+expect stats.s.datagrams_discarded = 0
+expect ended c open
+expect ended s open
+
+hash: 23b632e4bede9734254e1a697c1caa036f45fd229d74bd69e46cd1c824ef9a78

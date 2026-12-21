@@ -1,0 +1,231 @@
+# Examples of exchange vectors: one for each kind of step and each predicate. They show the format (vectors/README.md,
+# "Exchange vectors"); the set that tests an implementation is in the other files of this folder.
+
+vector: ack-owed-by-delay
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-005
+origin: hand
+why: a STREAM-bearing datagram is acknowledged within the side's declared ack_delay
+setup: side = server, conn = 0x5E01C2A7, own/ack_delay = 25, own/window = 4096, peer = none
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"0903010101" -> accept
+step: at 0..25000 expect datagram: ack = 0, ack_bits = 0x00000000, flags has 0
+end: 1000000
+
+vector: ack-fields-after-two
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-001 REQ-ACK-005
+origin: hand
+why: the acknowledgement names the highest sequence received and sets bit n for the sequence ack - 1 - n
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 recv x"40 A7 C2 01 5E 01 00" -> accept
+step: at 0..25000 expect datagram: ack = 1, ack_bits = 0x00000001
+end: 1000000
+
+vector: ack-delay-field
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-005
+origin: hand
+why: the ack delay field is the whole milliseconds between the arrival of the acknowledged datagram and the send
+setup: side = server, conn = 0x5E01C2A7, own/ack_delay = 25, peer = none
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"0903010101" -> accept
+step: at 0..25000 expect datagram: flags has 0, ack_delay <= 25
+end: 1000000
+
+vector: duplicate-is-discarded
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-002 REQ-ACK-007
+origin: hand
+why: a datagram whose sequence was received before is discarded and has no effect: its bytes are delivered once
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"0903010101" -> accept
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"0903010101" -> discard
+step: at 0 expect delivered 0 x"0903010101"
+end: 1000000
+
+vector: bytes-in-reverse-order
+kind: exchange
+rfc: 6.4
+req: REQ-STREAM-004
+origin: hand
+why: a receiver holds every byte below D + W, whatever the order, and delivers them in order
+setup: side = server, conn = 0x5E01C2A7, own/window = 4096, peer = none
+step: at 0 recv x"40A7C2015E0000" stream 0 3 x"0101" -> accept
+step: at 0 expect delivered 0 x""
+step: at 1000 recv x"40A7C2015E0100" stream 0 0 x"090301" -> accept
+step: at 1000 expect delivered 0 x"0903010101"
+step: at 1000 expect message 9 S0 x"010101"
+end: 1000000
+
+vector: direct-message-is-handed-up
+kind: exchange
+rfc: 6.5
+req: REQ-MSG-005
+origin: hand
+why: a message of a known type that arrives in the datagram, from the right side and in a place it may have, is handed up
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40A7C2015E0000" msg 27 x"01" -> accept
+step: at 0 expect message 27 D x"01"
+end: 1000000
+
+vector: stream-one-message-is-handed-up
+kind: exchange
+rfc: 6.4,6.5
+req: REQ-STREAM-011
+origin: hand
+why: the server's stream 1 reaches the client, and its messages are handed up in place S1
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40A7C2015E0000" stream 1 0 x"230401000000" -> accept
+step: at 0 expect delivered 1 x"230401000000"
+step: at 0 expect message 35 S1 x"01000000"
+end: 1000000
+
+vector: padding-and-unknown-type-are-skipped
+kind: exchange
+rfc: 6.3,6.5
+req: REQ-MSG-003 REQ-UNKNOWN-001
+origin: hand
+why: PAD is ignored and a message of an unknown type with its lowest bit zero is skipped: neither ends the connection
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40A7C2015E0000" pad 3 msg 48 x"AA" -> accept
+step: at 0 expect ended open
+end: 1000000
+
+vector: wrong-side-is-a-protocol-error
+kind: exchange
+rfc: 6.5
+req: REQ-MSG-004 REQ-TERM-001
+origin: hand
+why: a message that only the server sends arrives from the client: a protocol error, answered with CLOSE and reason 1
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40A7C2015E0000" msg 3 x"AA" -> close 1
+step: at 0..100000 expect datagram: close 1
+step: at 0 expect ended error 1
+end: 1000000
+
+vector: bad-flags-are-discarded
+kind: exchange
+rfc: 5.1
+req: REQ-HDR-006 REQ-HDR-010
+origin: hand
+why: a datagram whose bit 6 is clear is discarded: it is not acknowledged, and an empty datagram needs a received one
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"00A7C2015E0000" -> discard
+step: at 0..500000 expect no datagram: no message
+end: 1000000
+
+vector: empty-datagrams-need-received-ones
+kind: exchange
+rfc: 5.5
+req: REQ-RATE-004
+origin: hand
+why: a side sends no more datagrams without a message than it has received datagrams: with none received, none at
+  all (a datagram without a message has no STREAM message either)
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0..2000000 expect no datagram: no stream, no message
+end: 2000000
+
+vector: close-is-sent-and-then-nothing
+kind: exchange
+rfc: 5.6
+req: REQ-CLOSE-006 REQ-CLOSE-018
+origin: hand
+why: after its CLOSE and the repeats within five seconds a side sends nothing further
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 close 0 "bye"
+step: at 0..500000 expect datagram: close 0, size <= 576
+step: at 0 expect ended closed 0
+step: at 6000000..9000000 expect no datagram
+end: 10000000
+
+vector: peer-close-ends-and-silences
+kind: exchange
+rfc: 5.6
+req: REQ-CLOSE-017
+origin: hand
+why: a side that has received CLOSE sends nothing further at all
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40A7C2015E0000" close 3 "gone" -> accept
+step: at 0 expect ended peer 3
+step: at 0..3000000 expect no datagram
+end: 3000000
+
+vector: first-stream-bytes-go-out
+kind: exchange
+rfc: 6.4
+req: REQ-HELLO-001
+origin: hand
+why: a message queued on stream 0 is sent from offset zero, within the peer's mtu
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 send stream 0 9 x"010101"
+step: at 0..500000 expect datagram: stream 0 covers 0..5, size <= 576
+end: 1000000
+
+vector: hello-step-sets-the-peers-mtu
+kind: exchange
+rfc: 4.5,5.5
+req: REQ-RATE-001
+origin: hand
+why: once the peer's HELLO is read no datagram is larger than its mtu, and a stream byte is below U + window
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 hello mtu = 700, window = 4096
+step: at 0 send stream 0 9 x"010101"
+step: at 0 send stream 0 48 x"00*3000"
+step: at 0..1000000 expect datagram: stream 0 covers 0..5, size <= 700
+end: 1000000
+
+vector: nothing-past-4096-before-hello
+kind: exchange
+rfc: 4.5
+req: REQ-HELLO-013
+origin: hand
+why: until the peer's HELLO is read a side sends no stream byte at an offset of 4096 or more
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 send stream 0 9 x"010101"
+step: at 0 send stream 0 48 x"00*4000"
+step: at 0 send stream 0 48 x"00*4000"
+step: at 0..500000 expect datagram: stream 0 covers 0..5, stream 0 below 4096
+step: at 0..2000000 expect no datagram: stream 0 covers 4096..4097
+end: 2000000
+
+vector: rate-step-is-accepted
+kind: exchange
+rfc: 4.6,5.5
+req: REQ-RATE-010
+origin: hand
+why: a new rate of the peer holds for what the side sends from then on; the first bytes still go out
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 hello rate = 100000
+step: at 0 send stream 0 9 x"010101"
+step: at 0..500000 expect datagram: stream 0 covers 0..5
+step: at 10000 rate 25000
+end: 1000000
+
+vector: direct-message-with-an-expiry
+kind: exchange
+rfc: 5.5,6.5
+req: REQ-RATE-001
+origin: hand
+why: whether and when a direct message goes before it expires is the sender's policy, so the vector asserts only the
+  always-on rules over whatever the side sends, the peer's mtu of 1200 among them, and that the connection stays open
+setup: side = server, conn = 0x5E01C2A7, peer/mtu = 1200
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"0903010101" -> accept
+step: at 0 send direct 2 x"01AA" until 50000
+step: at 50000 expect ended open
+end: 1000000
+
+vector: no-give-up-before-thirty-seconds
+kind: exchange
+rfc: 5.6
+req: REQ-CLOSE-002
+origin: hand
+why: a side does not give a connection up for silence until it has received nothing for 30 seconds; the datagram at 0
+  ends the pending state of Section 4.4, from which the silence is counted
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"0903010101" -> accept
+step: at 29000000 expect ended open
+end: 29000000

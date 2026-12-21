@@ -1,0 +1,116 @@
+# Exchange vectors: the datagrams a receiver discards, and what a discard leaves undone (Sections 5.1 and 6.2).
+
+vector: discard-bit-7-set
+kind: exchange
+rfc: 5.1
+req: REQ-HDR-006 REQ-HDR-010
+origin: hand
+why: a datagram whose bit 7 is set is discarded and has no effect: its STREAM message is not delivered, and its sequence
+  is not recorded, so the next datagram's ack bits do not show it
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"C0 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> discard
+step: at 0 expect delivered 0 x""
+step: at 1000 recv x"40 A7 C2 01 5E 01 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 1000..26000 expect datagram: ack = 1, ack_bits = 0x00000000
+end: 1000000
+
+vector: discard-bit-5-set-without-a-sealing-extension
+kind: exchange
+rfc: 5.1,5.5
+req: REQ-HDR-007 REQ-HDR-010 REQ-RATE-008
+origin: hand
+why: a datagram whose bit 5 is set while no sealing extension is active is discarded
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"60 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> discard
+step: at 0 expect delivered 0 x""
+step: at 0..500000 expect no datagram: no message
+end: 1000000
+
+vector: discard-another-connection-identifier
+kind: exchange
+rfc: 5.1,5.5
+req: REQ-HDR-008 REQ-HDR-010 REQ-RATE-008
+origin: hand
+why: a datagram whose connection identifier is not the connection's is discarded
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A8 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> discard
+step: at 0 expect delivered 0 x""
+step: at 0..500000 expect no datagram: no message
+end: 1000000
+
+vector: discard-shorter-than-the-header
+kind: exchange
+rfc: 5.1,5.5
+req: REQ-HDR-005 REQ-HDR-010 REQ-RATE-008
+origin: hand
+why: a datagram shorter than its header is discarded: six bytes, and a datagram with flag bit 0 set that stops after its
+  sequence
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00" -> discard
+step: at 0 recv x"41 A7 C2 01 5E 00 00 00 00 00 00 00 00" -> discard
+step: at 0..500000 expect no datagram: no message
+end: 1000000
+
+vector: reserved-flag-bits-are-ignored
+kind: exchange
+rfc: 5.1
+req: REQ-HDR-003
+origin: hand
+why: a receiver ignores bits 1 to 4 of the flags: a datagram with all four set is received like any other
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"5E A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 expect delivered 0 x"09 03 01 01 01"
+end: 1000000
+
+vector: discard-a-body-past-the-end-whole
+kind: exchange
+rfc: 5.1,6.2
+req: REQ-FRAME-002 REQ-HDR-009 REQ-HDR-010
+origin: hand
+why: when a message body would pass the end of the datagram the whole datagram is discarded, the whole STREAM message
+  before it included: nothing is delivered and the sequence is not recorded
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00 01 07 00 00 09 03 01 01 01 01 09 00 05 AA" -> discard
+step: at 0 expect delivered 0 x""
+step: at 1000 recv x"40 A7 C2 01 5E 01 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 1000..26000 expect datagram: ack = 1, ack_bits = 0x00000000
+end: 1000000
+
+vector: discard-a-length-cut-short-by-the-end
+kind: exchange
+rfc: 5.1,6.1,5.5
+req: REQ-INT-004 REQ-HDR-009 REQ-HDR-010 REQ-RATE-008
+origin: hand
+why: a length that the end of the datagram cuts short makes the datagram one that Section 5.1 discards: the type 01
+  stands last
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00 01 07 00 00 09 03 01 01 01 01" -> discard
+step: at 0 expect delivered 0 x""
+step: at 0..500000 expect no datagram: no message
+end: 1000000
+
+vector: discard-a-malformed-type
+kind: exchange
+rfc: 5.1,6.1,5.5
+req: REQ-INT-004 REQ-HDR-009 REQ-RATE-008
+origin: hand
+why: a malformed varint in the type of a message that lies directly in a datagram makes the datagram one that is
+  discarded: a type of eleven bytes
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00 80 80 80 80 80 80 80 80 80 80 01 00" -> discard
+step: at 0..500000 expect no datagram: no message
+end: 1000000
+
+vector: discarded-datagram-acknowledgement-is-not-used
+kind: exchange
+rfc: 5.1,5.4
+req: REQ-HDR-010 REQ-LOSS-001
+origin: hand
+why: a discarded datagram does not use its acknowledgement fields: the peer's datagram with bit 7 set acknowledges
+  sequence 0, which does not count, so the HELLO bytes are sent again by P
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 send stream 0 9 x"010101"
+step: at 1000 recv x"40 A7 C2 01 5E 00 00" -> accept
+step: at 2000 recv x"C1 A7 C2 01 5E 01 00 00 00 00 00 00 00 00" -> discard
+step: at 2000..330000 expect datagram: flags has 0, stream 0 covers 0..5
+end: 1000000

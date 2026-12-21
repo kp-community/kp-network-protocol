@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # The vector driver and the C testee (vectors/README.md, the pipe protocol):
-#   kpnp-testee     libkpnp behind the pipe protocol: tests/vectors/kpnp_testee.c (the loop and the tables of routes),
+#   kpnp-testee     libkpnp behind the pipe protocol: tests/vectors/kpnp_testee.c (the ops and the tables of routes),
+#                   testee_pipe.c (the loop that reads requests and writes answers, which kpnp-dtestee shares),
 #                   testee_lit.c (literals and answers) and one file for each vector area, testee_<area>.c. It links kpnp
 #                   and includes public headers only. testee_rec_ctx.c holds the record half's context (classes, tables,
 #                   baselines, start rows).
@@ -23,6 +24,7 @@ set(kpnp_vectors_draft "${CMAKE_MATCH_1}")
 set(kpnp_testee_sources
 	vectors/kpnp_testee.c
 	vectors/testee_lit.c
+	vectors/testee_pipe.c
 	vectors/testee_prim.c
 	vectors/testee_header.c
 	vectors/testee_frame.c

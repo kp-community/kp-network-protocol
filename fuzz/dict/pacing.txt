@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_pacing.
+op_hello_min="\x00\x00"
+op_hello_max="\x00\xDF"
+op_rate_floor="\x01"
+op_rate_ceil="\xD1"
+op_rate_over="\xF1"
+op_advance_1s="\xA2"
+op_advance_30s="\xD2"
+op_send_mtu="\x03\x04"
+op_send_over_mtu="\x03\x05"
+op_send_at_wake="\x04\x04"
+op_backwards="\x55"
+op_recv="\x06"
+op_empty="\x07"
+op_drain="\x08"
+op_oversized="\x09\x01"
+op_timers="\x0A"

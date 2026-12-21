@@ -52,8 +52,10 @@ typedef struct tv_req {
 
 
 /* What a handler returns. TV_REJECT sets *outcome to the outcome ("discard", "close 1", "wait", "skip", "ignore");
-   TV_ERROR sets it to the text of the error; TV_UNSUPPORTED is pending. */
-enum tv_status { TV_OK, TV_REJECT, TV_UNSUPPORTED, TV_ERROR };
+   TV_ERROR sets it to the text of the error; TV_UNSUPPORTED is pending. TV_LINE (the delivery testee) sets *outcome
+   to the whole status line of the answer, "discard", "close 1" or "open", and the answer's paths follow it as they
+   do after "ok". */
+enum tv_status { TV_OK, TV_REJECT, TV_UNSUPPORTED, TV_ERROR, TV_LINE };
 
 typedef int (*tv_fn)(const tv_req *r, tv_out *o, const char **outcome);
 

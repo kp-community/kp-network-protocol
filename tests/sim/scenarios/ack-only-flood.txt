@@ -1,0 +1,29 @@
+# ack-only-flood: zero ack_delay client acknowledging a steady stream from a slow server under pacing.
+scenario: ack-only-flood
+seed: 115
+
+server: rate 2500
+client: rate 125000 ack_delay 0
+
+link c>s: delay 10ms
+link s>c: delay 10ms
+
+hello at 0
+
+send s stream 0 20 bytes every 2ms until 2s
+send c stream 0 800 bytes every 100ms until 2s
+
+run until 8s
+
+expect delivered s>c 0 = 22005
+expect delivered c>s 0 = 16065
+expect messages s>c 0 = 1001
+expect messages c>s 0 = 21
+expect stats.c.empty_sent >= 500
+expect stats.c.paced > 0
+expect stats.c.lost_by_count + lost_by_time = 0
+expect stats.s.lost_by_count + lost_by_time = 0
+expect ended c open
+expect ended s open
+
+hash: 83687a6b91b77f79f399f7cf4fc4be718ba430e85aa1ae2e8e256ab704765890

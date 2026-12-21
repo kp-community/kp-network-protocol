@@ -1,0 +1,31 @@
+# seq-wrap: more than 65536 datagrams from client so 16-bit sequence numbers wrap cleanly.
+scenario: seq-wrap
+seed: 122
+
+client: rate 500000
+server: rate 500000
+
+link c>s: delay 2ms
+link s>c: delay 2ms
+
+hello at 0
+
+direct c 4 bytes every 100us expires 10ms until 7s
+direct s 4 bytes every 100ms expires 100ms until 7500ms
+send c stream 0 32 bytes every 1s until 8s
+
+run until 9s
+
+expect delivered c>s 0 = 277
+expect messages c>s 0 = 9
+expect stats.c.datagrams_sent >= 70000
+expect stats.c.rtt_samples > 10
+expect stats.s.rtt_samples > 10
+expect stats.c.lost_by_count + lost_by_time = 0
+expect stats.s.lost_by_count + lost_by_time = 0
+expect stats.c.stream0_resent = 0
+expect stats.s.stream0_resent = 0
+expect ended c open
+expect ended s open
+
+hash: 4641c97608e2a3416b8f47d359a6c2af421a79abe600a102bf73fe9778e7c767

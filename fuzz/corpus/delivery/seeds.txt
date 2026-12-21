@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Hand-written seeds for fuzz_delivery (cfg | maxmsg+ackdelay+start | ops).
+02 06 | 03 08 00 04 10 03 00 00 17 02 30 00 05 04 00 00 0C  # client, grease, ack_delay=5ms, hello+direct, valid rx stream, peer_hello, short poll
+0B 02 | 03 08 00 03 09 0A 00 00 37 00 00 00 02  # server, window=4096, many valid 2-byte S0 STREAM messages (rx_steps/rx_extra)
+09 02 | 03 08 00 04 FF 05 00 00 00 02  # server, history=1, direct_to_stream + tx_direct_first
+00 02 | 17 00 30 57 02 00 03 08 00 00 02 F1 00  # peer CLOSE mid-datagram (reason 6), nothing sent after
+00 02 | 57 00 00 57 01 00 00  # malformed CLOSE and unknown reason CLOSE
+00 02 | 0A 05 00 02 02 02 02  # local CLOSE: 3 copies and wake progress
+00 02 | 67 01 00 00 02 02 02  # protocol fault before CLOSE: reason 1 wins
+00 02 | 09 0B 00 08 05 40 FF FF FF FF 00 F1 00 02  # cut, backwards time, raw bad datagram, idle timeout

@@ -1,0 +1,25 @@
+# lone-loss: single dropped datagram with no later packet to trigger count loss; recovered by time-based loss.
+scenario: lone-loss
+seed: 121
+
+link c>s: delay 20ms
+link s>c: delay 20ms
+
+hello at 0
+
+send c stream 0 100 bytes every 100ms until 100ms
+drop c>s seq 0
+
+run until 2s
+
+expect delivered c>s 0 = 107
+expect messages c>s 0 = 2
+expect stats.c.lost_by_time = 1
+expect stats.c.lost_by_count = 0
+expect stats.c.stream0_resent = 107
+expect stats.c.datagrams_discarded = 0
+expect stats.s.datagrams_discarded = 0
+expect ended c open
+expect ended s open
+
+hash: 1e2e1bfff59bcb960a57d83a96b2b92afa6aeb004812b94f1d417eba0392a648

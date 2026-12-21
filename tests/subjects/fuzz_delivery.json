@@ -1,0 +1,8 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "fuzz.ackwin.smoke", "case": null, "level": "L1", "covers": ["REQ-ACK-001", "REQ-ACK-002", "REQ-ACK-003", "REQ-ACK-004", "REQ-ACK-005", "REQ-LOSS-001"], "presets": "all", "reference": null},
+  {"test": "fuzz.streams.smoke", "case": null, "level": "L1", "covers": ["REQ-STREAM-002", "REQ-STREAM-003", "REQ-STREAM-004", "REQ-STREAM-008", "REQ-STREAM-013", "REQ-STREAM-015"], "presets": "all", "reference": null},
+  {"test": "fuzz.pacing.smoke", "case": null, "level": "L1", "covers": ["REQ-RATE-001", "REQ-RATE-003", "REQ-RATE-004", "REQ-RATE-007", "REQ-RATE-010", "REQ-RATE-011", "REQ-CLOSE-001", "REQ-CLOSE-002"], "presets": "all", "reference": null},
+  {"test": "fuzz.delivery.smoke", "case": null, "level": "L1", "covers": ["REQ-HDR-009", "REQ-HDR-010", "REQ-ACK-001", "REQ-RATE-001", "REQ-RATE-004", "REQ-CLOSE-014", "REQ-CLOSE-016", "REQ-CLOSE-017", "REQ-CLOSE-018", "REQ-UNKNOWN-001", "REQ-UNKNOWN-006"], "presets": "all", "reference": null},
+  {"test": "fuzz.delivery_pair.smoke", "case": null, "level": "L1", "covers": ["REQ-STREAM-002", "REQ-STREAM-003", "REQ-STREAM-004", "REQ-RATE-001", "REQ-RATE-004", "REQ-HELLO-013"], "presets": "all", "reference": null}
+ ]}

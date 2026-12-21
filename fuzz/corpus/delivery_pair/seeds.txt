@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Hand-written seeds for fuzz_delivery_pair (cfg | mtu+rate | ops).
+00 22 | 01 02 01 03 00 10 00 00 11 02 00 13 01 03 04 03 04 07 00 06 00 05 00 03 04 0C 0C  # window=256, msgs>window on S0, FILEDATA S1, loss/dup/reorder
+01 33 | 01 00 01 01 02 20 03 04 03 04 06 00 05 01 07 00 08 18 3B 49  # window=512, msgs>window, direct, cut, rate change
+20 22 | 01 02 01 03 00 20 00 00 21 02 03 04 06 00 05 00 07 00  # asymmetric windows (256 vs 512), grease
+43 21 | 00 10 00 00 11 02 03 04 07 00 0A 01 02 03 04  # starts pre-HELLO (window=4096), drops, then exchanges HELLO
+22 44 | 00 40 00 00 41 02 00 43 01 00 43 02 03 04 03 04 05 01 06 00 07 00 0C  # asymmetric 1024/4096, grease, heavy S1+S0 traffic

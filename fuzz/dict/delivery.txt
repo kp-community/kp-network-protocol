@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_delivery.
+op_poll="\x00"
+op_advance_1s="\xA1"
+op_advance_30s="\xF1"
+op_wake="\x02"
+op_stream_hello="\x03\x08\x00"
+op_direct_snap="\x04\x10\x03"
+op_peer_hello="\x05\x04"
+op_peer_rate="\x56"
+op_dg_stream="\x17\x08\x00"
+op_dg_many_tiny="\x37\x00\x00"
+op_dg_close="\x57\x00\x00"
+op_dg_fault="\x67\x01\x00"
+op_cut="\x09"
+op_local_close="\x0A\x05"
+op_backwards="\x0B"

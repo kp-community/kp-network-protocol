@@ -10,6 +10,11 @@
 bool tv_lit_parse(const char *text, tv_lit *l);
 void tv_lit_free(tv_lit *l);
 
+/* The pipe: reads each request from standard input and answers it on standard output, flushed, until the input ends.
+   run serves one request. */
+typedef int (*tv_run_fn)(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome);
+int tv_pipe_serve(tv_ctx *c, tv_run_fn run);
+
 /* The answer's lines, collected. */
 tv_out *tv_out_open(void);
 void tv_out_close(tv_out *o);

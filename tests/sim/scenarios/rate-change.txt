@@ -1,0 +1,35 @@
+# rate-change: mid-connection peer rate drops and rise while both sides send stream 0 traffic.
+scenario: rate-change
+seed: 114
+
+client: rate 25000 send_queue 131072
+server: rate 25000 send_queue 131072
+
+link c>s: delay 20ms
+link s>c: delay 20ms
+
+hello at 0
+
+rate s 2500 at 1s
+rate c 2500 at 2s
+rate s 50000 at 3s
+
+send c stream 0 500 bytes every 20ms until 4s
+send s stream 0 500 bytes every 50ms until 4s
+
+run until 14s
+
+expect delivered c>s 0 = 100605
+expect delivered s>c 0 = 40245
+expect messages c>s 0 = 201
+expect messages s>c 0 = 81
+expect stats.c.paced > 0
+expect stats.s.paced > 0
+expect stats.c.lost_by_count + lost_by_time = 0
+expect stats.s.lost_by_count + lost_by_time = 0
+expect stats.c.stream0_resent = 0
+expect stats.s.stream0_resent = 0
+expect ended c open
+expect ended s open
+
+hash: db83aa2666a19f7aca30b9b9e6b4783c7ea7f9525d8a9856f8ee2725642665c3

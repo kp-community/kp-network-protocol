@@ -1,0 +1,499 @@
+{
+ "schema": 1,
+ "file": "delivery/discard.txt",
+ "vectors": [
+  {
+   "name": "discard-bit-7-set",
+   "rfc": [
+    "5.1"
+   ],
+   "req": [
+    "REQ-HDR-006",
+    "REQ-HDR-010"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a datagram whose bit 7 is set is discarded and has no effect: its STREAM message is not delivered, and its sequence is not recorded, so the next datagram's ack bits do not show it",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "C0A7C2015E0000010700000903010101"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 0,
+     "op": "expect_delivered",
+     "stream": 0,
+     "data": {
+      "hex": ""
+     }
+    },
+    {
+     "at": 1000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1000,
+     "to": 26000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "ack",
+       "op": "=",
+       "value": 1
+      },
+      {
+       "pred": "ack_bits",
+       "op": "=",
+       "value": 0
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "discard-bit-5-set-without-a-sealing-extension",
+   "rfc": [
+    "5.1",
+    "5.5"
+   ],
+   "req": [
+    "REQ-HDR-007",
+    "REQ-HDR-010",
+    "REQ-RATE-008"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a datagram whose bit 5 is set while no sealing extension is active is discarded",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "60A7C2015E0000010700000903010101"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 0,
+     "op": "expect_delivered",
+     "stream": 0,
+     "data": {
+      "hex": ""
+     }
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "no_message"
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "discard-another-connection-identifier",
+   "rfc": [
+    "5.1",
+    "5.5"
+   ],
+   "req": [
+    "REQ-HDR-008",
+    "REQ-HDR-010",
+    "REQ-RATE-008"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a datagram whose connection identifier is not the connection's is discarded",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A8C2015E0000010700000903010101"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 0,
+     "op": "expect_delivered",
+     "stream": 0,
+     "data": {
+      "hex": ""
+     }
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "no_message"
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "discard-shorter-than-the-header",
+   "rfc": [
+    "5.1",
+    "5.5"
+   ],
+   "req": [
+    "REQ-HDR-005",
+    "REQ-HDR-010",
+    "REQ-RATE-008"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a datagram shorter than its header is discarded: six bytes, and a datagram with flag bit 0 set that stops after its sequence",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E0000000000000000"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "no_message"
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "reserved-flag-bits-are-ignored",
+   "rfc": [
+    "5.1"
+   ],
+   "req": [
+    "REQ-HDR-003"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a receiver ignores bits 1 to 4 of the flags: a datagram with all four set is received like any other",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "5EA7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_delivered",
+     "stream": 0,
+     "data": {
+      "hex": "0903010101"
+     }
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "discard-a-body-past-the-end-whole",
+   "rfc": [
+    "5.1",
+    "6.2"
+   ],
+   "req": [
+    "REQ-FRAME-002",
+    "REQ-HDR-009",
+    "REQ-HDR-010"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "when a message body would pass the end of the datagram the whole datagram is discarded, the whole STREAM message before it included: nothing is delivered and the sequence is not recorded",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E000001070000090301010101090005AA"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 0,
+     "op": "expect_delivered",
+     "stream": 0,
+     "data": {
+      "hex": ""
+     }
+    },
+    {
+     "at": 1000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1000,
+     "to": 26000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "ack",
+       "op": "=",
+       "value": 1
+      },
+      {
+       "pred": "ack_bits",
+       "op": "=",
+       "value": 0
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "discard-a-length-cut-short-by-the-end",
+   "rfc": [
+    "5.1",
+    "6.1",
+    "5.5"
+   ],
+   "req": [
+    "REQ-INT-004",
+    "REQ-HDR-009",
+    "REQ-HDR-010",
+    "REQ-RATE-008"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a length that the end of the datagram cuts short makes the datagram one that Section 5.1 discards: the type 01 stands last",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E000001070000090301010101"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 0,
+     "op": "expect_delivered",
+     "stream": 0,
+     "data": {
+      "hex": ""
+     }
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "no_message"
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "discard-a-malformed-type",
+   "rfc": [
+    "5.1",
+    "6.1",
+    "5.5"
+   ],
+   "req": [
+    "REQ-INT-004",
+    "REQ-HDR-009",
+    "REQ-RATE-008"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a malformed varint in the type of a message that lies directly in a datagram makes the datagram one that is discarded: a type of eleven bytes",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000808080808080808080800100"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "no_message"
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "discarded-datagram-acknowledgement-is-not-used",
+   "rfc": [
+    "5.1",
+    "5.4"
+   ],
+   "req": [
+    "REQ-HDR-010",
+    "REQ-LOSS-001"
+   ],
+   "kind": "exchange",
+   "origin": "hand",
+   "why": "a discarded datagram does not use its acknowledgement fields: the peer's datagram with bit 7 set acknowledges sequence 0, which does not count, so the HELLO bytes are sent again by P",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {},
+    "peer": {
+     "none": true
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "send_stream",
+     "stream": 0,
+     "type": 9,
+     "body": {
+      "hex": "010101"
+     }
+    },
+    {
+     "at": 1000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 2000,
+     "op": "recv",
+     "bytes": {
+      "hex": "C1A7C2015E010000000000000000"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 2000,
+     "to": 330000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "flags_has",
+       "bit": 0
+      },
+      {
+       "pred": "stream_covers",
+       "stream": 0,
+       "first": 0,
+       "end": 5
+      }
+     ]
+    }
+   ],
+   "end": 1000000
+  }
+ ]
+}

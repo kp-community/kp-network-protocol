@@ -1,0 +1,178 @@
+# Exchange vectors: which side sends a message and where it stands, and the types a receiver does not know (Sections
+# 6.3 and 6.5). Each protocol error is closed with reason 1 (Section 2).
+
+vector: message-from-the-wrong-side-input-at-a-client
+kind: exchange
+rfc: 6.5
+req: REQ-MSG-004 REQ-TERM-001
+origin: hand
+why: INPUT is a client message: it arrives at a client and is a protocol error
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" msg 5 x"AA" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: message-from-the-wrong-side-level-in-a-clients-stream
+kind: exchange
+rfc: 6.5
+req: REQ-MSG-004 REQ-TERM-001
+origin: hand
+why: LEVEL is a server message: it stands in the client's stream 0 behind the HELLO and the server ends the connection
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 0B 00" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: message-in-the-wrong-place-hello-directly-in-a-datagram
+kind: exchange
+rfc: 6.5
+req: REQ-MSG-005 REQ-TERM-001
+origin: hand
+why: HELLO travels in stream 0 only: directly in a datagram it is in the wrong place
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" msg 9 x"01 01 01" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: message-in-the-wrong-place-hello-in-stream-1
+kind: exchange
+rfc: 6.5
+req: REQ-MSG-005 REQ-TERM-001
+origin: hand
+why: stream 1 carries file data and nothing else of the core types: a HELLO in it is in the wrong place
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 1 0 x"09 03 01 01 01" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: message-in-the-wrong-place-filedata-in-stream-0
+kind: exchange
+rfc: 6.5
+req: REQ-MSG-005 REQ-TERM-001
+origin: hand
+why: FILEDATA is a message of stream 1: in stream 0 it is in the wrong place, from the right side though it is
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 23 01 00" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: message-in-the-wrong-place-close-in-a-stream
+kind: exchange
+rfc: 6.5
+req: REQ-MSG-005 REQ-TERM-001
+origin: hand
+why: CLOSE is sent directly in a datagram: inside a stream it is in the wrong place, and the side that finds it closes
+  with reason 1
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 07 01 00" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: odd-unknown-type-below-64-is-a-protocol-error
+kind: exchange
+rfc: 6.3
+req: REQ-UNKNOWN-002 REQ-UNKNOWN-004 REQ-TERM-001
+origin: hand
+why: a type below 64 that Section 6.5 does not list, with its lowest bit set, is a protocol error: 49, directly in a
+  datagram
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" msg 49 x"AA" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: odd-unknown-type-above-64-is-a-protocol-error
+kind: exchange
+rfc: 6.3
+req: REQ-UNKNOWN-002 REQ-TERM-001
+origin: hand
+why: a receiver that does not implement a type with its lowest bit set cannot carry on without it: 65, directly in a
+  datagram
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" msg 65 x"" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: odd-unknown-type-in-a-stream-is-a-protocol-error
+kind: exchange
+rfc: 6.3
+req: REQ-UNKNOWN-002 REQ-TERM-001
+origin: hand
+why: the same inside stream 0, behind the HELLO: the type 65
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 41 00" -> close 1
+step: at 0..500000 expect datagram: close 1
+end: 1000000
+
+vector: even-unknown-types-are-skipped-and-the-next-is-read
+kind: exchange
+rfc: 6.3
+req: REQ-UNKNOWN-001 REQ-UNKNOWN-004 REQ-UNKNOWN-005
+origin: hand
+why: a type with its lowest bit zero that the receiver does not implement is skipped by its length, whatever its body,
+  and the messages after it are read: 42, 48 and 64 directly in a datagram, then LEGACY, then a STREAM message
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" msg 42 x"AA" msg 48 x"" msg 64 x"BB CC" msg 27 x"01" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 expect message 27 D x"01"
+step: at 0 expect delivered 0 x"09 03 01 01 01"
+step: at 0 expect ended open
+end: 1000000
+
+vector: even-unknown-type-in-a-stream-is-skipped
+kind: exchange
+rfc: 6.3
+req: REQ-UNKNOWN-001 REQ-UNKNOWN-005
+origin: hand
+why: the same inside stream 0: a reserved type 48 with a body, then USERINFO that is handed up
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 30 02 AA BB 1F 00" -> accept
+step: at 0 expect message 31 S0 x""
+step: at 0 expect ended open
+end: 1000000
+
+vector: client-messages-are-handed-up-in-their-places
+kind: exchange
+rfc: 6.5
+req: REQ-MSG-004 REQ-MSG-005
+origin: hand
+why: a server hands up the client's messages that stand in the places Section 6.5 gives them: ENTER and COMMAND in stream
+  0, INPUT and CEVENT directly
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 19 00 1D 01 AA" msg 5 x"01" msg 41 x"02" -> accept
+step: at 0 expect message 25 S0 x""
+step: at 0 expect message 29 S0 x"AA"
+step: at 0 expect message 5 D x"01"
+step: at 0 expect message 41 D x"02"
+step: at 0 expect ended open
+end: 1000000
+
+vector: server-messages-are-handed-up-in-their-places
+kind: exchange
+rfc: 6.5
+req: REQ-MSG-004 REQ-MSG-005
+origin: hand
+why: a client hands up the server's messages that stand in the places Section 6.5 gives them: LEVEL and GAMEDATA in
+  stream 0, EVENT and SNAP directly, FILEDATA in stream 1
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01 0B 01 AA 27 01 BB" stream 1 0 x"23 01 CC" msg 2 x"01" msg 3 x"02" -> accept
+step: at 0 expect message 11 S0 x"AA"
+step: at 0 expect message 39 S0 x"BB"
+step: at 0 expect message 35 S1 x"CC"
+step: at 0 expect message 2 D x"01"
+step: at 0 expect message 3 D x"02"
+step: at 0 expect ended open
+end: 1000000
+
+vector: direct-messages-sit-wholly-inside-a-datagram
+kind: exchange
+rfc: 5.1,6.2
+req: REQ-FRAME-001
+origin: hand
+why: a message that travels directly in a datagram is placed wholly inside it: two LEGACY messages of 500 bytes do not
+  fit one datagram of 576 bytes, so none may be cut across two; the always-on rules read every datagram the side sends
+  and fail one that does not parse, and whether and when the messages go is the sender's policy
+setup: side = server, conn = 0x5E01C2A7, peer = none
+step: at 0 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 send direct 27 x"AA*500"
+step: at 0 send direct 27 x"BB*500"
+step: at 500000 expect ended open
+end: 1000000

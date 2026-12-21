@@ -11,6 +11,12 @@ vectors/
   core/<area>.txt    the source: one strict text format, written and read by people and by simple programs
   json/core/<area>.json
                      the same vectors as JSON, generated from the source; never edited
+  delivery/<area>.txt
+                     exchange vectors: a script of datagrams in and out, for the delivery layer (see "Exchange vectors")
+  delivery/pairs/<name>.txt
+                     pair scripts: two implementations talking to each other over a lossy link
+  json/delivery/<area>.json
+                     the exchange vectors as JSON, generated from the source; never edited
 ```
 
 The areas of `core/` are `prim` (varints, zigzag integers, bit strings, strings), `header` (the datagram header),
@@ -28,8 +34,8 @@ registry restricts its further words).
 
 `tools/kpnp_vecfmt.py` is the reference parser. `python tools/kpnp_vecfmt.py --check vectors` parses every source
 file, applies the rules below and compares the JSON files with what the sources give; `--write vectors` writes them.
-Only the Python standard library is needed. A reader in another language can use either form; the JSON form needs no
-parser for the text format but is bulkier.
+It also checks the exchange vectors of `delivery/` and their mirror. Only the Python standard library is needed. A
+reader in another language can use either form; the JSON form needs no parser for the text format but is bulkier.
 
 ## The source format
 
@@ -283,6 +289,227 @@ op         = "hello" / "reset" / "limits" / "level" / "declare" / "start" / "dec
   `error`. A refusal
   that the server does not send is `ok` with no `bytes` line. A connect/refusal vector is only ever encoded.
 - `unsupported` says the testee does not implement the operation yet. It is pending, never a pass.
+
+## Exchange vectors
+
+The vectors above judge bytes. An **exchange vector** drives one side's delivery layer (Sections 5.1, 5.3 to 5.6 and
+6.1 to 6.4: the acknowledgement window, the two streams, size and rate) through a script and asserts what it sends and
+delivers **by meaning, within time windows**. How a sender cuts stream bytes, when it acknowledges early and what it
+sends first are its own policy (Sections 5.3 to 5.5), so a vector names only what the RFC requires. Vectors are in
+`delivery/<area>.txt`, their mirror in `json/delivery/<area>.json`; the files are bytes 0x09, 0x0A and 0x20 to 0x7E, as
+above, and a blank or comment line ends a vector. One example:
+
+```
+vector: ack-owed-by-delay
+kind: exchange
+rfc: 5.3
+req: REQ-ACK-005
+origin: hand
+why: a STREAM-bearing datagram is acknowledged within the side's declared ack_delay
+setup: side = server, conn = 0x5E01C2A7, own/ack_delay = 25, own/window = 4096, peer = none
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"0903010101" -> accept
+step: at 0..25000 expect datagram: ack = 0, ack_bits = 0x00000000, flags has 0
+end: 1000000
+```
+
+(The stream bytes are a whole HELLO: type 9, length 3, "offered" with version 1. The window is 25000 microseconds
+because the side's "ack_delay" is 25 milliseconds; it would be so for any `own/ack_delay` here, since the side has not
+sent its HELLO and the default holds, Section 5.3.)
+
+**Fields.** `vector` (a name, unique across `core/` and `delivery/`), `kind: exchange`, `rfc` (sections, a comma list with
+no spaces), `req` (active requirement ids, a space list; optional), `origin` (`hand`, `agreed` or `a2`), `policy`
+(optional: `alike` or `should`, below, or the Appendix B items of `core/`), `why` (one sentence, which may continue on lines that
+begin with two spaces), `setup`, one or more `step` lines in time order, and `end`. A number is decimal, or `0x` and
+eight upper-case hex digits (the connection identifier and `ack_bits` are written so). Bytes are `x"..."`: pairs of
+upper-case hex digits with or without single spaces; `AB*3` repeats a byte (and then the bytes have spaces). A text is a
+quoted string as above.
+
+**Units.** Every time in a vector and on the pipe is in microseconds from the start of the run, with two exceptions that
+keep the RFC's own unit: `own/ack_delay` and `peer/ack_delay` are **milliseconds, 0 to 100**, as every `own/<name>` and
+`peer/<name>` is the HELLO parameter of that name with the unit and range of Section 4.5 (`mtu`, `rate`, `window`,
+`max_message`, `ack_delay`); and the predicate `ack_delay` is the header field as sent, in milliseconds (Section 5.3).
+
+**Setup.** `side` (`client` or `server`), `conn` (the identifier as a number), the side's own HELLO values `own/<name>`
+(one left out has the default of Section 4.5), and the peer's: `peer/<name>` for each value the peer has declared, or
+`peer = none`, when the pre-HELLO values of Section 4.5 hold (mtu 576, no stream byte at offset 4096 or more, an absolute
+offset, rate 25000, the peer's ack_delay 25 ms) until a `hello` step. `end` is the time the run stops.
+
+**Steps.** `at <t>` or, for `expect datagram` and `expect no datagram`, `at <a>..<b>` (both ends included), then:
+
+| Step | Meaning |
+|---|---|
+| `recv x"..." [helper...] -> <outcome>` | a datagram reaches the side; the literal is its first bytes (the header), and each helper appends one framed message: `stream <id> <offset> x"..."`, `close <reason> "text"`, `pad <n>` (a PAD whose body is n zero bytes), `msg <type> x"..."` |
+| `send stream <id> <type> x"<body>"` | the session gives the side a message to send on a stream; a side may refuse (answer `error`) one whose body is longer than the peer's max_message, 4096 until its HELLO is read (Sections 4.5 and 6.2), and the message is then taken as not sent, which is an accepted outcome |
+| `send direct <type> x"<body>" [until <t>]` | a message for the next datagrams, which may go while the time is not later than t; no vector asserts anything at t itself |
+| `hello [<name> = <n>, ...]` | the peer's HELLO values reach the side, by Section 4.5's names and units; one left out has its default |
+| `rate <n>` | the peer's rate changes (Section 4.6) |
+| `close <reason> "text"` | the session closes the connection |
+| `expect datagram: <predicate>, ...` | a datagram sent in the window satisfies every predicate |
+| `expect no datagram [: <predicate>, ...]` | no datagram sent in the window satisfies every predicate (any datagram, without predicates) |
+| `expect at most <n> datagrams` or `bytes` `[: <predicate>, ...]` | the datagrams sent in the window that satisfy every predicate are at most n, or their sizes (the UDP payload) add up to at most n |
+| `expect at least <n> datagrams` or `bytes` `[: <predicate>, ...]` | the same, at least n |
+| `expect delivered <id> x"..."` | the bytes of the stream delivered by time t, joined in order, are these |
+| `expect message <type> <place> x"<body>"` | a message of that type, place and body was handed up by time t (place is `D`, `S0` or `S1`, Section 6.5's words) |
+| `expect ended <cause> <reason>` or `expect ended open` | how the connection stands at time t |
+
+The predicates over a decoded datagram are `ack = n`, `ack_bits = n`, `ack_delay = n` and `ack_delay <= n` (these need
+the acknowledgement fields), `flags has <bit>`, `size <= n`, `stream <id> covers <a>..<b>` (the STREAM messages of the
+datagram hold every byte from offset a to b - 1), `stream <id> below <n>` (it carries bytes of the stream and none at
+offset n or above), `close <reason>`, `no stream` (no STREAM message), `no message` (no message at all), `seq = n` or `seq <= n` (the
+sequence of the datagram) and `msg <type>` (the datagram holds a message of that type).
+
+A `recv` or a `send` step may repeat: `at <t> repeat <n> every <dt> <step>` is n copies of the step, the first at t and
+each dt microseconds after the one before (n is from 2 to 1048576). In a repeated `recv` the sequence of the datagram
+(bytes 5 and 6 of the literal, little-endian) rises by one for each copy, modulo 65536; the other bytes are those of
+the literal. The JSON form keeps the repeat as it is written.
+
+**Outcomes of `recv`.** `accept`: the datagram was received (Section 2). **A datagram that carries the peer's CLOSE is
+`accept`**; that the connection ended shows in `expect ended peer <reason>`. `discard`: no effect (Sections 5.1, 5.3 and
+6.2), and every datagram after the connection has ended. `close 1`: this side found a protocol error in a datagram it
+received; no other reason follows `close`. `any`, for a repeated feed that may run on past the end of the connection:
+`accept`, or `discard` once the connection has ended. When the peer's CLOSE stands after the fault in the same datagram, the outcome
+is `close 1` and the end is `error 1`, and the side closes with reason 1 as for any other protocol error.
+
+**Causes** in `expect ended`: `closed` (this side's `close` step; the reason given there), `peer` (a CLOSE was received;
+the reason as Section 5.6 reads it), `error` (this side found a protocol error; reason 1), `timeout` (given up with no
+CLOSE: Section 5.3's 16384 datagrams or Section 5.6's silence; **the reason is the word `none`**). A testee may answer
+`lost`, `silence` or `abandoned` in place of `timeout`; the driver reads each of the three as `timeout`. `expect ended
+open` holds while the connection is open. A side has ended as soon as it closes; its CLOSE datagrams are still polled
+after that.
+
+**Delivery vectors do not judge HELLO content.** A delivery testee hands HELLO and PARAM up unread, like every other
+message, and takes the peer's values from the `hello` step alone. It tests none of Section 4.5's rules for the body
+("offered" present and equal to the connect word, ranges, a repeated parameter) or for the order (a first message of
+another type, a second HELLO, a HELLO body over 4096 bytes): the codec vectors test the body, and a HELLO cannot be judged
+whole here, since "offered" is compared with a connect word that no delivery setup holds. The rules a delivery testee does
+test in a stream are Section 6.2's (a body over the side's own max_message), Section 6.3's and Section 6.5's (type, side,
+place). A vector whose stream 0 begins with a message uses the well-formed HELLO of the example, `0903010101`, as that
+first message, so that it also passes when the layer runs behind an endpoint that reads HELLO.
+
+**The rules of Section 4.4 are outside.** The client's five seconds without a datagram and the server's removal of a
+pending connection belong to the connect exchange. A testee may apply either rule, so a vector that runs five seconds or
+longer feeds the side a datagram before 5000000, unless the side has closed by then, and no vector expects an end from
+Section 4.4. Silence is counted from `open` until the first datagram is received.
+
+**Bounds.** A conformance vector asserts **upper bounds only**: "a datagram covering these bytes by time t" (Section 5.4
+lets a sender treat a datagram as lost earlier, and Section 5.3 lets it acknowledge sooner). A window's lower bound, an
+`expect no datagram` or an `expect at most` needs a MUST NOT behind it (the rate of Section 5.5, the 30 seconds of Section
+5.6, nothing after CLOSE, nothing over the mtu or the window), cited in `why`; an `expect at least` needs a MUST. A window
+may open at the peer's first datagram without a MUST NOT: a datagram sent after one was received has flag bit 0 (Section
+5.3), so `flags has 0` tells it from one sent before. Any other lower bound goes in a vector tagged `policy: alike` (the
+values Section 5.4 gives "so that behaviour under loss is alike"), and what rests on a SHOULD in a vector tagged `policy:
+should` (the keep-alive datagram of Section 5.6, the three CLOSE datagrams); a driver reports both and does not count
+them as a failure.
+
+**The liveness convention.** Two upper bounds of 500 milliseconds appear in many vectors, on the first send of a message
+the side was given (a client's first datagram "at once", Section 4.4) and on the first datagram that carries a CLOSE
+the session asked for. Neither is a number of the RFC: it is the time within which a side that is not stuck sends what it
+has, and it is no more than a convention of these vectors. A vector that needs a bound the RFC gives uses that one.
+
+**The driver runs the testee's own schedule for the whole vector.** It opens the connection at time 0, polls at every
+step's time and at every wake time the testee reports, up to `end`, and records each datagram with the time it was polled.
+At one time it executes the steps in file order, then polls. It evaluates the `expect` steps over that record (a window
+selects datagrams by their time). At most 64 polls at one time: a wake that never moves fails the vector. Every recorded
+datagram is checked against the **always-on rules**, whatever the vector asserts: its size is within the peer's mtu; no
+stream byte lies at U + W or beyond (U from the acknowledgements the vector fed back; 4096, absolute, before the peer's
+HELLO); after its CLOSE a side sends only the repeats of that CLOSE, within five seconds of the first; after receiving a
+CLOSE it sends nothing; the datagrams it sends with no message are no more than the datagrams it received, and its sequences run from zero and rise by one for each datagram (modulo 65536; Section 5.1). A datagram
+that the steps do not feed back with `recv` is lost to the peer. This is deterministic and dictates no policy.
+
+**The reader** in `tools/kpnp_xvec.py` decodes the header, the framing and the STREAM and CLOSE bodies itself: a driver
+does not trust the testee to describe its own datagrams.
+
+### Pair scripts
+
+A pair script in `delivery/pairs/<name>.txt` runs two implementations against each other: the driver opens one as the
+client and the other as the server (then the reverse), shuttles every datagram between them on a virtual clock with
+scripted loss, delay, reordering and duplication, polls each side at its wakes, sends the scripted messages, and checks that
+the bytes delivered each way equal the bytes sent, in order, and the always-on rules. A script is lines `key: value`:
+
+```
+pair: loss-20
+rfc: 5.3,5.4,6.4
+why: <one sentence>
+conn: 0x5E01C2A7
+seed: 7
+end: 120000000
+own client: window = 65536, rate = 250000
+own server: window = 65536, rate = 250000
+link c>s: delay = 20000, jitter = 5000, loss = 200
+link s>c: delay = 20000, jitter = 5000, loss = 200
+send client: at 0 stream 0 type 48 bytes 8000
+send server: at 0 stream 1 type 35 bytes 16384
+close client: at 3000000 reason 0 text "done"
+```
+
+`own` gives a side's HELLO values (the units above). `link` gives a direction's `delay` and `jitter` (microseconds) and
+`loss`, `reorder` and `dup` (per thousand): a datagram is lost with the chance `loss`; otherwise it is delayed by
+`delay` plus a number from 0 to `jitter`, plus `2 * delay + 20000` with the chance `reorder`, and delivered a second
+time `delay / 2 + 1000` later with the chance `dup`. The chances come from SplitMix64 started at `seed`, drawn for each
+datagram in the order loss, jitter, reorder, duplication. `send` gives a message on stream 0 of the stated reserved type
+(48 to 62 and even, which a receiver skips, Section 6.3) and length, with a body that is a fixed pattern of its
+position; on stream 1 the type is FILEDATA (35, the one type of that stream), whose body is serial 1, entry 0, the
+offset of its data in the scripted file, status 0, and data of the stated length (at most 16384, Section 12.3), the same
+pattern. Each side sends HELLO (type 9, body `010101`) first on stream 0: the client at time 0, the server after the
+client's HELLO is delivered. The driver gives each side the peer's declared values (the `hello` step) when the peer's
+HELLO is delivered, and a side's scripted messages wait until it has sent its HELLO and read the peer's. `close` (at
+most one) makes that side close; the other must end as `peer` with that reason. With no `close` a side stays open or
+gives up for silence (`timeout`), not before 30 seconds without a received datagram (Section 5.6; a keep-alive is a
+SHOULD, so a give-up after that is no fault).
+
+## The delivery pipe
+
+The pipe of the exchange vectors extends the pipe above: the same framing (`op ... end`, flushed, one request at a time).
+A request is `op <name>`, then `path = literal` lines, then `end`; an answer is a status line, `path = literal` lines,
+then `end`. The status is `ok`, `discard`, `close 1`, `open`, `unsupported` or `error <text>` (a request the testee cannot
+serve, such as a `send` after the end; a vector that gets one fails). Every op but `hello` and `ended` carries `now = <t>`.
+Hex bytes are written with or without spaces, and a 32-bit number as `0x` and eight hex digits. The ops, with every path
+and word fixed:
+
+| Op | Request paths | Answer |
+|---|---|---|
+| `hello` | none | `ok`; `testee = "<name>"`, `draft = "<number>"` |
+| `open` | `side = client` or `server`; `conn = 0x5E01C2A7`; `own/<name> = <n>`; `peer/<name> = <n>`, or no `peer/` path at all for `peer = none` | `ok` |
+| `recv` | `bytes = x"..."` | `ok` (the vector's `accept`; also for a datagram with the peer's CLOSE), `discard`, or `close 1`; then `msg/<i>/type = <n>`, `msg/<i>/place = "D"`, `"S0"` or `"S1"`, `msg/<i>/body = x"..."` for each message handed up, i from 0; and `delivered/<id> = x"..."` |
+| `send` | `type = <n>`; `body = x"..."`; and either `stream = <id>`, or `direct = 1` with `expires = <t>` or `expires = none` | `ok` |
+| `hello_peer` | `peer/<name> = <n>` | `ok` |
+| `rate` | `rate = <n>` | `ok` |
+| `close` | `reason = <n>`; `text = "<text>"` | `ok` |
+| `poll` | none | `ok`; `bytes = x"..."` or `bytes = none`; `wake = <t>` |
+| `ended` | none | `open` with no path; or `ok` with `cause = "<word>"`, `reason = <n>` or `reason = none`, `text = "<text>"` |
+| `stats` | none | optional: statistics as `stats/<member> = <n>`; a testee may answer `unsupported` without failing a vector (no conformance vector uses it) |
+
+- **Messages handed up** by `recv`: every message of a type the testee knows, in its place (Section 6.5), but PAD, STREAM
+  and CLOSE, which the layer uses itself. HELLO and PARAM are handed up unread. A type skipped by Section 6.3 is not
+  handed up. The order of `msg/<i>` is the order the messages are read in (Sections 6.2 and 6.4): a `"D"` message where
+  it stands in the datagram, a stream message where the STREAM message that delivers its last byte stands, the
+  messages one STREAM message makes whole in their stream's order. The driver compares per place, so no vector
+  depends on the order between places.
+- **`delivered/<id>` is per datagram:** the bytes of the stream that this datagram made delivered, in order, absent when
+  it delivered none. The driver joins them for `expect delivered`. With `close 1` the messages and the bytes before the
+  fault are still given (Section 5.6: the receiver acts on what stands before it).
+- **`wake` is always a number**, an absolute time in microseconds, never `none`. A wake not later than the `now` of the
+  poll means "poll again at this time" (at most 64 polls at one time). A testee with nothing scheduled answers a time
+  after anything it could owe (an hour after `now`); the driver polls no wake later than `end`.
+- **`cause`** is `"closed"`, `"peer"`, `"error"`, or for a give-up `"timeout"`, `"lost"`, `"silence"` or `"abandoned"`
+  (the last three read as `timeout`). **`reason = none`** where no CLOSE gave one, which is every give-up; `closed` has
+  the reason of the `close` op, `peer` the reason as Section 5.6 reads it, `error` has 1. `text` is shown as Sections 5.6
+  and 6.1 have a text shown, and no vector compares it.
+- `unsupported` for any op but `stats` is pending, as in the codec vectors, and a driver told to require an area turns
+  it into a failure. `python tools/kpnp_vectors.py xcheck --testee CMD [--require delivery] vectors/delivery` runs the
+  exchange vectors, `python tools/kpnp_vectors.py xpair --a CMD --b CMD vectors/delivery/pairs` the pair scripts.
+
+### The JSON form of exchange vectors
+
+`{"schema": 1, "file": "delivery/<area>.txt", "vectors": [...]}`. A vector is `{"name", "rfc": [..], "req": [..], "kind":
+"exchange", "origin", "policy": [..], "why", "setup", "steps": [..], "end"}`. Times and other numbers are JSON numbers
+(at most 2^53 - 1); bytes are `{"hex": "..."}` and texts `{"str": "..."}` (the bytes, as upper-case hex digits), and a
+missing value is `{"none": true}`. `setup` is `{"side", "conn", "own": {name: n}, "peer": {name: n} or {"none": true}}`. A
+step is `{"at", "to" (when it is a window), "op", ...}` with `op` one of `recv` (`bytes`, the whole datagram, and
+`outcome`), `send_stream` (`stream`, `type`, `body`), `send_direct` (`type`, `body`, `until`), `hello` (`values`), `rate`
+(`rate`), `close` (`reason`, `text`), `expect_datagram` and `expect_no_datagram` (`preds`, each `{"pred": "ack" | "ack_bits"
+| "ack_delay" | "flags_has" | "size" | "stream_covers" | "stream_below" | "close" | "no_stream" | "no_message" | "seq" | "msg", ...}`), `expect_count` (`mode` `most` or `least`, `n`, `unit` `datagrams` or `bytes`, `preds`), a step that repeats has `"repeat": {"count", "every"}`,
+`expect_delivered` (`stream`, `data`), `expect_message` (`type`, `place`, `body`) and `expect_ended` (`cause`, `reason`).
 
 ## Adding a vector
 

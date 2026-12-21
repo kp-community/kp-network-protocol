@@ -1,0 +1,125 @@
+# Exchange vectors: loss by count and by time, the resend, and the acknowledgements that are ignored (Sections 5.3
+# and 5.4). A datagram sent after the peer's first one carries flag bit 0, which tells it from the first send.
+
+vector: loss-by-time-sends-the-bytes-again
+kind: exchange
+rfc: 5.4
+req: REQ-LOSS-001 REQ-STREAM-002
+origin: hand
+why: a datagram of stream bytes that nothing acknowledges is treated as lost a period P after it was sent, 306250 us
+  before any round-trip sample (9/8 of 250 ms plus the peer's default 25 ms), and the bytes are sent again; a datagram
+  sent after the peer's first one has flag bit 0 and so cannot be the first send
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 send stream 0 9 x"010101"
+step: at 1000 recv x"40 A7 C2 01 5E 00 00" -> accept
+step: at 1000..330000 expect datagram: flags has 0, stream 0 covers 0..5, size <= 576
+end: 1000000
+
+vector: loss-by-time-with-a-declared-ack-delay
+kind: exchange
+rfc: 5.4
+req: REQ-LOSS-001
+origin: hand
+why: P takes the peer's ack_delay once its HELLO is read: with 100 declared it is 381250 us before any sample
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 hello ack_delay = 100
+step: at 0 send stream 0 9 x"010101"
+step: at 1000 recv x"40 A7 C2 01 5E 00 00" -> accept
+step: at 1000..400000 expect datagram: flags has 0, stream 0 covers 0..5
+end: 1000000
+
+vector: loss-by-count-after-three-higher-acknowledged
+kind: exchange
+rfc: 5.4,5.3
+req: REQ-LOSS-001 REQ-ACK-005
+origin: hand
+why: a datagram is lost as soon as one whose sequence is three higher is acknowledged: four datagrams with a STREAM
+  message arrive 26 ms apart, each owing an acknowledgement within 25 ms, so the side has sent sequences 1 to 4 by 104
+  ms; the peer acknowledges 1 to 4 and not 0 at 110 ms, before P of the first datagram has run out, and the bytes of
+  sequence 0 go out again within 25 ms (a datagram sent after the peer's first has flag bit 0, so the window can open
+  at it)
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 send stream 0 9 x"010101"
+step: at 1000 recv x"40 A7 C2 01 5E 00 00" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 1000..135000 expect datagram: flags has 0, stream 0 covers 0..5
+step: at 27000 recv x"40 A7 C2 01 5E 01 00" stream 0 5 x"30 00" -> accept
+step: at 53000 recv x"40 A7 C2 01 5E 02 00" stream 0 7 x"30 00" -> accept
+step: at 79000 recv x"40 A7 C2 01 5E 03 00" stream 0 9 x"30 00" -> accept
+step: at 110000 recv x"41 A7 C2 01 5E 04 00 04 00 07 00 00 00 00" -> accept
+end: 400000
+
+vector: ack-of-a-sequence-never-sent-is-ignored
+kind: exchange
+rfc: 5.3,5.4
+req: REQ-ACK-003 REQ-LOSS-001
+origin: hand
+why: an acknowledgement of a sequence the side has not sent is ignored: the peer's ack of 20 with bits for 19 down to 4
+  names only sequences that were never sent, so nothing is acknowledged and the bytes are sent again by P; it fails
+  only a sender that reads the ack field as covering everything up to it
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 send stream 0 9 x"010101"
+step: at 1000 recv x"41 A7 C2 01 5E 00 00 14 00 FF FF 00 00 00" -> accept
+step: at 1000..330000 expect datagram: flags has 0, stream 0 covers 0..5
+end: 1000000
+
+vector: ack-bits-of-sent-sequences-under-an-unsent-ack-are-acknowledged
+kind: exchange
+rfc: 5.3,5.4
+req: REQ-ACK-003
+origin: hand
+policy: alike
+why: the acknowledgement of a sequence that was sent counts even when the ack field of the same datagram names one that
+  was not: ack 20 with bit 19 set acknowledges sequence 0, so the HELLO bytes are not sent again at P (a sender may
+  send them again earlier, so this is alike, not a rule)
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 send stream 0 9 x"010101"
+step: at 1000 recv x"41 A7 C2 01 5E 00 00 14 00 00 00 08 00 00" -> accept
+step: at 2000..900000 expect no datagram: stream 0 covers 0..5
+end: 1000000
+
+vector: loss-goes-on-until-acknowledged
+kind: exchange
+rfc: 5.4
+req: REQ-LOSS-001
+origin: hand
+why: a sender keeps sending unacknowledged bytes again: after one resend the next period is at most twice P (612500 us)
+  and no earlier loss decision lengthens it, so some datagram with the bytes goes out between 400 ms and 1.05 s (a
+  sender may decide earlier that a datagram is lost, and each decision is followed by the next within that time)
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 send stream 0 9 x"010101"
+step: at 1000 recv x"40 A7 C2 01 5E 00 00" -> accept
+step: at 400000..1050000 expect datagram: flags has 0, stream 0 covers 0..5
+end: 1100000
+
+vector: loss-schedule-306-then-918
+kind: exchange
+rfc: 5.4
+req: REQ-LOSS-001
+origin: hand
+policy: alike
+why: the values of Section 5.4 give a schedule that is alike in every sender: the first resend at 306250 us, none before
+  it, the second a doubled period later at 918750 us, none between
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 send stream 0 9 x"010101"
+step: at 1000 recv x"40 A7 C2 01 5E 00 00" -> accept
+step: at 2000..290000 expect no datagram: stream 0 covers 0..5
+step: at 300000..330000 expect datagram: flags has 0, stream 0 covers 0..5
+step: at 340000..890000 expect no datagram: stream 0 covers 0..5
+step: at 900000..960000 expect datagram: flags has 0, stream 0 covers 0..5
+end: 1000000
+
+vector: loss-after-16384-datagrams-is-given-up
+kind: exchange
+rfc: 5.3,5.6
+req: REQ-ACK-004
+origin: hand
+why: a side that has sent 16384 datagrams since the newest one that was acknowledged (every datagram, while none was)
+  treats the connection as lost and gives it up: nothing is ever acknowledged here, and the peer sends a datagram
+  every 20 s (an empty one, so no acknowledgement is owed) so that no silence of 30 s can end the connection first;
+  the sender's resends alone, at most 2 s apart, reach 16384 within 34000 s, and a datagram that comes after the end
+  is discarded, whichever it was
+setup: side = client, conn = 0x5E01C2A7, peer = none
+step: at 0 send stream 0 9 x"010101"
+step: at 1000 repeat 1700 every 20000000 recv x"40 A7 C2 01 5E 00 00" -> any
+step: at 34000000000 expect ended timeout none
+end: 34000000000

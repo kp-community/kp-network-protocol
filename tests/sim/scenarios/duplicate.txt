@@ -1,0 +1,28 @@
+# duplicate: 25% packet duplication with jitter; verifies duplicates are discarded and bytes delivered once.
+scenario: duplicate
+seed: 107
+
+link c>s: delay 20ms dup 250 jitter 5ms
+link s>c: delay 20ms dup 250 jitter 5ms
+
+hello at 0
+
+send c stream 0 200 bytes every 20ms until 2s
+send s stream 0 200 bytes every 20ms until 2s
+
+run until 4s
+
+expect delivered c>s 0 = 20305
+expect delivered s>c 0 = 20305
+expect messages c>s 0 = 101
+expect messages s>c 0 = 101
+expect stats.c.datagrams_discarded > 0
+expect stats.s.datagrams_discarded > 0
+expect stats.c.lost_by_count + lost_by_time = 0
+expect stats.s.lost_by_count + lost_by_time = 0
+expect stats.c.stream0_resent = 0
+expect stats.s.stream0_resent = 0
+expect ended c open
+expect ended s open
+
+hash: 71531ddb32c367a20c8bc56f98126b14dbb2558a2c332bb5ecc3437c56dd1b06

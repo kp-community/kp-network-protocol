@@ -39,7 +39,7 @@
       "description": "Run inside the MSVC environment script with x64. Configuring fails when cl targets x86.",
       "inherits": "windows-base",
       "architecture": { "value": "x64", "strategy": "external" },
-      "cacheVariables": { "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl", "KPNP_EXPECT_POINTER_SIZE": "8", "KPNP_XCODEC_DIFF": "ON" }
+      "cacheVariables": { "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl", "KPNP_EXPECT_POINTER_SIZE": "8", "KPNP_XCODEC_DIFF": "ON", "KPNP_SIM_LONG": "ON" }
     },
     {
       "name": "msvc-x64-dll",
@@ -78,6 +78,7 @@
       "inherits": "linux-base",
       "cacheVariables": {
         "KPNP_XCODEC_DIFF": "ON",
+        "KPNP_SIM_LONG": "ON",
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",

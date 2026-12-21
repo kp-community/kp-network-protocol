@@ -1331,6 +1331,19 @@
    "successor": []
   },
   {
+   "id": "REQ-HDR-012",
+   "section": "5.1",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "sequence: Each side numbers its datagrams from zero and adds one for each datagram it sends; the number wraps after 65535.",
+   "fingerprint": "03cc7a78d5c369608315f028bca32f100a409cbdbc223b8aac6afd3209aa5a17",
+   "status": "active",
+   "since": "-13",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-HDR-005",
    "section": "5.1",
    "kind": "MUST",

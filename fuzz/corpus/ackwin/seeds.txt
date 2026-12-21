@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Hand-written seeds for fuzz_ackwin (cfg | delay | ops).
+02 22 | 00 04 00 04 00 04 00 04 00 04 00 04 | 42 1F 04 07  # history=3, ranges, ack, on_time, ack_fields
+05 22 | 00 04 00 04 00 04 00 04 00 04 00 04 00 04 00 04 00 04 00 04 | 91 04  # history=16, >32 ranges -> rep.more sweep
+00 00 | 00 04 00 04 00 04 03 FF FF 0E 03 00 80 0A 03 01 00 0F | 04 07  # history=1, E_LIMIT, far-off acks and bit patterns
+03 33 | C5 00 C5 01 C5 1F C5 20 E5 00 E5 01 E5 02 07 | 06 7F FF 16 80 00 07  # rx wrap-around around 0xFFF0..0x0010 and 0x8000
+05 22 | F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 | 00 01  # burst sends hitting the 16384 unacked edge
+04 44 | F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 | 03 00 3C 00 | F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 | 03 00 78 00 | F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 | 03 00 B4 00 | F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 F8 | 03 00 F0 00 | F8 F8 F8 F8 00 04 00 04 00 04 03 05 00 0F  # TX 16-bit wrap across 65535 -> 0 with ranges
+04 44 | 00 02 00 02 51 04 39 1A 0B 77 00 03 A1 04  # backoff, backwards time, wrong seq, delay change
+0A 11 | 00 04 81 02 10 04 07 05 00 05 01 05 02 07  # near UINT64_MAX start time

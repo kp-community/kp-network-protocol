@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Hand-written seeds for fuzz_pacing (cfg | keepalive | ops).
+00 04 | 00 90 08 03 04 04 04 01 D1 08 04 04 0A  # default -> mtu=576, rate=100k, drain, rate change to ceil, wake
+02 04 | 00 00 08 55 04 04 0A  # backwards-time wake-retry and paced-count regression
+00 04 | 00 00 08 03 04 F1 04 04 01 08 03 04 09 01 0A  # extreme rates (0, >ceil), oversized forced send
+00 04 | 00 77 08 03 04 09 00 0A  # huge uint32 MTU (UINT32_MAX) and oversized spend
+02 04 | 00 43 03 04 03 04 03 04 55 35 06 07 07 0A  # backwards time after rate refusal + empty credit
+C6 07 | 00 77 08 D2 0A 06 07 A2 0A  # near UINT64_MAX start, idle/keepalive/close_gap extremes
+01 04 | 00 04 08 08 03 05 06 07 0A  # ignore_rate=1 still enforces MTU and empty credit

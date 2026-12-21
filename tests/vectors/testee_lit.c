@@ -177,6 +177,9 @@ static bool lit_number(const char *t, tv_lit *l)
 		return true;
 	}
 	l->form = TV_UINT;
+	if (t[0] == '0' && t[1] == 'x') { /* a 32-bit number of the delivery pipe: 0x and eight hex digits */
+		return strlen(t) == 10u && parse_u64(t + 2, 16, &l->u, &end) && *end == '\0';
+	}
 	return parse_u64(t, 10, &l->u, &end) && *end == '\0';
 }
 

@@ -1,0 +1,26 @@
+# acks-16: server with long ack_delay still sends timely acks once sixteen datagrams arrive.
+scenario: acks-16
+seed: 124
+
+server: ack_delay 100
+
+link c>s: delay 10ms
+link s>c: delay 10ms
+
+hello at 0
+
+send c stream 0 20 bytes every 1ms until 50ms
+
+run until 500ms
+
+expect delivered c>s 0 = 1105
+expect messages c>s 0 = 51
+expect stats.s.empty_sent >= 3
+expect stats.c.lost_by_count + lost_by_time = 0
+expect stats.s.lost_by_count + lost_by_time = 0
+expect stats.c.stream0_resent = 0
+expect stats.s.stream0_resent = 0
+expect ended c open
+expect ended s open
+
+hash: f707eaeaf7c370b2787f5d2ff150db5a3c4886e6c90c8629b2995248d6a94fa7

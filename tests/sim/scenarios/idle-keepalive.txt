@@ -1,0 +1,25 @@
+# idle-keepalive: quiet connection kept alive for twenty seconds with periodic empty datagrams.
+scenario: idle-keepalive
+seed: 116
+
+link c>s: delay 20ms
+link s>c: delay 20ms
+
+hello at 0
+
+run until 20s
+
+expect delivered c>s 0 = 5
+expect delivered s>c 0 = 5
+expect messages c>s 0 = 1
+expect messages s>c 0 = 1
+expect stats.c.datagrams_sent >= 20
+expect stats.s.datagrams_sent >= 20
+expect stats.c.empty_sent >= 19
+expect stats.s.empty_sent >= 19
+expect stats.c.lost_by_count + lost_by_time = 0
+expect stats.s.lost_by_count + lost_by_time = 0
+expect ended c open
+expect ended s open
+
+hash: 1e9d297b696c8cfd670c3fcb996aa155e7f9768007cc6939007581d102cab4f0

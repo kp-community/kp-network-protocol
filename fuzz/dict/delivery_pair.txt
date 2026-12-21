@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_delivery_pair.
+op_queue_c0="\x00\x10\x00"
+op_queue_s0="\x00\x11\x02"
+op_queue_s1="\x00\x13\x01"
+op_queue_over_win_c="\x01\x02"
+op_queue_over_win_s="\x01\x03"
+op_direct="\x02\x20"
+op_poll_c="\x03"
+op_poll_s="\x04"
+op_deliver_idx="\x05\x00"
+op_dup_idx="\x06\x00"
+op_drop_idx="\x07\x00"
+op_cut_c="\x08"
+op_cut_s="\x18"
+op_advance="\x49"
+op_hello="\x0A"
+op_rate_change="\x3B"

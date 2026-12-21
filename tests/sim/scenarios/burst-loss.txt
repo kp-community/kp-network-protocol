@@ -1,0 +1,26 @@
+# burst-loss: two-state burst loss model on bidirectional stream 0 traffic.
+scenario: burst-loss
+seed: 105
+
+link c>s: to_bad 50 to_good 150 bad_loss 800 delay 20ms
+link s>c: to_bad 50 to_good 150 bad_loss 800 delay 20ms
+
+hello at 0
+
+send c stream 0 300 bytes every 20ms until 3s
+send s stream 0 300 bytes every 20ms until 3s
+
+run until 10s
+
+expect delivered c>s 0 = 45455
+expect delivered s>c 0 = 45455
+expect messages c>s 0 = 151
+expect messages s>c 0 = 151
+expect stats.c.lost_by_count + lost_by_time > 0
+expect stats.s.lost_by_count + lost_by_time > 0
+expect stats.c.stream0_resent > 0
+expect stats.s.stream0_resent > 0
+expect ended c open
+expect ended s open
+
+hash: c4ccbe0c4f7ae903aa61bc56a0f1088cd0fea79b0b66f1581c15ab88fc19dbb1
