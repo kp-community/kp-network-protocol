@@ -498,7 +498,7 @@ static void hello_varint_values(void)
 	}
 }
 
-/* 4.5, REQ-HELLO-006, REQ-HELLO-007: the versions offered. */
+/* 4.5, REQ-HELLO-006, REQ-HELLO-007, REQ-HELLO-023: the versions offered. */
 static void hello_offered(void)
 {
 	body o;
@@ -554,17 +554,19 @@ static void hello_offered(void)
 	TEST_CHECK(hello_read_body(&o, KPNP_FROM_CLIENT, &h) == KPNP_E_MALFORMED);
 }
 
-/* 4.5, REQ-HELLO-006, REQ-HELLO-007: a server's "offered" is the one version in use, so a list of more than one (a
-   repeat included) is an error, which a client's list of up to eight is not. */
+/* 4.5, REQ-HELLO-006, REQ-HELLO-007, REQ-HELLO-023: a server's "offered" is the one version in use, so a list of more
+   than one (a repeat included) is an error, which a client's list of up to eight is not; from either side a version
+   is from 1 to 999, which the HELLO alone shows. */
 static void hello_offered_server(void)
 {
 	static const uint8_t two[] = {0x01, 0x02};
 	static const uint8_t same_two[] = {1, 1};
 	static const uint8_t one_version[] = {1};
 	static const uint8_t zero[] = {0x00};
+	static const uint8_t too_big[] = {0xE8, 0x07};
 	static const uint8_t eight[] = {1, 2, 3, 4, 5, 6, 7, 8};
-	static const uint8_t *const bad[] = {two, same_two, zero, eight};
-	static const size_t bad_len[] = {sizeof two, sizeof same_two, sizeof zero, sizeof eight};
+	static const uint8_t *const bad[] = {two, same_two, zero, too_big, eight};
+	static const size_t bad_len[] = {sizeof two, sizeof same_two, sizeof zero, sizeof too_big, sizeof eight};
 	body o;
 	kpnp_hello h;
 	size_t i;

@@ -153,10 +153,11 @@ typedef struct param_row {
 
 #define U32MAX UINT64_C(4294967295)
 
-/* the table of 4.5 with each parameter's range from its definition, and who may send it in a PARAM (4.6) */
+/* the table of 4.5 with each parameter's range from its definition, and who may send it in a PARAM (4.6); the range
+   of "offered" is that of each version it lists (Draft -12, REQ-HELLO-023) */
 static const param_row param_rows[] = {
 	{ 1, "offered", KPNP_FROM_EITHER, KPNP_FROM_NONE, KPNP_PV_VARINTS,
-	  false, false, false, false, false, false, 0, 0, 0, 0, 0 },
+	  false, true, true, false, false, false, 0, 1, 999, 0, 0 },
 	{ 2, "mtu", KPNP_FROM_EITHER, KPNP_FROM_NONE, KPNP_PV_VARINT,
 	  true, true, true, false, false, false, 1200, 576, 1392, 0, 0 },
 	{ 3, "rate", KPNP_FROM_EITHER, KPNP_FROM_EITHER, KPNP_PV_VARINT,

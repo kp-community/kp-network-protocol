@@ -147,7 +147,7 @@ why: "offered" with an empty value lists no version, and none can equal a connec
 
 vector: hello-offered-version-zero
 section: 4.5
-req: REQ-HELLO-007
+req: REQ-HELLO-007 REQ-HELLO-023
 kind: body
 type: HELLO
 from: client
@@ -158,7 +158,7 @@ why: "offered" lists the version 0, which a connect word cannot hold
 
 vector: hello-offered-version-1000
 section: 4.5
-req: REQ-HELLO-007
+req: REQ-HELLO-007 REQ-HELLO-023
 kind: body
 type: HELLO
 from: client
@@ -1179,6 +1179,28 @@ bytes: 01 02 01 02
 outcome: close 1
 origin: hand
 why: a server's "offered" lists two versions; it gives the one version in use, which a list of two cannot equal
+
+vector: hello-server-offered-version-zero
+section: 4.5
+req: REQ-HELLO-023
+kind: body
+type: HELLO
+from: server
+bytes: 01 01 00
+outcome: close 1
+origin: hand
+why: a server's "offered" gives the version 0; from either side a version is from 1 to 999, which the HELLO alone shows
+
+vector: hello-server-offered-version-1000
+section: 4.5
+req: REQ-HELLO-023
+kind: body
+type: HELLO
+from: server
+bytes: 01 02 E8 07
+outcome: close 1
+origin: hand
+why: a server's "offered" gives the version 1000, above the largest of 999, which the HELLO alone shows
 
 vector: stream-client-1
 section: 6.4

@@ -327,7 +327,8 @@
     "4.5"
    ],
    "req": [
-    "REQ-HELLO-007"
+    "REQ-HELLO-007",
+    "REQ-HELLO-023"
    ],
    "kind": "body",
    "type": "HELLO",
@@ -343,7 +344,8 @@
     "4.5"
    ],
    "req": [
-    "REQ-HELLO-007"
+    "REQ-HELLO-007",
+    "REQ-HELLO-023"
    ],
    "kind": "body",
    "type": "HELLO",
@@ -2597,6 +2599,38 @@
    "bytes": "01020102",
    "outcome": "close 1",
    "why": "a server's \"offered\" lists two versions; it gives the one version in use, which a list of two cannot equal",
+   "origin": "hand"
+  },
+  {
+   "name": "hello-server-offered-version-zero",
+   "section": [
+    "4.5"
+   ],
+   "req": [
+    "REQ-HELLO-023"
+   ],
+   "kind": "body",
+   "type": "HELLO",
+   "from": "server",
+   "bytes": "010100",
+   "outcome": "close 1",
+   "why": "a server's \"offered\" gives the version 0; from either side a version is from 1 to 999, which the HELLO alone shows",
+   "origin": "hand"
+  },
+  {
+   "name": "hello-server-offered-version-1000",
+   "section": [
+    "4.5"
+   ],
+   "req": [
+    "REQ-HELLO-023"
+   ],
+   "kind": "body",
+   "type": "HELLO",
+   "from": "server",
+   "bytes": "0102E807",
+   "outcome": "close 1",
+   "why": "a server's \"offered\" gives the version 1000, above the largest of 999, which the HELLO alone shows",
    "origin": "hand"
   },
   {

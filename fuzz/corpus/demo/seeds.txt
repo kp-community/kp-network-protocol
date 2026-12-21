@@ -26,6 +26,8 @@
 4b 50 4e 50 0d 0a 1a 0a 02 00 03 01 01 01 01 00 03 01 01 01  # demo-kind2-first
 4b 50 4e 50 0d 0a 1a 0a 09 00 02 aa bb 01 00 03 01 01 01 02 00 03 01 01 01  # demo-unknown-first
 4b 50 4e 50 0d 0a 1a 0a 01 00 03 01 01 01 05 00 00  # demo-kind5-second
+4b 50 4e 50 0d 0a 1a 0a 05 00 00 01 00 03 01 01 01 02 00 03 01 01 01  # demo-kind5-first
+4b 50 4e 50 0d 0a 1a 0a 01 00 03 01 01 01 09 00 02 aa bb 02 00 03 01 01 01  # demo-unknown-second
 4b 50 4e 50 0d 0a 1a 0a 01 01 03 01 01 01 02 00 03 01 01 01 05 00 00  # demo-first-time-1
 4b 50 4e 50 0d 0a 1a 0a 01 00 03 01 01 01 02 00 03 01 01 01 05 00 02 aa bb 09 00 00  # demo-kind5-body
 # ---- end of the generated seeds ----

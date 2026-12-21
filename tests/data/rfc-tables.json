@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-11",
- "source_sha256": "220856c718b61b4ae21ff1f43c572b904aa215207840174c512b3dcaf299d3d9",
+ "draft": "-12",
+ "source_sha256": "3ff88a1084a28fedcbe2b8157fb02ad662fc1285bd02e29b85fd4f6708217219",
  "messages": [
   {
    "type": 0,
@@ -276,8 +276,8 @@
    "value": "varints",
    "unit": null,
    "default": null,
-   "min": null,
-   "max": null,
+   "min": 1,
+   "max": 999,
    "read_floor": null,
    "repeatable": false,
    "max_bytes": null,
@@ -685,7 +685,7 @@
    "enc": 0,
    "meaning": "bytes",
    "param": "length",
-   "param_text": "greatest length",
+   "param_text": "greatest length, 0 to 4294967295",
    "param_min": 0,
    "param_max": 4294967295,
    "section": "7.3"
@@ -695,7 +695,7 @@
    "enc": 1,
    "meaning": "text",
    "param": "length",
-   "param_text": "greatest length",
+   "param_text": "greatest length, 0 to 4294967295",
    "param_min": 0,
    "param_max": 4294967295,
    "section": "7.3"

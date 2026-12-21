@@ -86,16 +86,16 @@ static void hello_defaults(kpnp_hello *h, uint32_t size)
 	}
 }
 
-/* 4.5, REQ-HELLO-006, REQ-HELLO-007: how many versions a side's "offered" lists: a client's one to eight, a server's
-   exactly one (the version in use, which can equal the accept line only as one version). */
+/* 4.5, REQ-HELLO-006, REQ-HELLO-007, REQ-HELLO-023: how many versions a side's "offered" lists: a client's one to
+   eight, a server's one alone (the version in use, which can equal the accept line only as one version). */
 static bool offered_count_ok(uint32_t count, kpnp_reg_from from)
 {
 	return count >= 1u && count <= KPNP_CONNECT_VERSIONS_MAX && (from != KPNP_FROM_SERVER || count == 1u);
 }
 
-/* 4.5, REQ-HELLO-006, REQ-HELLO-007: the versions the value lists, as varints that fill it: one to eight, each
-   from 1 to 999 (none else can equal a connect word, 4.1). The "offered" of the other side is the caller's to
-   compare. */
+/* 4.5, REQ-HELLO-006, REQ-HELLO-007, REQ-HELLO-023: the versions the value lists, as varints that fill it: one to
+   eight, each from 1 to 999 from either side, found from the HELLO alone (none else can equal a connect word,
+   4.1). The "offered" of the other side is the caller's to compare. */
 static kpnp_result offered_read(kpnp_hello *h, kpnp_span value)
 {
 	kpnp_reader r;

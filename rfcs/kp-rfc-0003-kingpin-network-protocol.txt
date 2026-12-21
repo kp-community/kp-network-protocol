@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -11
+Category: Standards Track                                      Draft -12
 Updates: none                                              December 2026
 
 
@@ -635,12 +635,15 @@ Table of Contents
 
    offered:  From the client: every version it listed in the connect
       word, one to eight, in the same order, as varints that fill the
-      value.  From the server: the one version in use.  Each side MUST
-      send this parameter.  A side that finds it absent, or different
-      from what it sent or received in Sections 4.1 and 4.2, MUST treat
-      that as a protocol error.  The client sends the versions as it
-      wrote them in the word; the server compares them with the list it
-      read from the word, a repeated version counted once.
+      value.  From the server: the one version in use.  From either
+      side, each version is from 1 to 999, as the grammar of Section
+      4.1 gives it; any other value is a protocol error that a reader
+      finds from the HELLO alone.  Each side MUST send this parameter.
+      A side that finds it absent, or different from what it sent or
+      received in Sections 4.1 and 4.2, MUST treat that as a protocol
+      error.  The client sends the versions as it wrote them in the
+      word; the server compares them with the list it read from the
+      word, a repeated version counted once.
 
    mtu:  The largest datagram, as a count of UDP payload bytes, that
       the sender of the parameter accepts.  From 576 to 1392.  The
@@ -967,12 +970,13 @@ Table of Contents
 
    A side MUST set flags bit 0 in every datagram it sends after it has
    received a datagram on the connection.  The "ack" field is the
-   highest sequence it has received, taking the wrap into account.
-   Bit n of "ack bits", for n from 0 to 31, is set when the datagram
-   with sequence ack - 1 - n was received.  The "ack delay" field is
-   the time, in milliseconds, between the arrival of the datagram
-   numbered "ack" and the sending of this datagram; 255 stands for 255
-   or more.
+   highest sequence it has received, taking the wrap into account.  Bit
+   n of "ack bits", for n from 0 to 31, is set when the datagram with
+   sequence ack - 1 - n was received.  The "ack delay" field is the
+   time, in milliseconds, between the arrival of the datagram numbered
+   "ack" and the sending of this datagram; 255 stands for 255 or more.
+   The time is sent in whole milliseconds; a part of a millisecond is
+   dropped.
 
    Sequences are compared modulo 65536.  With H the highest sequence
    received, a sequence S is newer than H when (S - H) modulo 65536
@@ -981,14 +985,15 @@ Table of Contents
    received before, and one whose sequence is more than 32 older than
    H, since its acknowledgement could no longer be reported.
 
-   A datagram is acknowledged when the peer sends an "ack" equal to
-   its sequence or an "ack bits" bit that covers it.  A side MUST
-   ignore an acknowledgement of a sequence it has not sent, or of one
-   more than 16384 older than the last it sent.  A side that has sent
-   16384 datagrams since the newest one that was acknowledged MUST
-   treat the connection as lost (Section 5.6); this keeps the
-   comparison above unambiguous.  A discarded datagram is not counted
-   anywhere in this section.
+   A datagram is acknowledged when the peer sends an "ack" equal to its
+   sequence or an "ack bits" bit that covers it.  A side MUST ignore an
+   acknowledgement of a sequence it has not sent, or of one more than
+   16384 older than the last it sent.  A side that has sent 16384
+   datagrams since the newest one that was acknowledged MUST treat the
+   connection as lost (Section 5.6); this keeps the comparison above
+   unambiguous.  Until one of its datagrams has been acknowledged, the
+   count is of every datagram the side has sent.  A discarded datagram
+   is not counted anywhere in this section.
 
    A datagram asks for acknowledgement when it holds a STREAM message.
    Other messages need none: a snapshot is acknowledged by the INPUT
@@ -1004,22 +1009,26 @@ Table of Contents
       one, whatever those datagrams hold.
 
    Until a side has sent its HELLO its "ack_delay" is the default, and
-   until a side has read the peer's HELLO it takes the peer's to be
-   the default.  The second limit means that an acknowledgement is
-   sent at least once in every seventeen datagrams received while one
-   is owed, so that the 33 sequences of each acknowledgement overlap
-   those of the one before, and the loss of one acknowledgement does
-   not make a received datagram look lost.  A side MAY acknowledge
-   sooner or more often, within the rule of Section 5.5 for datagrams
-   that carry no message.
+   until a side has read the peer's HELLO it takes the peer's to be the
+   default.  A side has sent its HELLO, for this rule, when it has sent
+   for the first time a datagram that carries the last byte of that
+   HELLO.  The second limit means that an acknowledgement is sent at
+   least once in every seventeen datagrams received while one is owed,
+   so that the 33 sequences of each acknowledgement overlap those of the
+   one before, and the loss of one acknowledgement does not make a
+   received datagram look lost.  A side MAY acknowledge sooner or more
+   often, within the rule of Section 5.5 for datagrams that carry no
+   message.
 
    Each side takes a sample of the round-trip time when an "ack" field
-   names, for the first time, a datagram it sent: the time since it
-   sent that datagram, less the "ack delay" unless that is 255, in
-   which case no sample is taken.  A datagram that is acknowledged
-   only by a bit of "ack bits" gives no sample, because the "ack
-   delay" does not describe it.  Two engines that show a ping from
-   these samples show comparable numbers.
+   names, for the first time, a datagram it sent: the time since it sent
+   that datagram, less the "ack delay" unless that is 255, in which case
+   no sample is taken.  No sample is taken either when the "ack delay"
+   is longer than the time since the datagram was sent, which cannot be
+   a true value.  A datagram that is acknowledged only by a bit of "ack
+   bits" gives no sample, because the "ack delay" does not describe it.
+   Two engines that show a ping from these samples show comparable
+   numbers.
 
    Each side keeps a count of how often its sequence has wrapped, so
    that a later sealing extension can use a 64-bit datagram number
@@ -1041,15 +1050,18 @@ Table of Contents
       eighths of the round-trip time plus the peer's "ack_delay".
 
    The round-trip time used is the larger of the latest sample and a
-   smoothed value; before the first sample it is 250 milliseconds.
-   The smoothed value starts as the first sample, and each later
-   sample moves it one eighth of the way to that sample.  When a
-   datagram is lost by the second rule, the period for the datagram
-   that carries its stream bytes again is twice the period that just
-   ran out, up to two seconds; the doubling applies to the whole of P
-   and ends for those bytes when they are acknowledged.  Two senders
-   that differ in these details still interoperate; the values are
-   given so that their behaviour under loss is alike.
+   smoothed value; before the first sample it is 250 milliseconds.  The
+   smoothed value starts as the first sample, and each later sample
+   moves it one eighth of the way to that sample.  When a datagram is
+   lost by the second rule, the period for the datagram that carries its
+   stream bytes again is twice the period that just ran out, up to two
+   seconds; the doubling applies to the whole of P and ends for those
+   bytes when they are acknowledged.  The doubled period is at most two
+   seconds, unless P as it then stands is longer, in which case the
+   period is P.  A datagram that carries again the bytes of several lost
+   datagrams takes the longest of their periods.  Two senders that
+   differ in these details still interoperate; the values are given so
+   that their behaviour under loss is alike.
 
    The second rule does not wait for later datagrams, so the last
    datagram before a pause (a HELLO, an ENTER, a COMMAND, the end of
@@ -1073,11 +1085,12 @@ Table of Contents
    parts.
 
    A datagram that carries no message is not counted against the
-   allowance and is never held back by it, so that an acknowledgement
-   is not late because of the peer's rate.  A side MUST NOT send more
-   such datagrams than it has received datagrams from the peer, so
-   that the exemption cannot be used to flood a peer that declared a
-   low rate.
+   allowance and is never held back by it, so that an acknowledgement is
+   not late because of the peer's rate.  A side MUST NOT send more such
+   datagrams than it has received datagrams from the peer, so that the
+   exemption cannot be used to flood a peer that declared a low rate.
+   Only a datagram that was received (Section 2) is counted here; a
+   discarded datagram earns nothing.
 
    How a sender divides its allowance between stream data and other
    messages is its own policy.  File data on stream 1 MAY be sent
@@ -1093,12 +1106,14 @@ Table of Contents
 
    A side SHOULD send at least one datagram a second on an open
    connection, because the peer takes the arrival of datagrams as the
-   sign that the connection is alive and address translators forget
-   an idle mapping.  A client that is loading a level keeps doing so
-   where it can.  A side MUST NOT give a connection up for silence
-   until it has received nothing for 30 seconds, because a client
-   that loads a large level can be unable to send for many seconds;
-   beyond that, how long it waits is its own policy.
+   sign that the connection is alive and address translators forget an
+   idle mapping.  A client that is loading a level keeps doing so where
+   it can.  A side MUST NOT give a connection up for silence until it
+   has received nothing for 30 seconds, because a client that loads a
+   large level can be unable to send for many seconds; beyond that, how
+   long it waits is its own policy.  A side that treats a connection as
+   lost (Section 5.3) gives it up in the same way.  A side that gives a
+   connection up need not send CLOSE, and MAY send it.
 
    Either side closes a connection with the CLOSE message, sent
    directly in a datagram at any time after the connection exists.
@@ -1143,11 +1158,13 @@ Table of Contents
 
    CLOSE is not acknowledged.  The sender SHOULD send it in three
    datagrams, because a single one can be lost and the peer would then
-   wait for its time-out.  A side that has sent or received CLOSE MUST
-   NOT send anything further on the connection.  For five seconds
-   after a connection is closed or given up, a side MUST discard
-   datagrams that belong to it (Section 5.2) and a server MUST NOT
-   give its identifier to another connection.
+   wait for its time-out.  A CLOSE takes effect where it stands in its
+   datagram.  The receiver acts on the messages before it, a protocol
+   error among them included, and ignores the messages after it.  A
+   side that has sent or received CLOSE MUST NOT send anything further
+   on the connection.  For five seconds after a connection is closed or
+   given up, a side MUST discard datagrams that belong to it (Section
+   5.2) and a server MUST NOT give its identifier to another connection.
 
 6.  Messages
 
@@ -1556,8 +1573,10 @@ Table of Contents
        0    5   entity number                     0
        1    0   IEEE 754 binary32 [IEEE754],      0
                 little-endian
-       2    0   bytes                             greatest length
-       2    1   text                              greatest length
+       2    0   bytes                             greatest length,
+                                                  0 to 4294967295
+       2    1   text                              greatest length,
+                                                  0 to 4294967295
 
    divisor:  When not zero, the field is a fixed-point number: its
       real value is the integer divided by the divisor.  A coordinate
@@ -2185,12 +2204,13 @@ Table of Contents
    stream, are those of Section 9.2.  The test is made on the byte
    that protocol 32 would have written first: for a first item of kind
    1, 2 or 3, the low eight bits of its integer.  A unit whose first
-   item is of another kind, or that has no item, is not sent.  Nor is
-   a unit whose first item is cut short or malformed: the write calls
-   make no such unit, so a server that meets one has a fault of its own
-   to report.  A server MAY use GAMEDATA on an open level too.  It
-   SHOULD use LEGACY there, because every item is a byte longer than
-   the value protocol 32 sends for it.
+   item is of another kind, or that has no item, is not sent.  The
+   write calls make no unit whose first item is cut short or
+   malformed.  Such a unit is not sent, and the server reports the
+   fault; it is not a result of the test of Section 9.2.  A server MAY
+   use GAMEDATA on an open level too.  It SHOULD use LEGACY there,
+   because every item is a byte longer than the value protocol 32
+   sends for it.
 
 9.4.  Stuffed Text
 
@@ -2672,7 +2692,11 @@ Table of Contents
    whatever its body, and a reader ignores anything after it.  A
    reader refuses a file that does not begin with the signature, or
    whose first two records are not one of kind 1 and then one of kind
-   2.  A recorder writes a time of 0 in the first record, and a reader
+   2.  The first two records are tested before any other rule for a
+   record's kind applies: a file whose first whole record is not of
+   kind 1, or whose second is not of kind 2, is refused, also when
+   that record is of kind 5 or of a kind the reader does not know.  A
+   recorder writes a time of 0 in the first record, and a reader
    ignores the time of the first record.  The order is tested on whole
    records only: a file that ends, or whose record header is
    malformed, before a record that would be tested is a cut file, and
@@ -5056,3 +5080,62 @@ Appendix C.  Change Log
    o  Appendix B: B.32 to B.49 resolved by delegation, as its
       introduction says; B.42, B.44, B.46 and B.47 change the body,
       and the others keep it.
+
+   Draft -12 (2026-12-21): points that a reading of the vectors
+   against the text raised, settled by the editor on the owner's
+   delegation, and readings of the delivery rules of Sections 5.3 to
+   5.6.  No item of Appendix B is opened.  No vector's bytes or
+   outcome change; four vectors are added, for a server's "offered" of
+   0 and of 1000 and for a demo whose first record is of kind 5 or
+   whose second is of an unknown kind.
+
+   o  Section 4.5: each version in "offered", from either side, is
+      from 1 to 999; any other value is a protocol error that a
+      reader finds from the HELLO alone.
+
+   o  Section 5.3: the "ack delay" is sent in whole milliseconds, a
+      part of a millisecond dropped.
+
+   o  Section 5.3: until one of a side's datagrams has been
+      acknowledged, the count of 16384 is of every datagram it has
+      sent.
+
+   o  Section 5.3: a side has sent its HELLO, for the default of
+      "ack_delay", when it has first sent a datagram that carries the
+      HELLO's last byte.
+
+   o  Section 5.3: no round-trip sample is taken when the "ack delay"
+      is longer than the time since the datagram was sent.
+
+   o  Section 5.4: the doubled period is at most two seconds, unless P
+      as it then stands is longer, in which case the period is P.
+
+   o  Section 5.4: a datagram that carries again the bytes of several
+      lost datagrams takes the longest of their periods.
+
+   o  Section 5.5: only a received datagram earns the credit for a
+      datagram that carries no message; a discarded one earns nothing.
+
+   o  Section 5.6: a side that treats a connection as lost gives it up
+      as for silence; it need not send CLOSE, and MAY send it.
+
+   o  Section 5.6: a CLOSE takes effect where it stands in its
+      datagram: the receiver acts on the messages before it, a
+      protocol error among them included, and ignores those after it.
+
+   o  Section 7.3: the table of encodings states the range of a
+      greatest length, 0 to 4294967295, in its own cell.
+
+   o  Section 9.3: a GAMEDATA unit whose first item is cut short or
+      malformed is not sent, and the server reports the fault; it is
+      not a result of the test of Section 9.2.
+
+   o  Section 13: the first two records are tested before any other
+      rule for a record's kind, so a file whose first or second whole
+      record is of kind 5 or of a kind the reader does not know is
+      refused.
+
+   o  Section 13: the vector of a demo whose first record has a time
+      of 1 reads the file, as Draft -11's rule (B.46) gives it; it was
+      refused under Draft -10.  The entry for Draft -11 says that no
+      test vector changed; this one did.

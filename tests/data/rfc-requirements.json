@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-11",
- "source_sha256": "220856c718b61b4ae21ff1f43c572b904aa215207840174c512b3dcaf299d3d9",
+ "draft": "-12",
+ "source_sha256": "3ff88a1084a28fedcbe2b8157fb02ad662fc1285bd02e29b85fd4f6708217219",
  "requirements": [
   {
    "id": "REQ-TERM-001",
@@ -837,6 +837,19 @@
    "successor": []
   },
   {
+   "id": "REQ-HELLO-023",
+   "section": "4.5",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "either",
+   "context": null,
+   "text": "offered: From either side, each version is from 1 to 999, as the grammar of Section 4.1 gives it; any other value is a protocol error that a reader finds from the HELLO alone.",
+   "fingerprint": "93ecf1b23a13bafbf081b623adb04bb01eeb289e8cea861ff7903c11b337b404",
+   "status": "active",
+   "since": "-12",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-HELLO-006",
    "section": "4.5",
    "kind": "MUST",
@@ -1643,6 +1656,19 @@
    "successor": []
   },
   {
+   "id": "REQ-RATE-008",
+   "section": "5.5",
+   "kind": "DISCARD",
+   "actor": "either",
+   "context": null,
+   "text": "Only a datagram that was received (Section 2) is counted here; a discarded datagram earns nothing.",
+   "fingerprint": "e2ece678d3959a393dd581f4fb3a459c43aa98bcf4d99dd7cc3d7ba4c5ef6e82",
+   "status": "active",
+   "since": "-12",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-RATE-005",
    "section": "5.5",
    "kind": "MAY",
@@ -1691,6 +1717,19 @@
    "fingerprint": "ec8d27c9e09ce396c60f31d6d1b25ed129b4ffda7b97c417c39ba0f6c615b486",
    "status": "active",
    "since": "-07",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-CLOSE-013",
+   "section": "5.6",
+   "kind": "MAY",
+   "actor": "either",
+   "context": null,
+   "text": "A side that gives a connection up need not send CLOSE, and MAY send it.",
+   "fingerprint": "09f634e19c09f70412ff5a916e07cb2ebdaa2f8ddbf36c992b4aeff5236986d4",
+   "status": "active",
+   "since": "-12",
    "retired_in": null,
    "successor": []
   },
@@ -1782,6 +1821,19 @@
    "fingerprint": "c2261aa443c07087c6c7c51e4b41dbda2245658f49f013e003af1b91332a13e6",
    "status": "active",
    "since": "-07",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-CLOSE-014",
+   "section": "5.6",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "receiver",
+   "context": null,
+   "text": "The receiver acts on the messages before it, a protocol error among them included, and ignores the messages after it.",
+   "fingerprint": "27b6a1cdfae24c2f176be3495410d6b03ec8015ec8d84f19a3b644bdb977120e",
+   "status": "active",
+   "since": "-12",
    "retired_in": null,
    "successor": []
   },
@@ -4321,6 +4373,19 @@
    "successor": []
   },
   {
+   "id": "REQ-GAMEDATA-008",
+   "section": "9.3",
+   "kind": "RULE",
+   "actor": "server",
+   "context": "\"Such a unit\": a unit whose first item is cut short or malformed",
+   "text": "Such a unit is not sent, and the server reports the fault; it is not a result of the test of Section 9.2.",
+   "fingerprint": "a6e29df33b14634b72c1c0fc98e9df357f1631553b5b30df5ab1c427fe1f3c45",
+   "status": "active",
+   "since": "-12",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-GAMEDATA-003",
    "section": "9.3",
    "kind": "MAY",
@@ -5474,6 +5539,19 @@
    "fingerprint": "bc634ca8eae94d0475ce16a62ed5e35b11c6efd7e8a4965b5019f1b5d3affbc6",
    "status": "active",
    "since": "-10",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-DEMO-011",
+   "section": "13",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "The first two records are tested before any other rule for a record's kind applies: a file whose first whole record is not of kind 1, or whose second is not of kind 2, is refused, also when that record is of kind 5 or of a kind the reader does not know.",
+   "fingerprint": "4e34607e1277217501b6a57768dc0fb257b2f0ae3b448ef3087b91d41c132c4e",
+   "status": "active",
+   "since": "-12",
    "retired_in": null,
    "successor": []
   },

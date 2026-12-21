@@ -12,7 +12,7 @@ record/cevent|reject close 1|ok|-|-	adapter: an empty lone record; C's testee ca
 record/entity|reject close 1|ok|-|*	adapter: bytes left after a lone record; C's testee refuses them, X's adapter reads a run and leaves them
 record/player|reject close 1|ok|-|*	adapter: bytes left after a lone record; C's testee refuses them, X's adapter reads a run and leaves them
 message/CLOSE|ok|error|-|-	adapter: an empty input for a lone message; C's testee reads none and accepts, X's adapter refuses the request
-unit/gamedata|reject close 1|ok|-|01	adapter: 9.3 holds back a unit whose first item is cut short or malformed and has the server report the fault; C answers that report as its reader's error, the second codec as the verdict never
+unit/gamedata|reject close 1|ok|-|01	ruled, 9.3: X to change; the second codec answers a cut first item with the verdict never, and 9.3 says it is not a result of the test
 body/LEVEL|ok|reject close 1|-|00*	adapter: the README reads a LEVEL's serial as it stands; X's codec compares it with zero (7.1)
 stuffed/-|ok|ok|commands/#/arg	adapter: the README gives the arg of a play command as the raw text after the word; X's adapter cuts the separator bytes
 body/LEGACY|ok|reject close 1|-|*	scope: engine (README): a message number the table of 9.2 does not list; C reads the serial and the rest only

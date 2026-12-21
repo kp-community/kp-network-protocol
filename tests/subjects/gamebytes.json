@@ -14,7 +14,7 @@
   {"test": "unit.gamebytes", "case": "play_unclosed_quote", "level": "L2", "covers": ["REQ-REG-005", "REQ-REG-018", "api:kpnp_stuffed_next", "api:kpnp_stuffed_sound"], "presets": "all", "reference": null},
   {"test": "unit.gamebytes", "case": "sound_name_limits", "level": "L2", "covers": ["REQ-REG-018", "tb:TB6", "api:kpnp_stuffed_sound"], "presets": "all", "reference": null},
   {"test": "unit.gamebytes", "case": "legacy_first_bytes", "level": "L2", "covers": ["REQ-LEGACY-001", "api:kpnp_legacy_unit_test"], "presets": "all", "reference": null},
-  {"test": "unit.gamebytes", "case": "gamedata_first_item", "level": "L2", "covers": ["REQ-LEGACY-001", "msg:GAMEDATA", "api:kpnp_gamedata_unit_test"], "presets": "all", "reference": null},
+  {"test": "unit.gamebytes", "case": "gamedata_first_item", "level": "L2", "covers": ["REQ-LEGACY-001", "REQ-GAMEDATA-008", "msg:GAMEDATA", "api:kpnp_gamedata_unit_test"], "presets": "all", "reference": null},
   {"test": "unit.gamebytes", "case": "gamedata_first_item_sweep", "level": "L2", "covers": ["REQ-LEGACY-001", "msg:GAMEDATA", "api:kpnp_gamedata_unit_test"], "presets": "all", "reference": null},
   {"test": "unit.gamebytes", "case": "empty_unit_never", "level": "L2", "covers": ["REQ-LEGACY-001", "REQ-LEGACY-007", "msg:LEGACY", "msg:GAMEDATA", "api:kpnp_legacy_unit_test", "api:kpnp_gamedata_unit_test"], "presets": "all", "reference": null},
   {"test": "unit.gamebytes", "case": "gamedata_a2", "level": "L2", "covers": ["msg:GAMEDATA", "primitive:zigzag", "api:kpnp_gamedata_read", "api:kpnp_gamedata_write"], "presets": "all", "reference": null},

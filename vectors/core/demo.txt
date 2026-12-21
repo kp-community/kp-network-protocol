@@ -64,6 +64,7 @@ layout:
 
 vector: demo-unknown-first
 section: 13
+req: REQ-DEMO-011
 kind: demo
 bytes: 4B 50 4E 50 0D 0A 1A 0A 09 00 02 AA BB 01 00 03 01 01 01 02 00 03 01 01 01
 outcome: close 1
@@ -78,6 +79,7 @@ layout:
 
 vector: demo-kind5-second
 section: 13
+req: REQ-DEMO-011
 kind: demo
 bytes: 4B 50 4E 50 0D 0A 1A 0A 01 00 03 01 01 01 05 00 00
 outcome: close 1
@@ -88,6 +90,36 @@ layout:
   4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
   01 00 03 01 01 01         kind 1, time 0, length 3, a HELLO body
   05 00 00                  kind 5, time 0, length 0, where kind 2 is wanted
+
+vector: demo-kind5-first
+section: 13
+req: REQ-DEMO-011
+kind: demo
+bytes: 4B 50 4E 50 0D 0A 1A 0A 05 00 00 01 00 03 01 01 01 02 00 03 01 01 01
+outcome: close 1
+policy: B.46
+origin: hand
+why: the first record is of kind 5, not of kind 1; the first two records are tested before kind 5 ends play, so a reader refuses the file
+layout:
+  4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
+  05 00 00                  kind 5, time 0, length 0, where kind 1 is wanted
+  01 00 03 01 01 01         kind 1, time 0, length 3, a HELLO body
+  02 00 03 01 01 01         kind 2, time 0, length 3, a HELLO body
+
+vector: demo-unknown-second
+section: 13
+req: REQ-DEMO-011
+kind: demo
+bytes: 4B 50 4E 50 0D 0A 1A 0A 01 00 03 01 01 01 09 00 02 AA BB 02 00 03 01 01 01
+outcome: close 1
+policy: B.46
+origin: hand
+why: the second record is of a kind a reader does not know, not of kind 2; the first two records are tested before an unknown kind is skipped, so a reader refuses the file
+layout:
+  4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
+  01 00 03 01 01 01         kind 1, time 0, length 3, a HELLO body
+  09 00 02 AA BB            kind 9, time 0, length 2, where kind 2 is wanted
+  02 00 03 01 01 01         kind 2, time 0, length 3, a HELLO body
 
 vector: demo-first-time-1
 section: 13

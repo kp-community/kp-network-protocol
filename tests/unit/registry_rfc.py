@@ -166,9 +166,12 @@ def number(pattern, text):
 
 
 def param_bounds(text):
-    """min, max, read floor and length limit of a parameter, from its definition.  A range is "From X to Y." or
-    "From X, <a clause>, to Y."; a bound alone is "At least X" or "At most Y"."""
-    rng = number(r"\b[Ff]rom (\d+)(?:, [^.]*?,)? to (\d+)\.", text)
+    """min, max, read floor and length limit of a parameter, from its definition.  A range is "From X to Y.",
+    "From X, <a clause>, to Y." or, for each value of a list, "each <value> is from X to Y, <a clause>"; a bound
+    alone is "At least X" or "At most Y"."""
+    rng = number(r"\b[Ff]rom (\d+)(?:, [^.]*?,)? to (\d+)\.", text) or number(
+        r"\beach [a-z]+ is from (\d+) to (\d+),", text
+    )
     least = number(r"\bAt least (\d+)\b", text)
     most = number(r"\bAt most (\d+)\b", text)
     floor = number(r"\breads a value below (\d+) as (\d+)\.", text)
@@ -557,6 +560,7 @@ BOUND_CASES = (
     ("From 576 to 1392.", 576, 1392),
     ("From 4096, so that a HELLO always fits, to 4294967295.", 4096, 4294967295),
     ("At least 4096.", 4096, None),
+    ("From either side, each version is from 1 to 999, as the grammar of Section 4.1 gives it;", 1, 999),
     ("A receiver reads a value below 2500 as 2500.  At most 4294967295.", None, 4294967295),
     ("A short name of the sending program.", None, None),
 )

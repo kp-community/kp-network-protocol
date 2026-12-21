@@ -99,7 +99,8 @@ typedef enum kpnp_reg_pvalue {
 
 /* def, min, max and read_floor are the values 4.5 gives, each meaningful when its has_ flag is set; a value below
    read_floor is read as read_floor ("rate", 4.5 and 4.6). max_bytes is the longest value, meaningful when
-   has_max_bytes is set. 4.5 gives "rate", "window" and "max_message" the upper bound 4294967295. */
+   has_max_bytes is set. 4.5 gives "rate", "window" and "max_message" the upper bound 4294967295. The min 1 and
+   max 999 of "offered" bound each version it lists, not the value as a whole (REQ-HELLO-023). */
 typedef struct kpnp_reg_param {
 	uint32_t size;
 	uint32_t from;            /* kpnp_reg_from: who sends it in a HELLO (4.5) */
