@@ -16,6 +16,7 @@
     {"id": "f32", "level": 0, "codec": false, "r7_exempt": true, "files": ["src/base/kpnp_f32.h", "src/base/kpnp_f32.c"]},
     {"id": "encoding", "level": 0, "codec": false, "r7_exempt": true, "files": ["src/base/kpnp_encoding.h"]},
     {"id": "argcheck", "level": 0, "codec": false, "files": ["src/base/kpnp_argcheck.h"]},
+    {"id": "diag", "level": 0, "codec": false, "files": ["include/kpnp/diag.h", "src/base/kpnp_diag.h", "src/base/kpnp_diag.c"]},
     {"id": "prim", "level": 1, "codec": true, "files": ["src/codec/kpnp_prim.c"]},
     {"id": "layout", "level": 1, "codec": true, "files": ["src/codec/kpnp_class.c", "src/codec/kpnp_class_args.h", "src/codec/kpnp_layout.h", "src/codec/kpnp_bind.c", "src/codec/kpnp_bind.h", "src/codec/kpnp_conv.c", "src/codec/kpnp_conv.h"]},
     {"id": "negotiate", "level": 1, "codec": true, "files": ["src/codec/kpnp_negotiate.c", "src/codec/kpnp_negotiate.h", "src/codec/kpnp_answer.c"]},
@@ -53,6 +54,7 @@
     "include/kpnp/export.h": 0,
     "include/kpnp/version.h": 0,
     "include/kpnp/registry.h": 0,
+    "include/kpnp/diag.h": 0,
     "include/kpnp/codec.h": 1,
     "include/kpnp/codec/*.h": 1,
     "include/kpnp/ports.h": 4,
@@ -61,6 +63,7 @@
   "allowed_sideways": [
     ["registry", "count"],
     ["names", "count"],
+    ["diag", "count"],
     ["registry", "encoding"],
     ["wide", "ctype"],
     ["wide", "registry"],
@@ -107,7 +110,11 @@
     {"function": "kpnp_reg_type_accepts", "param": "param", "reason": "a CLASSDEF field's param varint, whose meaning depends on the encoding (7.3, 7.4)"},
     {"function": "kpnp_reg_in_range_int", "param": "enc", "reason": "a CLASSDEF field's encoding varint, which decides how the value is read (7.3, 7.4)"},
     {"function": "kpnp_reg_in_range_int", "param": "value", "reason": "the 64 bits of a form 0 field value, signed or unsigned by the encoding (7.3, 7.4)"},
-    {"function": "kpnp_reg_in_range_int", "param": "divisor", "reason": "a CLASSDEF field's param varint read as a divisor (7.3, 7.4)"}
+    {"function": "kpnp_reg_in_range_int", "param": "divisor", "reason": "a CLASSDEF field's param varint read as a divisor (7.3, 7.4)"},
+    {"function": "kpnp_diag_info_of", "param": "diag", "reason": "a KPNP_DIAG_* code: a registry that only grows, so an enum value and not a value type"},
+    {"function": "kpnp_diag_is_event", "param": "diag", "reason": "a KPNP_DIAG_* code, as kpnp_diag_info_of"},
+    {"function": "kpnp_stats_size_ok", "param": "size", "reason": "the size member of a public struct is a uint32_t byte count (R6)"},
+    {"function": "kpnp_stats_check", "param": "size", "reason": "the size member of a public struct is a uint32_t byte count (R6)"}
   ],
   "std_includes": ["stddef.h", "stdint.h", "stdbool.h", "string.h", "limits.h", "math.h", "float.h"],
   "spdx": {"include/kpnp/": "MIT", "": "GPL-2.0-or-later"},

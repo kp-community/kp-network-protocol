@@ -1,0 +1,309 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* api.stats: the connection statistics and the diagnostic table of kpnp/diag.h, and the pull functions of kpnp/kpnp.h. The input rule for a struct the
+   caller gives to be filled (an older caller, a newer one, a size below the first version, a size that is not a
+   multiple of 8, NULL), through the pull functions' argument checks and through the library's own fill; the layout
+   rule of kpnp_conn_stats; the table of diagnostic codes. */
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "acutest.h"
+#include "api_test.h"
+#include "base/kpnp_diag.h"
+#include "kpnp_test_count.h"
+#include "kpnp/kpnp.h"
+
+static const kpnp_conn_id C1 = {1u};
+static const kpnp_conn_id C0 = {0u};
+
+/* ---- the layout rule ---- */
+
+/* After the head, every member of kpnp_conn_stats is 8 bytes wide and starts on a multiple of 8. (Not _Alignof: a
+   64-bit member of a 32-bit target may align to 4 while the layout is the same.) */
+#define EIGHT(member) \
+	do { \
+		TEST_CHECK(offsetof(kpnp_conn_stats, member) % 8u == 0u); \
+		TEST_CHECK(sizeof(((kpnp_conn_stats *)0)->member) == 8u); \
+	} while (0)
+
+static void stats_members_are_eight_bytes(void)
+{
+	EIGHT(opened); EIGHT(age); EIGHT(datagrams_sent); EIGHT(datagrams_received); EIGHT(datagrams_discarded);
+	EIGHT(bytes_sent); EIGHT(bytes_received); EIGHT(empty_sent); EIGHT(lost_by_count); EIGHT(lost_by_time);
+	EIGHT(stream0_sent); EIGHT(stream0_resent); EIGHT(stream0_delivered); EIGHT(stream1_sent);
+	EIGHT(stream1_resent); EIGHT(stream1_delivered); EIGHT(stream_held_max); EIGHT(reorder_max);
+	EIGHT(rtt_latest); EIGHT(rtt_min); EIGHT(rtt_max); EIGHT(rtt_smoothed); EIGHT(rtt_sum); EIGHT(rtt_samples);
+	EIGHT(peer_ack_delay_max); EIGHT(paced); EIGHT(window_stalled); EIGHT(direct_dropped);
+	EIGHT(direct_to_stream); EIGHT(diagnostics); EIGHT(snaps_sent); EIGHT(snaps_dropped); EIGHT(snaps_received);
+	EIGHT(snaps_incomplete); EIGHT(levels); EIGHT(level);
+	TEST_CHECK(offsetof(kpnp_conn_stats, opened) == 8u);
+	TEST_CHECK(sizeof(kpnp_conn_stats) % 8u == 0u);
+}
+
+/* The sizes of the wide-event structs on a 32-bit and a 64-bit target: the same members at the same places, the
+   pointers and size_t at their width (the layout proof shows there is no padding; this pins what it gives). */
+static void struct_sizes(void)
+{
+	const int wide = sizeof(void *) == 8u;
+
+	TEST_ASSERT(sizeof(void *) == 4u || wide);
+	TEST_CHECK(sizeof(kpnp_conn_stats) == 296u);
+	TEST_CHECK(sizeof(kpnp_conn_summary) == (wide ? 88u : 56u));
+	TEST_CHECK(sizeof(kpnp_ev_closed) == (wide ? 48u : 32u));
+	TEST_CHECK(sizeof(kpnp_ev_diag) == (wide ? 40u : 32u));
+	TEST_CHECK(sizeof(kpnp_diag_info) == (wide ? 80u : 48u));
+}
+
+/* ---- the pull functions' argument checks ---- */
+
+static void pull_checks_arguments(void)
+{
+	kpnp_conn_stats st;
+
+	memset(&st, 0, sizeof st);
+	st.size = SZ(st);
+	EXPECT(kpnp_server_conn_stats(NULL, C1, &st), KPNP_E_INVALID);
+	EXPECT(kpnp_server_conn_stats(api_server(), C1, NULL), KPNP_E_INVALID);
+	EXPECT(kpnp_server_conn_stats(api_server(), C0, &st), KPNP_E_INVALID);
+	EXPECT(kpnp_client_conn_stats(NULL, &st), KPNP_E_INVALID);
+	EXPECT(kpnp_client_conn_stats(api_client(), NULL), KPNP_E_INVALID);
+	PASSES(kpnp_server_conn_stats(api_server(), C1, &st));
+	PASSES(kpnp_client_conn_stats(api_client(), &st));
+}
+
+/* A size the input rule refuses is KPNP_E_STRUCT_SIZE and the struct is left as it was. */
+static void pull_refuses_sizes(void)
+{
+	kpnp_conn_stats st;
+	const uint32_t bad[] = {0u, 4u, 8u, SZ(st) - 8u, SZ(st) + 8u, SZ(st) + 1u, SZ(st) - 4u, 0xFFFFFFF8u};
+	size_t i;
+
+	for (i = 0u; i < COUNT_OF(bad); i++) {
+		unsigned char before[sizeof st];
+
+		memset(&st, 0xA5, sizeof st);
+		st.size = bad[i];
+		memcpy(before, &st, sizeof st);
+		EXPECT(kpnp_server_conn_stats(api_server(), C1, &st), KPNP_E_STRUCT_SIZE);
+		EXPECT(kpnp_client_conn_stats(api_client(), &st), KPNP_E_STRUCT_SIZE);
+		TEST_CHECK(memcmp(before, &st, sizeof st) == 0);
+	}
+}
+
+/* ---- the input rule, through the library's own fill ---- */
+
+/* The library's statistics, each byte its own index plus one, so that a prefix is told from a canary. */
+static void make_source(kpnp_conn_stats *src)
+{
+	unsigned char *b = (unsigned char *)src;
+	size_t i;
+
+	for (i = 0u; i < sizeof *src; i++) {
+		b[i] = (unsigned char)(i + 1u);
+	}
+	src->size = SZ(*src);
+}
+
+/* A caller built with a struct of v1 bytes: the prefix is filled, a canary after it is untouched. */
+static void fill_older_caller(void)
+{
+	const size_t v1 = offsetof(kpnp_conn_stats, rtt_latest);
+	union {
+		kpnp_conn_stats st;
+		unsigned char bytes[sizeof(kpnp_conn_stats) + 8u];
+	} buf;
+	kpnp_conn_stats src;
+	size_t i;
+
+	make_source(&src);
+	memset(&buf, 0xC5, sizeof buf);
+	buf.st.size = (uint32_t)v1;
+	TEST_CHECK(kpnp_stats_fill(&buf.st, &src, v1, sizeof src) == KPNP_OK);
+	TEST_CHECK(buf.st.size == v1);
+	TEST_CHECK(buf.st.pad == 0u);
+	TEST_CHECK(memcmp(buf.bytes + 8, (const unsigned char *)&src + 8, v1 - 8u) == 0);
+	for (i = v1; i < sizeof buf.bytes; i++) {
+		TEST_CHECK(buf.bytes[i] == 0xC5u);
+	}
+}
+
+/* A caller of the library's own size gets every member. */
+static void fill_current_caller(void)
+{
+	kpnp_conn_stats src;
+	kpnp_conn_stats out;
+
+	make_source(&src);
+	memset(&out, 0xC5, sizeof out);
+	out.size = SZ(out);
+	TEST_CHECK(kpnp_stats_fill(&out, &src, sizeof src, sizeof src) == KPNP_OK);
+	TEST_CHECK(out.size == sizeof out);
+	TEST_CHECK(out.pad == 0u);
+	TEST_CHECK(memcmp((const unsigned char *)&out + 8, (const unsigned char *)&src + 8, sizeof out - 8u) == 0);
+}
+
+/* A newer caller (size above the library's own), a size below the first version, a size that is not a multiple of
+   8: KPNP_E_STRUCT_SIZE, and the struct untouched. */
+static void fill_refuses_sizes(void)
+{
+	const size_t v1 = offsetof(kpnp_conn_stats, rtt_latest);
+	union {
+		kpnp_conn_stats st;
+		unsigned char bytes[sizeof(kpnp_conn_stats) + 16u];
+	} buf;
+	unsigned char before[sizeof buf];
+	kpnp_conn_stats src;
+	const uint32_t bad[] = {0u, 8u, (uint32_t)v1 - 8u, (uint32_t)v1 + 4u, (uint32_t)v1 + 1u, SZ(src) + 8u,
+	                        SZ(src) + 1u, SZ(src) + 16u};
+	size_t i;
+
+	make_source(&src);
+	for (i = 0u; i < COUNT_OF(bad); i++) {
+		memset(&buf, 0xC5, sizeof buf);
+		buf.st.size = bad[i];
+		memcpy(before, buf.bytes, sizeof buf);
+		TEST_CHECK(kpnp_stats_fill(&buf.st, &src, v1, sizeof src) == KPNP_E_STRUCT_SIZE);
+		TEST_CHECK_(memcmp(before, buf.bytes, sizeof buf) == 0, "size %u left the struct as it was",
+		            (unsigned)bad[i]);
+	}
+}
+
+/* The size a pull function accepts: the library's own, a multiple of 8, and the check is the same one. */
+static void stats_check_is_the_input_rule(void)
+{
+	TEST_CHECK(kpnp_stats_check(SZ(kpnp_conn_stats)) == KPNP_OK);
+	TEST_CHECK(kpnp_stats_check(SZ(kpnp_conn_stats) + 8u) == KPNP_E_STRUCT_SIZE);
+	TEST_CHECK(kpnp_stats_check(0u) == KPNP_E_STRUCT_SIZE);
+	TEST_CHECK(kpnp_stats_size_ok(24u, 16u, 32u) == KPNP_OK);
+	TEST_CHECK(kpnp_stats_size_ok(16u, 16u, 32u) == KPNP_OK);
+	TEST_CHECK(kpnp_stats_size_ok(32u, 16u, 32u) == KPNP_OK);
+	TEST_CHECK(kpnp_stats_size_ok(20u, 16u, 32u) == KPNP_E_STRUCT_SIZE);
+	TEST_CHECK(kpnp_stats_size_ok(8u, 16u, 32u) == KPNP_E_STRUCT_SIZE);
+	TEST_CHECK(kpnp_stats_size_ok(40u, 16u, 32u) == KPNP_E_STRUCT_SIZE);
+}
+
+/* ---- the diagnostic table ---- */
+
+/* Every code with what the table must give it: the kinds, results and sections of the design, the count-only codes
+   (the network's and the sender's normal life) among them. Naming each row keeps a change from passing unseen. */
+#define CODE(c, kind, result, section, req) {(c), #c, (kind), (result), (section), (req)}
+
+static const struct {
+	uint32_t code;
+	const char *name;
+	uint32_t kind;
+	kpnp_result result;
+	const char *section;
+	const char *req;
+} codes[] = {
+	CODE(KPNP_DIAG_SHORT_HEADER, KPNP_DIAGK_DISCARD, KPNP_DISCARDED, "5.1", "REQ-HDR-005"),
+	CODE(KPNP_DIAG_BAD_FLAGS, KPNP_DIAGK_DISCARD, KPNP_DISCARDED, "5.1", "REQ-HDR-006"),
+	CODE(KPNP_DIAG_SEALED, KPNP_DIAGK_DISCARD, KPNP_DISCARDED, "5.1", "REQ-HDR-007"),
+	CODE(KPNP_DIAG_WRONG_CONN, KPNP_DIAGK_DISCARD, KPNP_DISCARDED, "5.1", "REQ-HDR-008"),
+	CODE(KPNP_DIAG_BAD_FRAMING, KPNP_DIAGK_DISCARD, KPNP_DISCARDED, "6.2", "REQ-FRAME-002"),
+	CODE(KPNP_DIAG_DUPLICATE, KPNP_DIAGK_COUNT_ONLY, KPNP_DISCARDED, "5.3", "REQ-ACK-002"),
+	CODE(KPNP_DIAG_TOO_OLD, KPNP_DIAGK_COUNT_ONLY, KPNP_DISCARDED, "5.3", "REQ-ACK-002"),
+	CODE(KPNP_DIAG_AFTER_CLOSE, KPNP_DIAGK_COUNT_ONLY, KPNP_DISCARDED, "5.6", "REQ-CLOSE-008"),
+	CODE(KPNP_DIAG_DIRECT_EXPIRED, KPNP_DIAGK_COUNT_ONLY, KPNP_OK, "5.5", ""),
+	CODE(KPNP_DIAG_ACK_IGNORED, KPNP_DIAGK_SURVIVED, KPNP_OK, "5.3", "REQ-ACK-003"),
+	CODE(KPNP_DIAG_RTT_NO_SAMPLE, KPNP_DIAGK_SURVIVED, KPNP_OK, "5.3", ""),
+	CODE(KPNP_DIAG_STREAM_UNKNOWN, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "6.4", "REQ-STREAM-010"),
+	CODE(KPNP_DIAG_STREAM_WINDOW, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "6.4", "REQ-STREAM-008"),
+	CODE(KPNP_DIAG_STREAM_END, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "6.4", "REQ-STREAM-013"),
+	CODE(KPNP_DIAG_STREAM_MAX_MESSAGE, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "6.2", "REQ-FRAME-004"),
+	CODE(KPNP_DIAG_STREAM_MALFORMED, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "6.1", "REQ-INT-005"),
+	CODE(KPNP_DIAG_WRONG_SIDE, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "6.5", "REQ-MSG-004"),
+	CODE(KPNP_DIAG_WRONG_PLACE, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "6.5", "REQ-MSG-005"),
+	CODE(KPNP_DIAG_UNKNOWN_TYPE, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "6.3", "REQ-UNKNOWN-002"),
+	CODE(KPNP_DIAG_GIVEN_UP_ACKS, KPNP_DIAGK_ENDED, KPNP_E_CLOSED, "5.3", "REQ-ACK-004"),
+	CODE(KPNP_DIAG_GIVEN_UP_SILENCE, KPNP_DIAGK_ENDED, KPNP_E_CLOSED, "5.6", "REQ-CLOSE-002"),
+	CODE(KPNP_DIAG_CANNOT_HOLD_CLASS, KPNP_DIAGK_SURVIVED, KPNP_E_CANNOT_HOLD, "5.6", ""),
+	CODE(KPNP_DIAG_CANNOT_HOLD_VALUE, KPNP_DIAGK_SURVIVED, KPNP_E_CANNOT_HOLD, "5.6", ""),
+};
+
+static bool span_is(kpnp_span s, const char *text)
+{
+	return s.n == strlen(text) && (s.n == 0u || memcmp(s.p, text, s.n) == 0);
+}
+
+static void diag_count_is_the_last_code(void)
+{
+	TEST_CHECK(kpnp_diag_count() == COUNT_OF(codes));
+	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_CANNOT_HOLD_VALUE);
+}
+
+/* Each code from 1 to the count has info whose name is its enum name, with a section, text and kind. */
+static void diag_info_of_every_code(void)
+{
+	size_t i;
+
+	for (i = 0u; i < COUNT_OF(codes); i++) {
+		const kpnp_diag_info *info = kpnp_diag_info_of(codes[i].code);
+
+		TEST_ASSERT_(info != NULL, "%s", codes[i].name);
+		TEST_CHECK_(codes[i].code == i + 1u, "%s runs on from the code before", codes[i].name);
+		TEST_CHECK_(info->size == sizeof *info, "%s: size", codes[i].name);
+		TEST_CHECK_(info->diag == codes[i].code, "%s: diag", codes[i].name);
+		TEST_CHECK_(span_is(info->name, codes[i].name), "%s: name", codes[i].name);
+		TEST_CHECK_(info->section.n >= 3u, "%s: section", codes[i].name);
+		TEST_CHECK_(info->text.n > 0u, "%s: text", codes[i].name);
+		TEST_CHECK_(info->req.n == 0u || (info->req.n > 4u && memcmp(info->req.p, "REQ-", 4) == 0),
+		            "%s: req", codes[i].name);
+		TEST_CHECK_(info->kind >= KPNP_DIAGK_DISCARD && info->kind <= KPNP_DIAGK_COUNT_ONLY, "%s: kind",
+		            codes[i].name);
+		TEST_CHECK_(kpnp_diag_info_of(codes[i].code) == info, "%s: the same info each time", codes[i].name);
+	}
+}
+
+static void diag_info_of_unknown_codes(void)
+{
+	TEST_CHECK(kpnp_diag_info_of(0u) == NULL);
+	TEST_CHECK(kpnp_diag_info_of(kpnp_diag_count() + 1u) == NULL);
+	TEST_CHECK(kpnp_diag_info_of(UINT32_MAX) == NULL);
+}
+
+/* Each row gives the kind, result, section and requirement of the design; a kind goes with its result (a discard
+   is KPNP_DISCARDED, a protocol error KPNP_E_PROTOCOL, a connection given up KPNP_E_CLOSED); and only a count-only
+   code never becomes an event. */
+static void diag_rows_as_designed(void)
+{
+	size_t i;
+
+	for (i = 0u; i < COUNT_OF(codes); i++) {
+		const kpnp_diag_info *info = kpnp_diag_info_of(codes[i].code);
+
+		TEST_ASSERT_(info != NULL, "%s", codes[i].name);
+		TEST_CHECK_(info->kind == codes[i].kind, "%s: kind", codes[i].name);
+		TEST_CHECK_(info->code == codes[i].result, "%s: result", codes[i].name);
+		TEST_CHECK_(span_is(info->section, codes[i].section), "%s: section", codes[i].name);
+		TEST_CHECK_(span_is(info->req, codes[i].req), "%s: req", codes[i].name);
+		if (info->kind == KPNP_DIAGK_DISCARD) {
+			TEST_CHECK_(info->code == KPNP_DISCARDED, "%s: a discard", codes[i].name);
+		} else if (info->kind == KPNP_DIAGK_PROTOCOL) {
+			TEST_CHECK_(info->code == KPNP_E_PROTOCOL, "%s: a protocol error", codes[i].name);
+		} else if (info->kind == KPNP_DIAGK_ENDED) {
+			TEST_CHECK_(info->code == KPNP_E_CLOSED, "%s: given up", codes[i].name);
+		}
+		TEST_CHECK_(kpnp_diag_is_event(codes[i].code) == (info->kind != KPNP_DIAGK_COUNT_ONLY), "%s: event",
+		            codes[i].name);
+	}
+	TEST_CHECK(!kpnp_diag_is_event(0u));
+	TEST_CHECK(!kpnp_diag_is_event(kpnp_diag_count() + 1u));
+}
+
+TEST_LIST = {
+	{"stats_members_are_eight_bytes", stats_members_are_eight_bytes},
+	{"struct_sizes", struct_sizes},
+	{"pull_checks_arguments", pull_checks_arguments},
+	{"pull_refuses_sizes", pull_refuses_sizes},
+	{"fill_older_caller", fill_older_caller},
+	{"fill_current_caller", fill_current_caller},
+	{"fill_refuses_sizes", fill_refuses_sizes},
+	{"stats_check_is_the_input_rule", stats_check_is_the_input_rule},
+	{"diag_count_is_the_last_code", diag_count_is_the_last_code},
+	{"diag_info_of_every_code", diag_info_of_every_code},
+	{"diag_info_of_unknown_codes", diag_info_of_unknown_codes},
+	{"diag_rows_as_designed", diag_rows_as_designed},
+	{NULL, NULL}
+};

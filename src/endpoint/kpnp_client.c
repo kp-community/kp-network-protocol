@@ -2,6 +2,7 @@
 /* The client endpoint (kpnp/kpnp.h). Until the stage that builds it, every function checks its arguments, size
    members and pads and then returns KPNP_E_NOT_IMPLEMENTED. */
 
+#include "base/kpnp_diag.h"
 #include "endpoint/kpnp_endargs.h"
 #include "kpnp/kpnp.h"
 
@@ -239,6 +240,15 @@ kpnp_result kpnp_client_file_fail(kpnp_client *c, const kpnp_file_ref *f)
 		return KPNP_E_INVALID;
 	}
 	return kpnp_arg_stub(kpnp_args_file_ref(f));
+}
+
+/* Library interface; no section of the RFC applies. */
+kpnp_result kpnp_client_conn_stats(const kpnp_client *c, kpnp_conn_stats *out)
+{
+	if (c == NULL || out == NULL) {
+		return KPNP_E_INVALID;
+	}
+	return kpnp_arg_stub(kpnp_stats_check(out->size));
 }
 
 /* 5.6 */

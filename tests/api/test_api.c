@@ -54,6 +54,7 @@ typedef struct fixture {
 	kpnp_file_chunk chunk;
 	kpnp_file_answer fans;
 	kpnp_field_info finfo;
+	kpnp_conn_stats stats;
 	kpnp_outgoing outgoing;
 	kpnp_addr to;
 	kpnp_server_event sev;
@@ -266,6 +267,7 @@ static void init_outputs(fixture *v)
 	v->fans.answer = KPNP_FILE_FETCH;
 	v->fans.from = kpnp_file_off_of(100u);
 	v->finfo.size = SZ(v->finfo);
+	v->stats.size = SZ(v->stats);
 	v->outgoing.size = SZ(v->outgoing);
 	v->outgoing.buf = kpnp_mspan_of(v->bytes, sizeof v->bytes);
 	v->to.size = SZ(v->to);
@@ -394,6 +396,8 @@ static void null_server_play(fixture *v)
 	INVALID(kpnp_server_snapshot(s, C1, NULL));
 	INVALID(kpnp_server_snapshot_due(NULL, C1, T0, &due));
 	INVALID(kpnp_server_snapshot_due(s, C1, T0, NULL));
+	INVALID(kpnp_server_conn_stats(NULL, C1, &v->stats));
+	INVALID(kpnp_server_conn_stats(s, C1, NULL));
 	INVALID(kpnp_server_send_event(NULL, C1, &v->evout));
 	INVALID(kpnp_server_send_event(s, C1, NULL));
 	INVALID(kpnp_server_game_bytes(NULL, C1, &v->gb));
@@ -433,6 +437,8 @@ static void null_client_setup(fixture *v)
 	INVALID(kpnp_client_datagram(c, null_bytes(), T0));
 	INVALID(kpnp_client_class_field(NULL, K1, 0u, &v->finfo));
 	INVALID(kpnp_client_class_field(c, K1, 0u, NULL));
+	INVALID(kpnp_client_conn_stats(NULL, &v->stats));
+	INVALID(kpnp_client_conn_stats(c, NULL));
 	INVALID(kpnp_client_enter(NULL, kpnp_level_serial_of(1u)));
 	INVALID(kpnp_client_command(NULL, v->row, T0, &num));
 	INVALID(kpnp_client_command(c, v->row, T0, NULL));
@@ -558,6 +564,7 @@ static void range_connections(fixture *v)
 	INVALID(kpnp_server_level(s, C0, kpnp_entity_of(1u)));
 	INVALID(kpnp_server_snapshot(s, C0, &v->view));
 	INVALID(kpnp_server_snapshot_due(s, C0, T0, &due));
+	INVALID(kpnp_server_conn_stats(s, C0, &v->stats));
 	INVALID(kpnp_server_send_event(s, C0, &v->evout));
 	INVALID(kpnp_server_game_bytes(s, C0, &v->gb));
 	INVALID(kpnp_server_param(s, C0, &v->param));
@@ -825,6 +832,7 @@ static void bad_size_server(fixture *v)
 	BAD_SIZE(v->outgoing, kpnp_server_poll(s, C1, T0, &v->outgoing, &v->to));
 	BAD_SIZE(v->to, kpnp_server_poll(s, C1, T0, &v->outgoing, &v->to));
 	BAD_SIZE(v->sev, kpnp_server_next_event(s, &v->sev));
+	BAD_SIZE(v->stats, kpnp_server_conn_stats(s, C1, &v->stats));
 }
 
 static void bad_size_client(fixture *v)
@@ -841,6 +849,7 @@ static void bad_size_client(fixture *v)
 	BAD_SIZE(v->ain, kpnp_client_answer(c, &v->ain, T0, &v->aout));
 	BAD_SIZE(v->aout, kpnp_client_answer(c, &v->ain, T0, &v->aout));
 	BAD_SIZE(v->finfo, kpnp_client_class_field(c, K1, 0u, &v->finfo));
+	BAD_SIZE(v->stats, kpnp_client_conn_stats(c, &v->stats));
 	BAD_SIZE(v->ceout, kpnp_client_cevent(c, &v->ceout));
 	BAD_SIZE(v->param, kpnp_client_param(c, &v->param));
 	BAD_SIZE(v->fans, kpnp_client_file_answer(c, &v->fans));
@@ -1018,6 +1027,7 @@ static void stubs_server(fixture *v)
 	PASSES(kpnp_server_tick(s, kpnp_tick_of(1u), &v->rows));
 	PASSES(kpnp_server_snapshot(s, C1, &v->view));
 	PASSES(kpnp_server_snapshot_due(s, C1, T0, &due));
+	PASSES(kpnp_server_conn_stats(s, C1, &v->stats));
 	PASSES(kpnp_server_send_event(s, C1, &v->evout));
 	v->evout.row = NULL; /* a class of row size 0 */
 	PASSES(kpnp_server_send_event(s, C1, &v->evout));
@@ -1045,6 +1055,7 @@ static void stubs_client(fixture *v)
 	PASSES(kpnp_client_answer(c, &v->ain, T0, &v->aout));
 	PASSES(kpnp_client_datagram(c, good_bytes(v), T0));
 	PASSES(kpnp_client_class_field(c, K1, 0u, &v->finfo));
+	PASSES(kpnp_client_conn_stats(c, &v->stats));
 	PASSES(kpnp_client_enter(c, kpnp_level_serial_of(1u)));
 	PASSES(kpnp_client_command(c, v->row, T0, &num));
 	PASSES(kpnp_client_command(c, NULL, T0, &num)); /* an input class of row size 0 */

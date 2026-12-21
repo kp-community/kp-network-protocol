@@ -40,7 +40,9 @@
    checks it. No versioned struct is embedded in another: a struct refers to another through a const pointer (a
    configuration to its limits and ports, a field description to its binding, a connect request to its address),
    whose size the callee checks as well and whose content it copies at the call. A caller built against a newer
-   header than the library gets KPNP_E_STRUCT_SIZE. A NULL pointer where one is required is KPNP_E_INVALID.
+   header than the library gets KPNP_E_STRUCT_SIZE. A NULL pointer where one is required is KPNP_E_INVALID. A struct
+   the caller gives to be filled (an event, kpnp_conn_stats) follows the same rule: the library zeroes the size the
+   caller set and fills the members within it.
 
    Arrays of versioned structs (classes, fields, field bindings, tables, manifest entries, class bindings,
    extension offers, and the extensions of a HELLO event) are strided by the size of their first element: element
@@ -84,10 +86,13 @@
    Pointers the library gives. Every span and pointer the library gives (in an event, in a HELLO's limits and
    extensions) points into the object's memory and stays valid until the next call on that object of a function
    that takes it as non-const. The const functions (kpnp_client_snapshot_read, kpnp_client_class_field,
-   kpnp_server_snapshot_due, the wake functions and kpnp_demo_player_client) do not end it. The client a demo
+   kpnp_server_snapshot_due, kpnp_server_conn_stats, kpnp_client_conn_stats, the wake functions and
+   kpnp_demo_player_client) do not end it. The client a demo
    player gives is part of the player: a non-const call on the player ends what that client gave. A row an event
    gives (KPNP_SEV_INPUT, KPNP_SEV_CEVENT, KPNP_CEV_EVENT) is laid out by the caller's binding but is not aligned
-   for any C type: the caller copies it out with memcpy, or reads its members through memcpy.
+   for any C type: the caller copies it out with memcpy, or reads its members through memcpy. A struct given by
+   pointer carries the library's own size, which the start-up check makes at least the caller's sizeof: the caller
+   reads the members its header names, and may copy the struct by assignment.
 
    Failure. A call that returns an error other than KPNP_E_PROTOCOL or KPNP_E_CLOSED leaves the object as it was:
    nothing is applied, queued or sent, and it writes no output except the ones its description names. The
@@ -130,6 +135,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "kpnp/diag.h"
 #include "kpnp/export.h"
 #include "kpnp/ports.h"
 #include "kpnp/types.h"
@@ -298,14 +304,14 @@ typedef struct kpnp_outgoing {
    Each is a declaration this binding cannot hold. kpnp_server_classes then declares none of the classes it was
    given and returns KPNP_E_CANNOT_HOLD.
 
-   Cannot hold, on a client. A client (or a demo player) that reads a CLASSDEF it cannot hold applies the rest of
-   the datagram, delivers a KPNP_CEV_DIAGNOSTIC event with the code KPNP_E_CANNOT_HOLD, and steps over the records
-   of that class; kpnp_client_datagram returns KPNP_OK. The engine closes the connection (kpnp_client_close) with
-   KPNP_CLOSE_CANNOT_HOLD, the reason 5.6 gives a client that cannot hold what the protocol allows. Any other real
-   or integer field bound to an integer member (one with no registered range, or of form 1) is judged by value when it is decoded: a value, converted when the
-   scales differ, that does not fit the member is the same outcome, a KPNP_CEV_DIAGNOSTIC with KPNP_E_CANNOT_HOLD,
-   and the snapshot or event that holds it is not delivered. It is not a protocol error, and the value is never
-   truncated. */
+   Cannot hold, on a client. A client (or a demo player) that reads a CLASSDEF it cannot hold applies the rest of the
+   datagram, delivers a KPNP_CEV_DIAGNOSTIC event with the code KPNP_E_CANNOT_HOLD (diag KPNP_DIAG_CANNOT_HOLD_CLASS),
+   and steps over the records of that class; kpnp_client_datagram returns KPNP_OK. The engine closes the connection
+   (kpnp_client_close) with KPNP_CLOSE_CANNOT_HOLD, the reason 5.6 gives a client that cannot hold what the protocol
+   allows. Any other real or integer field bound to an integer member (one with no registered range, or of form 1) is
+   judged by value when it is decoded: a value, converted when the scales differ, that does not fit the member is the
+   same outcome, a KPNP_CEV_DIAGNOSTIC with KPNP_E_CANNOT_HOLD (diag KPNP_DIAG_CANNOT_HOLD_VALUE), and the snapshot or
+   event that holds it is not delivered. It is not a protocol error, and the value is never truncated. */
 typedef struct kpnp_field_bind {
 	uint32_t size;
 	uint32_t ctype;
@@ -667,19 +673,47 @@ enum {
 	KPNP_CAUSE_FILE = 6
 };
 
-/* 5.6: a connection closed: the reason on the wire, the text for the user, the cause (a KPNP_CAUSE_* value), and
-   by_peer, which is 1 for KPNP_CAUSE_PEER and 0 for every other cause. */
+/* Once per connection, with the event that ends it (closed, or replaced): who the peer was and what the
+   connection did. Given by pointer at the library's own size; valid until the next non-const call on the object.
+   How it ended (reason, text, cause, by_peer) is in the closed event; a replaced connection ended by the peer's
+   fresh attempt (4.4). */
+typedef struct kpnp_conn_summary {
+	uint32_t size;                  /* the library's sizeof */
+	uint32_t pad;
+	kpnp_time_us closed;
+	const kpnp_conn_stats *stats;   /* at the library's own size */
+	const kpnp_addr *peer;          /* the address the engine gave (a server); NULL on a client */
+	const kpnp_ext_info *ext;       /* the extensions in use, strided (kpnp_strided_at) */
+	size_t ext_count;
+	kpnp_span software;             /* the peer's "software" text, or empty */
+	const uint64_t *diag_counts;    /* diag_counts[d]: how often code d was found; entry 0 is zero */
+	size_t diag_code_count;         /* the entries of diag_counts: kpnp_diag_count() + 1 */
+	kpnp_proto_ver version;
+	uint32_t close_diag;            /* the KPNP_DIAG_* code that ended the connection (a protocol error found here,
+	                                   or a giving up), else 0 */
+} kpnp_conn_summary;
+
+/* 5.6: a connection closed: the reason on the wire, the text for the user, the connection's summary, the cause (a
+   KPNP_CAUSE_* value), and by_peer, which is 1 for KPNP_CAUSE_PEER and 0 for every other cause. */
 typedef struct kpnp_ev_closed {
 	kpnp_close_reason reason;
 	kpnp_span text;
+	const kpnp_conn_summary *summary;
+	size_t pad;
 	uint32_t cause;
 	uint32_t by_peer;
 } kpnp_ev_closed;
 
-/* A fault the library noticed and survived, for the caller's log; code is a kpnp_result. */
+/* A diagnostic (kpnp/diag.h): a fault the library noticed and survived, the protocol error it closed for, or the
+   reason it gave the connection up. diag is its KPNP_DIAG_* code (kpnp_diag_info_of gives its name, section,
+   requirement and kind); code is the kpnp_result behind it; text is a line for a person that can name the fault's
+   values; msg_type is the message's type when has_msg_type is 1. The connection is the event's. */
 typedef struct kpnp_ev_diag {
+	kpnp_msg_type msg_type;
 	kpnp_span text;
 	kpnp_result code;
+	uint32_t diag;
+	uint32_t has_msg_type;
 	uint32_t pad;
 } kpnp_ev_diag;
 
@@ -724,7 +758,9 @@ typedef struct kpnp_server_event {
 		kpnp_ev_hello connected;
 		kpnp_ev_closed closed;
 		struct {
+			const kpnp_conn_summary *summary;   /* the old connection's */
 			kpnp_conn_id old_conn;
+			uint32_t pad;
 		} replaced;
 		struct {
 			kpnp_level_serial serial;
@@ -955,6 +991,10 @@ KPNP_API kpnp_result kpnp_server_snapshot(kpnp_server *s, kpnp_conn_id c, const 
 /* 8.1, 4.6: whether a snapshot for the connection is due at now (its interval, in whole ticks, has passed since the
    last one), so that the engine builds a view only when one is wanted. */
 KPNP_API kpnp_result kpnp_server_snapshot_due(const kpnp_server *s, kpnp_conn_id c, kpnp_time_us now, bool *due);
+/* The statistics of a live connection: out->size is the caller's sizeof, a multiple of 8, and the library fills the
+   members within it. O(1), no allocation, safe to call every frame. KPNP_E_CLOSED for a dead id; the counters of a
+   connection that has ended but whose ending event the caller has not taken are still given. */
+KPNP_API kpnp_result kpnp_server_conn_stats(const kpnp_server *s, kpnp_conn_id c, kpnp_conn_stats *out);
 /* 9.1: an event for one client. A value its field cannot carry is KPNP_E_RANGE, as kpnp_server_tick. */
 KPNP_API kpnp_result kpnp_server_send_event(kpnp_server *s, kpnp_conn_id c, const kpnp_event_out *e);
 /* 9.2, 9.3: legacy or game data bytes for one client. */
@@ -1008,6 +1048,9 @@ KPNP_API kpnp_result kpnp_client_datagram(kpnp_client *c, kpnp_span d, kpnp_time
    caller sets out->size. */
 KPNP_API kpnp_result kpnp_client_class_field(const kpnp_client *c, kpnp_class_id cls, size_t index,
                                              kpnp_field_info *out);
+/* The statistics of the connection, as kpnp_server_conn_stats; KPNP_E_CLOSED once the attempt has ended and its
+   closed event has been taken. */
+KPNP_API kpnp_result kpnp_client_conn_stats(const kpnp_client *c, kpnp_conn_stats *out);
 /* 11.1: the level is loaded; the client may be sent snapshots. */
 KPNP_API kpnp_result kpnp_client_enter(kpnp_client *c, kpnp_level_serial s);
 /* 10: a movement command, as a row of the bound input class; *num is the number it was given. */

@@ -2,6 +2,7 @@
 /* The server endpoint (kpnp/kpnp.h). Until the stage that builds it, every function checks its arguments, size
    members and pads and then returns KPNP_E_NOT_IMPLEMENTED. */
 
+#include "base/kpnp_diag.h"
 #include "endpoint/kpnp_endargs.h"
 #include "kpnp/codec/negotiate.h"
 #include "kpnp/kpnp.h"
@@ -458,6 +459,15 @@ kpnp_result kpnp_server_snapshot_due(const kpnp_server *s, kpnp_conn_id c, kpnp_
 		return KPNP_E_INVALID;
 	}
 	return KPNP_E_NOT_IMPLEMENTED;
+}
+
+/* Library interface; no section of the RFC applies. */
+kpnp_result kpnp_server_conn_stats(const kpnp_server *s, kpnp_conn_id c, kpnp_conn_stats *out)
+{
+	if (!conn_ok(s, c) || out == NULL) {
+		return KPNP_E_INVALID;
+	}
+	return kpnp_arg_stub(kpnp_stats_check(out->size));
 }
 
 /* 9.1 */
