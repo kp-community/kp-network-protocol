@@ -254,7 +254,7 @@ def read_encodings(rfc):
     out = []
     for form, enc, meaning, param in table:
         # a continuation line belongs to the meaning, which the reader appended to the param column
-        param_text = next((w for w in PARAM_WORDS if param == w or param.startswith(w + " ")), None)
+        param_text = next((w for w in PARAM_WORDS if param == w or param.startswith((w + " ", w + ","))), None)
         if param_text is None:
             rfc.problems.append(f"7.3: encoding {form}/{enc}: param {param!r} not read")
             continue
@@ -265,7 +265,9 @@ def read_encodings(rfc):
                 f"The following are protocol errors: a form other than 0, 1 or 2, because the rest of "
                 f'the record could not be read; a "{PARAM_WORDS[param_text]}" outside {rng[0]} to {rng[1]}',
             )
-        rest = param[len(param_text) :].strip()
+        rest = param[len(param_text) :].lstrip(", ").strip()
+        if PARAM_WORDS[param_text] == "length" and form == "2" and enc in ("0", "1"):
+            rng, rest = length_range(rest, rfc.prose("7.3"))
         out.append(
             {
                 "form": int(form),
@@ -277,6 +279,23 @@ def read_encodings(rfc):
             }
         )
     return out
+
+
+LENGTH_CELL = re.compile(r"(?<!\d)(\d+) to (\d+)(?!\d)")
+LENGTH_SENTENCE = re.compile(
+    r"A greatest length above (\d+), in a field of form 2 and encoding 0 or 1, is a protocol error"
+)
+
+
+def length_range(rest, prose):
+    """The range of the greatest length of form 2, encodings 0 and 1, and the cell's text without it: the range the
+    table's cell states ("0 to 4294967295"), else 0 to the number of 7.3's sentence on a greatest length above it.
+    None when neither gives one."""
+    m = LENGTH_CELL.search(rest)
+    if m:
+        return [int(m.group(1)), int(m.group(2))], (rest[: m.start()] + rest[m.end() :]).strip(", ")
+    m = LENGTH_SENTENCE.search(prose)
+    return ([0, int(m.group(1))] if m else None), rest
 
 
 def read_declarations(rfc, encodings):
@@ -543,9 +562,25 @@ BOUND_CASES = (
 )
 
 
+LENGTH_CASES = (
+    ("0 to 4294967295", "", [0, 4294967295], ""),
+    (
+        "",
+        "A greatest length above 4294967295, in a field of form 2 and encoding 0 or 1, is a protocol error",
+        [0, 4294967295],
+        "",
+    ),
+    ("", "no such sentence", None, ""),
+)
+
+
 def self_test():
     """The forms of a parameter's bounds, each read from a sample text; returns the failures."""
     out = []
+    for cell, prose, want, rest in LENGTH_CASES:
+        got = length_range(cell, prose)
+        if got != (want, rest):
+            out.append(f"length_range({cell!r}, {prose!r}): {got}; expected {(want, rest)}")
     for text, lo, hi in BOUND_CASES:
         got = param_bounds(text)
         if (got["min"], got["max"]) != (lo, hi):
@@ -558,7 +593,7 @@ def main(argv):
         out = self_test()
         for line in out:
             print(line)
-        print(f"registry_rfc --self-test: {len(BOUND_CASES)} cases, {len(out)} failure(s)")
+        print(f"registry_rfc --self-test: {len(BOUND_CASES) + len(LENGTH_CASES)} cases, {len(out)} failure(s)")
         return 1 if out else 0
     if len(argv) != 3:
         print(__doc__)

@@ -379,13 +379,14 @@ typedef struct enc_row {
 	uint64_t param_max;
 } enc_row;
 
-/* the table of 7.3; 7.3: "a "bits" outside 8 to 32" is a protocol error */
+/* the table of 7.3; 7.3: "a "bits" outside 8 to 32" is a protocol error, and so is
+   a greatest length above 4294967295 (REQ-FORM-017) */
 static const enc_row enc_table[] = {
 	{ 0, 0, KPNP_EP_DIVISOR, false, 0, 0 }, { 0, 1, KPNP_EP_DIVISOR, false, 0, 0 },
 	{ 0, 2, KPNP_EP_DIVISOR, false, 0, 0 }, { 0, 3, KPNP_EP_BITS, true, 8, 32 },
 	{ 0, 4, KPNP_EP_TABLE, false, 0, 0 },   { 0, 5, KPNP_EP_ZERO, false, 0, 0 },
-	{ 1, 0, KPNP_EP_ZERO, false, 0, 0 },    { 2, 0, KPNP_EP_LENGTH, false, 0, 0 },
-	{ 2, 1, KPNP_EP_LENGTH, false, 0, 0 },
+	{ 1, 0, KPNP_EP_ZERO, false, 0, 0 },    { 2, 0, KPNP_EP_LENGTH, true, 0, UINT64_C(4294967295) },
+	{ 2, 1, KPNP_EP_LENGTH, true, 0, UINT64_C(4294967295) },
 };
 
 static void encodings_9(void)

@@ -83,6 +83,34 @@ value:
   entry = 0
   offset = 0
 
+vector: ready-a2
+section: 11.1,A.2
+req: REQ-SIGNON-005
+kind: body
+type: READY
+from: server
+bytes: 01
+encode: exact
+outcome: accept
+origin: a2
+why: the READY body for A.2's level is its serial, 01
+value:
+  serial = 1
+
+vector: enter-a2
+section: 11.1,A.2
+req: REQ-SIGNON-006
+kind: body
+type: ENTER
+from: client
+bytes: 01
+encode: exact
+outcome: accept
+origin: a2
+why: the ENTER body of the client for A.2's level is the same serial, 01
+value:
+  serial = 1
+
 vector: ready-stale-serial
 section: 11.1
 req: REQ-SIGNON-005
@@ -158,7 +186,7 @@ origin: hand
 why: the body ends before the offset, which a message of known length cannot make up later
 
 vector: filedata-data
-section: 12.3
+section: 12.3,A.2
 kind: body
 type: FILEDATA
 from: server

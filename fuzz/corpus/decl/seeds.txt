@@ -81,6 +81,9 @@
 02 | 80 80 04 01 07 4d 59 4d 4f 44 5f 65 00 00  # classdef-number-65536
 02 | 01 01 07 4d 59 4d 4f 44 5f 65 00 80 02  # classdef-fields-256
 02 | 07 01 0d 4d 59 4d 4f 44 5f 65 76 65 6e 74 65 64 00 02 05 65 76 65 6e 74 00 02 00 00 05 66 72 61 6d 65 00 00 00 00  # classdef-mymod-evented
+02 | 07 03 0a 4d 59 4d 4f 44 5f 62 6c 6f 62 00 01 0a 4d 59 4d 4f 44 5f 64 61 74 61 02 00 ff ff ff ff 0f 00  # classdef-form2-length-2-32-1
+02 | 07 03 0a 4d 59 4d 4f 44 5f 62 6c 6f 62 00 01 0a 4d 59 4d 4f 44 5f 64 61 74 61 02 00 80 80 80 80 10 00  # classdef-form2-length-2-32
+02 | 07 03 0a 4d 59 4d 4f 44 5f 62 6c 6f 62 00 01 0a 4d 59 4d 4f 44 5f 64 61 74 61 02 07 80 80 80 80 80 20 00  # classdef-form2-unknown-encoding-unbounded
 00 04 | ff ff ff ff ff ff ff ff ff 01 02 a0 8d 06 01 04 6d 61 69 6e 03 73 72 31 07 53 6b 69 64 72 6f 77 08 6b 70 2e 70 6d 6f 76 65 00  # level-serial-max
 00 04 | 01 ff ff ff ff ff ff ff ff ff 01 a0 8d 06 01 04 6d 61 69 6e 03 73 72 31 07 53 6b 69 64 72 6f 77 08 6b 70 2e 70 6d 6f 76 65 00  # level-flags-unknown
 00 04 | 01 02 e8 07 01 04 6d 61 69 6e 03 73 72 31 07 53 6b 69 64 72 6f 77 08 6b 70 2e 70 6d 6f 76 65 00  # level-tick-min

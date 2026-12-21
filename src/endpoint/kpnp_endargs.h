@@ -15,6 +15,7 @@
 #include "base/kpnp_argcheck.h"
 #include "base/kpnp_ctype.h"
 #include "base/kpnp_wide.h"
+#include "codec/kpnp_control.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/registry.h"
 
@@ -476,7 +477,7 @@ static inline kpnp_result kpnp_args_snapshot_read(kpnp_snap_num n, const kpnp_ro
 }
 
 /* 4.6 (B.44): a PARAM changes the rate, the interval or both. A client's interval is at most KPNP_SNAP_USEC_MAX; a
-   server's has no upper bound and is never zero. */
+   server's is from 1 to KPNP_SNAP_USEC_SERVER_MAX. */
 static inline kpnp_result kpnp_args_param(const kpnp_param_change *p, bool from_server)
 {
 	kpnp_result r = kpnp_check_size(p->size, sizeof *p, sizeof *p);
@@ -489,7 +490,8 @@ static inline kpnp_result kpnp_args_param(const kpnp_param_change *p, bool from_
 		return KPNP_E_INVALID;
 	}
 	if (p->has_snap_interval != 0u &&
-	    (from_server ? p->snap_interval.v == 0u : p->snap_interval.v > KPNP_SNAP_USEC_MAX)) {
+	    (from_server ? (p->snap_interval.v == 0u || p->snap_interval.v > KPNP_SNAP_USEC_SERVER_MAX)
+	                 : p->snap_interval.v > KPNP_SNAP_USEC_MAX)) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;

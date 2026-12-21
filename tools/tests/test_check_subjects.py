@@ -33,7 +33,9 @@ BAD = {
     "empty_subjects": "subjects is empty",
     "duplicate_preset": "presets names a preset twice",
     "future_date": "is in the future",
-    "checked_by_other": "reference.checked_by must be one of owner, NIST, IETF",
+    "independent_other_test": "is for test vectors.c with a case",
+    "independent_no_case": "is for test vectors.c with a case",
+    "checked_by_other": "reference.checked_by must be one of owner, NIST, IETF, independent",
     "list_valued": "level must be one of",
     "missing_field": "missing reference",
     "unknown_field": "unknown note",
@@ -274,7 +276,7 @@ class Fragments(unittest.TestCase):
     def test_the_count_comes_from_validate(self):
         findings, count = check_subjects.validate(os.path.join(FIXTURES, "good"), ROOT)
         self.assertEqual(findings, [])
-        self.assertEqual(count, 4)
+        self.assertEqual(count, 5)
 
 
 if __name__ == "__main__":

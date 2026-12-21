@@ -233,14 +233,57 @@
    "section": [
     "13"
    ],
+   "req": [
+    "REQ-DEMO-007"
+   ],
    "kind": "demo",
-   "bytes": "4B504E500D0A1A0A010103010101",
-   "outcome": "close 1",
+   "bytes": "4B504E500D0A1A0A010103010101020003010101050000",
+   "outcome": "accept",
    "policy": [
     "B.46"
    ],
-   "why": "the first record has a time other than 0 and is whole, so a reader refuses the file",
+   "why": "the time of the first record is ignored: a first record of kind 1 with the time 1 is read as it is, and the file plays",
    "origin": "hand",
+   "value": {
+    "records": [
+     {
+      "kind": {
+       "u": "1"
+      },
+      "time": {
+       "u": "1"
+      },
+      "body": {
+       "hex": "010101"
+      }
+     },
+     {
+      "kind": {
+       "u": "2"
+      },
+      "time": {
+       "u": "0"
+      },
+      "body": {
+       "hex": "010101"
+      }
+     },
+     {
+      "kind": {
+       "u": "5"
+      },
+      "time": {
+       "u": "0"
+      },
+      "body": {
+       "hex": ""
+      }
+     }
+    ],
+    "end": {
+     "sym": "end"
+    }
+   },
    "layout": [
     {
      "bytes": "4B504E500D0A1A0A",
@@ -249,6 +292,14 @@
     {
      "bytes": "010103010101",
      "note": "kind 1, time 1, length 3, a HELLO body"
+    },
+    {
+     "bytes": "020003010101",
+     "note": "kind 2, time 0, length 3, a HELLO body"
+    },
+    {
+     "bytes": "050000",
+     "note": "kind 5, time 0, length 0: the end"
     }
    ]
   },

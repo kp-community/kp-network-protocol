@@ -998,8 +998,8 @@ static void max_record_saturates(void)
 	const kpnp_class *c;
 	kpnp_classdef d;
 	size_t i;
-	const uint64_t params[] = {0u, 1u, 127u, 128u, 16383u, UINT32_MAX, (uint64_t)SIZE_MAX - 60u,
-	                           (uint64_t)SIZE_MAX - 47u, (uint64_t)SIZE_MAX - 1u, (uint64_t)SIZE_MAX, UINT64_MAX};
+	const uint64_t params[] = {0u, 1u, 127u, 128u, 16383u, UINT32_MAX - 60u, UINT32_MAX - 47u, UINT32_MAX - 1u, UINT32_MAX};
+	const uint64_t total = 37u + (uint64_t)KPNP_CLASS_MAX_FIELDS * ((uint64_t)UINT32_MAX + 5u);
 
 	setup();
 	CHECK_R(compile_one(7u, "MYMOD_k", F("MYMOD_a", 0u, 0u, 0u, 0u), &c), KPNP_OK);
@@ -1020,10 +1020,15 @@ static void max_record_saturates(void)
 		TEST_CHECK_(kpnp_class_max_record(c) == want, "param %llu: %llu", (unsigned long long)params[i],
 		            (unsigned long long)kpnp_class_max_record(c));
 	}
-	/* 255 form 2 fields of param 2^64 - 1 */
-	fill_fields(KPNP_CLASS_MAX_FIELDS, 2u, 1u, UINT64_MAX);
+	/* 255 form 2 fields of the greatest param 7.3 allows (REQ-FORM-017): the sum, or SIZE_MAX where it does not fit */
+	fill_fields(KPNP_CLASS_MAX_FIELDS, 2u, 1u, UINT32_MAX);
 	d = make_def(1u, KPNP_KIND_INPUT, "MYMOD_i", 0u, KPNP_CLASS_MAX_FIELDS);
 	CHECK_R(compile_def(&d, &c), KPNP_OK);
+	TEST_CHECK(kpnp_class_max_record(c) == (total > (uint64_t)SIZE_MAX ? SIZE_MAX : (size_t)total));
+	/* a greater param is no greatest length of an encoding this document defines, and none of an unknown one */
+	CHECK_R(compile_one(KPNP_KIND_INPUT, "MYMOD_i", F("MYMOD_a", 2u, 0u, (uint64_t)UINT32_MAX + 1u, 0u), &c),
+	        KPNP_E_RANGE);
+	CHECK_R(compile_one(KPNP_KIND_INPUT, "MYMOD_i", F("MYMOD_a", 2u, 7u, UINT64_MAX, 0u), &c), KPNP_OK);
 	TEST_CHECK(kpnp_class_max_record(c) == SIZE_MAX);
 }
 

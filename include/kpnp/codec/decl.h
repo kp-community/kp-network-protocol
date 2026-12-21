@@ -45,7 +45,9 @@
 
    CLASSDEF: class, kind, name, rate, count, fields. A count above (bytes left / 6) is KPNP_E_SHORT. The fields (up
    to 255 kpnp_fielddef) are taken from the arena argument, and on any error the arena is rewound to its mark from
-   before the call. Then the class is compiled (kpnp_class_compile). Bytes after the last field are ignored.
+   before the call. Then the class is compiled (kpnp_class_compile): a greatest length above 4294967295 in a field of
+   form 2 and encoding 0 or 1 is KPNP_E_RANGE (REQ-FORM-017). kpnp_classdef_write refuses such a field with
+   KPNP_E_INVALID. Bytes after the last field are ignored.
    TABLEDEF: a table of 0 or over 65535 is KPNP_E_RANGE (REQ-TABLE-009), and so are entries above the client's
    max_table_entries (REQ-LIMIT-003); the name is read by the names rules; length is any (0 accepted), entries too; bytes after are ignored. TABLESET: a table that env->table_of does not know is
    KPNP_E_RANGE (REQ-TABLE-003), an index at or beyond entries (REQ-TABLE-004), a value longer than length

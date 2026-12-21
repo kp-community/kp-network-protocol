@@ -85,8 +85,8 @@ class Case(unittest.TestCase):
                 handle.write(text)
         return root
 
-    def check(self, root, *extra, mode="script", timeout="5"):
-        env = dict(self.env, FAKE_MODE=mode)
+    def check(self, root, *extra, mode="script", timeout="5", env=None):
+        env = dict(self.env, FAKE_MODE=mode, **(env or {}))
         with mock.patch.dict(os.environ, env):
             return run(["check", "--testee", sys.executable, FAKE, "--timeout", timeout, *extra, "--", root])
 
@@ -353,6 +353,25 @@ value:
         self.assertIn("flush", err)
         self.assertIn("prim/varint-padded", err, "the vector after the hang is run too")
         self.assertIn("0 passed, 0 pending, 2 failed", out)
+
+    def test_a_slow_start_is_allowed_more_time_than_a_later_answer(self):
+        self.write_script({"op decode value varint|AC02": OK_300})
+        # hello takes 2 s, longer than the 1 s limit of every other answer, within the start-up limit
+        status, out, err = self.check(
+            self.tree(prim=VARINT_300), "--start-timeout", "20", timeout="1", env={"FAKE_HELLO_DELAY": "2"}
+        )
+        self.assertEqual(status, 0, out + err)
+
+    def test_a_testee_that_never_answers_hello_fails_and_the_message_names_the_start_limit(self):
+        status, _, err = self.check(self.tree(prim=VARINT_300), "--start-timeout", "1", timeout="30", mode="nohello")
+        self.assertEqual(status, 1)
+        self.assertIn("no answer to 'op hello' in 1 s", err)
+        self.assertIn("start-up limit", err)
+
+    def test_a_hung_later_answer_names_the_per_answer_limit(self):
+        status, _, err = self.check(self.tree(prim=VARINT_300), mode="noflush", timeout="3")
+        self.assertEqual(status, 1)
+        self.assertIn("per-answer limit", err)
 
     def test_a_testee_for_another_draft_fails_the_run(self):
         root = self.tree(prim=VARINT_300)

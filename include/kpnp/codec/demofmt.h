@@ -71,15 +71,16 @@ KPNP_API kpnp_result kpnp_demo_begin(kpnp_demo_iter *it, kpnp_span file);
 /* 13: the next record, kind 5 included. KPNP_EMPTY ends the walk, and it->end says how: KPNP_DEMO_EOF once the record
    of kind 5 has been returned (it->end is set then, and later records are ignored); KPNP_DEMO_CUT at a record cut
    short, and at the end of the file's bytes when no record of kind 5 came; KPNP_DEMO_BROKEN at a malformed record
-   header, which ends the file like a cut. KPNP_E_RANGE: a whole first record that is not of kind 1 or whose time is not
-   0, or a whole second record that is not of kind 2 (a record that is cut is a cut file, not this); the caller stops
-   there.
+   header, which ends the file like a cut. KPNP_E_RANGE: a whole first record that is not of kind 1, or a whole second
+   record that is not of kind 2 (a record that is cut is a cut file, not this); the caller stops there. The time of
+   the first record is ignored: it is returned as read, whatever its value (REQ-DEMO-007).
    Unknown kinds are returned: the caller skips them, adding the time of each to the next (REQ-DEMO-001,
    REQ-DEMO-003). The caller sets r->size. */
 KPNP_API kpnp_result kpnp_demo_next(kpnp_demo_iter *it, kpnp_demo_record *r);
 /* 13: writes the signature at the start of out. */
 KPNP_API kpnp_result kpnp_demo_signature_write(kpnp_mspan out, size_t *len);
-/* 13: writes one record at the start of out. */
+/* 13: writes one record at the start of out. Kind and time are written as given: a recorder gives the first record
+   the time 0 (REQ-DEMO-007). */
 KPNP_API kpnp_result kpnp_demo_record_write(const kpnp_demo_record *r, kpnp_mspan out, size_t *len);
 
 #ifdef __cplusplus

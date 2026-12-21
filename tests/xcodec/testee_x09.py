@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "tools")
 import kpnp_vecfmt as vf  # the literal syntax of the pipe  # noqa: E402
 import kpnp_x09 as k  # noqa: E402
 
-DRAFT = "-10"
+DRAFT = "-11"
 U, S, HEX, STR, SET, SYM, NONE, F32 = ("u", "s", "hex", "str", "set", "sym", "none", "f32")
 OUTCOMES = (k.Discard, k.ProtocolError, k.Wait, k.Ignore, k.Skip)
 
@@ -262,7 +262,7 @@ def message_decode(data, sender, place):
 def connect_decode(vtype, data, tree):
     out = Out()
     if vtype == "request":
-        word = k.find_connect_word(data)
+        word = k.connect_request_word(data)
         if word is None:
             out.put("word", vf.Lit(NONE, None))
         else:
@@ -506,7 +506,9 @@ def classdef_decode(name, data, sender):
             out.uint(f"fields/{i}/{key}", f[key])
     if got["kind"] in (3, 5):  # Sections 9.1 and 9.5 state the bound; for the other kinds the vectors give none
         bound = k.record_max_size(got)
-        if bound is not None:
+        if bound is None:
+            out.put("max_record", vf.Lit(NONE, None))  # Section 9.1 gives no bound for this class
+        else:
             out.uint("max_record", bound)
     return out
 

@@ -842,6 +842,17 @@ static void ext_name_syntax(void)
 	make_name(name, 63u, true);
 	TEST_CHECK(read_one(KPNP_FROM_CLIENT, &h, spec(0u, kpnp_span_of(name, 63u), none())) == KPNP_OK);
 	TEST_CHECK(kpnp_hello_ext(&h, 0u, &e) == KPNP_OK && e.name_ok == 1u && e.name.n == 63u);
+	/* 4.7, REQ-EXT-011: from a server a name off the syntax, or over 63 bytes, is a protocol error */
+	for (i = 0u; i < COUNT_OF(bad); i++) {
+		TEST_CHECK_(read_one(KPNP_FROM_SERVER, &h, spec(0u, lit(bad[i]), none())) == KPNP_E_RANGE, "server name [%s]", bad[i]);
+	}
+	make_name(name, 64u, true);
+	TEST_CHECK(read_one(KPNP_FROM_SERVER, &h, spec(0u, kpnp_span_of(name, 64u), none())) == KPNP_E_RANGE);
+	make_name(name, 63u, false);
+	TEST_CHECK(read_one(KPNP_FROM_SERVER, &h, spec(0u, kpnp_span_of(name, 63u), none())) == KPNP_E_RANGE);
+	make_name(name, 63u, true);
+	TEST_CHECK(read_one(KPNP_FROM_SERVER, &h, spec(0u, kpnp_span_of(name, 63u), none())) == KPNP_OK);
+	TEST_CHECK(kpnp_hello_ext(&h, 0u, &e) == KPNP_OK && e.name_ok == 1u && e.name.n == 63u);
 }
 
 /* 4.5, 6.1, REQ-HELLO-021, REQ-INT-003, REQ-INT-006: a zero byte in an extension's name is malformed, from either
@@ -1062,6 +1073,11 @@ static void write_ext_refusals(void)
 	e[1] = ext_in(0u, "KP_B_V1", kpnp_span_of(NULL, 0u));
 	e[1].name = kpnp_span_of("KP_B\0V1", 7u);
 	TEST_CHECK(hello_write(&h, KPNP_FROM_CLIENT, &o) == KPNP_E_INVALID);
+	/* 4.7, REQ-EXT-011: a server's name off the syntax is refused, a client's is written */
+	e[1] = ext_in(0u, "kp_b_v1", kpnp_span_of(NULL, 0u));
+	e[1].name_ok = 0u;
+	TEST_CHECK(hello_write(&h, KPNP_FROM_CLIENT, &o) == KPNP_OK);
+	TEST_CHECK(hello_write(&h, KPNP_FROM_SERVER, &o) == KPNP_E_INVALID);
 }
 
 /* 4.5, REQ-HELLO-018: a body of 4096 bytes is written, one byte more is refused. */
@@ -1289,12 +1305,13 @@ static void params_walk(void)
 
 /* ---- PARAM ---- */
 
-/* 4.6 (B.44), REQ-PARAM-002: "snap_usec" from a client is 0 to 1000000; from a server it has no upper bound (the
-   client rounds it to its own ticks), so any varint is read. */
+/* 4.6 (B.44), REQ-PARAM-002: "snap_usec" from a client is 0 to 1000000; from a server it is 0 to 4294967295 as sent (the
+   client rounds it to its own ticks; REQ-PARAM-009). */
 static void param_snap_usec_by_side(void)
 {
 	static const uint64_t ok[] = {0u, 1u, 999999u, 1000000u};
-	static const uint64_t server_only[] = {1000001u, 2000000u, U32_MAX, U32_MAX + 1u, UINT64_MAX};
+	static const uint64_t server_only[] = {1000001u, 2000000u, U32_MAX};
+	static const uint64_t over[] = {U32_MAX + 1u, UINT64_MAX};
 	size_t i;
 	body o;
 	kpnp_param p;
@@ -1311,6 +1328,12 @@ static void param_snap_usec_by_side(void)
 		TEST_CHECK_(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_E_RANGE, "client %u", (unsigned)i);
 		TEST_CHECK_(param_read(as_span(&o), KPNP_FROM_SERVER, &p) == KPNP_OK && p.snap_usec == server_only[i] &&
 		            p.present == (1u << 12), "server %u", (unsigned)i);
+	}
+	for (i = 0u; i < COUNT_OF(over); i++) {
+		memset(&o, 0, sizeof o);
+		put_param_varint(&o, 12u, over[i]);
+		TEST_CHECK_(param_read(as_span(&o), KPNP_FROM_CLIENT, &p) == KPNP_E_RANGE, "client over %u", (unsigned)i);
+		TEST_CHECK_(param_read(as_span(&o), KPNP_FROM_SERVER, &p) == KPNP_E_RANGE, "server over %u", (unsigned)i);
 	}
 }
 
@@ -1443,9 +1466,13 @@ static void param_write(void)
 	TEST_CHECK(memcmp(out, "\x0C\x03\xC0\x84\x3D", 5u) == 0);
 	p.snap_usec = 1000001u;
 	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_CLIENT, kpnp_mspan_of(out, sizeof out), &len) == KPNP_E_INVALID && len == 0u);
-	/* B.44: a server's interval has no upper bound */
+	/* B.44: a server's interval is at most 4294967295 */
 	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_SERVER, kpnp_mspan_of(out, sizeof out), &len) == KPNP_OK && len == 5u);
 	TEST_CHECK(memcmp(out, "\x0C\x03\xC1\x84\x3D", 5u) == 0);
+	p.snap_usec = U32_MAX;
+	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_SERVER, kpnp_mspan_of(out, sizeof out), &len) == KPNP_OK);
+	p.snap_usec = U32_MAX + 1u;
+	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_SERVER, kpnp_mspan_of(out, sizeof out), &len) == KPNP_E_INVALID && len == 0u);
 	p.snap_usec = 0u;
 	p.present = UINT64_C(1) << 10;
 	TEST_CHECK(kpnp_param_write(&p, KPNP_FROM_CLIENT, kpnp_mspan_of(out, sizeof out), &len) == KPNP_E_INVALID);

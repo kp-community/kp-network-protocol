@@ -26,6 +26,9 @@
 #define KPNP_PID_MAX_TABLE_ENTRIES 9u
 #define KPNP_PID_EXT 10u
 #define KPNP_PID_SNAP_USEC 12u
+/* 4.6 (B.44), REQ-PARAM-009: the greatest "snap_usec" a server sends in a PARAM, as sent (a client rounds it to its
+   own ticks). */
+#define KPNP_SNAP_USEC_SERVER_MAX 4294967295u
 #define KPNP_PID_SOFTWARE 13u
 #define KPNP_PID_MAX_TABLES 14u
 #define KPNP_PID_HISTORY 15u
@@ -59,7 +62,7 @@ kpnp_result kpnp_param_varint_read(const kpnp_reg_param *reg, kpnp_span value, u
 kpnp_result kpnp_params_repeat(kpnp_span body, size_t count, const kpnp_param_view *later, bool ext_repeats);
 
 /* 4.6 (B.44): a copy of the registry entry with the range the side `from` is held to in a PARAM: a server's
-   "snap_usec" has no upper bound. */
+   "snap_usec" is at most KPNP_SNAP_USEC_SERVER_MAX. */
 kpnp_reg_param kpnp_param_reg_for(const kpnp_reg_param *reg, kpnp_reg_from from);
 
 /* 4.5: a parameter whose value is one varint. */

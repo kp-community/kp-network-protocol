@@ -19,10 +19,10 @@ checks the fragments.
 |---|---|
 | `test` | The ctest name, as `ctest -N` lists it (`unit.bytes`, `nocompile.int_as_tick`, `tools.model`). |
 | `case` | The name of one acutest case, or `null` for the whole program. |
-| `level` | How much the test proves: `L1` did not crash (hostile input, no sanitizer report), `L2` did something (an observable effect is asserted), `L2x` two implementations agree, `L3` matches a reference a person has verified. |
+| `level` | How much the test proves: `L1` did not crash (hostile input, no sanitizer report), `L2` did something (an observable effect is asserted), `L2x` two implementations agree, `L3` matches a reference that a person verified, that a publisher checked, or that a reader derived independently. |
 | `covers` | The requirement ids and axis items the test is evidence for. At least one. |
 | `presets` | `"all"`, or a list of presets of `CMakePresets.json` the claim holds for (`["gcc", "clang"]`), each named once. A build tree `build/<preset>-<host>` belongs to the preset before its last `-`. |
-| `reference` | `null`, or for `L3` (required there) `{"what": "...", "checked_by": "owner", "date": "YYYY-MM-DD"}`. `checked_by` is `"owner"` (the owner verified it) `"NIST"` or `"IETF"` (a published reference, checked by its publisher: a NIST example or an RFC test vector); nothing else makes a claim `L3`. The date is not in the future. |
+| `reference` | `null`, or for `L3` (required there) `{"what": "...", "checked_by": "owner", "date": "YYYY-MM-DD"}`. `checked_by` is `"owner"` (the owner verified it) `"NIST"` or `"IETF"` (a published reference, checked by its publisher: a NIST example or an RFC test vector), or `"independent"` (a reader derived the vector's bytes and outcome from its values and the RFC alone, never having seen the vector's bytes, the other vectors or either codec, and the derivation matched; allowed only for test `vectors.c` with a case, which is a vector); nothing else makes a claim `L3`. The date is not in the future. |
 
 A subject is a claim about one test and one level. A test that proves several things at several levels has several
 subjects. The same test, case and level may be listed only once across all fragments, and a fragment lists at

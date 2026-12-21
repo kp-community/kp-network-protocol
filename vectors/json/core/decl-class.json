@@ -1008,7 +1008,8 @@
    "name": "classdef-mymod-entity",
    "section": [
     "7.2",
-    "7.3"
+    "7.3",
+    "A.2"
    ],
    "kind": "body",
    "type": "CLASSDEF",
@@ -1358,6 +1359,152 @@
     {
      "bytes": "056672616D6500000000",
      "note": "field frame: form 0, encoding 0"
+    }
+   ]
+  },
+  {
+   "name": "classdef-form2-length-2-32-1",
+   "section": [
+    "7.3"
+   ],
+   "req": [
+    "REQ-FORM-017"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "uses": "a2-tables",
+   "bytes": "07030A4D594D4F445F626C6F6200010A4D594D4F445F646174610200FFFFFFFF0F00",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a field of form 2 and encoding 0 with the greatest length 4294967295, the largest that Section 7.3 allows; the greatest size of a record of the class is 50 bytes, the length and the varint of the length, 4294967350",
+   "origin": "hand",
+   "value": {
+    "class": {
+     "u": "7"
+    },
+    "kind": {
+     "u": "3"
+    },
+    "name": {
+     "str": "4D594D4F445F626C6F62"
+    },
+    "rate": {
+     "u": "0"
+    },
+    "fields": [
+     {
+      "name": {
+       "str": "4D594D4F445F64617461"
+      },
+      "form": {
+       "u": "2"
+      },
+      "enc": {
+       "u": "0"
+      },
+      "param": {
+       "u": "4294967295"
+      },
+      "flags": {
+       "u": "0"
+      }
+     }
+    ],
+    "max_record": {
+     "u": "4294967350"
+    }
+   },
+   "layout": [
+    {
+     "bytes": "07030A4D594D4F445F626C6F620001",
+     "note": "class 7, kind 3, name MYMOD_blob, rate 0, 1 field"
+    },
+    {
+     "bytes": "0A4D594D4F445F646174610200FFFFFFFF0F00",
+     "note": "field MYMOD_data: form 2, encoding 0, greatest length 4294967295"
+    }
+   ]
+  },
+  {
+   "name": "classdef-form2-length-2-32",
+   "section": [
+    "7.3"
+   ],
+   "req": [
+    "REQ-FORM-017"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "uses": "a2-tables",
+   "bytes": "07030A4D594D4F445F626C6F6200010A4D594D4F445F646174610200808080801000",
+   "outcome": "close 1",
+   "why": "the greatest length 4294967296 of a field of form 2 and encoding 0 is above 4294967295, and such a greatest length is a protocol error: no value could be that long, since no message is",
+   "origin": "hand"
+  },
+  {
+   "name": "classdef-form2-unknown-encoding-unbounded",
+   "section": [
+    "7.3",
+    "9.1"
+   ],
+   "req": [
+    "REQ-EVENT-010"
+   ],
+   "kind": "body",
+   "type": "CLASSDEF",
+   "from": "server",
+   "uses": "a2-tables",
+   "bytes": "07030A4D594D4F445F626C6F6200010A4D594D4F445F64617461020780808080802000",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "a field of form 2 in an encoding this document does not define, with a param of 2^40 that gives it no meaning (not a greatest length): the class is read, and Section 9.1 gives no bound for a record of it",
+   "origin": "hand",
+   "value": {
+    "class": {
+     "u": "7"
+    },
+    "kind": {
+     "u": "3"
+    },
+    "name": {
+     "str": "4D594D4F445F626C6F62"
+    },
+    "rate": {
+     "u": "0"
+    },
+    "fields": [
+     {
+      "name": {
+       "str": "4D594D4F445F64617461"
+      },
+      "form": {
+       "u": "2"
+      },
+      "enc": {
+       "u": "7"
+      },
+      "param": {
+       "u": "1099511627776"
+      },
+      "flags": {
+       "u": "0"
+      }
+     }
+    ],
+    "max_record": {
+     "none": true
+    }
+   },
+   "layout": [
+    {
+     "bytes": "07030A4D594D4F445F626C6F620001",
+     "note": "class 7, kind 3, name MYMOD_blob, rate 0, 1 field"
+    },
+    {
+     "bytes": "0A4D594D4F445F64617461020780808080802000",
+     "note": "field MYMOD_data: form 2, encoding 7, param 1099511627776"
     }
    ]
   }

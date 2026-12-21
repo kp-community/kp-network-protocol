@@ -266,7 +266,8 @@ static void malformed_record_header(void)
 	}
 }
 
-/* 13, REQ-DEMO-005, B.46: the signature, the first time, the kinds of the first two records, kind 5. */
+/* 13, REQ-DEMO-005, REQ-DEMO-007, B.46: the signature, the first time (ignored), the kinds of the first two
+   records, kind 5. */
 static void demo_structure(void)
 {
 	a2_demo d;
@@ -292,16 +293,25 @@ static void demo_structure(void)
 		TEST_CHECK(kpnp_demo_begin(&it, kpnp_span_of(old_style, 8u)) == KPNP_E_MALFORMED);
 	}
 
-	/* the first record's time must be 0 (a whole record): RANGE, and the walk stays where it was */
+	/* the first record's time is ignored: any value is read as it is (REQ-DEMO-007) */
 	{
 		static const uint8_t late[] = {0x01, 0x01, 0x00};
+		static const uint8_t huge[] = {0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00};
+		static const struct {
+			const uint8_t *p;
+			size_t n;
+			uint64_t time;
+		} rows[] = {{late, sizeof late, 1u}, {huge, sizeof huge, UINT64_MAX}};
 
-		d.n = 0u;
-		append(&d, signature, KPNP_DEMO_SIGNATURE_LEN);
-		append(&d, late, sizeof late);
-		it = begin(d.b, d.n);
-		TEST_CHECK(kpnp_demo_next(&it, &r) == KPNP_E_RANGE && it.count == 0u && it.end == KPNP_DEMO_RUNNING);
-		TEST_CHECK(kpnp_demo_next(&it, &r) == KPNP_E_RANGE);
+		for (i = 0u; i < COUNT_OF(rows); i++) {
+			d.n = 0u;
+			append(&d, signature, KPNP_DEMO_SIGNATURE_LEN);
+			append(&d, rows[i].p, rows[i].n);
+			it = begin(d.b, d.n);
+			TEST_CHECK_(kpnp_demo_next(&it, &r) == KPNP_OK && r.kind == 1u && r.time_us == rows[i].time &&
+			                it.count == 1u && it.end == KPNP_DEMO_RUNNING,
+			            "first time row %u", (unsigned)i);
+		}
 	}
 }
 
@@ -359,7 +369,8 @@ static void demo_later_records(void)
 	TEST_CHECK(kpnp_demo_next(&it, &r) == KPNP_EMPTY && it.end == KPNP_DEMO_CUT && it.count == 0u);
 }
 
-/* 13, B.46: a whole first record that is not of kind 1, and a whole second record that is not of kind 2, are refused
+/* 13, REQ-DEMO-008, B.46: a whole first record that is not of kind 1, and a whole second record that is not of kind
+   2, are refused
    with KPNP_E_RANGE; the walk stays where it was. A kind 5 in either place is refused too. */
 static void demo_order_refused(void)
 {
@@ -404,7 +415,7 @@ static void demo_order_refused(void)
 	}
 }
 
-/* 13, B.46: a record that is cut is not tested, so a file cut inside its first record or its second is a cut file
+/* 13, REQ-DEMO-008, B.46: a record that is cut is not tested, so a file cut inside its first record or its second is a cut file
    (REQ-DEMO-003), whatever kind or time were read. */
 static void demo_cut_not_refused(void)
 {

@@ -7,19 +7,14 @@
 # A disagreement that the draft decides and that a fix has closed is not listed. C = libkpnp's testee, X = the second
 # codec's testee. A signature that ends in * names a class: every signature that begins with the rest (inputs of one
 # kind of failure that differ in their shrunk bytes).
-connect/request|reject discard|ok|-|-	open, 4.1: an empty input is no connect request; C discards it, X finds no word
 record/event|reject close 1|ok|-|-	adapter: an empty lone record; C's testee cannot read one, X's adapter reads a run (an empty run is valid, 9.5)
 record/cevent|reject close 1|ok|-|-	adapter: an empty lone record; C's testee cannot read one, X's adapter reads a run (an empty run is valid, 9.5)
 record/entity|reject close 1|ok|-|*	adapter: bytes left after a lone record; C's testee refuses them, X's adapter reads a run and leaves them
 record/player|reject close 1|ok|-|*	adapter: bytes left after a lone record; C's testee refuses them, X's adapter reads a run and leaves them
 message/CLOSE|ok|error|-|-	adapter: an empty input for a lone message; C's testee reads none and accepts, X's adapter refuses the request
-unit/gamedata|reject close 1|ok|-|01	open, 9.3: a first item of kind 1 to 3 that is cut or malformed has no integer to test; the text names no verdict, so X sends nothing (never) and C gives the reader's error
-body/HELLO|ok|reject close 1|-|010101*	open, 4.7: a server's ext whose name is no extension name; refusing it needs the client's list
+unit/gamedata|reject close 1|ok|-|01	adapter: 9.3 holds back a unit whose first item is cut short or malformed and has the server report the fault; C answers that report as its reader's error, the second codec as the verdict never
 body/LEVEL|ok|reject close 1|-|00*	adapter: the README reads a LEVEL's serial as it stands; X's codec compares it with zero (7.1)
-demo/-|ok|reject close 1|-|4B504E500D0A1A0A*	open, 13 (B.46): the order is refused on whole records; a file cut before its second record, or inside a record, is played up to its last whole record by C, and X refuses it
 stuffed/-|ok|ok|commands/#/arg	adapter: the README gives the arg of a play command as the raw text after the word; X's adapter cuts the separator bytes
-stuffed/-|ok|ok|commands/#/sounds/#	open, 16 (12.1): a sound name whose path with .wav is over 127 bytes; the draft gives play no length rule
-body/CLASSDEF|ok|ok|max_record	open, 9.1: how a record size with no bound is shown; C gives the largest number, X gives none
 body/LEGACY|ok|reject close 1|-|*	scope: engine (README): a message number the table of 9.2 does not list; C reads the serial and the rest only
 body/GAMEDATA|ok|reject close 1|-|*	scope: engine (README): a first item that is no listed message number; C reads items only
 value/varint|reject close 1|error|-|*	adapter: trailing bytes after a lone value
@@ -27,9 +22,6 @@ value/zigzag|reject close 1|error|-|*	adapter: trailing bytes after a lone value
 value/bits|reject close 1|error|-|*	adapter: trailing bytes after a lone value
 value/string|reject close 1|error|-|*	adapter: trailing bytes after a lone value
 message/HELLO|reject close 1|error|-|*	adapter: trailing bytes after a lone value
-message/CLOSE|reject discard|error|-|00000000*	adapter: bytes left after a lone message; C discards, X's adapter refuses the request
+message/PAD|ok|error|-|-	adapter: an empty input for a lone message; C's testee reads none and accepts, X's adapter refuses the request
+message/PAD|reject discard|error|-|00000000*	adapter: bytes left after a lone message; C discards, X's adapter refuses the request
 message/READY|reject close 1|error|-|*	adapter: bytes left after the first message of a stream input; C reads that message, which is a protocol error, and closes with reason 1 before it looks further, X's adapter refuses any stream input that is not one whole message
-body/HELLO|reject close 1|ok|-|01010103058080808010	ruled, 4.5 (B.42): X to change; "rate" 4294967296 is above the bound 4294967295
-body/HELLO|reject close 1|ok|-|01010104058080808010	ruled, 4.5 (B.42): X to change; "window" 4294967296 is above the bound 4294967295
-body/HELLO|reject close 1|ok|-|01010105058080808010	ruled, 4.5 (B.42): X to change; "max_message" 4294967296 is above the bound 4294967295
-body/PARAM|reject close 1|ok|-|03058080808010	ruled, 4.6 (B.42): X to change; a PARAM "rate" 4294967296 is above the bound 4294967295

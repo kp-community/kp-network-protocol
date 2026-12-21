@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # KPNP test vectors
 
-Test vectors for the Kingpin Network Protocol, KP-RFC 0003 (Draft -10): encoded bytes with their meaning, for anyone
+Test vectors for the Kingpin Network Protocol, KP-RFC 0003 (Draft -11): encoded bytes with their meaning, for anyone
 who implements the protocol, in any language. A vector says: these bytes, read as this kind of thing, give these
 values, or are refused in this way; and, for most, an encoder given these values writes exactly these bytes.
 
@@ -144,6 +144,18 @@ that a fault in the body is the vector's outcome. A body that carries a level se
 CEVENT, READY, ENTER, FILEREQ) whose serial is not the current level's is `ignore`, and so is a SNAP whose base the client
 does not hold.
 
+A body vector is judged on its bytes, its setup and the current level serial alone. The checks that compare a body
+with the state of a session are not made: the order of LEVEL serials (Section 7.1), the classes a READY needs
+(Sections 7.2 and 11.1), the manifest entry and size a FILEREQ names (Section 12.3), and a stream's window and
+delivered offset (Section 6.4). Two session checks are made: the level serial of the bodies that carry one, and the
+base of a SNAP, which the setup and `base` give; each gives `ignore` (Sections 6.5 and 8.3).
+
+A unit vector's outcome is `accept`; what the server does with the unit is the derived `verdict`. A demo file that a
+reader refuses (Section 13) has the outcome `close 1`, which stands for the refusal; no connection is involved. A value
+vector that breaks Section 6.1 is `close 1`, the protocol error it is inside a message. A CLOSE body that is read is
+`accept`: the outcome says how the body reads; the CLOSE itself ends the connection. A PAD message is `accept`; its
+body is not read (Section 6.3).
+
 `policy` names the items of Appendix B, B.32 to B.49, that the vector's expected result
 rests on (a comma list): a vector tagged `policy: B.34` changes if the RFC's answer to B.34 does. `why` is one
 sentence; it is needed when the outcome is not `accept`. `origin` is `a2` (a vector of Appendix A.2), `hand`
@@ -165,7 +177,8 @@ and the **derived** paths, and a driver compares both. Names are those of the RF
 paths are `"..."`.
 A decoder gives a value as it is on the wire, before any rule of the RFC that reads it differently (a "rate" below
 2500 is read as 2500, the base of a client's "ext" is ignored), and lists a parameter that the receiver ignores as it
-was sent.
+was sent. A value the wire does not hold in a well-formed way is given as the RFC reads it: a CLOSE whose body holds
+no well-formed reason has `reason = 1` and an empty text (Section 5.6).
 
 | kind / type | input paths | derived paths (decode only) |
 |---|---|---|
@@ -176,7 +189,7 @@ was sent.
 | body/CLOSE, COMMAND, USERINFO | `reason`, `after`, `text` | - |
 | body/STREAM | `stream`, `offset`, `data` | - |
 | body/LEVEL | `serial`, `flags`, `tick_usec`, `player`, `game`, `map`, `title`, `movement`, `move_id` | - |
-| body/CLASSDEF | `class`, `kind`, `name`, `rate`, `fields/<i>/name`, `/form`, `/enc`, `/param`, `/flags` | `max_record` (for kinds 3 and 5 only: Sections 9.1 and 9.5 state it) |
+| body/CLASSDEF | `class`, `kind`, `name`, `rate`, `fields/<i>/name`, `/form`, `/enc`, `/param`, `/flags` | `max_record` (for kinds 3 and 5 only: Sections 9.1 and 9.5 state it; `none` where Section 9.1 gives no bound: the class has a field of form 2 and of an encoding the reader does not know) |
 | body/TABLEDEF; TABLESET | `table`, `name`, `entries`, `length`; `table`, `index`, `value` | - |
 | body/MANIFEST | `entries/<i>/path`, `/size`, `/hash`, `/flags` | `count` (the number of entries, so that an empty manifest has a path) |
 | body/READY, ENTER | `serial` | - |
@@ -185,8 +198,8 @@ was sent.
 | body/EVENT, CEVENT, INPUT | `level`; `tick` / `after` / `snap`, `newest`; `records/<i>/...` or `commands/<i>/...` as records | INPUT `count` |
 | records (body/BASELINE, record/*, and inside SNAP, EVENT, CEVENT, INPUT) | `head` (set of head bits), `ref` (entity, player), `cmd` (event), `step` (entity), `class` (event, client event, baseline, and every record with a "ref"), `entity` (baseline), `row/<field>` | `entity` (entity records, from the step), `class` (records without "ref"), `start` (`zero`, `default`, `base`, `baseline`, `previous`), `sent/<field>` |
 | body/LEGACY; GAMEDATA | `level`, `messages` (hex; the rest is not interpreted: checking the protocol 32 messages it holds is the engine's, REQ-LEGACY-004); `level`, `items/<i>/kind`, `items/<i>/value` (signed number for kinds 1 to 3, f32 for 4, str for 5, unsigned number for the raw byte of kinds 7 and 8) or `items/<i>/pos/<j>` (signed numbers, kind 6) | - |
-| connect/request | - (the vector's bytes are the whole payload) | `word` (str, or `none`: also when the word does not match the grammar of Section 4.1, which the server treats as no word), `versions/<j>` |
-| connect/split | - (the bytes are the line, without the command name) | `args/<i>` (hex) |
+| connect/request | - (the vector's bytes are the whole payload) | `word` (str, or `none`: also when the word does not match the grammar of Section 4.1, which the server treats as no word), `versions/<j>`; bytes that do not begin with the four bytes of all ones are no connect request: the outcome is `discard` |
+| connect/split | - (the bytes are the line after the command name and the separator that ends it) | `args/<i>` (hex) |
 | connect/answer | `sent/<j>` (the versions the client sent); the bytes are the line | `kind` (`p32`, `kpnp`, `abandon`, `other`), `version` and `conn` (only when `kind` is `kpnp`) |
 | connect/refusal | `text`, `request_len`, `versions/<j>` | - (encode only: it is never sent to a decoder; no `bytes` field when the server sends no answer) |
 | stuffed | - (the vector's bytes are the text; it is never encoded) | `commands/<i>/action` (`play`, `cmd`, `disconnect`, `discarded`), `/command`, `/arg` (the raw text after the first word, as hex with a repeat count when it is long; `none` when the command sends nothing, and for a discarded command), `/sounds/<j>` (a `play` command: the sound names, with `.wav` added where a name has no `.`, Sections 12.5 and 16) |
@@ -255,7 +268,7 @@ op         = "hello" / "reset" / "limits" / "level" / "declare" / "start" / "dec
 
 - Every answer holds exactly the paths listed for it here and in the table of values, no others. `hello` answers
   `testee = "<name>"` and `draft = "<number>"`, both strings: the draft number of the RFC that the first lines of
-  this file name (`-10`). A driver ends the run when the testee names another draft.
+  this file name (`-11`). A driver ends the run when the testee names another draft.
 - `reset` forgets the context. `limits` sets the client limits (`max_entities = 2048` and the others of Section 4.5).
   `level` sets the current serial (`serial = 1`). A LEVEL body is read as the first LEVEL of a connection: its
   serial is read as it stands and is not compared with the current serial.

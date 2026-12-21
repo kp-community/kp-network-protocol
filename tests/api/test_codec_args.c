@@ -505,6 +505,12 @@ static void control_hello_write(void)
 	GOOD(kpnp_hello_write(&v->hello, KPNP_FROM_CLIENT, v->out, &v->n));
 	v->ext[0].name = kpnp_span_of(NULL, 3u);
 	INVALID(kpnp_hello_write(&v->hello, KPNP_FROM_CLIENT, v->out, &v->n));
+	/* 4.7: a server's extension name is of the syntax of 4.7 */
+	v->ext[0].name = kpnp_span_of("KP_A_V1", 7u);
+	GOOD(kpnp_hello_write(&v->hello, KPNP_FROM_SERVER, v->out, &v->n));
+	v->ext[0].name = kpnp_span_of("kp_a_v1", 7u);
+	GOOD(kpnp_hello_write(&v->hello, KPNP_FROM_CLIENT, v->out, &v->n));
+	INVALID(kpnp_hello_write(&v->hello, KPNP_FROM_SERVER, v->out, &v->n));
 }
 
 static void control_messages(void)

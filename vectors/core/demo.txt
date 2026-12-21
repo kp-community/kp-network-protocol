@@ -91,15 +91,29 @@ layout:
 
 vector: demo-first-time-1
 section: 13
+req: REQ-DEMO-007
 kind: demo
-bytes: 4B 50 4E 50 0D 0A 1A 0A 01 01 03 01 01 01
-outcome: close 1
+bytes: 4B 50 4E 50 0D 0A 1A 0A 01 01 03 01 01 01 02 00 03 01 01 01 05 00 00
+outcome: accept
 policy: B.46
 origin: hand
-why: the first record has a time other than 0 and is whole, so a reader refuses the file
+why: the time of the first record is ignored: a first record of kind 1 with the time 1 is read as it is, and the file plays
+value:
+  records/0/kind = 1
+  records/0/time = 1
+  records/0/body = x"01 01 01"
+  records/1/kind = 2
+  records/1/time = 0
+  records/1/body = x"01 01 01"
+  records/2/kind = 5
+  records/2/time = 0
+  records/2/body = x""
+  end = end
 layout:
   4B 50 4E 50 0D 0A 1A 0A   signature "KPNP", CR, LF, 0x1A, LF
   01 01 03 01 01 01         kind 1, time 1, length 3, a HELLO body
+  02 00 03 01 01 01         kind 2, time 0, length 3, a HELLO body
+  05 00 00                  kind 5, time 0, length 0: the end
 
 vector: demo-kind5-body
 section: 13

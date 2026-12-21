@@ -3,7 +3,8 @@
 other: where two programs written from the RFC alone disagree, one of them (or the RFC) is wrong.
 
     python tools/kpnp_diff.py --a CMD --b CMD --seed N --cases N [--kinds K,...] [--gen] [--strict] [--out DIR]
-                              [--known FILE] [--timeout S] [--vectors DIR] [--max-written N] [--fail-unused]
+                              [--known FILE] [--timeout S] [--start-timeout S] [--vectors DIR]
+                              [--max-written N] [--fail-unused]
 
 --a and --b are the testees' command lines, each one string (`--b "python tests/xcodec/testee_x09.py"`). The cases are
 made from the vectors of --vectors (default: vectors/ of this repository; a vector of more than 8192 bytes is no
@@ -955,7 +956,15 @@ def parser():
     top.add_argument("--out", default=os.path.join("build", "xcodec"), help="where the findings are written")
     top.add_argument("--known", metavar="FILE", help="signatures of findings already triaged")
     top.add_argument("--fail-unused", action="store_true", help="a --known line that nothing matched fails the run")
-    top.add_argument("--timeout", type=float, default=kv.DEFAULT_TIMEOUT)
+    top.add_argument(
+        "--timeout", type=float, default=kv.DEFAULT_TIMEOUT, help="seconds an answer may take after the first"
+    )
+    top.add_argument(
+        "--start-timeout",
+        type=float,
+        default=kv.default_start_timeout(),
+        help=f"seconds the first answer (hello) may take (default: ${kv.START_TIMEOUT_ENV}, else 120)",
+    )
     top.add_argument("--max-written", type=int, default=100, help="the most finding files to write")
     return top
 
@@ -1020,8 +1029,8 @@ def main(argv=None):
         usage("--kinds selects no vector with bytes")
     pair = Pair(
         world,
-        kv.Testee(split_command(args.a), args.timeout),
-        kv.Testee(split_command(args.b), args.timeout),
+        kv.Testee(split_command(args.a), args.timeout, args.start_timeout),
+        kv.Testee(split_command(args.b), args.timeout, args.start_timeout),
         kv.draft_of(root),
     )
     started = time.monotonic()

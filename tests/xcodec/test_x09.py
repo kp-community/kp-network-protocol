@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # ruff: noqa: B905, RUF012, SIM105
 # The rules above are excused for this file: independent codec kept as written.
-"""Tests of kpnp_x09 against KP-RFC 0003 Draft -10, Appendix A.2.
+"""Tests of kpnp_x09 against KP-RFC 0003 Draft -11, Appendix A.2.
 
 Run:  python -I test_x09.py
 """
@@ -595,7 +595,7 @@ class Hello(unittest.TestCase):
             (16, 255),
             (18, 0),
             (18, 100),
-            (4, 2**64 - 1),
+            (4, 4294967295),  # 4.5 (B.42)
         ]
         for pid, value in good:
             self.hello(off, (pid, v(value)))
@@ -2295,11 +2295,9 @@ class Draft10Demos(unittest.TestCase):
     def test_13_refusals(self):
         with self.assertRaises(ValueError):  # no signature
             k.read_demo(b"KPNX" + self.HEAD[4:] + self.H1 + self.H2)
-        # B.46: a first record with a time other than 0
-        with self.assertRaises(ProtocolError):
-            k.read_demo(self.HEAD + H("01 01 01 AA") + self.H2)
-        with self.assertRaises(ProtocolError):
-            k.read_demo(self.HEAD + H("01 01"))  # judged on the header, before the body
+        # 13 (B.46): the time of the first record is ignored, and the order is tested on whole records only
+        self.assertEqual(k.read_demo(self.HEAD + H("01 01 01 AA") + self.H2)[1], "cut")
+        self.assertEqual(k.read_demo(self.HEAD + H("09 00 05 AA"))[1], "cut")  # a record cut inside its body
         # the first two records are not one of kind 1 and then one of kind 2, an unknown kind among them
         for first in (H("09 00 00"), H("02 00 00"), H("05 00 00")):
             with self.assertRaises(ProtocolError):
@@ -2343,6 +2341,224 @@ class AppendixA2(unittest.TestCase):
         self.assertEqual(end, "end")
         self.assertEqual(records[2]["body"][:2], H("0B 21"))  # type 11 and length 33
         self.assertEqual(k.split_messages(records[2]["body"]), [(11, LEVEL)])
+
+
+# ---- Draft -11: the entry of Appendix C, one test to a section ----------------------------------------------------
+
+U32 = 4294967295
+
+
+def hello_body(*params):
+    return b"".join(V(pid) + R(value) for pid, value in params)
+
+
+class Draft11Negotiation(unittest.TestCase):
+    P = b'\xff\xff\xff\xffconnect 32 27901 1804289383 "\\name\\Joe" '
+
+    def test_4_1_a_line_with_no_fifth_argument_holds_no_word(self):
+        # 4.1: no fifth argument, an empty line included, holds no word; bytes that do not begin with four 0xFF
+        # bytes are no connect request at all
+        self.assertIsNone(k.connect_request_word(b"\xff\xff\xff\xff"))
+        self.assertIsNone(k.connect_request_word(b"\xff\xff\xff\xff\n"))
+        self.assertIsNone(k.connect_request_word(b'\xff\xff\xff\xffconnect 32 27901 1804289383 "\\name\\Joe"'))
+        self.assertIsNone(k.connect_request_word(b"\xff\xff\xff\xffconnect kpnp=1 2 3"))  # only four arguments
+        self.assertEqual(k.connect_request_word(self.P + b"kpnp=1"), b"kpnp=1")
+        for bad in (b"", b"\xff\xff\xff", b"connect 32 1 2 3 kpnp=1"):
+            with self.assertRaises(Discard):
+                k.connect_request_word(bad)
+
+    def test_4_5_rate_window_max_message_bounds(self):
+        # 4.5 (B.42): at most 4294967295; "rate" below 2500 is read as 2500
+        off = (1, H("01"))
+        for pid, name in ((3, "rate"), (4, "window"), (5, "max_message")):
+            got = k.decode_body("HELLO", hello_body(off, (pid, V(U32))), {}, "client")
+            self.assertEqual(got[name], U32)
+            for sender in ("client", "server"):
+                with self.assertRaises(ProtocolError, msg=(name, sender)):
+                    k.decode_body("HELLO", hello_body(off, (pid, V(U32 + 1))), {}, sender)
+        with self.assertRaises(ProtocolError):  # 0x7F << 28, a value far above the bound
+            k.decode_body("HELLO", H("01 01 01 03 05 80 80 80 80 7F"), {}, "client")
+        self.assertEqual(k.decode_body("HELLO", hello_body(off, (3, V(1))), {}, "client")["rate"], 2500)
+        body = H("01 01 01 03 05 FF FF FF FF 0F 04 05 FF FF FF FF 0F 05 05 FF FF FF FF 0F")
+        got = k.decode_body("HELLO", body, {}, "client")
+        self.assertEqual((got["rate"], got["window"], got["max_message"]), (U32, U32, U32))
+
+    def test_4_6_param_rate_and_snap_usec_bounds(self):
+        # 4.6 (B.42, B.44): a PARAM "rate" above 4294967295 is a protocol error; a server's "snap_usec" is at most
+        # 4294967295, tested on the value as sent, not on the value read as a whole number of ticks
+        self.assertEqual(k.decode_body("PARAM", hello_body((3, V(U32))), {}, "client")["rate"], U32)
+        self.assertEqual(k.decode_body("PARAM", hello_body((3, V(100))), {}, "server")["rate"], 2500)
+        for sender in ("client", "server"):
+            with self.assertRaises(ProtocolError):
+                k.decode_body("PARAM", hello_body((3, V(U32 + 1))), {}, sender)
+        ctx = {"tick_usec": 100000}
+        got = k.decode_body("PARAM", hello_body((12, V(U32))), ctx, "server")
+        self.assertEqual(got["snap_usec"], -(-U32 // 100000) * 100000)  # above 4294967295 once read in ticks: no error
+        got = k.decode_body("PARAM", hello_body((12, V(5000000))), ctx, "server")  # a server's value can pass 1 second
+        self.assertEqual(got["snap_usec"], 5000000)
+        with self.assertRaises(ProtocolError):
+            k.decode_body("PARAM", hello_body((12, V(U32 + 1))), ctx, "server")
+        with self.assertRaises(ProtocolError):
+            k.decode_body("PARAM", hello_body((12, V(U32 + 1))), {}, "server")  # with no LEVEL read, too
+
+    def test_4_7_a_server_ext_name_that_does_not_match_the_syntax(self):
+        # 4.7: a name in the server's "ext" that does not match the syntax is a protocol error found from the
+        # server's HELLO alone; the same name in a client's HELLO is ignored
+        off = (1, H("01"))
+        for name in (b"x", b"kp_draft_x_1", b"KP_X", b""):
+            body = hello_body(off, (10, V(0) + R(name)))
+            with self.assertRaises(ProtocolError, msg=name):
+                k.decode_body("HELLO", body, {}, "server")
+            self.assertNotIn("ext", k.decode_body("HELLO", body, {}, "client"))
+        good = hello_body(off, (10, V(0) + R(b"KP_DRAFT_HASHFETCH_1")))
+        self.assertEqual(len(k.decode_body("HELLO", good, {}, "server")["ext"]), 1)
+
+
+class Draft11Messages(unittest.TestCase):
+    def test_5_6_close_without_a_well_formed_reason_carries_no_text(self):
+        # 5.6: read as reason 1, no text for the user, and no answer
+        for body in (b"", H("80"), H("80 80 80 80 80 80 80 80 80 80 01"), H("B0 89 00") + b"text"):
+            got = k.decode_body("CLOSE", body, {}, "server")
+            self.assertEqual((got["reason"], got["text"]), (1, b""), msg=body)
+        got = k.decode_body("CLOSE", H("06") + b"map change", {}, "server")
+        self.assertEqual((got["reason"], got["text"]), (6, b"map change"))
+
+    def test_6_4_stream_offset_plus_bytes_beyond_2_64_less_1(self):
+        # 6.4: offset plus the number of bytes greater than 2^64 - 1 is a protocol error; the byte at offset 2^64 - 1
+        # is never sent; a message with no byte is accepted at any offset
+        top = 2**64 - 1
+        self.assertEqual(k.decode_body("STREAM", V(0) + V(top), {}, "server")["data"], b"")
+        self.assertEqual(k.decode_body("STREAM", V(0) + V(top - 1) + b"x", {}, "server")["data"], b"x")
+        with self.assertRaises(ProtocolError):
+            k.decode_body("STREAM", V(0) + V(top) + b"x", {}, "server")
+        with self.assertRaises(ProtocolError):
+            k.decode_body("STREAM", V(0) + V(top - 1) + b"xy", {}, "server")
+
+    def test_7_3_greatest_length_above_4294967295(self):
+        # 7.3: in a field of form 2 and encoding 0 or 1; 4294967295 is allowed, and other encodings are not tested
+        ctx = ctx_with()
+        for enc in (0, 1):
+            ok = classdef_body(5, 5, b"MYMOD_a", 1, [cfield(b"MYMOD_x", 2, enc, U32)])
+            self.assertEqual(k.decode_body("CLASSDEF", ok, ctx, "server")["fields"][0]["param"], U32)
+            bad = classdef_body(5, 5, b"MYMOD_a", 1, [cfield(b"MYMOD_x", 2, enc, U32 + 1)])
+            with self.assertRaises(ProtocolError):
+                k.decode_body("CLASSDEF", bad, ctx, "server")
+        other = classdef_body(5, 5, b"MYMOD_a", 1, [cfield(b"MYMOD_x", 2, 7, U32 + 1)])
+        k.decode_body("CLASSDEF", other, ctx, "server")  # an encoding the reader does not know: no length to test
+
+    def test_9_3_gamedata_unit_with_a_cut_or_malformed_first_item(self):
+        # 9.3: not sent; the same for a first item of kind 1 to 3 whose integer is cut or not the shortest form
+        for unit in (H("01"), H("02 80"), H("03 B0 89 00"), H("01 80 80 80 80 80 80 80 80 80 80 80")):
+            self.assertEqual(k.unit_verdict("gamedata", unit), "never", msg=unit)
+        self.assertEqual(k.unit_verdict("gamedata", H("01 12")), "close-0")  # zigzag 0x12 is 9
+        self.assertEqual(k.unit_verdict("gamedata", H("01 02")), "send")
+        self.assertEqual(k.unit_verdict("gamedata", H("04")), "never")  # another kind, cut or not
+
+    def test_12_4_base_url_with_no_host(self):
+        # 12.4: the host is empty when no byte follows the scheme, or that byte is "/" or ":"
+        for url in (b"https://", b"https:///", b"https:///x/", b"http://:80/", b"https://:/", b"http:///"):
+            self.assertFalse(k.url_ok(url), msg=url)
+        for url in (b"https://cdn.example/", b"http://127.0.0.1:8080/kp/", b"https://a/"):
+            self.assertTrue(k.url_ok(url), msg=url)
+        for url in (b"https://u@h/", b"https://h/?q", b"https://h/#f", b"ftp://h/", b"https://h"):
+            self.assertFalse(k.url_ok(url), msg=url)
+
+    def test_16_play_names_at_most_127_bytes_with_wav(self):
+        # 16: ".wav" is added to a name with no ".", and the name is then at most 127 bytes; the others still play
+        a = b"a" * 123
+        self.assertEqual(k.stuffed_sound(a), a + b".wav")  # 127 bytes
+        self.assertIsNone(k.stuffed_sound(b"a" * 124))  # 128 bytes with ".wav"
+        self.assertEqual(k.stuffed_sound(b"a" * 125 + b".w"), b"a" * 125 + b".w")  # 127 bytes, no ".wav" added
+        self.assertIsNone(k.stuffed_sound(b"a" * 126 + b".w"))
+        got = k.stuffed_commands(b"play " + b"a" * 124 + b" ok")[0]
+        self.assertEqual(got["sounds"], [b"ok.wav"])
+
+
+class Draft11Demos(unittest.TestCase):
+    HEAD = DEMO[:8]
+    H1 = H("01 00 01 AA")
+    H2 = H("02 00 01 BB")
+
+    def test_13_time_of_the_first_record_is_ignored(self):
+        records, end = k.read_demo(self.HEAD + H("01 80 01 01 AA") + self.H2 + H("05 00 00"))
+        self.assertEqual((end, [r["kind"] for r in records]), ("end", [1, 2, 5]))
+        self.assertEqual(records[0]["time"], 128)
+
+    def test_13_order_tested_on_whole_records_only(self):
+        # a file cut before the records that would be tested is a cut file, played up to its last whole record
+        records, end = k.read_demo(self.HEAD + self.H1 + H("03 00 05 AA"))
+        self.assertEqual(([r["kind"] for r in records], end), ([1], "cut"))
+        self.assertEqual(
+            k.read_demo(self.HEAD + self.H1 + H("03 80 00"))[1], "broken"
+        )  # header malformed before record 2
+        self.assertEqual(k.read_demo(self.HEAD + self.H1 + H("03 00"))[1], "cut")
+        self.assertEqual(k.read_demo(self.HEAD + H("03 00 05 AA"))[1], "cut")  # a first record cut inside its body
+        with self.assertRaises(ProtocolError):  # a whole record of the wrong kind is refused
+            k.read_demo(self.HEAD + H("03 00 01 AA") + self.H2)
+        with self.assertRaises(ProtocolError):
+            k.read_demo(self.HEAD + self.H1 + H("03 00 01 AA"))
+        # only the first two records are tested: a later record of kind 1 or 2 is a record like another
+        records, end = k.read_demo(self.HEAD + self.H1 + self.H2 + self.H1 + H("05 00 00"))
+        self.assertEqual(([r["kind"] for r in records], end), ([1, 2, 1, 5], "end"))
+
+
+class AppendixA2Draft11(unittest.TestCase):
+    CLASS6 = H(
+        "06 01 0C 4D 59 4D 4F 44 5F 65 6E 74 69 74 79 00 07 "
+        "08 6F 72 69 67 69 6E 2E 78 00 02 08 00 "
+        "08 6F 72 69 67 69 6E 2E 79 00 02 08 00 "
+        "08 6F 72 69 67 69 6E 2E 7A 00 02 08 00 "
+        "08 61 6E 67 6C 65 73 2E 79 00 03 10 00 "
+        "0A 6D 6F 64 65 6C 69 6E 64 65 78 00 04 01 00 "
+        "05 73 63 61 6C 65 01 00 00 00 "
+        "05 66 72 61 6D 65 00 00 00 00"
+    )
+
+    def test_classdef_of_class_6_and_the_entity_record_that_uses_it(self):
+        ctx = ctx_with(("TABLEDEF", TABLEDEF))
+        got = k.decode_body("CLASSDEF", self.CLASS6, ctx, "server")
+        self.assertEqual((got["class"], got["kind"], got["name"], got["rate"]), (6, 1, b"MYMOD_entity", 0))
+        self.assertEqual([f["name"] for f in got["fields"]][4:], [b"modelindex", b"scale", b"frame"])
+        self.assertEqual(k.encode_body("CLASSDEF", got, ctx), self.CLASS6)
+        k.ctx_apply(ctx, "CLASSDEF", got)
+        zero = {f["name"]: (bytes(4) if f["form"] == 1 else 0) for f in got["fields"]}
+        ctx["base"] = {5: (6, dict(zero)), 7: (6, {**zero, b"origin.x": 100, b"frame": 30})}
+        value = {
+            "level": 1,
+            "number": 2,
+            "base": 1,
+            "tick": 1,
+            "pf": 3,
+            "records": [
+                {"entity": 5, "start": "base", "head": set()},
+                {"entity": 7, "start": "base", "row": {b"origin.x": 112, b"frame": 31}},
+            ],
+        }
+        body = k.encode_body("SNAP", value, ctx)
+        self.assertEqual(body[-5:], H("02 84 02 18 1F"))  # the five bytes of the example
+        rec = k.decode_body("SNAP", body, ctx, "server")["records"][1]
+        self.assertEqual((rec["step"], rec["entity"], rec["head"]), (2, 7, {2, 8}))
+        self.assertEqual(rec["sent"], {b"origin.x": 12, b"frame": 31})
+
+    def test_pad_userinfo_ready_enter_filedata(self):
+        self.assertEqual(k.split_messages(H("00 03 00 00 00")), [(0, H("00 00 00"))])
+        self.assertEqual(k.decode_body("PAD", H("00 00 00"), {}, "client"), {})
+        self.assertEqual(k.decode_body("PAD", H("DE AD BE"), {}, "server"), {})  # whatever they hold
+        self.assertEqual(k.encode_body("PAD", 3), H("00 00 00"))
+        info = H("5C 6E 61 6D 65 5C 4A 6F 65 20 42 6C 6F 67 67 73")
+        self.assertEqual(info, b"\\name\\Joe Bloggs")
+        got = k.decode_body("USERINFO", info, {}, "client")
+        self.assertEqual(got, {"userinfo": b"\\name\\Joe Bloggs"})
+        self.assertEqual(k.encode_body("USERINFO", got), info)
+        ctx = ctx_with()
+        for name, sender in (("READY", "server"), ("ENTER", "client")):
+            got = k.decode_body(name, H("01"), ctx, sender)
+            self.assertEqual(got, {"serial": 1})
+            self.assertEqual(k.encode_body(name, got, ctx), H("01"))
+        data = H("01 03 80 20 00 DE AD BE EF")
+        got = k.decode_body("FILEDATA", data, ctx, "server")
+        self.assertEqual(got, {"serial": 1, "entry": 3, "offset": 4096, "status": 0, "data": H("DE AD BE EF")})
+        self.assertEqual(k.encode_body("FILEDATA", got, ctx), data)
 
 
 if __name__ == "__main__":

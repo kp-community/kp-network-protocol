@@ -375,7 +375,7 @@ value:
   max_record = 67
 
 vector: classdef-mymod-entity
-section: 7.2,7.3
+section: 7.2,7.3,A.2
 kind: body
 type: CLASSDEF
 from: server
@@ -503,3 +503,69 @@ value:
   fields/1/enc = 0
   fields/1/param = 0
   fields/1/flags = 0
+
+vector: classdef-form2-length-2-32-1
+section: 7.3
+req: REQ-FORM-017
+kind: body
+type: CLASSDEF
+from: server
+uses: a2-tables
+bytes: 07 03 0A 4D 59 4D 4F 44 5F 62 6C 6F 62 00 01 0A 4D 59 4D 4F 44 5F 64 61 74 61 02 00 FF FF FF FF 0F 00
+encode: exact
+outcome: accept
+origin: hand
+why: a field of form 2 and encoding 0 with the greatest length 4294967295, the largest that Section 7.3 allows; the greatest size of a record of the class is 50 bytes, the length and the varint of the length, 4294967350
+layout:
+  07 03 0A 4D 59 4D 4F 44 5F 62 6C 6F 62 00 01  class 7, kind 3, name MYMOD_blob, rate 0, 1 field
+  0A 4D 59 4D 4F 44 5F 64 61 74 61 02 00 FF FF FF FF 0F 00  field MYMOD_data: form 2, encoding 0, greatest length 4294967295
+value:
+  class = 7
+  kind = 3
+  name = "MYMOD_blob"
+  rate = 0
+  fields/0/name = "MYMOD_data"
+  fields/0/form = 2
+  fields/0/enc = 0
+  fields/0/param = 4294967295
+  fields/0/flags = 0
+  max_record = 4294967350
+
+vector: classdef-form2-length-2-32
+section: 7.3
+req: REQ-FORM-017
+kind: body
+type: CLASSDEF
+from: server
+uses: a2-tables
+bytes: 07 03 0A 4D 59 4D 4F 44 5F 62 6C 6F 62 00 01 0A 4D 59 4D 4F 44 5F 64 61 74 61 02 00 80 80 80 80 10 00
+outcome: close 1
+origin: hand
+why: the greatest length 4294967296 of a field of form 2 and encoding 0 is above 4294967295, and such a greatest length is a protocol error: no value could be that long, since no message is
+
+vector: classdef-form2-unknown-encoding-unbounded
+section: 7.3,9.1
+req: REQ-EVENT-010
+kind: body
+type: CLASSDEF
+from: server
+uses: a2-tables
+bytes: 07 03 0A 4D 59 4D 4F 44 5F 62 6C 6F 62 00 01 0A 4D 59 4D 4F 44 5F 64 61 74 61 02 07 80 80 80 80 80 20 00
+encode: exact
+outcome: accept
+origin: hand
+why: a field of form 2 in an encoding this document does not define, with a param of 2^40 that gives it no meaning (not a greatest length): the class is read, and Section 9.1 gives no bound for a record of it
+layout:
+  07 03 0A 4D 59 4D 4F 44 5F 62 6C 6F 62 00 01  class 7, kind 3, name MYMOD_blob, rate 0, 1 field
+  0A 4D 59 4D 4F 44 5F 64 61 74 61 02 07 80 80 80 80 80 20 00  field MYMOD_data: form 2, encoding 7, param 1099511627776
+value:
+  class = 7
+  kind = 3
+  name = "MYMOD_blob"
+  rate = 0
+  fields/0/name = "MYMOD_data"
+  fields/0/form = 2
+  fields/0/enc = 7
+  fields/0/param = 1099511627776
+  fields/0/flags = 0
+  max_record = none

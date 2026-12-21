@@ -47,6 +47,8 @@ b5 | ff ff ff ff 63 6f 6e 6e 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 
 13 | ff ff ff ff 63 6f 6e 6e 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5c 6e 61 6d 65 5c 4a 6f 65 20 42 6c 6f 67 67 73 22 2f 2f 6b 70 6e 70 3d 31 0a  # connect-request-slashes-end-line
 13 | ff ff ff ff 63 6f 6e 6e 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5c 6e 61 6d 65 5c 4a 6f 65 20 42 6c 6f 67 67 73 22 00 6b 70 6e 70 3d 31 0a  # connect-request-zero-byte
 0f | 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5c 6e 61 6d 65 5c 4a 6f 65 20 42 6c 6f 67 67 73 22 20 6b 70 6e 70 3d 31  # connect-split-a2-request
+01 | ff ff ff ff  # connect-request-empty
+04 | ff ff ff ff 63 6f 6e 6e 65 63 74 0a  # connect-request-no-fifth-argument
 14 | ff ff ff ff 63 6f 6e 6e 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5c 6e 61 6d 65 5c 4a 6f 65 20 42 6c 6f 67 67 73 22 20 6b 70 6e 70 3d 32 2c 31 2c 32 0a  # word-repeated-version
 13 | ff ff ff ff 63 6f 6e 6e 65 63 74 20 33 32 20 32 37 39 30 31 20 31 38 30 34 32 38 39 33 38 33 20 22 5c 6e 61 6d 65 5c 4a 6f 65 20 42 6c 6f 67 67 73 22 20 4b 50 4e 50 3d 31 0a  # connect-prefix-upper
 0b | 63 6c 69 65 6e 74 5f 63 6f 6e 6e 65 63 74 20 6b 70 6e 70 3d 31 20 63 69 64 3d 35 65 30 31 63 32 61 37  # connect-answer-kpnp

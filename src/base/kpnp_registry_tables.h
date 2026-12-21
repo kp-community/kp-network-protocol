@@ -893,8 +893,8 @@ static const kpnp_reg_encoding encodings[] = {
 		.enc = 0u,
 		.param_kind = KPNP_EP_LENGTH,
 		.param_min = 0u,
-		.param_max = 0u,
-		.has_param_range = 0u,
+		.param_max = 4294967295u,
+		.has_param_range = 1u,
 	},
 	{
 		.size = (uint32_t)sizeof(kpnp_reg_encoding),
@@ -902,8 +902,8 @@ static const kpnp_reg_encoding encodings[] = {
 		.enc = 1u,
 		.param_kind = KPNP_EP_LENGTH,
 		.param_min = 0u,
-		.param_max = 0u,
-		.has_param_range = 0u,
+		.param_max = 4294967295u,
+		.has_param_range = 1u,
 	},
 };
 

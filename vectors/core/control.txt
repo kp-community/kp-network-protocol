@@ -777,6 +777,28 @@ value:
   params/1/name_ok = 0
   present = {1,10}
 
+vector: hello-ext-server-bad-name
+section: 4.7
+req: REQ-EXT-011
+kind: body
+type: HELLO
+from: server
+bytes: 01 01 01 0A 06 00 04 6B 70 5F 78
+outcome: close 1
+origin: hand
+why: a server's "ext" whose name kp_x is not of the form of 4.7, a protocol error from a server (a client's is ignored)
+
+vector: hello-ext-server-name-64
+section: 4.7
+req: REQ-EXT-011
+kind: body
+type: HELLO
+from: server
+bytes: 01 01 01 0A 42 00 40 4B 50 5F 41*58 5F 56 31
+outcome: close 1
+origin: hand
+why: a server's "ext" whose name is of the form of 4.7 but 64 bytes, one more than the most of 63
+
 vector: hello-ext-server-bases
 section: 4.7
 req: REQ-EXT-009
@@ -933,11 +955,40 @@ bytes: 0C 03 80 89 7A
 encode: exact
 outcome: accept
 origin: hand
-why: a server's "snap_usec" has no upper bound; 2000000 is above the 1000000 that bounds a client's
+why: a server's "snap_usec" 2000000, above the 1000000 that bounds a client's and within the 4294967295 that bounds a server's
 value:
   params/0/id = 12
   params/0/value = 2000000
   present = {12}
+
+vector: param-server-snap-2-32-1
+section: 4.6
+req: REQ-PARAM-009
+policy: B.44
+kind: body
+type: PARAM
+from: server
+bytes: 0C 05 FF FF FF FF 0F
+encode: exact
+outcome: accept
+origin: hand
+why: a server's "snap_usec" of 4294967295, the most
+value:
+  params/0/id = 12
+  params/0/value = 4294967295
+  present = {12}
+
+vector: param-server-snap-2-32
+section: 4.6
+req: REQ-PARAM-009
+policy: B.44
+kind: body
+type: PARAM
+from: server
+bytes: 0C 05 80*4 10
+outcome: close 1
+origin: hand
+why: a server's "snap_usec" of 4294967296, above the most of 4294967295
 
 vector: param-client-snap-1000001
 section: 4.6
@@ -1244,7 +1295,7 @@ from: server
 bytes: 80 00 78
 outcome: accept
 origin: hand
-why: the reason is the varint 80 00, not in its shortest form, so the body holds no well-formed reason and reads as reason 1 with no text
+why: the reason is the varint 80 00, not in its shortest form, so the body holds no well-formed reason and reads as reason 1 and, as 5.6 says, no text
 value:
   reason = 1
   text = ""
@@ -1357,6 +1408,19 @@ bytes: 05 61 00 62
 outcome: close 1
 origin: hand
 why: the text of a command is a string, which holds no zero byte
+
+vector: userinfo-a2
+section: 10,A.2
+kind: body
+type: USERINFO
+from: client
+bytes: 5C 6E 61 6D 65 5C 4A 6F 65 20 42 6C 6F 67 67 73
+encode: exact
+outcome: accept
+origin: a2
+why: the user information string of the connect request above, 16 bytes, which are the whole body
+value:
+  text = "\\name\\Joe Bloggs"
 
 vector: userinfo-512
 section: 10

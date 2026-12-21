@@ -156,7 +156,7 @@ typedef enum kpnp_reg_eparam {
 } kpnp_reg_eparam;
 
 /* param_min to param_max, when has_param_range is set, is the range 7.3 gives the param; a param outside it is a
-   protocol error ("bits" outside 8 to 32). */
+   protocol error ("bits" outside 8 to 32, a greatest length above 4294967295). */
 typedef struct kpnp_reg_encoding {
 	uint32_t size;
 	uint32_t form;

@@ -686,8 +686,8 @@
    "meaning": "bytes",
    "param": "length",
    "param_text": "greatest length",
-   "param_min": null,
-   "param_max": null,
+   "param_min": 0,
+   "param_max": 4294967295,
    "section": "7.3"
   },
   {
@@ -696,8 +696,8 @@
    "meaning": "text",
    "param": "length",
    "param_text": "greatest length",
-   "param_min": null,
-   "param_max": null,
+   "param_min": 0,
+   "param_max": 4294967295,
    "section": "7.3"
   }
  ],

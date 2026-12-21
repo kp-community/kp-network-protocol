@@ -61,6 +61,32 @@ value:
   args/3 = x"5C 6E 61 6D 65 5C 4A 6F 65 20 42 6C 6F 67 67 73"
   args/4 = x"6B 70 6E 70 3D 31"
 
+vector: connect-request-empty
+section: 4.1
+req: REQ-CONNECT-020
+kind: connect
+type: request
+from: client
+bytes: FF FF FF FF
+outcome: accept
+origin: hand
+why: the four bytes of all ones and nothing after them: an empty line, so no word is found
+value:
+  word = none
+
+vector: connect-request-no-fifth-argument
+section: 4.1
+req: REQ-CONNECT-020
+kind: connect
+type: request
+from: client
+bytes: FF FF FF FF 63 6F 6E 6E 65 63 74 0A
+outcome: accept
+origin: hand
+why: the command name connect and no argument: the line has no fifth argument, so no word is found
+value:
+  word = none
+
 vector: word-repeated-version
 section: 4.1
 req: REQ-CONNECT-001

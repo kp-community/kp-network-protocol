@@ -175,6 +175,18 @@ static void connect_lines(void)
 	TEST_CHECK(kpnp_connect_word_find(kpnp_span_of(NULL, 4u), &w) == KPNP_E_INVALID);
 }
 
+/* 4.1, REQ-CONNECT-020: a request with no fifth argument, down to an empty line, holds no word and is no error. */
+static void empty_connect_request(void)
+{
+	kpnp_span w;
+
+	TEST_CHECK(kpnp_connect_word_find(kpnp_span_of("\xff\xff\xff\xff", 4u), &w) == KPNP_EMPTY);
+	TEST_CHECK(kpnp_connect_word_find(kpnp_span_of("\xff\xff\xff\xff\n", 5u), &w) == KPNP_EMPTY);
+	WORD("\xff\xff\xff\xff" "connect", NULL);
+	WORD("\xff\xff\xff\xff" "connect\n", NULL);
+	WORD("\xff\xff\xff\xff" "connect 32 1 2 \"\\name\\x\"", NULL);
+}
+
 /* 4.1: the first argument from the fifth on that begins with "kpnp="; not before it, not after "//" or the end of
    the line; the grammar is the caller's. */
 static void connect_words(void)
@@ -908,6 +920,7 @@ TEST_LIST = {
 	{"comment_at_start", comment_at_start},
 	{"iterator_checks", iterator_checks},
 	{"connect_lines", connect_lines},
+	{"empty_connect_request", empty_connect_request},
 	{"connect_words", connect_words},
 	{NULL, NULL}
 };

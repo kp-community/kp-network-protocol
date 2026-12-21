@@ -8,7 +8,8 @@ script is in). Every *.json file of DIR is a fragment. The check fails (exit sta
 
   - a fragment is not valid JSON, has another schema than the number 1, lists no subject, or a subject lacks a
     field, has an unknown one, or has a value of the wrong kind (level not L1, L2, L2x or L3; L3 without a
-    reference; a reference checked by someone other than the owner, NIST or the IETF; a date that is not a date or
+    reference; a reference checked by someone other than the owner, NIST, the IETF or an independent reader (the
+    last only for test vectors.c with a case); a date that is not a date or
     is in the future; a preset that is not in CMakePresets.json, or is named twice);
   - a subject covers a REQ- id that is not in tests/data/rfc-requirements.json, or one that is retired;
   - a subject covers an axis item that does not exist: the prefix must be one of the axes below, the name an item
@@ -44,10 +45,13 @@ DEFAULT_ROOT = os.path.dirname(TOOLS)
 LEVELS = ("L1", "L2", "L2x", "L3")
 SUBJECT_KEYS = {"test", "case", "level", "covers", "presets", "reference"}
 REFERENCE_KEYS = {"what", "checked_by", "date"}
-CHECKED_BY = ("owner", "NIST", "IETF")  # who can make a claim L3: the owner, or the publisher of a published reference
+# Who can make a claim L3: the owner, the publisher of a published reference, or a reader who derived the vector
+# independently (only for the cases of the vector driver's test).
+CHECKED_BY = ("owner", "NIST", "IETF", "independent")
+INDEPENDENT_TEST = "vectors.c"
 REQ_RE = re.compile(r"^REQ-[A-Z]+-\d{3}$")
 TEST_RE = re.compile(r"^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$")
-CASE_RE = re.compile(r"^[A-Za-z0-9_]+$")
+CASE_RE = re.compile(r"^[A-Za-z0-9_-]+$")  # a vector name is a case of vectors.c, and has hyphens
 
 # The axes whose items no data file or header lists. They are the item lists of the test triangle.
 TRUST_BOUNDARIES = ["TB1", "TB2", "TB3", "TB4", "TB5", "TB6", "TB7"]
@@ -182,6 +186,8 @@ def check_reference(subject, add):
         add("reference.date must be a date written YYYY-MM-DD")
     elif date > datetime.date.today():
         add(f"reference.date {ref['date']} is in the future")
+    if ref["checked_by"] == "independent" and (subject["test"] != INDEPENDENT_TEST or subject["case"] is None):
+        add(f'reference.checked_by "independent" is for test {INDEPENDENT_TEST} with a case (a vector)')
 
 
 def check_presets(subject, presets, add):

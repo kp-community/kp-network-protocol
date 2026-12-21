@@ -86,3 +86,20 @@ value:
   messages/0/type = 48
   messages/0/body = x"AA BB"
   messages/0/rule = skip
+
+vector: pad-a2
+section: 6.3,A.2
+kind: message
+type: PAD
+from: client
+bytes: 00 03 00 00 00
+encode: exact
+outcome: accept
+origin: a2
+why: a PAD message with a body of three bytes, which a receiver ignores whatever they hold
+layout:
+  00 03  type 0 (PAD), body length 3
+  00 00 00  the body
+value:
+  type = 0
+  body = x"00 00 00"

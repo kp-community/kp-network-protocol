@@ -14,7 +14,7 @@
        is 0 or a multiple of 32 from 64); it is written again (the extensions as hello_ext gives them) and the bytes
        read back to the same fields, and writing those gives the same bytes once more; every prefix of a short one
        is accepted, cut (SHORT), or lacks "offered" (RANGE);
-     - a PARAM body of over 4096 bytes is LIMIT; a client's "snap_usec" is at most 1000000, a server's has no bound;
+     - a PARAM body of over 4096 bytes is LIMIT; a client's "snap_usec" is at most 1000000, a server's at most 4294967295;
      - a CLOSE is never refused: a body with no well-formed reason (found by a scan here) reads as reason 1 and no
        text;
      - a PARAM, CLOSE, STREAM, COMMAND or USERINFO that was accepted is written again: STREAM, COMMAND, USERINFO and
@@ -262,8 +262,8 @@ static void fuzz_param(kpnp_span body, kpnp_reg_from side)
 		check_no_repeats(body, false);
 	}
 	CHECK((p.present & ~((UINT64_C(1) << 3) | (UINT64_C(1) << 12))) == 0u);
-	/* 4.6 (B.44): a client's "snap_usec" is at most 1000000; a server's has no upper bound */
-	CHECK(((p.present >> 12) & 1u) == 0u || side == KPNP_FROM_SERVER || p.snap_usec <= KPNP_SNAP_USEC_MAX);
+	/* 4.6 (B.44): a client's "snap_usec" is at most 1000000; a server's at most 4294967295 */
+	CHECK(((p.present >> 12) & 1u) == 0u || p.snap_usec <= (side == KPNP_FROM_SERVER ? UINT64_C(4294967295) : KPNP_SNAP_USEC_MAX));
 	CHECK(((p.present >> 3) & 1u) != 0u || p.rate.v == 0u);
 	CHECK(((p.present >> 12) & 1u) != 0u || p.snap_usec == 0u);
 	CHECK(kpnp_param_write(&p, side, kpnp_mspan_of(out, sizeof out), &len) == KPNP_OK);

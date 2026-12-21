@@ -12,6 +12,7 @@
 #include "codec/kpnp_layout.h"
 #include "codec/kpnp_record_args.h"
 #include "kpnp/codec/decl.h"
+#include "kpnp/registry.h"
 
 /* 7.2: the fewest bytes of one field: a name of one byte (its length and the byte: 2), a form, an encoding, a
    parameter and the flags (4). */
@@ -131,6 +132,15 @@ static bool name_valid(const kpnp_name *n)
 	return n->len <= KPNP_NAME_MAX && kpnp_name_parse(kpnp_name_span(n), &parsed) == KPNP_OK;
 }
 
+/* 7.3, REQ-FORM-017: a form 2 field of an encoding this document defines whose param is outside the range the
+   registry gives it (a greatest length above 4294967295): the reader would refuse it. */
+static bool length_out_of_range(const kpnp_fielddef *f)
+{
+	const kpnp_reg_encoding *e = f->form == 2u ? kpnp_reg_encoding_find(f->form, f->enc) : NULL;
+
+	return e != NULL && e->has_param_range && (f->param < e->param_min || f->param > e->param_max);
+}
+
 /* 7.2: a class the caller gives to write: what the reader would accept as numbers and names. */
 static kpnp_result check_classdef_out(const kpnp_classdef *d)
 {
@@ -146,7 +156,7 @@ static kpnp_result check_classdef_out(const kpnp_classdef *d)
 	for (i = 0u; i < d->field_count; i++) {
 		const kpnp_fielddef *f = (const kpnp_fielddef *)kpnp_strided_at(d->fields, i);
 
-		if (!name_valid(&f->name)) {
+		if (!name_valid(&f->name) || length_out_of_range(f)) {
 			return KPNP_E_INVALID;
 		}
 	}

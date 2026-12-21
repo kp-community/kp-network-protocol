@@ -15,6 +15,7 @@
   {"test": "unit.decl_class", "case": "bad_field_name", "level": "L2", "covers": ["REQ-INT-007", "msg:CLASSDEF", "api:kpnp_classdef_read"], "presets": "all", "reference": null},
   {"test": "unit.decl_class", "case": "arena_full", "level": "L2", "covers": ["msg:CLASSDEF", "api:kpnp_classdef_read"], "presets": "all", "reference": null},
   {"test": "unit.decl_class", "case": "classdef_writer", "level": "L2", "covers": ["msg:CLASSDEF", "api:kpnp_classdef_write"], "presets": "all", "reference": null},
+  {"test": "unit.decl_class", "case": "form2_length_bound", "level": "L2", "covers": ["REQ-FORM-017", "msg:CLASSDEF", "api:kpnp_classdef_read", "api:kpnp_classdef_write"], "presets": "all", "reference": null},
   {"test": "unit.decl_class", "case": "tabledef_number", "level": "L2", "covers": ["REQ-TABLE-009", "api:kpnp_tabledef_read"], "presets": "all", "reference": null},
   {"test": "unit.decl_class", "case": "tabledef_entries_limit", "level": "L2", "covers": ["REQ-LIMIT-003", "api:kpnp_tabledef_read"], "presets": "all", "reference": null},
   {"test": "unit.decl_class", "case": "empty_table", "level": "L2", "covers": ["msg:TABLEDEF", "api:kpnp_tabledef_read"], "presets": "all", "reference": null},

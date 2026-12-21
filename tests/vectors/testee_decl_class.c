@@ -3,6 +3,7 @@
    them with `declare` (testee_rec_ctx.c), which uses the same codecs; a vector that is decoded here leaves the context
    as it was (a class it compiles is dropped from the arena again). */
 
+#include "kpnp/registry.h"
 #include "testee_rec.h"
 
 /* ---- names ---- */
@@ -45,6 +46,55 @@ static int needs_schema(const char *why)
 
 /* ---- CLASSDEF ---- */
 
+/* The bytes a varint of v takes (Section 6.1). */
+static uint64_t varint_bytes(uint64_t v)
+{
+	uint64_t n = 1u;
+
+	for (; v >= 0x80u; v >>= 7) {
+		n++;
+	}
+	return n;
+}
+
+/* Section 9.1: the most a field of the class adds to a record, as a 64-bit sum: ten for a form 0, four for a form 1,
+   a form 2 field of encoding 0 or 1 its greatest length and the varint of that length. A form 2 field of an
+   encoding the reader does not know has no bound: false. */
+static bool field_bound(const kpnp_fielddef *f, uint64_t *sum)
+{
+	if (f->form == 0u) {
+		*sum += 10u;
+	} else if (f->form == 1u) {
+		*sum += 4u;
+	} else if (kpnp_reg_encoding_find(f->form, f->enc) == NULL) {
+		return false;
+	} else {
+		*sum += f->param + varint_bytes(f->param);
+	}
+	return true;
+}
+
+/* Sections 9.1 and 9.5: the three bytes of the class number, 37 of head and, for kind 3, ten of "cmd", then the
+   fields. `max_record = none` where a field has no bound. The sum is made here in 64 bits, so that a 32-bit build
+   prints what a 64-bit one prints. */
+static void put_max_record(tv_out *o, const kpnp_class *cls, const kpnp_classdef *d)
+{
+	uint64_t sum = d->kind == KPNP_KIND_EVENT ? 50u : 40u;
+	size_t i;
+
+	for (i = 0; i < d->field_count; i++) {
+		kpnp_fielddef f;
+
+		TV_INIT(&f);
+		(void)kpnp_class_field(cls, i, &f);
+		if (!field_bound(&f, &sum)) {
+			tv_put_none(o, "max_record");
+			return;
+		}
+	}
+	tv_put_uint(o, "max_record", sum);
+}
+
 static void put_class(tv_out *o, const kpnp_class *cls)
 {
 	kpnp_classdef d;
@@ -68,7 +118,7 @@ static void put_class(tv_out *o, const kpnp_class *cls)
 		tv_put_uintf(o, f.flags, "fields/%u/flags", (unsigned)i);
 	}
 	if (d.kind == KPNP_KIND_EVENT || d.kind == KPNP_KIND_CLIENT_EVENT) {
-		tv_put_uint(o, "max_record", kpnp_class_max_record(cls));
+		put_max_record(o, cls, &d);
 	}
 }
 

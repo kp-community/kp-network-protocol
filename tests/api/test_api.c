@@ -668,7 +668,11 @@ static void range_param(fixture *v)
 	INVALID(kpnp_server_param(s, C1, &v->param));
 	v->param.snap_interval = kpnp_dur_of(KPNP_SNAP_USEC_MAX + 1u);
 	INVALID(kpnp_client_param(c, &v->param));
-	PASSES(kpnp_server_param(s, C1, &v->param)); /* B.44: a server's interval has no upper bound */
+	PASSES(kpnp_server_param(s, C1, &v->param)); /* B.44: a server's interval is at most 4294967295 */
+	v->param.snap_interval = kpnp_dur_of(4294967295u);
+	PASSES(kpnp_server_param(s, C1, &v->param));
+	v->param.snap_interval = kpnp_dur_of(UINT64_C(4294967296));
+	INVALID(kpnp_server_param(s, C1, &v->param));
 	init_all(v);
 }
 

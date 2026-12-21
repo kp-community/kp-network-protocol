@@ -958,8 +958,8 @@ def ext_name(rng):
 
 RANGES = {
     2: (576, 1392),
-    4: (4096, 1 << 32),
-    5: (4096, 1 << 32),
+    4: (4096, 4294967295),
+    5: (4096, 4294967295),
     6: (1, 4294967295),
     7: (1, 4294967295),
     8: (1, 4294967295),
@@ -975,9 +975,7 @@ RANGES = {
 
 def param_value(rng, pid):
     low, high = RANGES[pid]
-    return rng.choice(
-        (low, high if high < 1 << 32 else low + rng.getrandbits(32), rng.randint(low, min(high, low + 5000)))
-    )
+    return rng.choice((low, high, rng.randint(low, min(high, low + 5000))))
 
 
 def gen_params(rng, who, in_param=False, raw=True, shuffle=None):
@@ -1000,8 +998,8 @@ def gen_params(rng, who, in_param=False, raw=True, shuffle=None):
         elif pid == 12:
             low = 1 if who == "server" else 0
             high = (
-                1000000 if who == "client" else rng.choice((1000000, 5000000, 1 << 32))
-            )  # 4.6: a server's has no bound
+                1000000 if who == "client" else rng.choice((1000000, 5000000, 4294967295))
+            )  # 4.6: a server's is at most 4294967295
             params.append({"id": 12, "value": rng.choice((low, high, rng.randint(low, high)))})
         elif pid == 13:
             params.append({"id": 13, "text": rand_text(rng, 0, 64)})

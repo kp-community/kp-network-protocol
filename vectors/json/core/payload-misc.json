@@ -182,6 +182,52 @@
    }
   },
   {
+   "name": "ready-a2",
+   "section": [
+    "11.1",
+    "A.2"
+   ],
+   "req": [
+    "REQ-SIGNON-005"
+   ],
+   "kind": "body",
+   "type": "READY",
+   "from": "server",
+   "bytes": "01",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the READY body for A.2's level is its serial, 01",
+   "origin": "a2",
+   "value": {
+    "serial": {
+     "u": "1"
+    }
+   }
+  },
+  {
+   "name": "enter-a2",
+   "section": [
+    "11.1",
+    "A.2"
+   ],
+   "req": [
+    "REQ-SIGNON-006"
+   ],
+   "kind": "body",
+   "type": "ENTER",
+   "from": "client",
+   "bytes": "01",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the ENTER body of the client for A.2's level is the same serial, 01",
+   "origin": "a2",
+   "value": {
+    "serial": {
+     "u": "1"
+    }
+   }
+  },
+  {
    "name": "ready-stale-serial",
    "section": [
     "11.1"
@@ -298,7 +344,8 @@
   {
    "name": "filedata-data",
    "section": [
-    "12.3"
+    "12.3",
+    "A.2"
    ],
    "kind": "body",
    "type": "FILEDATA",

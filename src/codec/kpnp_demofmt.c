@@ -45,20 +45,20 @@ static kpnp_result end_walk(kpnp_demo_iter *it, kpnp_result why)
 	return KPNP_EMPTY;
 }
 
-/* 13, B.46: the structure of the start of a file, tested on a whole record: the first record has a time of 0 and is of
-   kind 1, and the second is of kind 2. A record that is cut is not tested, so a file cut inside its first record is a
-   cut file. */
+/* 13, B.46, REQ-DEMO-007, REQ-DEMO-008: the structure of the start of a file, tested on a whole record: the first
+   record is of kind 1 (its time is ignored), and the second is of kind 2. A record that is cut is not tested, so a file
+   cut inside its first record is a cut file. */
 static bool start_is_ordered(uint64_t count, const kpnp_demo_record *g)
 {
 	if (count == 0u) {
-		return g->kind == 1u && g->time_us == 0u;
+		return g->kind == 1u;
 	}
 	return count != 1u || g->kind == 2u;
 }
 
 /* 13: the next record's header and body from rd; the result is KPNP_OK, KPNP_E_SHORT (cut), KPNP_E_MALFORMED
-   (broken) or KPNP_E_RANGE (a whole first record that is not of kind 1 or whose time is not 0, or a whole second
-   record that is not of kind 2). */
+   (broken) or KPNP_E_RANGE (a whole first record that is not of kind 1, or a whole second record that is not of
+   kind 2). */
 static kpnp_result read_record(kpnp_reader *rd, uint64_t count, kpnp_demo_record *g)
 {
 	g->kind = kpnp_read_varint(rd);
@@ -72,7 +72,7 @@ static kpnp_result read_record(kpnp_reader *rd, uint64_t count, kpnp_demo_record
 
 /* 13, REQ-DEMO-001, REQ-DEMO-003. After kind 5 the walk is over, with end EOF set when that record is returned (its body is
    ignored, and so is every record after it); a file that runs out of bytes without one is a cut file. The first two
-   records must be of kinds 1 and 2, and the first one's time 0; the walk stays where it is on KPNP_E_RANGE. */
+   records must be of kinds 1 and 2, and the time of the first is returned as read (REQ-DEMO-007); the walk stays where it is on KPNP_E_RANGE. */
 kpnp_result kpnp_demo_next(kpnp_demo_iter *it, kpnp_demo_record *r)
 {
 	kpnp_reader rd;
@@ -134,7 +134,8 @@ kpnp_result kpnp_demo_signature_write(kpnp_mspan out, size_t *len)
 	return KPNP_OK;
 }
 
-/* 13: any kind and any time are written as given; nothing is written when the record does not fit. */
+/* 13: any kind and any time are written as given (the writer does not know which record it writes: a recorder gives
+   the first record the time 0, REQ-DEMO-007); nothing is written when the record does not fit. */
 kpnp_result kpnp_demo_record_write(const kpnp_demo_record *r, kpnp_mspan out, size_t *len)
 {
 	kpnp_writer w;

@@ -40,7 +40,21 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kpnp_vecfmt as vf  # the parser of the vector format
 
-DEFAULT_TIMEOUT = 10.0
+DEFAULT_TIMEOUT = 10.0  # seconds one answer may take after the first
+START_TIMEOUT_ENV = "KPNP_START_TIMEOUT"
+DEFAULT_START_TIMEOUT = 120.0  # seconds the first answer (the start-up hello) may take: a cold process on a loaded host
+
+
+def default_start_timeout():
+    """The limit for a testee's first answer: the environment's, else DEFAULT_START_TIMEOUT."""
+    text = os.environ.get(START_TIMEOUT_ENV)
+    try:
+        value = float(text) if text else DEFAULT_START_TIMEOUT
+    except ValueError:
+        return DEFAULT_START_TIMEOUT
+    return value if value > 0 else DEFAULT_START_TIMEOUT
+
+
 HELLO_PARAMS = (
     "params/#/id",
     "params/#/value",
@@ -210,14 +224,18 @@ class Answer:
 class Testee:
     """One testee process and the request/response exchange with it."""
 
-    def __init__(self, command, timeout):
+    def __init__(self, command, timeout, start_timeout=None):
         self.command = command
-        self.timeout = timeout
+        self.timeout = timeout  # the limit of every answer after the first
+        self.start_timeout = default_start_timeout() if start_timeout is None else start_timeout
+        self.first = True  # the next answer is the first of this process
+        self.limit = timeout  # the limit the current answer runs under, for the message
         self.proc = None
         self.lines = queue.Queue()
 
     def start(self):
         self.lines = queue.Queue()
+        self.first = True
         try:
             self.proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         except OSError as err:
@@ -265,6 +283,11 @@ class Testee:
             raise TesteeError(f"the testee closed its input: {err}") from err
         return self._answer(op)
 
+    def _limit_name(self):
+        if self.first:
+            return f"the start-up limit, set by {START_TIMEOUT_ENV} or --start-timeout"
+        return "the per-answer limit, set by --timeout"
+
     def _line(self, deadline, op):
         left = deadline - time.monotonic()
         try:
@@ -272,7 +295,8 @@ class Testee:
         except queue.Empty:
             self.kill()
             raise TesteeError(
-                f"no answer to 'op {op.split(' ')[0]}' in {self.timeout:g} s: does the testee flush?"
+                f"no answer to 'op {op.split(' ')[0]}' in {self.limit:g} s ({self._limit_name()}): "
+                "does the testee flush?"
             ) from None
         if raw is None:
             self.kill()
@@ -280,12 +304,14 @@ class Testee:
         return raw.decode("latin-1").rstrip("\n").rstrip("\r")
 
     def _answer(self, op):
-        deadline = time.monotonic() + self.timeout
+        self.limit = self.start_timeout if self.first else self.timeout
+        deadline = time.monotonic() + self.limit
         status = self._line(deadline, op)
         params = {}
         while True:
             line = self._line(deadline, op)
             if line == "end":
+                self.first = False
                 return Answer(status, params)
             path, sep, text = line.partition(" = ")
             if not sep or not vf.PATH.fullmatch(path):
@@ -677,7 +703,7 @@ def cmd_check(args):
         return 1
     expected = expected_failures(args.expect_fail) if args.expect_fail else {}
     results = []
-    testee = Testee(command_of(args), args.timeout)
+    testee = Testee(command_of(args), args.timeout, args.start_timeout)
     try:
         for world, selected, root in worlds:
             draft = draft_of(root)
@@ -751,7 +777,7 @@ def cmd_fill(args):
         print(line, file=sys.stderr)
     if lines:
         return 1
-    testees = [Testee(command, args.timeout) for command in args.testee]
+    testees = [Testee(command, args.timeout, args.start_timeout) for command in args.testee]
     agreed = disagreed = 0
     try:
         for world, selected, root in worlds:
@@ -820,7 +846,15 @@ def parser():
     for name in ("check", "fill"):
         p = sub.add_parser(name)
         p.add_argument("--testee", action="append", nargs="+", metavar="CMD", help="the testee's command line")
-        p.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds a request may take")
+        p.add_argument(
+            "--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds a request may take after the first"
+        )
+        p.add_argument(
+            "--start-timeout",
+            type=float,
+            default=default_start_timeout(),
+            help=f"seconds the first answer (hello) may take (default: ${START_TIMEOUT_ENV}, else 120)",
+        )
         p.add_argument("paths", nargs="+", metavar="PATHS")
         if name == "check":
             p.add_argument(

@@ -1550,6 +1550,38 @@
    }
   },
   {
+   "name": "hello-ext-server-bad-name",
+   "section": [
+    "4.7"
+   ],
+   "req": [
+    "REQ-EXT-011"
+   ],
+   "kind": "body",
+   "type": "HELLO",
+   "from": "server",
+   "bytes": "0101010A0600046B705F78",
+   "outcome": "close 1",
+   "why": "a server's \"ext\" whose name kp_x is not of the form of 4.7, a protocol error from a server (a client's is ignored)",
+   "origin": "hand"
+  },
+  {
+   "name": "hello-ext-server-name-64",
+   "section": [
+    "4.7"
+   ],
+   "req": [
+    "REQ-EXT-011"
+   ],
+   "kind": "body",
+   "type": "HELLO",
+   "from": "server",
+   "bytes": "0101010A4200404B505F414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141415F5631",
+   "outcome": "close 1",
+   "why": "a server's \"ext\" whose name is of the form of 4.7 but 64 bytes, one more than the most of 63",
+   "origin": "hand"
+  },
+  {
    "name": "hello-ext-server-bases",
    "section": [
     "4.7"
@@ -1875,7 +1907,7 @@
    "policy": [
     "B.44"
    ],
-   "why": "a server's \"snap_usec\" has no upper bound; 2000000 is above the 1000000 that bounds a client's",
+   "why": "a server's \"snap_usec\" 2000000, above the 1000000 that bounds a client's and within the 4294967295 that bounds a server's",
    "origin": "hand",
    "value": {
     "params": [
@@ -1894,6 +1926,62 @@
      ]
     }
    }
+  },
+  {
+   "name": "param-server-snap-2-32-1",
+   "section": [
+    "4.6"
+   ],
+   "req": [
+    "REQ-PARAM-009"
+   ],
+   "kind": "body",
+   "type": "PARAM",
+   "from": "server",
+   "bytes": "0C05FFFFFFFF0F",
+   "encode": "exact",
+   "outcome": "accept",
+   "policy": [
+    "B.44"
+   ],
+   "why": "a server's \"snap_usec\" of 4294967295, the most",
+   "origin": "hand",
+   "value": {
+    "params": [
+     {
+      "id": {
+       "u": "12"
+      },
+      "value": {
+       "u": "4294967295"
+      }
+     }
+    ],
+    "present": {
+     "set": [
+      12
+     ]
+    }
+   }
+  },
+  {
+   "name": "param-server-snap-2-32",
+   "section": [
+    "4.6"
+   ],
+   "req": [
+    "REQ-PARAM-009"
+   ],
+   "kind": "body",
+   "type": "PARAM",
+   "from": "server",
+   "bytes": "0C058080808010",
+   "outcome": "close 1",
+   "policy": [
+    "B.44"
+   ],
+   "why": "a server's \"snap_usec\" of 4294967296, above the most of 4294967295",
+   "origin": "hand"
   },
   {
    "name": "param-client-snap-1000001",
@@ -2695,7 +2783,7 @@
    "from": "server",
    "bytes": "800078",
    "outcome": "accept",
-   "why": "the reason is the varint 80 00, not in its shortest form, so the body holds no well-formed reason and reads as reason 1 with no text",
+   "why": "the reason is the varint 80 00, not in its shortest form, so the body holds no well-formed reason and reads as reason 1 and, as 5.6 says, no text",
    "origin": "hand",
    "value": {
     "reason": {
@@ -2884,6 +2972,26 @@
    "outcome": "close 1",
    "why": "the text of a command is a string, which holds no zero byte",
    "origin": "hand"
+  },
+  {
+   "name": "userinfo-a2",
+   "section": [
+    "10",
+    "A.2"
+   ],
+   "kind": "body",
+   "type": "USERINFO",
+   "from": "client",
+   "bytes": "5C6E616D655C4A6F6520426C6F676773",
+   "encode": "exact",
+   "outcome": "accept",
+   "why": "the user information string of the connect request above, 16 bytes, which are the whole body",
+   "origin": "a2",
+   "value": {
+    "text": {
+     "str": "5C6E616D655C4A6F6520426C6F676773"
+    }
+   }
   },
   {
    "name": "userinfo-512",

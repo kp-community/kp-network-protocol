@@ -461,6 +461,10 @@ static bool model_class_refused(const mclass *c)
 		if (c->f[i].form > 2u) {
 			return true;
 		}
+		/* 7.3: a greatest length above 4294967295 in a form 2 field of encoding 0 or 1 */
+		if (c->f[i].form == 2u && c->f[i].enc <= 1u && c->f[i].param > UINT64_C(4294967295)) {
+			return true;
+		}
 		for (j = 0u; j < i; j++) {
 			if (same_span(c->f[i].name, c->f[j].name)) {
 				return true;

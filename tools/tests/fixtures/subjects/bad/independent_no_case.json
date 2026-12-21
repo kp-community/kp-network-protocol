@@ -1,0 +1,1 @@
+{"schema": 1, "subjects": [{"test": "vectors.c", "case": null, "level": "L3", "covers": ["msg:HELLO"], "presets": "all", "reference": {"what": "w", "checked_by": "independent", "date": "2026-12-01"}}]}

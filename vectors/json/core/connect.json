@@ -114,6 +114,48 @@
    }
   },
   {
+   "name": "connect-request-empty",
+   "section": [
+    "4.1"
+   ],
+   "req": [
+    "REQ-CONNECT-020"
+   ],
+   "kind": "connect",
+   "type": "request",
+   "from": "client",
+   "bytes": "FFFFFFFF",
+   "outcome": "accept",
+   "why": "the four bytes of all ones and nothing after them: an empty line, so no word is found",
+   "origin": "hand",
+   "value": {
+    "word": {
+     "none": true
+    }
+   }
+  },
+  {
+   "name": "connect-request-no-fifth-argument",
+   "section": [
+    "4.1"
+   ],
+   "req": [
+    "REQ-CONNECT-020"
+   ],
+   "kind": "connect",
+   "type": "request",
+   "from": "client",
+   "bytes": "FFFFFFFF636F6E6E6563740A",
+   "outcome": "accept",
+   "why": "the command name connect and no argument: the line has no fifth argument, so no word is found",
+   "origin": "hand",
+   "value": {
+    "word": {
+     "none": true
+    }
+   }
+  },
+  {
    "name": "word-repeated-version",
    "section": [
     "4.1"

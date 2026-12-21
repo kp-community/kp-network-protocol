@@ -200,7 +200,8 @@ static kpnp_result earlier_clash(kpnp_span body, size_t count, kpnp_reg_from fro
 }
 
 /* 4.5, REQ-HELLO-008, REQ-EXT-009: one "ext" parameter. From a client the base is ignored and a bad name only
-   clears name_ok; from a server a base that breaks the rules is refused. */
+   clears name_ok; from a server a base that breaks the rules, or a name that fails the syntax of 4.7 (REQ-EXT-011),
+   is refused. */
 static kpnp_result ext_apply(kpnp_hello *h, kpnp_reg_from from, kpnp_span value)
 {
 	kpnp_ext_view e;
@@ -208,7 +209,7 @@ static kpnp_result ext_apply(kpnp_hello *h, kpnp_reg_from from, kpnp_span value)
 
 	memset(&e, 0, sizeof e);
 	r = ext_parse(value, &e);
-	if (r == KPNP_OK && from == KPNP_FROM_SERVER && !ext_base_ok(e.base)) {
+	if (r == KPNP_OK && from == KPNP_FROM_SERVER && (!ext_base_ok(e.base) || e.name_ok == 0u)) {
 		r = KPNP_E_RANGE;
 	}
 	if (r == KPNP_OK) {
@@ -393,6 +394,14 @@ static kpnp_result check_others(const kpnp_hello *h, kpnp_reg_from from)
 	return KPNP_OK;
 }
 
+/* 4.7, REQ-EXT-011: whether a name matches the syntax of 4.7 and is at most 63 bytes. */
+static bool ext_name_syntax_ok(kpnp_span name)
+{
+	kpnp_ext_name checked;
+
+	return kpnp_ext_name_parse(name, &checked) == KPNP_OK;
+}
+
 /* 4.5: the extensions to send, in one pass: each is well formed, and none clashes with one before it. */
 static kpnp_result check_exts(const kpnp_hello *h, kpnp_reg_from from)
 {
@@ -403,7 +412,7 @@ static kpnp_result check_exts(const kpnp_hello *h, kpnp_reg_from from)
 		const kpnp_ext_view *e = (const kpnp_ext_view *)kpnp_strided_at(h->ext, i);
 
 		if (!kpnp_arg_flag(e->name_ok) || !kpnp_span_valid(e->name) || !kpnp_span_valid(e->bytes) ||
-		    kpnp_span_has_zero(e->name) || (from == KPNP_FROM_SERVER && !ext_base_ok(e->base))) {
+		    kpnp_span_has_zero(e->name) || (from == KPNP_FROM_SERVER && (!ext_base_ok(e->base) || !ext_name_syntax_ok(e->name)))) {
 			return KPNP_E_INVALID;
 		}
 		for (j = 0u; j < i; j++) {

@@ -5,8 +5,8 @@
      - every body lies in the file, and the walk ends with KPNP_EMPTY and one of the three end states, or with
        KPNP_E_RANGE (and then it holds at most the first record);
      - the order rule (13, B.46) is stated by a local walk of the record headers: the walk ends with KPNP_E_RANGE
-       exactly when the first record, whole, is not of kind 1 or has a time other than 0, or the second, whole, is not
-       of kind 2; a record that is cut or has a malformed header is never refused for its kind or time;
+       exactly when the first record, whole, is not of kind 1, or the second, whole, is not of kind 2 (the time of the
+       first is ignored); a record that is cut or has a malformed header is never refused for its kind;
      - nothing after a kind 5 is read;
      - the records written again, one after another behind the signature, are the bytes that were read (the reader
        accepts only the one form of a varint), and the writer refuses one byte less room and writes nothing;
@@ -67,8 +67,8 @@ static int model_varint(const uint8_t *p, size_t n, size_t *pos, uint64_t *v)
 	return 2;
 }
 
-/* 13, B.46: the index (0 or 1) of the first or second record of the file when that record is whole and refused for
-   its kind or time, or 2 when no record is. A record is whole when its header is in the one form and its body is in
+/* 13, B.46, REQ-DEMO-008: the index (0 or 1) of the first or second record of the file when that record is whole and refused for
+   its kind, or 2 when no record is. A record is whole when its header is in the one form and its body is in
    the file; the walk stops at a record that is not, and after a record of kind 5. */
 static size_t model_refused(kpnp_span file)
 {
@@ -85,7 +85,7 @@ static size_t model_refused(kpnp_span file)
 			return 2u;
 		}
 		pos += (size_t)len;
-		if (idx == 0u ? (kind != 1u || time != 0u) : kind != 2u) {
+		if (idx == 0u ? kind != 1u : kind != 2u) {
 			return idx;
 		}
 	}

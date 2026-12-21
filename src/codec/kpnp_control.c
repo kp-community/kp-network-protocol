@@ -132,15 +132,16 @@ kpnp_result kpnp_params_repeat(kpnp_span body, size_t count, const kpnp_param_vi
 	return r;
 }
 
-/* 4.6 (B.44): the range of a PARAM's parameter as the side that sends it is held to. A server's "snap_usec" has no
-   upper bound (the client rounds it to its own ticks); a client's is 0 to KPNP_SNAP_USEC_MAX. Every other parameter
-   keeps the range of the registry. */
+/* 4.6 (B.44): the range of a PARAM's parameter as the side that sends it is held to. A server's "snap_usec" is at
+   most KPNP_SNAP_USEC_SERVER_MAX (the client rounds it to its own ticks); a client's is 0 to KPNP_SNAP_USEC_MAX.
+   Every other parameter keeps the range of the registry. */
 kpnp_reg_param kpnp_param_reg_for(const kpnp_reg_param *reg, kpnp_reg_from from)
 {
 	kpnp_reg_param r = *reg;
 
 	if (reg->id.v == KPNP_PID_SNAP_USEC && from == KPNP_FROM_SERVER) {
-		r.has_max = 0u;
+		r.has_max = 1u;
+		r.max = KPNP_SNAP_USEC_SERVER_MAX;
 	}
 	return r;
 }

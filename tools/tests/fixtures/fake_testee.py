@@ -2,7 +2,8 @@
 """A scripted testee for the tests of kpnp_vectors.py: it answers the pipe protocol from a file, not from a codec.
 
 The environment says what it does: FAKE_MODE is script (the default), noflush (answers decode and encode without
-flushing), crlf (ends every line with CR LF) or unsupported (answers unsupported to declare and start too).
+flushing), nohello (never answers hello), crlf (ends every line with CR LF) or unsupported (answers unsupported to
+declare and start too). FAKE_HELLO_DELAY is a number of seconds the testee sleeps before it answers hello.
 FAKE_SCRIPT (or the first argument) names a JSON file that maps "<the op line>|<the bytes as upper-case hex, or
 nothing>" to
 {"status": "ok", "lines": ["path = literal", ...]}; a request that is not in it is answered unsupported. FAKE_LOG
@@ -12,6 +13,7 @@ names a file that every request is appended to, as it was sent.
 import json
 import os
 import sys
+import time
 
 MODE = os.environ.get("FAKE_MODE", "script")
 SCRIPT = {}
@@ -55,6 +57,9 @@ def serve():
             LOG.flush()
         op = head.split(" ")[1]
         if op == "hello":
+            if MODE == "nohello":
+                time.sleep(3600)
+            time.sleep(float(os.environ.get("FAKE_HELLO_DELAY", "0")))
             answer("ok", ['testee = "fake"', 'draft = "-09"'])
         elif op in ("reset", "limits", "level"):
             answer("ok")

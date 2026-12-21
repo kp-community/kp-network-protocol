@@ -122,6 +122,13 @@ static void check_list(kpnp_span word, const kpnp_versions *v)
 	CHECK(len == strlen(written) && memcmp(buf, written, len) == 0);
 }
 
+/* Whether the request begins with four bytes of all ones. */
+static bool begins_with_ones(kpnp_span request)
+{
+	return request.n >= 4u && request.p[0] == 0xFFu && request.p[1] == 0xFFu && request.p[2] == 0xFFu &&
+	       request.p[3] == 0xFFu;
+}
+
 static void run_word(kpnp_span request)
 {
 	kpnp_span word;
@@ -129,6 +136,11 @@ static void run_word(kpnp_span request)
 	kpnp_result r = kpnp_connect_word_find(request, &word);
 
 	CHECK(r == KPNP_OK || r == KPNP_EMPTY || r == KPNP_E_MALFORMED);
+	CHECK((r == KPNP_E_MALFORMED) == !begins_with_ones(request));
+	/* 4.1 (REQ-CONNECT-020): a request with no "k" after the four bytes has no fifth argument, so no word */
+	if (begins_with_ones(request) && memchr(request.p + 4, 'k', request.n - 4u) == NULL) {
+		CHECK(r == KPNP_EMPTY);
+	}
 	if (r != KPNP_OK) {
 		return;
 	}

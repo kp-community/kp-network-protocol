@@ -478,7 +478,7 @@ typedef struct kpnp_game_bytes {
 } kpnp_game_bytes;
 
 /* 4.6: a change of the sender's rate, of its snapshot interval ("snap_usec"), or of both. snap_interval from a client
-   is at most KPNP_SNAP_USEC_MAX microseconds; from a server it has no upper bound and is never zero. */
+   is at most KPNP_SNAP_USEC_MAX microseconds; from a server it is from 1 to 4294967295. */
 typedef struct kpnp_param_change {
 	uint32_t size;
 	uint32_t pad;

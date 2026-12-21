@@ -448,6 +448,59 @@ static void classdef_writer(void)
 	TEST_CHECK(len == 0u);
 }
 
+/* 7.3, REQ-FORM-017: a greatest length above 4294967295 in a field of form 2 and encoding 0 or 1 is a protocol error
+   (KPNP_E_RANGE from the reader, KPNP_E_INVALID from the writer); 4294967295 is accepted, and so is any param of a
+   form 2 field of an encoding this document does not define, which gives the param no meaning. */
+static void form2_length_bound(void)
+{
+	static const struct {
+		uint64_t enc, param;
+		kpnp_result want;
+	} rows[] = {
+		{0u, 0u, KPNP_OK},
+		{0u, UINT64_C(4294967295), KPNP_OK},
+		{0u, UINT64_C(4294967296), KPNP_E_RANGE},
+		{0u, UINT64_MAX, KPNP_E_RANGE},
+		{1u, UINT64_C(4294967295), KPNP_OK},
+		{1u, UINT64_C(4294967296), KPNP_E_RANGE},
+		{7u, UINT64_C(1) << 40, KPNP_OK},
+	};
+	kpnp_fielddef fd;
+	kpnp_classdef d;
+	uint8_t out[BODY_MAX];
+	size_t len = 0u;
+	size_t i;
+	body x;
+
+	setup();
+	for (i = 0u; i < COUNT_OF(rows); i++) {
+		const kpnp_class *c = NULL;
+
+		class_head(&x, 7u, 3u, "MYMOD_ev", 0u, 1u);
+		field(&x, "MYMOD_a", 2u, rows[i].enc, rows[i].param, 0u);
+		if (rows[i].want == KPNP_OK) {
+			CHECK_R(read_class(span_of(&x), &c), KPNP_OK);
+			TEST_CHECK(c != NULL);
+			setup();
+		} else {
+			class_refused(&x, rows[i].want);
+		}
+		memset(&fd, 0, sizeof fd);
+		fd.size = (uint32_t)sizeof fd;
+		fd.name.len = 7u;
+		memcpy(fd.name.text, "MYMOD_a", 7u);
+		fd.form = 2u;
+		fd.enc = rows[i].enc;
+		fd.param = rows[i].param;
+		d = fx.a2.def[5];
+		d.fields = &fd;
+		d.field_count = 1u;
+		CHECK_R(kpnp_classdef_write(&d, kpnp_mspan_of(out, sizeof out), &len),
+		        rows[i].want == KPNP_OK ? KPNP_OK : KPNP_E_INVALID);
+		TEST_CHECK((len == 0u) == (rows[i].want != KPNP_OK));
+	}
+}
+
 /* ---- TABLEDEF ---- */
 
 static kpnp_result read_table(const body *x, kpnp_tabledef *t)
@@ -813,6 +866,7 @@ TEST_LIST = {
 	{"bad_field_name", bad_field_name},
 	{"arena_full", arena_full},
 	{"classdef_writer", classdef_writer},
+	{"form2_length_bound", form2_length_bound},
 	{"tabledef_number", tabledef_number},
 	{"tabledef_entries_limit", tabledef_entries_limit},
 	{"empty_table", empty_table},

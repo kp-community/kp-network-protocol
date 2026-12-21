@@ -3,7 +3,7 @@
 # The rules above are excused for this file: independent codec kept as written.
 """kpnp_x09 - a codec for the Kingpin Network Protocol, version 1.
 
-Written from the text of KP-RFC 0003, Draft -10, alone.  Python 3.12,
+Written from the text of KP-RFC 0003, Draft -11, alone.  Python 3.12,
 standard library only.
 
 Value shapes
@@ -355,6 +355,15 @@ def find_connect_word(request):
         if a.startswith(b"kpnp="):
             return a if _WORD_RE.fullmatch(a) else None
     return None
+
+
+def connect_request_word(request):
+    """The word of a payload that a server reads as a connect request (4.1): bytes that do not begin with the four
+    bytes of all ones are no connect request and are discarded (Discard); otherwise the well-formed connect word, or
+    None."""
+    if not bytes(request).startswith(PREFIX):
+        raise Discard("not a connect request")
+    return find_connect_word(request)
 
 
 def parse_connect_word(word):
@@ -771,8 +780,8 @@ HELLO_DEFAULTS = {
 _U32 = 4294967295
 _RANGES = {
     "mtu": (576, 1392),
-    "window": (4096, MASK64),
-    "max_message": (4096, MASK64),
+    "window": (4096, _U32),  # 4.5 (B.42)
+    "max_message": (4096, _U32),  # 4.5 (B.42)
     "max_entities": (1, _U32),
     "max_classes": (1, _U32),
     "max_tables": (1, _U32),
@@ -846,6 +855,8 @@ def _dec_hello(body, ctx, sender):
         if kind == "varint":
             v = _one_varint(value, name)
             if name == "rate":
+                if v > _U32:
+                    raise ProtocolError("rate above 4294967295")  # 4.5 (B.42)
                 v = max(v, 2500)
             else:
                 lo, hi = _RANGES[name]
@@ -953,10 +964,15 @@ def _dec_param(body, ctx, sender):
             raise ProtocolError("parameter %d twice" % pid)
         seen.add(pid)
         if pid == 3:
-            out["rate"] = max(_one_varint(value, "rate"), 2500)
+            v = _one_varint(value, "rate")
+            if v > _U32:
+                raise ProtocolError("rate above 4294967295")  # 4.6 (B.42): as in a HELLO
+            out["rate"] = max(v, 2500)
         elif pid == 12:
             v = _one_varint(value, "snap_usec")
             if sender == "server":
+                if v > _U32:  # 4.6 (B.44): tested on the value as sent, before it is rounded to ticks
+                    raise ProtocolError("snap_usec above 4294967295")
                 tick = _tick_usec(ctx)
                 if tick:
                     v = max(tick, -(-v // tick) * tick)
@@ -1001,7 +1017,8 @@ def url_ok(url):
     if not url.endswith(b"/") or b"?" in rest or b"#" in rest:
         return False
     authority = rest.split(b"/", 1)[0]
-    return bool(authority) and b"@" not in authority
+    # 12.4: the host is empty when no byte follows the scheme, or that byte is "/" or ":"
+    return bool(authority) and authority[:1] != b":" and b"@" not in authority
 
 
 # ------------------------------------------------------------- registry
@@ -1067,6 +1084,8 @@ def _check_field(kind, f, tables):
         raise ProtocolError("a form other than 0, 1 or 2")
     if form == 0 and enc == 3 and not 8 <= param <= 32:
         raise ProtocolError("bits outside 8 to 32")
+    if form == 2 and enc in (0, 1) and param > _U32:
+        raise ProtocolError("a greatest length above 4294967295")  # 7.3
     if form == 0 and enc == 4 and _table_of(tables, param) is None:
         raise ProtocolError("a table number that has not been declared")
     reg = REGISTRY.get(kind, {}).get(f["name"])
@@ -1931,8 +1950,8 @@ def _dec_stream(r, ctx, sender):
     allowed = (0, 1) if sender == "server" else (0,) if sender == "client" else (0, 1)
     if out["stream"] not in allowed:
         raise ProtocolError("a STREAM message for a stream that does not exist")
-    # 6.4: the end of the bytes (offset plus length) is a stream byte count, which a 64-bit number holds; the vectors
-    # read "reaches past offset 2^64 - 1" so.  The text can also be read as the last byte's offset only (open).
+    # 6.4: offset plus the number of bytes greater than 2^64 - 1 is a protocol error, so that D is always a 64-bit
+    # number; a message with no byte is accepted at any offset.
     if out["offset"] + len(out["data"]) > MASK64:
         raise ProtocolError("a STREAM message that reaches past offset 2^64 - 1")
     c = ctx or {}
@@ -2411,7 +2430,7 @@ def unit_verdict(kind, unit):
                 kind = r.take(1)[0]
                 unit = [{"kind": kind, "value": r.zigzag()}] if kind in (1, 2, 3) else [{"kind": kind, "value": 0}]
             except ProtocolError:
-                return "never"  # a first item that is cut or malformed has no integer to test: open (9.3)
+                return "never"  # 9.3: a unit whose first item is cut short or malformed is not sent
         if not unit:
             return "never"
         first = unit[0]
@@ -2447,6 +2466,8 @@ def stuffed_sound(word):
         return None  # 16: an empty word, or one that ends with "/", is not played
     if b"." not in name:
         name += b".wav"
+    if len(name) > 127:
+        return None  # 16: at most 127 bytes with ".wav" added, as a path of 12.1 is
     return name if path_ok(name) else None
 
 
@@ -2535,9 +2556,10 @@ def read_demo(data):
     a record or between two, and "broken" when a record header holds a
     malformed varint: the file is played up to its last whole record in
     both of the last two cases, which a reader can report apart (13).
-    Raises ValueError for a file without the signature, and ProtocolError
-    for a first record whose time is not 0 and for a file whose first two
-    records are not one of kind 1 and then one of kind 2 (13; B.46)."""
+    The time of the first record is ignored.  Raises ValueError for a file
+    without the signature, and ProtocolError for a file whose first two
+    records, tested when whole, are not one of kind 1 and then one of
+    kind 2 (13; B.46)."""
     data = bytes(data)
     if not data.startswith(DEMO_MAGIC):
         raise ValueError("not a KPNP demo")
@@ -2552,16 +2574,15 @@ def read_demo(data):
             return records, "cut"  # played up to its last whole record
         except ProtocolError:
             return records, "broken"
-        if index == 0 and time != 0:
-            raise ProtocolError("the first record of a demo has a time other than 0")
-        if (index == 0 and kind != 1) or (index == 1 and kind != 2) or (index > 1 and kind in (1, 2)):
-            raise ProtocolError("a demo holds kind 1 and then kind 2 before any other")
         try:
             body, p = dec_run(data, p)
         except Truncated:
             return records, "cut"
         except ProtocolError:
             return records, "broken"
+        # 13 (B.46): the order is tested on whole records only, and the time of the first record is ignored
+        if (index == 0 and kind != 1) or (index == 1 and kind != 2):
+            raise ProtocolError("the first two records of a demo are not kind 1 and then kind 2")
         pos = p
         index += 1
         records.append({"kind": kind, "time": time, "body": body})

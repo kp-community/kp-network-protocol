@@ -151,6 +151,37 @@ value:
   commands/0/arg = "a/ b"
   commands/0/sounds/0 = "b.wav"
 
+vector: stuffed-play-name-127
+section: 16
+req: REQ-REG-018
+kind: stuffed
+from: server
+bytes: 70 6C 61 79 20 61*123 20 6F 6B
+outcome: accept
+origin: hand
+why: "play" with a name of 123 bytes and "ok": the name with ".wav" is 127 bytes, the most a sound name may hold (Section 16), so both are played
+value:
+  commands/0/action = play
+  commands/0/command = "play"
+  commands/0/arg = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ok"
+  commands/0/sounds/0 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav"
+  commands/0/sounds/1 = "ok.wav"
+
+vector: stuffed-play-name-128
+section: 16
+req: REQ-REG-018
+kind: stuffed
+from: server
+bytes: 70 6C 61 79 20 61*124 20 6F 6B
+outcome: accept
+origin: hand
+why: "play" with a name of 124 bytes and "ok": the name with ".wav" is 128 bytes, one more than a sound name may hold (Section 16), so only "ok" is played
+value:
+  commands/0/action = play
+  commands/0/command = "play"
+  commands/0/arg = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ok"
+  commands/0/sounds/0 = "ok.wav"
+
 vector: stuffed-cmd-begin
 section: 16,10
 req: REQ-REG-015

@@ -152,7 +152,8 @@ KPNP_API kpnp_result kpnp_params_next(kpnp_param_iter *it, kpnp_param_view *p);
    "offered" and a version of 0 or above 999; "software" over 64 bytes
    is KPNP_E_RANGE (REQ-HELLO-009), and a text is a string, so a zero byte in it is KPNP_E_MALFORMED (REQ-INT-003). "ext": the base (a varint), the name (a string) and
    the rest as bytes; a name twice is KPNP_E_RANGE (REQ-EXT-007); from a server a base other than 0 that is not a
-   multiple of 32 of at least 64, or one given twice, is KPNP_E_RANGE (REQ-EXT-009); from a client the base is
+   multiple of 32 of at least 64, or one given twice, is KPNP_E_RANGE (REQ-EXT-009), and so is a name that is off
+   the syntax of 4.7 or over 63 bytes (REQ-EXT-011); from a client the base is
    ignored and a bad name gives name_ok 0 (REQ-HELLO-008). */
 KPNP_API kpnp_result kpnp_hello_read(kpnp_span body, kpnp_reg_from from, kpnp_hello *h);
 /* 4.5: extension i of a HELLO that kpnp_hello_read filled (a re-read of h->body); out->size is set by the caller.
@@ -167,7 +168,7 @@ KPNP_API kpnp_result kpnp_hello_write(const kpnp_hello *h, kpnp_reg_from from, k
    (10) and the ignored ids included, is KPNP_E_RANGE (REQ-PARAM-003), however many ids the body holds: the test
    compares each id with those before it, which the 4096 bytes bound. "rate" above 4294967295 is KPNP_E_RANGE from
    either side (REQ-PARAM-010). "snap_usec" from a client over 1000000 is
-   KPNP_E_RANGE; from a server it has no upper bound (the client rounds it to its own ticks). The writer refuses
+   KPNP_E_RANGE; from a server over 4294967295 is KPNP_E_RANGE (REQ-PARAM-009; the client rounds it to its own ticks). The writer refuses
    (KPNP_E_INVALID) what the reader of `from` would. */
 KPNP_API kpnp_result kpnp_param_read(kpnp_span body, kpnp_reg_from from, kpnp_param *p);
 KPNP_API kpnp_result kpnp_param_write(const kpnp_param *p, kpnp_reg_from from, kpnp_mspan out, size_t *len);
