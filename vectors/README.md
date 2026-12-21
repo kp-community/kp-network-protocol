@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # KPNP test vectors
 
-Test vectors for the Kingpin Network Protocol, KP-RFC 0003 (Draft -12): encoded bytes with their meaning, for anyone
+Test vectors for the Kingpin Network Protocol, KP-RFC 0003 (Draft -13): encoded bytes with their meaning, for anyone
 who implements the protocol, in any language. A vector says: these bytes, read as this kind of thing, give these
 values, or are refused in this way; and, for most, an encoder given these values writes exactly these bytes.
 
@@ -268,7 +268,7 @@ op         = "hello" / "reset" / "limits" / "level" / "declare" / "start" / "dec
 
 - Every answer holds exactly the paths listed for it here and in the table of values, no others. `hello` answers
   `testee = "<name>"` and `draft = "<number>"`, both strings: the draft number of the RFC that the first lines of
-  this file name (`-12`). A driver ends the run when the testee names another draft.
+  this file name (`-13`). A driver ends the run when the testee names another draft.
 - `reset` forgets the context. `limits` sets the client limits (`max_entities = 2048` and the others of Section 4.5).
   `level` sets the current serial (`serial = 1`). A LEVEL body is read as the first LEVEL of a connection: its
   serial is read as it stands and is not compared with the current serial.

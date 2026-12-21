@@ -106,11 +106,12 @@ PARAM_CONSTANTS = (
     ("ack_delay", "max", "KPNP_ACK_DELAY_PARAM_MAX"),
     *((name, "max", "KPNP_CLIENT_LIMIT_MAX") for name in CLIENT_LIMITS),
 )
-# 4.5: the pre-HELLO limits are the smallest "mtu" and "window" a peer can declare, and "max_message" is at least
-# the longest HELLO body "so that a HELLO always fits"
+# 4.5: the pre-HELLO limits are the smallest "mtu", "window" and "max_message" a peer can declare, and "max_message"
+# is at least the longest HELLO body "so that a HELLO always fits"
 SAME_CONSTANTS = (
     ("KPNP_PRE_HELLO_MTU", "KPNP_MTU_MIN"),
     ("KPNP_PRE_HELLO_STREAM_OFFSET", "KPNP_WINDOW_MIN"),
+    ("KPNP_PRE_HELLO_MESSAGE_BODY", "KPNP_MAX_MESSAGE_MIN"),
     ("KPNP_HELLO_BODY_MAX", "KPNP_MAX_MESSAGE_MIN"),
 )
 # the close reasons of types.h are KPNP_CLOSE_<word>; these KPNP_CLOSE_ names are not reasons
@@ -118,6 +119,7 @@ CLOSE_NOT_REASONS = ("KPNP_CLOSE_TEXT_MAX",)
 PRE_HELLO_CONSTANTS = (
     ("mtu", "KPNP_PRE_HELLO_MTU"),
     ("stream_offset", "KPNP_PRE_HELLO_STREAM_OFFSET"),
+    ("message_body", "KPNP_PRE_HELLO_MESSAGE_BODY"),
     ("rate", "KPNP_PRE_HELLO_RATE"),
 )
 # the value spaces: (key of the tables file, kpnp_reg_space, array name, whether the specification owns only the

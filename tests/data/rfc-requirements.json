@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-12",
- "source_sha256": "3ff88a1084a28fedcbe2b8157fb02ad662fc1285bd02e29b85fd4f6708217219",
+ "draft": "-13",
+ "source_sha256": "42b4cff0b1fa278855549d5998dcaf85ae043465d82e649ff3548f02b60ac343",
  "requirements": [
   {
    "id": "REQ-TERM-001",
@@ -764,8 +764,8 @@
    "kind": "MUST",
    "actor": "client",
    "context": null,
-   "text": "The client's first datagram MUST carry the bytes of stream 0 from offset zero, which begin its HELLO.",
-   "fingerprint": "3106140c945da6b642d4a312191d5ff62e082051b64daa1cdd10458f0225ed23",
+   "text": "The client's first datagram MUST carry the bytes of stream 0 from offset zero, which begin its HELLO, unless the client closes the connection before it has sent a datagram: its first datagram then carries its CLOSE and need carry nothing else (Section 5.6).",
+   "fingerprint": "f356b2b823fb72b5e82f6ef8bc2c25940e1b70d5fecec633c8d2c085e2502d0a",
    "status": "active",
    "since": "-07",
    "retired_in": null,
@@ -1011,8 +1011,8 @@
    "kind": "MUST NOT",
    "actor": "either",
    "context": null,
-   "text": "Until a side has read the peer's HELLO it MUST NOT send a datagram longer than 576 bytes, nor a stream byte at an offset of 4096 or more, and it paces what it sends to 25000 bytes per second.",
-   "fingerprint": "591956f423b1c27ab05d97636242e6814167e1e97622ba4f0496d0f52e9ef063",
+   "text": "Until a side has read the peer's HELLO it MUST NOT send a datagram longer than 576 bytes, nor a stream byte at an offset of 4096 or more, nor inside a stream a message whose body is longer than 4096 bytes, and it paces what it sends to 25000 bytes per second.",
+   "fingerprint": "98ba766e189099f70e67d036190a0344ac51f3392d3ad7ec8a4ac2c7efd3cff1",
    "status": "active",
    "since": "-07",
    "retired_in": null,
@@ -1604,6 +1604,32 @@
    "successor": []
   },
   {
+   "id": "REQ-RATE-009",
+   "section": "5.5",
+   "kind": "RULE",
+   "actor": "receiver",
+   "context": null,
+   "text": "A receiver need not test this: a datagram larger than its own \"mtu\" that reaches it whole is received like any other.",
+   "fingerprint": "18fd4e52bcd7f88c47a4fac898d2dee6e2e7fa68781def2d29ce36ccdb30c108",
+   "status": "active",
+   "since": "-13",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-RATE-012",
+   "section": "5.5",
+   "kind": "MUST",
+   "actor": "receiver",
+   "context": null,
+   "text": "A receiver that knows its socket cut a datagram short MUST discard that datagram as if it had not arrived, whatever its framing, and does not treat it as a protocol error: it has no effect at all, and its bytes are not acknowledged.",
+   "fingerprint": "15c194b41a44e9c6f6bee3d94732bbbe158e3448c4f07a69a4a8eb8959d28c75",
+   "status": "active",
+   "since": "-13",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-RATE-002",
    "section": "5.5",
    "kind": "SHOULD NOT",
@@ -1626,6 +1652,32 @@
    "fingerprint": "df6eb3297784cc5e142e46278fb43036e8d33a0ed409793feaec60dc491ca55c",
    "status": "active",
    "since": "-07",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-RATE-010",
+   "section": "5.5",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "When the peer's \"rate\" changes (Section 4.6), or its HELLO is read, the new rate and burst hold for what the side sends from then on.",
+   "fingerprint": "3f7b62412237a3323570e075e15b7ded0276830ab3930733e4c61e480e56760a",
+   "status": "active",
+   "since": "-13",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-RATE-011",
+   "section": "5.5",
+   "kind": "MUST NOT",
+   "actor": "either",
+   "context": "\"it\": the side that sends",
+   "text": "Over a period that spans the change it MUST NOT send more than the sum of what each rate allows for its part of the period, plus the larger of the two bursts.",
+   "fingerprint": "51bfdc5f5b4abf76594850ac502656d80f9a82f224c417ae2a721b475ccc2164",
+   "status": "active",
+   "since": "-13",
    "retired_in": null,
    "successor": []
   },
@@ -1734,6 +1786,19 @@
    "successor": []
   },
   {
+   "id": "REQ-CLOSE-015",
+   "section": "5.6",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "A CLOSE needs no HELLO before it: either side can close before it has sent its HELLO or read the peer's, and a receiver acts on a CLOSE in the first datagram of a connection as on any other.",
+   "fingerprint": "0da0b0145fd24e80ec6d3869a91483cea7fd3d7c565e039bac8dc23638ca36cb",
+   "status": "active",
+   "since": "-13",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-CLOSE-003",
    "section": "5.6",
    "kind": "MUST NOT",
@@ -1790,9 +1855,9 @@
    "section": "5.6",
    "kind": "RULE",
    "actor": "client",
-   "context": "\"It\": a client that receives CLOSE",
-   "text": "It reads a reason it does not know as reason 1, and so does not connect again after one.",
-   "fingerprint": "41acfa7ad310953ac7217ccadbfc313aa10857a7a31b69e6f494f58bae6f3a41",
+   "context": null,
+   "text": "A client reads a reason it does not know as reason 1, and so does not connect again after one.",
+   "fingerprint": "8b908ea6d6791958008b9a4a89824bed0a5005d7fe3eb90b2a79b99bddb9944e",
    "status": "active",
    "since": "-07",
    "retired_in": null,
@@ -1838,15 +1903,41 @@
    "successor": []
   },
   {
-   "id": "REQ-CLOSE-007",
+   "id": "REQ-CLOSE-016",
+   "section": "5.6",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "receiver",
+   "context": null,
+   "text": "A protocol error ends the reading of its datagram in the same way: the receiver ignores the messages after the fault, a CLOSE among them included, and closes with reason 1 as for any other protocol error.",
+   "fingerprint": "20698b9603e23c8b5bec1ca8b8249c9d3d01fe292e981c03c4bdb2938db7cf8a",
+   "status": "active",
+   "since": "-13",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-CLOSE-018",
    "section": "5.6",
    "kind": "MUST NOT",
    "actor": "either",
    "context": null,
-   "text": "A side that has sent or received CLOSE MUST NOT send anything further on the connection.",
-   "fingerprint": "694535022fc9ff09dea58b3a95db8d5ec4526ef075541f007729b8bea401233d",
+   "text": "A side that has sent CLOSE MUST NOT send anything further on the connection, except the datagrams that repeat that CLOSE: each carries the same CLOSE and no other message, has a sequence of its own, and is sent no later than five seconds after the first.",
+   "fingerprint": "c243bb5dd0aa3230efe4bb1670303cbc50b4467a0a5c9c5cd574a2143758d08b",
    "status": "active",
-   "since": "-07",
+   "since": "-13",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-CLOSE-017",
+   "section": "5.6",
+   "kind": "MUST NOT",
+   "actor": "either",
+   "context": null,
+   "text": "A side that has received CLOSE MUST NOT send anything further at all.",
+   "fingerprint": "c246721e8370850a4cf4179b87180f4527e4e51ba39ebc23105b836d415f4966",
+   "status": "active",
+   "since": "-13",
    "retired_in": null,
    "successor": []
   },
@@ -2371,6 +2462,19 @@
    "successor": []
   },
   {
+   "id": "REQ-STREAM-014",
+   "section": "6.4",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "When a datagram holds several STREAM messages they are read in the order in which they stand, and D for each is as the ones before it have left it.",
+   "fingerprint": "3c4028afcd101fcb9e524fefa04ca78967575d7cc7897ff4370b439db9b516b9",
+   "status": "active",
+   "since": "-13",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-STREAM-013",
    "section": "6.4",
    "kind": "PROTOCOL_ERROR",
@@ -2380,6 +2484,19 @@
    "fingerprint": "d88403bc8f7356834c8b7557eea643de587a6ca1577d51d1e5671b323f20a1ca",
    "status": "active",
    "since": "-11",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-STREAM-015",
+   "section": "6.4",
+   "kind": "PROTOCOL_ERROR",
+   "actor": "either",
+   "context": null,
+   "text": "A STREAM message with no byte carries nothing, and is accepted at any offset; its stream number is tested like any other, so one for a stream that does not exist is a protocol error.",
+   "fingerprint": "2d97e8862c0176501d8f11ed06c65881cd715430782359ecee3f868aecfa0afb",
+   "status": "active",
+   "since": "-13",
    "retired_in": null,
    "successor": []
   },
@@ -6139,6 +6256,22 @@
    "since": "-09",
    "retired_in": null,
    "successor": []
+  },
+  {
+   "id": "REQ-CLOSE-007",
+   "section": "5.6",
+   "kind": "MUST NOT",
+   "actor": "either",
+   "context": null,
+   "text": "A side that has sent or received CLOSE MUST NOT send anything further on the connection.",
+   "fingerprint": "c243bb5dd0aa3230efe4bb1670303cbc50b4467a0a5c9c5cd574a2143758d08b",
+   "status": "retired",
+   "since": "-07",
+   "retired_in": "-13",
+   "successor": [
+    "REQ-CLOSE-018",
+    "REQ-CLOSE-017"
+   ]
   },
   {
    "id": "REQ-REG-017",

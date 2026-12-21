@@ -238,13 +238,19 @@ def read_param_rules(rfc):
     reserved = rfc.find("4.5", r"Identifiers of the form (\d+) \* N \+ (\d+), for N = 0, 1, 2")
     early = rfc.find(
         "4.5",
-        r"MUST NOT send a datagram longer than (\d+) bytes, nor a stream byte at an offset of (\d+) or more, and it"
-        r" paces what it sends to (\d+) bytes per second",
+        r"MUST NOT send a datagram longer than (\d+) bytes, nor a stream byte at an offset of (\d+) or more, nor"
+        r" inside a stream a message whose body is longer than (\d+) bytes, and it paces what it sends to (\d+)"
+        r" bytes per second",
     )
     return (
         [int(retired.group(1))],
         {"multiplier": int(reserved.group(1)), "offset": int(reserved.group(2))},
-        {"mtu": int(early.group(1)), "stream_offset": int(early.group(2)), "rate": int(early.group(3))},
+        {
+            "mtu": int(early.group(1)),
+            "stream_offset": int(early.group(2)),
+            "message_body": int(early.group(3)),
+            "rate": int(early.group(4)),
+        },
     )
 
 
@@ -530,7 +536,7 @@ def check(rfc, d):
         out.append(f"retired_params: text {retired}, file {d['retired_params']}")
     if reserved_ids != {k: d["reserved_params"][k] for k in ("multiplier", "offset")}:
         out.append(f"reserved_params: text {reserved_ids}, file {d['reserved_params']}")
-    if early != {k: d["pre_hello"][k] for k in ("mtu", "stream_offset", "rate")}:
+    if early != {k: d["pre_hello"][k] for k in ("mtu", "stream_offset", "message_body", "rate")}:
         out.append(f"pre_hello: text {early}, file {d['pre_hello']}")
     encodings = read_encodings(rfc)
     compare("encodings", encodings, d["encodings"], out, ("form", "enc", "meaning", "param", "param_min", "param_max"))

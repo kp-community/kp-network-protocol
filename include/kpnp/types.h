@@ -131,6 +131,7 @@ KPNP_API const char *kpnp_result_name(kpnp_result r);
 #define KPNP_ACK_EVERY 16u                  /* 5.3: an owed acknowledgement goes by the 16th datagram after */
 #define KPNP_PRE_HELLO_MTU 576u             /* 4.5 */
 #define KPNP_PRE_HELLO_STREAM_OFFSET 4096u  /* 4.5: the first stream offset not allowed before the peer's HELLO */
+#define KPNP_PRE_HELLO_MESSAGE_BODY 4096u   /* 4.5: the longest message body in a stream before the peer's HELLO */
 #define KPNP_PRE_HELLO_RATE 25000u          /* 4.5 */
 #define KPNP_HELLO_BODY_MAX 4096u           /* 4.5 */
 #define KPNP_CONNECT_REQ_MAX 544u           /* 4.1 */

@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -12
+Category: Standards Track                                      Draft -13
 Updates: none                                              December 2026
 
 
@@ -594,8 +594,10 @@ Table of Contents
 
    The first message each side sends on stream 0 (Section 6.4) is
    HELLO.  The client's first datagram MUST carry the bytes of stream
-   0 from offset zero, which begin its HELLO.  The server sends its
-   HELLO after it has read the client's.
+   0 from offset zero, which begin its HELLO, unless the client closes
+   the connection before it has sent a datagram: its first datagram
+   then carries its CLOSE and need carry nothing else (Section 5.6).
+   The server sends its HELLO after it has read the client's.
 
    The body of HELLO is a list of parameters.  Each parameter is an
    identifier (varint), a length in bytes (varint) and a value of that
@@ -720,10 +722,11 @@ Table of Contents
 
    Until a side has read the peer's HELLO it MUST NOT send a datagram
    longer than 576 bytes, nor a stream byte at an offset of 4096 or
-   more, and it paces what it sends to 25000 bytes per second.  These
-   are the smallest values the peer can declare for "mtu" and
-   "window", so that nothing sent early can pass a limit that the peer
-   states afterwards.
+   more, nor inside a stream a message whose body is longer than 4096
+   bytes, and it paces what it sends to 25000 bytes per second.  These
+   are the smallest values the peer can declare for "mtu", "window"
+   and "max_message", so that nothing sent early can pass a limit that
+   the peer states afterwards.
 
    Identifier 11 was used by an earlier draft and is not reused.
    Identifiers of the form 31 * N + 27, for N = 0, 1, 2 and so on
@@ -1021,14 +1024,15 @@ Table of Contents
    message.
 
    Each side takes a sample of the round-trip time when an "ack" field
-   names, for the first time, a datagram it sent: the time since it sent
-   that datagram, less the "ack delay" unless that is 255, in which case
-   no sample is taken.  No sample is taken either when the "ack delay"
-   is longer than the time since the datagram was sent, which cannot be
-   a true value.  A datagram that is acknowledged only by a bit of "ack
-   bits" gives no sample, because the "ack delay" does not describe it.
-   Two engines that show a ping from these samples show comparable
-   numbers.
+   names, for the first time, a datagram it sent, whether or not a bit
+   of "ack bits" acknowledged that datagram before: the time since it
+   sent that datagram, less the "ack delay" unless that is 255, in
+   which case no sample is taken.  No sample is taken either when the
+   "ack delay" is longer than the time since the datagram was sent,
+   which cannot be a true value.  A datagram that is acknowledged only
+   by a bit of "ack bits" gives no sample, because the "ack delay" does
+   not describe it.  Two engines that show a ping from these samples
+   show comparable numbers.
 
    Each side keeps a count of how often its sequence has wrapped, so
    that a later sealing extension can use a 64-bit datagram number
@@ -1056,12 +1060,16 @@ Table of Contents
    lost by the second rule, the period for the datagram that carries its
    stream bytes again is twice the period that just ran out, up to two
    seconds; the doubling applies to the whole of P and ends for those
-   bytes when they are acknowledged.  The doubled period is at most two
-   seconds, unless P as it then stands is longer, in which case the
-   period is P.  A datagram that carries again the bytes of several lost
-   datagrams takes the longest of their periods.  Two senders that
-   differ in these details still interoperate; the values are given so
-   that their behaviour under loss is alike.
+   bytes when they are acknowledged.  The period after a doubling is
+   the smaller of twice the period that ran out and two seconds, and is
+   never shorter than P as it then stands: when P is longer than that,
+   the period is P.  A datagram that carries again the bytes of several
+   lost datagrams takes the longest of their periods.  Whether a sender
+   works P out once, when it sends a datagram, or lets P follow the
+   round-trip time while the datagram is unacknowledged is its own
+   choice.  Two senders that differ in these details still
+   interoperate; the values are given so that their behaviour under
+   loss is alike.
 
    The second rule does not wait for later datagrams, so the last
    datagram before a pause (a HELLO, an ENTER, a COMMAND, the end of
@@ -1072,9 +1080,15 @@ Table of Contents
 5.5.  Size and Rate
 
    A side MUST NOT send a datagram larger than the peer's "mtu".  A
-   side SHOULD NOT declare an "mtu" above 1200 unless its operator has
-   set one, because this version has no way to discover what the path
-   can carry and a larger datagram can be dropped on the way.
+   receiver need not test this: a datagram larger than its own "mtu"
+   that reaches it whole is received like any other.  A receiver that
+   knows its socket cut a datagram short MUST discard that datagram as
+   if it had not arrived, whatever its framing, and does not treat it
+   as a protocol error: it has no effect at all, and its bytes are not
+   acknowledged.  A side SHOULD NOT declare an "mtu" above 1200 unless
+   its operator has set one, because this version has no way to
+   discover what the path can carry and a larger datagram can be
+   dropped on the way.
 
    A side MUST pace what it sends to the peer's "rate": in any period
    of T seconds it MUST NOT send more than rate * T + B bytes of UDP
@@ -1083,6 +1097,12 @@ Table of Contents
    let a whole second's allowance out at once would overfill the
    queue of a slow link; the burst is enough for a snapshot of several
    parts.
+
+   When the peer's "rate" changes (Section 4.6), or its HELLO is read,
+   the new rate and burst hold for what the side sends from then on.
+   Over a period that spans the change it MUST NOT send more than the
+   sum of what each rate allows for its part of the period, plus the
+   larger of the two bursts.
 
    A datagram that carries no message is not counted against the
    allowance and is never held back by it, so that an acknowledgement is
@@ -1116,16 +1136,19 @@ Table of Contents
    connection up need not send CLOSE, and MAY send it.
 
    Either side closes a connection with the CLOSE message, sent
-   directly in a datagram at any time after the connection exists.
-   Its body is a reason (varint) and a text for the user, which is the
-   rest of the body and can be empty.  A sender MUST NOT send a text
-   longer than 255 bytes; a receiver shows at most the first 255 and
-   closes all the same, since a fault in a CLOSE has nothing left to
-   end.  For the same reason a zero byte in the text is not an error:
-   the receiver shows the text up to its first zero byte.  A receiver
-   reads the reason of a CLOSE whose body does not hold a well-formed
-   reason as reason 1, takes the CLOSE to carry no text for the user,
-   and does not answer.
+   directly in a datagram at any time after the connection exists.  A
+   CLOSE needs no HELLO before it: either side can close before it has
+   sent its HELLO or read the peer's, and a receiver acts on a CLOSE in
+   the first datagram of a connection as on any other.  Its body is a
+   reason (varint) and a text for the user, which is the rest of the
+   body and can be empty.  A sender MUST NOT send a text longer than
+   255 bytes; a receiver shows at most the first 255 and closes all the
+   same, since a fault in a CLOSE has nothing left to end.  For the
+   same reason a zero byte in the text is not an error: the receiver
+   shows the text up to its first zero byte.  A receiver reads the
+   reason of a CLOSE whose body does not hold a well-formed reason as
+   reason 1, takes the CLOSE to carry no text for the user, and does
+   not answer.
 
      Reason  Meaning
      ------  --------------------------------------------------
@@ -1142,8 +1165,8 @@ Table of Contents
    from the challenge request after a short wait, because the server
    sends it when it restarts or changes game directory and expects its
    clients back (Section 11.3).  A client MUST NOT connect again by
-   itself after any other reason.  It reads a reason it does not know
-   as reason 1, and so does not connect again after one.
+   itself after any other reason.  A client reads a reason it does not
+   know as reason 1, and so does not connect again after one.
 
    A client sends reason 7 when the server declares or sends, within the
    rules of this document, something that the client cannot hold or hand
@@ -1161,10 +1184,17 @@ Table of Contents
    wait for its time-out.  A CLOSE takes effect where it stands in its
    datagram.  The receiver acts on the messages before it, a protocol
    error among them included, and ignores the messages after it.  A
-   side that has sent or received CLOSE MUST NOT send anything further
-   on the connection.  For five seconds after a connection is closed or
-   given up, a side MUST discard datagrams that belong to it (Section
-   5.2) and a server MUST NOT give its identifier to another connection.
+   protocol error ends the reading of its datagram in the same way: the
+   receiver ignores the messages after the fault, a CLOSE among them
+   included, and closes with reason 1 as for any other protocol error.
+   A side that has sent CLOSE MUST NOT send anything further on the
+   connection, except the datagrams that repeat that CLOSE: each
+   carries the same CLOSE and no other message, has a sequence of its
+   own, and is sent no later than five seconds after the first.  A side
+   that has received CLOSE MUST NOT send anything further at all.  For
+   five seconds after a connection is closed or given up, a side MUST
+   discard datagrams that belong to it (Section 5.2) and a server MUST
+   NOT give its identifier to another connection.
 
 6.  Messages
 
@@ -1325,12 +1355,15 @@ Table of Contents
    U and a sender that keeps its rule never passes the receiver's bound.
    A STREAM message with a byte at offset D + W or beyond is therefore a
    protocol error; the receiver MUST NOT drop it silently, because its
-   datagram is acknowledged and the bytes would never come again.  A
-   STREAM message whose offset plus the number of its bytes is greater
-   than 2^64 - 1 is a protocol error as well, so that D is always a
-   number of 64 bits; the byte at offset 2^64 - 1 is never sent.  A
-   STREAM message with no byte carries nothing, and is accepted at any
-   offset.
+   datagram is acknowledged and the bytes would never come again.
+   When a datagram holds several STREAM messages they are read in the
+   order in which they stand, and D for each is as the ones before it
+   have left it.  A STREAM message whose offset plus the number of its
+   bytes is greater than 2^64 - 1 is a protocol error as well, so that
+   D is always a number of 64 bits; the byte at offset 2^64 - 1 is
+   never sent.  A STREAM message with no byte carries nothing, and is
+   accepted at any offset; its stream number is tested like any other,
+   so one for a stream that does not exist is a protocol error.
 
    A receiver reads each message of a stream as soon as its bytes are
    delivered.  It MUST NOT make the acceptance of stream bytes depend
@@ -5139,3 +5172,61 @@ Appendix C.  Change Log
       of 1 reads the file, as Draft -11's rule (B.46) gives it; it was
       refused under Draft -10.  The entry for Draft -11 says that no
       test vector changed; this one did.
+
+   Draft -13 (2026-12-21): points that an independent model of the
+   delivery rules, written from the text alone, read in two ways or
+   did not find settled, settled on the owner's delegation.  No item
+   of Appendix B is opened.  No byte on the wire changes between two
+   peers that keep the rules, and no vector's bytes or outcome change.
+
+   o  Sections 4.5 and 5.6: a CLOSE needs no HELLO before it; a client
+      that closes before it has sent a datagram sends its CLOSE alone,
+      and a receiver acts on a CLOSE in a connection's first datagram.
+
+   o  Section 5.6: a side that has sent CLOSE sends only datagrams that
+      repeat it, each with that CLOSE alone and a sequence of its own,
+      within five seconds of the first; a side that has received
+      CLOSE sends nothing further.  The decided clause "repeats of its
+      own CLOSE included" is left out: a side that has sent CLOSE
+      discards every datagram of the connection for five seconds, so
+      it never receives the peer's CLOSE.
+
+   o  Section 5.3: a round-trip sample is taken when an "ack" first
+      names a datagram, whether or not "ack bits" acknowledged it
+      before.
+
+   o  Section 5.4: whether P is worked out once or follows the
+      round-trip time while a datagram is unacknowledged is the
+      sender's choice.
+
+   o  Section 5.4: the period after a doubling is the smaller of twice
+      the period that ran out and two seconds, and never shorter than
+      P as it then stands.
+
+   o  Section 6.4: a STREAM message with no byte still has its stream
+      number tested; one for a stream that does not exist is a
+      protocol error.
+
+   o  Section 5.6: a protocol error ends the reading of its datagram;
+      a CLOSE after the fault is ignored, and the receiver closes with
+      reason 1.
+
+   o  Section 5.6: "a client", not "it", reads an unknown reason as
+      reason 1.
+
+   o  Section 6.4: several STREAM messages in one datagram are read in
+      order, and D for each is as the ones before it have left it.
+
+   o  Section 5.5: a change of the peer's "rate", or the reading of its
+      HELLO, bounds what is sent over a period that spans the change
+      by the sum of each rate's part plus the larger of the two bursts.
+
+   o  Section 4.5: until a side has read the peer's HELLO it sends no
+      message inside a stream whose body is longer than 4096 bytes,
+      the smallest "max_message".
+
+   o  Section 5.5: a receiver need not test the "mtu" it declared; a
+      larger datagram that arrives whole is received.  A datagram that
+      the receiver knows its socket cut short is discarded as if it had
+      not arrived, whatever its framing, its bytes not acknowledged;
+      neither is a protocol error.

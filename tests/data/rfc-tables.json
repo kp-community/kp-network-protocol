@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-12",
- "source_sha256": "3ff88a1084a28fedcbe2b8157fb02ad662fc1285bd02e29b85fd4f6708217219",
+ "draft": "-13",
+ "source_sha256": "42b4cff0b1fa278855549d5998dcaf85ae043465d82e649ff3548f02b60ac343",
  "messages": [
   {
    "type": 0,
@@ -536,6 +536,7 @@
  "pre_hello": {
   "mtu": 576,
   "stream_offset": 4096,
+  "message_body": 4096,
   "rate": 25000,
   "section": "4.5"
  },

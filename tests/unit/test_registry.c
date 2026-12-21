@@ -267,6 +267,7 @@ static void param_constants(void)
 	TEST_CHECK(mtu->min == KPNP_PRE_HELLO_MTU);
 	TEST_CHECK(window->min == KPNP_PRE_HELLO_STREAM_OFFSET);
 	TEST_CHECK(max_message->min == KPNP_HELLO_BODY_MAX);
+	TEST_CHECK(max_message->min == KPNP_PRE_HELLO_MESSAGE_BODY);
 	TEST_CHECK(rate->def == KPNP_PRE_HELLO_RATE);
 	TEST_CHECK(software->max_bytes == KPNP_SOFTWARE_MAX);
 }
