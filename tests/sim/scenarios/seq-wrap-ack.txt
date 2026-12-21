@@ -1,0 +1,32 @@
+# seq-wrap-ack: the client's sequence wraps while the server acknowledges every millisecond, so "ack bits" name
+# datagrams on both sides of 65535 -> 0; the stream message sent just before the wrap is acknowledged across it.
+scenario: seq-wrap-ack
+seed: 127
+
+client: rate 500000
+server: rate 500000
+
+link c>s: delay 2ms
+link s>c: delay 2ms
+
+hello at 0
+
+direct c 4 bytes every 100us expires 10ms until 6600ms
+direct s 4 bytes every 1ms expires 10ms until 6600ms
+send c stream 0 32 bytes every 6553ms until 6600ms
+
+run until 7s
+
+expect delivered c>s 0 = 73
+expect messages c>s 0 = 3
+expect stats.c.datagrams_sent = 66001
+expect stats.s.datagrams_received = 66001
+expect stats.c.lost_by_count = 0
+expect stats.c.lost_by_time = 0
+expect stats.c.stream0_resent = 0
+expect stats.c.rtt_samples = 6598
+expect stats.c.diagnostics = 0
+expect ended c open
+expect ended s open
+
+hash: d20b38507a71d3a42f6a1c3666225709afa32fdd7094b5f60b6f6439b1fec940

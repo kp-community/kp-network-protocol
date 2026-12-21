@@ -422,21 +422,33 @@ static void sent_numbering_and_room(void)
 
 static void sent_gives_up_at_16384(void)
 {
-	/* 5.3, REQ-ACK-004: the 16384th datagram since the newest acknowledged is not sent, and the 16383rd is; until
-	   one is acknowledged the count is of every datagram sent (Draft -13 text) */
+	/* 5.3, REQ-ACK-004: a side that has sent 16384 datagrams since the newest acknowledged treats the connection
+	   as lost: the 16384th is sent, and nothing after it; until one is acknowledged the count is of every
+	   datagram sent */
 	uint64_t s;
 
 	open_win(2u);
 	for (s = 0; s < 16383u; s++) { /* 16383 datagrams */
 		TEST_ASSERT(send_plain(s, s) == KPNP_OK);
 	}
-	TEST_CHECK(send_plain(16383u, 16383u) == KPNP_E_CLOSED);
-	TEST_CHECK(send_plain(16383u, 16383u) == KPNP_E_CLOSED); /* nothing changed */
-	ack_at(16400u, 0u, 0u, 0u);                              /* on_ack never closes */
-	TEST_CHECK(send_plain(16383u, 16401u) == KPNP_OK);       /* 16383 since seq 0 */
-	TEST_CHECK(send_plain(16384u, 16402u) == KPNP_E_CLOSED); /* the 16384th since seq 0 */
-	ack_at(16403u, 100u, 0u, 0u);
-	TEST_CHECK(send_plain(16384u, 16404u) == KPNP_OK);
+	TEST_CHECK(!kpnp_ackwin_lost(win));
+	TEST_CHECK(send_plain(16383u, 16383u) == KPNP_OK); /* the 16384th */
+	TEST_CHECK(kpnp_ackwin_lost(win));
+	TEST_CHECK(send_plain(16384u, 16384u) == KPNP_E_CLOSED);
+	TEST_CHECK(send_plain(16384u, 16384u) == KPNP_E_CLOSED); /* nothing changed */
+	TEST_CHECK(kpnp_ackwin_next_seq(win).v == 16384u);
+	ack_at(16400u, 0u, 0u, 0u); /* on_ack never closes; seq 0 is 16383 older than the last sent */
+	TEST_CHECK(!kpnp_ackwin_lost(win));                      /* 16383 since seq 0 */
+	TEST_CHECK(send_plain(16384u, 16401u) == KPNP_OK);       /* the 16384th since seq 0 */
+	TEST_CHECK(kpnp_ackwin_lost(win));
+	TEST_CHECK(send_plain(16385u, 16402u) == KPNP_E_CLOSED);
+	ack_at(16403u, 0u, 0u, 0u); /* seq 0 again: 16384 older than the last sent, still usable */
+	TEST_CHECK(counts()->acks_ignored == 0u);
+	ack_at(16404u, 100u, 0u, 0u);
+	TEST_CHECK(!kpnp_ackwin_lost(win));
+	TEST_CHECK(send_plain(16385u, 16405u) == KPNP_OK);
+	TEST_CHECK(!kpnp_ackwin_lost(win));
+	TEST_CHECK(kpnp_ackwin_lost(NULL) == false);
 	close_win();
 }
 
@@ -597,6 +609,43 @@ static void ack_bits_under_an_unsent_ack_across_the_wrap(void)
 	close_win();
 }
 
+static void ack_report_flags(void)
+{
+	/* 5.3, REQ-ACK-003: the report says when the "ack" field was refused, and when a usable one named a datagram
+	   for the first time without a sample of the round trip */
+	uint64_t s;
+
+	open_win(4u);
+	ack_at(1u, 0u, 0u, 0u); /* nothing sent yet: refused */
+	TEST_CHECK(report.ack_ignored && !report.rtt_no_sample);
+	for (s = 0; s < 70u; s++) {
+		TEST_ASSERT(send_plain(s, 1000u * (s + 1u)) == KPNP_OK);
+	}
+	ack_at(70000u, 80u, 0u, 0u); /* 80 was not sent: refused */
+	TEST_CHECK(report.ack_ignored && !report.rtt_no_sample);
+	ack_at(70000u, 69u, 0u, 255u); /* first naming, "ack delay" 255: no sample */
+	TEST_CHECK(!report.ack_ignored && report.rtt_no_sample);
+	ack_at(70001u, 69u, 0u, 0u); /* named before: no sample, and nothing to say */
+	TEST_CHECK(!report.ack_ignored && !report.rtt_no_sample && counts()->rtt_samples == 0u);
+	ack_at(70002u, 68u, 0u, 0u); /* first naming, a sample of 1002 */
+	TEST_CHECK(!report.rtt_no_sample && counts()->rtt_samples == 1u);
+	ack_at(70003u, 67u, 0u, 3u); /* "ack delay" 3 ms, longer than the 2003 since sending */
+	TEST_CHECK(report.rtt_no_sample && counts()->rtt_samples == 1u);
+	ack_at(70004u, 2u, 0u, 0u); /* older than the ring, older than the newest usable "ack" (69) */
+	TEST_CHECK(!report.ack_ignored && !report.rtt_no_sample);
+	close_win();
+
+	open_win(4u);
+	for (s = 0; s < 70u; s++) {
+		TEST_ASSERT(send_plain(s, s) == KPNP_OK);
+	}
+	ack_at(100u, 2u, 0u, 0u); /* older than the ring, the first usable "ack": no sample */
+	TEST_CHECK(!report.ack_ignored && report.rtt_no_sample);
+	ack_at(101u, 2u, 0u, 0u);
+	TEST_CHECK(!report.rtt_no_sample);
+	close_win();
+}
+
 static void loss_by_count(void)
 {
 	/* 5.4, REQ-LOSS-001 first rule: lost when a datagram at least three higher is acknowledged, counting every
@@ -704,6 +753,58 @@ static void loss_backoff_ends_with_the_ack(void)
 	time_at(10u * P_DEFAULT);
 	TEST_CHECK(report.lost_n == 0u);
 	TEST_CHECK(kpnp_ackwin_wake(win).v == kpnp_time_never().v);
+	close_win();
+}
+
+/* Sends datagram seq at t carrying again the range of datagram 0 (offset 0), with the period given. */
+static kpnp_result resend_first(uint64_t seq, uint64_t t, kpnp_dur_us period)
+{
+	kpnp_ack_range r = rng(0u);
+
+	return kpnp_ackwin_sent(win, kpnp_seq_of(seq), AT(t), &r, 1u, period);
+}
+
+static void loss_backoff_survives_a_loss_by_count(void)
+{
+	/* 5.4: the doubling ends for the bytes only when they are acknowledged; a loss by the first rule between two
+	   losses by time does not reset it. Lost by time at P (306250), resent with 612500, lost by count, resent
+	   with 612500 again (not P of the moment, 25052 after the sample of 47), and lost by time 612500 later,
+	   to be resent with 1225000 */
+	open_win(8u);
+	TEST_CHECK(send_rng(0u, 0u, NO_PERIOD) == KPNP_OK);
+	time_at(P_DEFAULT);
+	TEST_CHECK(report.lost_n == 1u && report.lost[0].backoff.v == 2u * P_DEFAULT);
+	TEST_CHECK(resend_first(1u, P_DEFAULT, report.lost[0].backoff) == KPNP_OK);
+	TEST_CHECK(send_plain(2u, 306251u) == KPNP_OK);
+	TEST_CHECK(send_plain(3u, 306252u) == KPNP_OK);
+	TEST_CHECK(send_plain(4u, 306253u) == KPNP_OK);
+	ack_at(306300u, 4u, 0u, 0u); /* a sample of 47: P is now 47 + 5 + 25000 = 25052 */
+	TEST_CHECK(kpnp_ackwin_rtt(win).v == 47u);
+	TEST_CHECK(report.lost_n == 1u && report.lost[0].range.off.v == 0u);
+	TEST_CHECK(report.lost[0].backoff.v == 2u * P_DEFAULT);
+	TEST_CHECK(counts()->lost_by_count == 1u && counts()->lost_by_time == 1u);
+	TEST_CHECK(resend_first(5u, 306300u, report.lost[0].backoff) == KPNP_OK);
+	TEST_CHECK(kpnp_ackwin_wake(win).v == 918800u); /* 306300 + 612500 */
+	time_at(918799u);
+	TEST_CHECK(report.lost_n == 0u);
+	time_at(918800u);
+	TEST_CHECK(report.lost_n == 1u && report.lost[0].range.off.v == 0u);
+	TEST_CHECK(report.lost[0].backoff.v == 4u * P_DEFAULT);
+	TEST_CHECK(counts()->lost_by_count == 1u && counts()->lost_by_time == 2u);
+	close_win();
+}
+
+static void loss_by_count_backoff_floor_is_p(void)
+{
+	/* 5.4: the back-off a loss by count passes on is never shorter than P as it then stands */
+	open_win(8u);
+	TEST_CHECK(send_rng(0u, 0u, DUR(900000u)) == KPNP_OK);
+	TEST_CHECK(send_plain(1u, 1u) == KPNP_OK);
+	TEST_CHECK(send_plain(2u, 2u) == KPNP_OK);
+	TEST_CHECK(send_plain(3u, 3u) == KPNP_OK);
+	kpnp_ackwin_peer_ack_delay(win, DUR(3000000u)); /* P = 250000 + 31250 + 3000000 before any sample */
+	ack_at(10u, 3u, 0u, 255u);                      /* no sample: "ack delay" 255 */
+	TEST_CHECK(report.lost_n == 1u && report.lost[0].backoff.v == 3281250u);
 	close_win();
 }
 
@@ -1053,6 +1154,9 @@ TEST_LIST = {
 	{ "loss_backoff_doubles_to_two_seconds", loss_backoff_doubles_to_two_seconds },
 	{ "loss_backoff_floor_is_p", loss_backoff_floor_is_p },
 	{ "loss_backoff_ends_with_the_ack", loss_backoff_ends_with_the_ack },
+	{ "ack_report_flags", ack_report_flags },
+	{ "loss_backoff_survives_a_loss_by_count", loss_backoff_survives_a_loss_by_count },
+	{ "loss_by_count_backoff_floor_is_p", loss_by_count_backoff_floor_is_p },
 	{ "loss_backoff_period_as_given", loss_backoff_period_as_given },
 	{ "policy_period_fixed_at_send", policy_period_fixed_at_send },
 	{ "sweep_reports_in_pieces", sweep_reports_in_pieces },

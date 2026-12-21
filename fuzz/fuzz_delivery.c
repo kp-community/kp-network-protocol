@@ -13,6 +13,8 @@
         ack flag iff a datagram was received, exact ack/ack_bits, valid minimal framing, valid STREAM messages
         for streams this side sends, permitted direct types, grease at most once after HELLO's last byte) and
         within the peer's MTU (576 pre-HELLO) and stream offset limit (4096 pre-HELLO, U + peer_window after);
+        every direct message sent is, type, length and body, the oldest queued one still waiting, those before it
+        having expired (an empty PAD or the reserved type may be the keep-alive's or the grease);
      2. delivered stream bytes only grow, and every stream message handed up (skipping KPNP_MSG_SKIP types)
         matches the first copy of those bytes received across accepted datagrams;
      3. empty datagrams sent never outnumber datagrams received;
@@ -45,6 +47,7 @@
 #define DG_BUF_MAX 2048u
 #define RX_LOG_CAP 16384u
 #define CLOSE_WINDOW_US UINT64_C(5000000)
+#define MAX_DIRECTS MAX_OPS /* direct messages queued in one run: at most one per operation */
 
 static const uint64_t g_windows[] = { 1024u, 4096u, 4096u, 8192u };
 static const size_t g_histories[] = { 1u, 2u, 8u, 32u };
@@ -68,6 +71,20 @@ static uint8_t g_arena_mem[ARENA_BYTES];
 static uint8_t g_rx_seen[2][RX_LOG_CAP];
 static uint8_t g_rx_bytes[2][RX_LOG_CAP];
 static uint8_t g_dg_live[DG_BUF_MAX];
+
+/* A direct message queued, in the order queued: its body is len bytes of fill. maybe_stream: a type that goes on
+   stream 0 when a datagram of the peer's mtu cannot hold it, and long enough that it may have. */
+typedef struct direct_rec {
+	uint64_t type;
+	size_t len;
+	uint8_t fill;
+	uint64_t expires;
+	bool maybe_stream;
+} direct_rec;
+
+static direct_rec g_directs[MAX_DIRECTS];
+static size_t g_directs_head;
+static size_t g_directs_n;
 
 typedef struct hdr_spec {
 	uint32_t conn;
@@ -157,6 +174,42 @@ static void check_emitted_stream(deliv_state *st, const uint8_t *buf, size_t pos
 	}
 }
 
+static bool direct_matches(const direct_rec *r, uint64_t mtype, const uint8_t *body, size_t mlen)
+{
+	size_t i;
+
+	if (r->type != mtype || r->len != mlen) {
+		return false;
+	}
+	for (i = 0u; i < mlen; i++) {
+		if (body[i] != r->fill) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* A direct message sent: the oldest queued one still waiting. A queued message whose time passed before this poll
+   was dropped at its start, so it is passed over (two queued messages can be alike, and the later one is the one
+   sent), and so is one that may have gone on stream 0. An empty PAD or the reserved type that is not the one
+   expected is the keep-alive's or the grease, and takes nothing off the queue. */
+static void check_emitted_direct(const deliv_state *st, uint64_t mtype, const uint8_t *body, size_t mlen,
+	uint64_t grease_t)
+{
+	size_t at = g_directs_head;
+	bool filler = mlen == 0u && (mtype == KPNP_MSG_PAD || mtype == grease_t);
+
+	while (at < g_directs_n && (st->now > g_directs[at].expires ||
+		(g_directs[at].maybe_stream && !direct_matches(&g_directs[at], mtype, body, mlen)))) {
+		at++;
+	}
+	if (at == g_directs_n || !direct_matches(&g_directs[at], mtype, body, mlen)) {
+		CHECK(filler);
+		return;
+	}
+	g_directs_head = at + 1u;
+}
+
 static void check_emitted_msg(deliv_state *st, uint64_t mtype, const uint8_t *buf, size_t pos, size_t mlen)
 {
 	uint32_t rule = 0u;
@@ -171,6 +224,7 @@ static void check_emitted_msg(deliv_state *st, uint64_t mtype, const uint8_t *bu
 	}
 	CHECK(kpnp_frame_rule(kpnp_msg_type_of(mtype), KPNP_PLACE_D, st->side, &rule) == KPNP_OK);
 	CHECK(rule != KPNP_MSG_REFUSE);
+	check_emitted_direct(st, mtype, buf + pos, mlen, grease_t);
 	if (st->grease_on != 0u && mtype == grease_t) {
 		CHECK(!st->grease_seen);
 		CHECK(st->first_s0_end != 0u && st->s0_sent_hi >= st->first_s0_end);
@@ -643,6 +697,15 @@ static void op_send_direct(deliv_state *st, uint8_t a, uint8_t b)
 		if (to_s0 && hl + len > (size_t)st->peer_mtu - KPNP_HEADER_WITH_ACK && st->first_s0_end == 0u) {
 			st->first_s0_end = hl + len;
 		}
+		if (g_directs_n < MAX_DIRECTS) {
+			direct_rec *r = &g_directs[g_directs_n++];
+
+			r->type = type;
+			r->len = len;
+			r->fill = b;
+			r->expires = exp.v;
+			r->maybe_stream = to_s0 && hl + len > (size_t)KPNP_PRE_HELLO_MTU - KPNP_HEADER_WITH_ACK;
+		}
 		st->last_poll_quiet = false;
 	}
 }
@@ -887,6 +950,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	cur.at = 2u;
 
 	memset(&st, 0, sizeof st);
+	g_directs_head = 0u;
+	g_directs_n = 0u;
 	st.side = (data[0] & 1u) == 0u ? KPNP_FROM_CLIENT : KPNP_FROM_SERVER;
 	st.peer_side = st.side == KPNP_FROM_CLIENT ? KPNP_FROM_SERVER : KPNP_FROM_CLIENT;
 	st.grease_on = (data[0] >> 1) & 1u;

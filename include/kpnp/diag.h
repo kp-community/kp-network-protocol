@@ -111,14 +111,36 @@ enum {
 	KPNP_DIAG_STREAM_WINDOW = 13,      /* 6.4: a byte at or beyond D + W */
 	KPNP_DIAG_STREAM_END = 14,         /* 6.4: an end beyond 2^64 - 1 */
 	KPNP_DIAG_STREAM_MAX_MESSAGE = 15, /* 6.2: a message longer than max_message */
-	KPNP_DIAG_STREAM_MALFORMED = 16,   /* 6.1: a malformed varint or bit string inside the stream */
+	KPNP_DIAG_STREAM_MALFORMED = 16,   /* 6.1: a malformed type, length or field of a message */
 	KPNP_DIAG_WRONG_SIDE = 17,         /* 6.5: a core message from the wrong side */
 	KPNP_DIAG_WRONG_PLACE = 18,        /* 6.5: a core message in the wrong place */
 	KPNP_DIAG_UNKNOWN_TYPE = 19,       /* 6.3: an unknown type the receiver cannot do without */
 	KPNP_DIAG_GIVEN_UP_ACKS = 20,      /* 5.3: 16384 datagrams sent past the newest acknowledged */
 	KPNP_DIAG_GIVEN_UP_SILENCE = 21,   /* 5.6: nothing received for the idle limit */
 	KPNP_DIAG_CANNOT_HOLD_CLASS = 22,  /* 5.6: a CLASSDEF the client's binding cannot hold (kpnp_field_bind) */
-	KPNP_DIAG_CANNOT_HOLD_VALUE = 23   /* 5.6: a value its member cannot hold; what held it is not delivered */
+	KPNP_DIAG_CANNOT_HOLD_VALUE = 23,  /* 5.6: a value its member cannot hold; what held it is not delivered */
+	KPNP_DIAG_HELLO_FIRST = 24,        /* 4.5: first message on stream 0 was not HELLO */
+	KPNP_DIAG_HELLO_SECOND = 25,       /* 4.5: a second HELLO arrived */
+	KPNP_DIAG_HELLO_SIZE = 26,         /* 4.5: HELLO body exceeded 4096 bytes */
+	KPNP_DIAG_HELLO_OFFERED = 27,      /* 4.5: offered version list unacceptable */
+	KPNP_DIAG_HELLO_BAD = 28,          /* 4.5: malformed or out-of-range HELLO body */
+	KPNP_DIAG_EXT_BAD = 29,            /* 4.7: invalid ext parameter in HELLO */
+	KPNP_DIAG_PARAM_BAD = 30,          /* 4.6: malformed, oversized, or out-of-range PARAM body */
+	KPNP_DIAG_HTTP_URLS = 31,          /* 12.4: invalid HTTP base URL list in KP_DRAFT_HASHFETCH_1 */
+	KPNP_DIAG_LEVEL_SERIAL = 32,       /* 7.1: LEVEL serial did not advance by one */
+	KPNP_DIAG_LEVEL_GAMEDIR = 33,      /* 7.1: a LEVEL changed the game directory */
+	KPNP_DIAG_LEVEL_BAD = 34,          /* 7.1: malformed or invalid LEVEL body */
+	KPNP_DIAG_CLASS_BAD = 35,          /* 7.2: malformed or invalid CLASSDEF body */
+	KPNP_DIAG_READY_CLASSES = 36,      /* 7.2: READY arrived without required player and input classes */
+	KPNP_DIAG_ENTER_EARLY = 37,        /* 11.1: ENTER arrived before READY */
+	KPNP_DIAG_CONTROL_BAD = 38,        /* 10: malformed or out-of-range COMMAND or USERINFO body */
+	KPNP_DIAG_MANIFEST_BAD = 39,       /* 12.1: malformed or invalid MANIFEST body */
+	KPNP_DIAG_STALE_LEVEL = 40,        /* 6.5: message for an older level serial dropped */
+	KPNP_DIAG_STALE_SIGNON = 41,       /* 11.1: pre-ENTER message for an older level dropped */
+	KPNP_DIAG_FORBIDDEN_CMD = 42,      /* 10: protocol 32 sign-on or download command ignored */
+	KPNP_DIAG_PORT_MOVED = 43,         /* 5.2: connection peer address changed port */
+	KPNP_DIAG_CONNECT_TIMEOUT = 44,    /* 4.4: pending connection received no datagram in time */
+	KPNP_DIAG_COMMAND_RATE = 45        /* 10: a COMMAND over the server's per-second limit ignored */
 };
 
 /* What a diagnostic is (kpnp_diag_info.kind). */

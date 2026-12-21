@@ -21,8 +21,10 @@ expect messages c>s 0 = 101
 expect messages s>c 0 = 101
 expect messages s>c 1 = 50
 expect direct s>c > 0
-expect stats.c.lost_by_count + lost_by_time > 0
-expect stats.s.lost_by_count + lost_by_time > 0
+expect stats.c.lost_by_count = 0
+expect stats.c.lost_by_time = 6
+expect stats.s.lost_by_count = 0
+expect stats.s.lost_by_time = 8
 expect stats.c.stream0_resent > 0
 expect stats.s.stream0_resent > 0
 expect ended c open

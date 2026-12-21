@@ -8,3 +8,5 @@
 00 02 | 0A 05 00 02 02 02 02  # local CLOSE: 3 copies and wake progress
 00 02 | 67 01 00 00 02 02 02  # protocol fault before CLOSE: reason 1 wins
 00 02 | 09 0B 00 08 05 40 FF FF FF FF 00 F1 00 02  # cut, backwards time, raw bad datagram, idle timeout
+F1 00 | 00 00 00 00 00 00 00 00 00 09 09 00 02 17 00 30 00 02 17 08 21 33 7B 17 00 00 00 17 37 09 30 02 00 40 02 04 10 03 04 10 03 71 04 10 03 04 10 09 03 71 00 01 17 00 30 00 02 17 08 21 17 00 00 00 17 37 09 30 02 00 40 37 09 37 09 EB EB EB EB EB 00 EB EB 00 EB EB EB EB EB EB EB EB EB  # two alike direct messages, the first expired: the later one is the one sent
+03 08 | 66 FD FE 05 F5 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 04 14 14 14 14 14 14 14 14 14 14 14 14 1C 14 10 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 00 00 00 14 14 14 14 7A 60 14 14 14 A1 00 00 00 00 02 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 04 14 14 14 14 14 14 14 14 14 14 14 14 1C 14 10 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 14 00 00 00 02 67 01 00  # repeated alike direct messages across an expiry

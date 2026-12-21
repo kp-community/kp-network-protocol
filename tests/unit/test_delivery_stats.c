@@ -311,6 +311,15 @@ static void check_pacing_counts(void)
 	TEST_CHECK(st.paced.v > 0u && st.paced.v == pc->paced.v);
 }
 
+/* Queues a direct INPUT message of n bytes of fill that never expires. */
+static kpnp_result ds_direct(size_t n, uint8_t fill)
+{
+	static uint8_t body[512];
+
+	memset(body, fill, sizeof body);
+	return kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_INPUT), kpnp_span_of(body, n), AT(UINT64_MAX));
+}
+
 static void gathers_pacing_and_window_stalled(void)
 {
 	ds_open o;
@@ -339,19 +348,38 @@ static void gathers_pacing_and_window_stalled(void)
 	TEST_CHECK(ds_poll(20000u, &g) == KPNP_EMPTY);
 	TEST_CHECK(get_stats(dl).window_stalled.v == 5000u);
 
-	/* peer-window stall: clears on ack and stays flat afterwards. */
+	/* peer-window stall: from the poll whose datagram filled the window (window 16, a message of 34 bytes framed)
+	   to the one after the ack that lets the last bytes go, flat afterwards. */
 	ds_open_as(KPNP_FROM_CLIENT);
 	ds_hello(0u, 1200u, 10000000u, 16u, 65536u);
 	TEST_ASSERT(ds_stream(0u, 48u, 32u, 3u) == KPNP_OK);
 	TEST_ASSERT(ds_poll(1000u, &g) == KPNP_OK);
 	TEST_CHECK(ds_poll(2000u, &g) == KPNP_EMPTY);
 	TEST_CHECK(ds_poll(5000u, &g) == KPNP_EMPTY);
-	TEST_CHECK(get_stats(dl).window_stalled.v == 3000u);
+	TEST_CHECK(get_stats(dl).window_stalled.v == 4000u);
 	TEST_ASSERT(ds_feed(7000u, 0u, 0, 0u) == KPNP_OK);
-	TEST_ASSERT(ds_poll(7000u, &g) == KPNP_OK);
-	TEST_CHECK(get_stats(dl).window_stalled.v == 5000u);
+	TEST_ASSERT(ds_poll(7000u, &g) == KPNP_OK); /* bytes 16 to 32: the window is full again */
+	TEST_CHECK(get_stats(dl).window_stalled.v == 6000u);
+	TEST_ASSERT(ds_feed(8000u, 1u, 1, 0u) == KPNP_OK);
+	TEST_ASSERT(ds_poll(8000u, &g) == KPNP_OK); /* the last two bytes */
+	TEST_CHECK(get_stats(dl).window_stalled.v == 7000u);
 	TEST_CHECK(ds_poll(20000u, &g) == KPNP_EMPTY);
-	TEST_CHECK(get_stats(dl).window_stalled.v == 5000u);
+	TEST_CHECK(get_stats(dl).window_stalled.v == 7000u);
+
+	/* a poll the rate holds does not end a stall: the window stays full from 1000 while direct messages use up
+	   the allowance (rate 1000, burst two datagrams of 576) */
+	ds_open_as(KPNP_FROM_CLIENT);
+	ds_hello(0u, 576u, 1000u, 16u, 65536u);
+	TEST_ASSERT(ds_stream(0u, 48u, 32u, 3u) == KPNP_OK);
+	TEST_ASSERT(ds_poll(1000u, &g) == KPNP_OK);
+	TEST_ASSERT(ds_direct(500u, 8u) == KPNP_OK);
+	TEST_ASSERT(ds_poll(1000u, &g) == KPNP_OK);
+	TEST_ASSERT(ds_direct(500u, 9u) == KPNP_OK);
+	TEST_ASSERT(ds_poll(1000u, &g) == KPNP_OK);
+	TEST_ASSERT(ds_direct(500u, 10u) == KPNP_OK);
+	TEST_CHECK(ds_poll(2000u, &g) == KPNP_EMPTY); /* held by the rate */
+	TEST_CHECK(ds_poll(5000u, &g) == KPNP_EMPTY);
+	TEST_CHECK(get_stats(dl).window_stalled.v == 4000u);
 
 	/* pre-HELLO 4096-byte cap stall, and post-close clamping of window_stalled. */
 	memset(&o, 0, sizeof o);
@@ -451,7 +479,7 @@ static void rtt_no_sample_cases(void)
 	TEST_CHECK(kpnp_delivery_next_diag(dl, &ev) == KPNP_OK && ev.diag == KPNP_DIAG_RTT_NO_SAMPLE);
 	TEST_CHECK(dl->diag_counts[KPNP_DIAG_RTT_NO_SAMPLE] == 2u);
 
-	/* (c) out-of-ring ack (>64 datagrams old, > rx_highest_ack == 4) emits; older out-of-ring ack does NOT. */
+	/* (c) out-of-ring ack (>64 datagrams old, newer than the newest usable ack, 4) emits; older out-of-ring ack does NOT. */
 	send_seq_burst(65u, 3500000u); /* seq 5..69 (next = 70, last = 69) */
 	kpnp_dg_start(&rx, DS_CONN, 3u);
 	kpnp_dg_acking(&rx, 5u, 0u, 0u);
@@ -459,12 +487,12 @@ static void rtt_no_sample_cases(void)
 	TEST_CHECK(kpnp_delivery_next_diag(dl, &ev) == KPNP_OK && ev.diag == KPNP_DIAG_RTT_NO_SAMPLE);
 	TEST_CHECK(dl->diag_counts[KPNP_DIAG_RTT_NO_SAMPLE] == 3u);
 	kpnp_dg_start(&rx, DS_CONN, 4u);
-	kpnp_dg_acking(&rx, 2u, 0u, 0u); /* older than rx_highest_ack == 5 */
+	kpnp_dg_acking(&rx, 2u, 0u, 0u); /* older than the newest usable ack, 5 */
 	TEST_ASSERT(kpnp_delivery_datagram(dl, kpnp_dg_span(&rx), AT(5000000u)) == KPNP_OK);
 	TEST_CHECK(kpnp_delivery_next_diag(dl, &ev) == KPNP_EMPTY);
 	TEST_CHECK(dl->diag_counts[KPNP_DIAG_RTT_NO_SAMPLE] == 3u);
 
-	/* Ring-slot reuse: sending seq 64 wrapped slot 0, clearing rx_ack_named bit 0. */
+	/* Ring-slot reuse: sending seq 64 wrapped slot 0, so the window no longer records that slot as named. */
 	kpnp_dg_start(&rx, DS_CONN, 5u);
 	kpnp_dg_acking(&rx, 64u, 0u, 255u);
 	TEST_ASSERT(kpnp_delivery_datagram(dl, kpnp_dg_span(&rx), AT(6500000u)) == KPNP_OK);
@@ -542,13 +570,11 @@ static void check_given_up_acks(void)
 	o.side = KPNP_FROM_CLIENT;
 	o.ignore_rate = 1u;
 	ds_start(&o);
-	for (i = 0u; i < 16383u; i++) {
+	for (i = 0u; i < 16384u; i++) {
 		TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_INPUT),
 			kpnp_span_of(&one, 1u), AT(UINT64_MAX)) == KPNP_OK);
 		TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK);
 	}
-	TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_INPUT),
-		kpnp_span_of(&one, 1u), AT(UINT64_MAX)) == KPNP_OK);
 	TEST_CHECK(ds_poll(0u, &g) == KPNP_EMPTY);
 	while (kpnp_delivery_next_diag(dl, &ev) == KPNP_OK) {
 		if (ev.diag == KPNP_DIAG_GIVEN_UP_ACKS) {

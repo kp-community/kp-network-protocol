@@ -53,6 +53,10 @@ typedef struct kpnp_binding kpnp_binding;
 kpnp_result kpnp_bind_compile(const kpnp_class *c, const kpnp_bind_src *src, kpnp_arena *a,
                               const kpnp_binding **out);
 
+/* Whether the binding holds field i of its class: false for a field no member names, one it does not judge (7.3),
+   an i at or past the class's field count, and a NULL binding. */
+bool kpnp_binding_holds(const kpnp_binding *b, size_t i);
+
 /* A wire row into the caller's row, for each field the binding holds (fields it does not hold are not read, and the
    row's bytes of them are not touched). wire has an entry for every field of the class. KPNP_E_CANNOT_HOLD: a
    value that does not fit its member, converted by the scales (7.4 closes the values that are protocol errors, and

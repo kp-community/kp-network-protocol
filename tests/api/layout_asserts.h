@@ -525,8 +525,8 @@ KPNP_LAYOUT_ENDS_AT(kpnp_limits, max_parts);
 /* kpnp_ext_offer (include/kpnp/kpnp.h) */
 _Static_assert(offsetof(kpnp_ext_offer, size) == 0u, "kpnp_ext_offer: size is the first member");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_ext_offer, size) == 4u, "kpnp_ext_offer: size is 32 bits");
-_Static_assert(offsetof(kpnp_ext_offer, pad) == offsetof(kpnp_ext_offer, size) + KPNP_LAYOUT_SIZE(kpnp_ext_offer, size), "kpnp_ext_offer: pad follows size");
-_Static_assert(offsetof(kpnp_ext_offer, name) == offsetof(kpnp_ext_offer, pad) + KPNP_LAYOUT_SIZE(kpnp_ext_offer, pad), "kpnp_ext_offer: name follows pad");
+_Static_assert(offsetof(kpnp_ext_offer, needs_block) == offsetof(kpnp_ext_offer, size) + KPNP_LAYOUT_SIZE(kpnp_ext_offer, size), "kpnp_ext_offer: needs_block follows size");
+_Static_assert(offsetof(kpnp_ext_offer, name) == offsetof(kpnp_ext_offer, needs_block) + KPNP_LAYOUT_SIZE(kpnp_ext_offer, needs_block), "kpnp_ext_offer: name follows needs_block");
 _Static_assert(offsetof(kpnp_ext_offer, bytes) == offsetof(kpnp_ext_offer, name) + KPNP_LAYOUT_SIZE(kpnp_ext_offer, name), "kpnp_ext_offer: bytes follows name");
 KPNP_LAYOUT_ENDS_AT(kpnp_ext_offer, bytes);
 /* kpnp_ext_info (include/kpnp/kpnp.h) */

@@ -23,11 +23,11 @@ expect stats.c.stream0_resent > 0
 expect stats.s.stream0_resent > 0
 # Each side's lost count stays between 10% and 30% of its stream datagrams (datagrams_sent - empty_sent):
 # c: 250 - 6 = 244 (10% = 24, 30% = 73; actual 51); s: 257 - 7 = 250 (10% = 25, 30% = 75; actual 62).
-expect stats.c.lost_by_count + lost_by_time >= 24
-expect stats.c.lost_by_count + lost_by_time <= 73
-expect stats.s.lost_by_count + lost_by_time >= 25
-expect stats.s.lost_by_count + lost_by_time <= 75
+expect stats.c.lost_by_count = 9
+expect stats.c.lost_by_time = 40
+expect stats.s.lost_by_count = 14
+expect stats.s.lost_by_time = 49
 expect ended c open
 expect ended s open
 
-hash: 03592dd0c0fa82a537bc482312395543369ce3b6243471fef774ad7b3c4aacd1
+hash: 2a95441c3376c7b92e1078f3ac97b8c62be096501439ddce0d34df9a3a7b062a

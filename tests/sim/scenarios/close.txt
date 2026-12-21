@@ -19,7 +19,9 @@ expect ended c closed 2
 expect ended-at c = 500ms
 expect ended s peer 2
 expect ended-at s = 540ms
-expect stats.c.datagrams_discarded >= 1
-expect stats.s.datagrams_discarded >= 2
+expect stats.c.datagrams_discarded = 8
+expect stats.s.datagrams_discarded = 2
+expect stats.c.datagrams_sent = 8
+expect stats.s.datagrams_received = 6
 
 hash: 044fec01890dc3a8f878a40bea4c090fe4a220b9488a3a13c723fdc1204d8530

@@ -16,8 +16,10 @@ expect delivered c>s 0 = 45455
 expect delivered s>c 0 = 45455
 expect messages c>s 0 = 151
 expect messages s>c 0 = 151
-expect stats.c.lost_by_count + lost_by_time > 0
-expect stats.s.lost_by_count + lost_by_time > 0
+expect stats.c.lost_by_count = 1
+expect stats.c.lost_by_time = 21
+expect stats.s.lost_by_count = 9
+expect stats.s.lost_by_time = 25
 expect stats.c.stream0_resent > 0
 expect stats.s.stream0_resent > 0
 expect ended c open

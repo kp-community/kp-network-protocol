@@ -98,9 +98,7 @@ struct kpnp_delivery {
 	uint64_t rx_run_left;          /* its messages not yet taken */
 	uint64_t rx_extra[2];          /* messages of each stream made whole after rx_steps was full */
 	uint64_t rx_received;          /* received datagrams: drives ack header and wake even under KPNP_STATS_OFF */
-	uint64_t rx_ack_named;         /* bit seq % 64: a usable ack has already named that datagram */
-	uint32_t rx_have_ack;          /* 1 once a usable ack has been seen */
-	kpnp_seq rx_highest_ack;       /* highest usable ack seen, for acks older than the 64-entry ring */
+	uint32_t rx_was_newest;        /* 1 when the last received datagram had a strictly newer sequence (5.2, 5.3) */
 
 	/* ---- the send path (kpnp_delivery_tx.c, kpnp_delivery_policy.c) ---- */
 	uint32_t tx_close_left;        /* CLOSE copies still to send */

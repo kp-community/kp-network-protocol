@@ -1,4 +1,5 @@
-# give-up-16384: peer stops replying after 200ms; client sends until the 16384 unacked threshold ends it.
+# give-up-16384: peer stops replying after 200ms; the client sends its 16384th datagram since the newest
+# acknowledged, and the connection is then lost (5.3).
 scenario: give-up-16384
 seed: 126
 long: yes
@@ -17,10 +18,11 @@ run until 20s
 expect delivered c>s 0 = 109
 expect messages c>s 0 = 3
 expect ended c timeout
-expect ended-at c < 20s
+expect ended-at c = 16450ms
 expect ended s open
 expect stats.c.datagrams_received > 0
-expect stats.c.datagrams_sent >= 16384
+expect stats.c.datagrams_sent = 16451
+expect stats.s.datagrams_received = 16451
 expect stats.c.diagnostics >= 1
 
-hash: b4f784e060ad152ae6c334d7da1a33b16469f6c89ddb83913e5fa8df2855ba1c
+hash: 559d99b0c5e7707b32aac9b4cb5e6c17edd4ed82d3204cf43f6b98e2bb1aa66d

@@ -21,6 +21,7 @@ expect delivered s>c 0 = 10065
 expect messages c>s 0 = 21
 expect messages s>c 0 = 21
 expect direct c>s > 0
+expect stats.c.window_stalled > 0
 expect stats.s.window_stalled > 0
 expect stats.s.paced > 0
 expect stats.c.paced > 0
@@ -29,4 +30,4 @@ expect stats.s.lost_by_count + lost_by_time = 0
 expect ended c open
 expect ended s open
 
-hash: 8f6084aae83dfbebb4c153d84cfdb005a7ef0592f0409d2aa69b09572de3c259
+hash: b11a734e386d69123f6a5aec3c90e76dc632c51a65ebb41c43b809779a15047a

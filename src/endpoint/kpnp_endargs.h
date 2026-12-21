@@ -559,7 +559,7 @@ static inline kpnp_result kpnp_args_ext_offers(const kpnp_ext_offer *ext, size_t
 		kpnp_ext_offer one;
 
 		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(ext, i));
-		if (!kpnp_arg_pad_zero(&one.pad, sizeof one.pad) || !kpnp_arg_text(one.name, 1u, KPNP_EXT_NAME_MAX) ||
+		if (!kpnp_arg_flag(one.needs_block) || !kpnp_arg_text(one.name, 1u, KPNP_EXT_NAME_MAX) ||
 		    !kpnp_span_valid(one.bytes)) {
 			r = KPNP_E_INVALID;
 		}

@@ -778,16 +778,13 @@ static void open_lost_no_close(void)
 	o.side = KPNP_FROM_CLIENT;
 	o.ignore_rate = 1u;
 	ds_start(&o);
-	for (;;) {
+	while (ds_open_still()) {
 		send_direct_and_poll(&g);
-		if (g.n == 0u) {
-			break;
-		}
-		TEST_ASSERT(!ds_has_type(&g, KPNP_MSG_CLOSE));
+		TEST_ASSERT(g.n > 0u && !ds_has_type(&g, KPNP_MSG_CLOSE));
 		sent++;
 		TEST_ASSERT(sent < 20000u);
 	}
-	TEST_CHECK(sent == 16383u); /* the 16384th is not sent: the connection is lost */
+	TEST_CHECK(sent == 16384u); /* the 16384th is sent, and the connection is then lost */
 	TEST_CHECK(ds_ended(KPNP_DCAUSE_TIMEOUT, 0u, KPNP_DIAG_GIVEN_UP_ACKS));
 	TEST_CHECK(ds_poll(10000000u, &g) == KPNP_EMPTY);
 }

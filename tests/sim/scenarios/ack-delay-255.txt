@@ -16,8 +16,8 @@ expect delivered c>s 0 = 5
 expect delivered s>c 0 = 5
 expect messages c>s 0 = 1
 expect messages s>c 0 = 1
-expect stats.c.datagrams_sent >= 12
-expect stats.s.datagrams_sent >= 12
+expect stats.c.datagrams_sent = 13
+expect stats.s.datagrams_sent = 13
 expect stats.c.peer_ack_delay_max = 255ms
 expect stats.s.peer_ack_delay_max = 255ms
 # rtt_samples = 1 comes from the initial HELLO ack (at default ack_delay); later delay=255 keep-alives add no samples.

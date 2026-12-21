@@ -103,6 +103,10 @@
 
    Connections. A kpnp_conn_id lives from the accepting answer of kpnp_server_connect until the caller takes the
    KPNP_SEV_CLOSED or KPNP_SEV_REPLACED event that ends it with kpnp_server_next_event, or until kpnp_server_cancel.
+   KPNP_SEV_REPLACED is delivered for both a pending connection and an active connection replaced by a new accepted
+   connect request (4.4), including when a protocol 32 request replaces a connection (ev.conn is {0},
+   u.replaced.old_conn is the ended id and u.replaced.summary is the old summary). A refused request
+   (KPNP_ANS_REFUSE or KPNP_ANS_SILENT) never ends an active connection.
    A pending connection that never receives a datagram (4.4) and a connection given up for silence (5.6) end with
    KPNP_SEV_CLOSED like any other. Between the end of the connection and that event, every function that names the
    id returns KPNP_E_CLOSED except kpnp_server_poll, which gives the CLOSE datagrams. After the event, or the
@@ -202,10 +206,12 @@ typedef struct kpnp_limits {
 
 /* 4.7: an extension a side offers, by name, with the bytes its "ext" parameter carries after the name (for the
    server's KP_DRAFT_HASHFETCH_1 of 12.4, the count of base URLs and the URLs; empty unless the extension's
-   definition says otherwise). */
+   definition says otherwise). needs_block is 0 or 1: 1 when the extension requires a 32-number block of 4.7, 0 when
+   it numbers nothing (such as KP_DRAFT_HASHFETCH_1); needs_block 1 for KP_DRAFT_HASHFETCH_1, or any value other than
+   0 or 1, is KPNP_E_INVALID. */
 typedef struct kpnp_ext_offer {
 	uint32_t size;
-	uint32_t pad;
+	uint32_t needs_block;
 	const char *name;
 	kpnp_span bytes;
 } kpnp_ext_offer;
@@ -484,7 +490,8 @@ typedef struct kpnp_game_bytes {
 } kpnp_game_bytes;
 
 /* 4.6: a change of the sender's rate, of its snapshot interval ("snap_usec"), or of both. snap_interval from a client
-   is at most KPNP_SNAP_USEC_MAX microseconds; from a server it is from 1 to 4294967295. */
+   is at most KPNP_SNAP_USEC_MAX microseconds; from a server it is from 1 to 4294967295 and must be a whole multiple
+   of the current level's tick_len (else KPNP_E_INVALID). */
 typedef struct kpnp_param_change {
 	uint32_t size;
 	uint32_t pad;
@@ -599,7 +606,9 @@ typedef struct kpnp_answer_out {
    "software" text, at most KPNP_SOFTWARE_MAX bytes. ext lists the extensions the server is willing to use, each
    with the bytes its "ext" parameter carries after the name (4.7; the base URLs of 12.4 for KP_DRAFT_HASHFETCH_1);
    it lists only those a client also offers in its HELLO. level_arena_budget is at least limits->max_table_bytes +
-   limits->max_manifest: one capacity for what a level holds, never two settings that disagree. */
+   limits->max_manifest: one capacity for what a level holds, never two settings that disagree. A value of 0 for
+   max_pending, quarantine or conn_arena_budget selects the library default; a non-zero conn_arena_budget below what
+   a connection requires is KPNP_E_INVALID. */
 typedef struct kpnp_server_config {
 	uint32_t size;
 	uint32_t pad;
@@ -619,7 +628,8 @@ typedef struct kpnp_server_config {
 
 /* The client's configuration. versions: 1 to KPNP_CONNECT_VERSIONS_MAX versions for the connect word, preferred
    first. ext lists the extensions the client offers (4.7). level_arena_budget is at least limits->max_table_bytes +
-   limits->max_manifest. */
+   limits->max_manifest. A value of 0 for conn_arena_budget selects the library default; a non-zero conn_arena_budget
+   below what a connection requires is KPNP_E_INVALID. */
 typedef struct kpnp_client_config {
 	uint32_t size;
 	uint32_t pad;
@@ -999,14 +1009,15 @@ KPNP_API kpnp_result kpnp_server_conn_stats(const kpnp_server *s, kpnp_conn_id c
 KPNP_API kpnp_result kpnp_server_send_event(kpnp_server *s, kpnp_conn_id c, const kpnp_event_out *e);
 /* 9.2, 9.3: legacy or game data bytes for one client. */
 KPNP_API kpnp_result kpnp_server_game_bytes(kpnp_server *s, kpnp_conn_id c, const kpnp_game_bytes *g);
-/* 4.6: changes the rate or the snapshot interval of one client. */
+/* 4.6: changes the rate or the snapshot interval of one client. Returns KPNP_E_STATE before KPNP_SEV_CONNECTED or
+   (when has_snap_interval is 1) before kpnp_server_level. */
 KPNP_API kpnp_result kpnp_server_param(kpnp_server *s, kpnp_conn_id c, const kpnp_param_change *p);
 /* 12.3: bytes of a file the client asked for, answering KPNP_SEV_FILE_NEED. */
 KPNP_API kpnp_result kpnp_server_file_bytes(kpnp_server *s, kpnp_conn_id c, const kpnp_file_chunk *b);
 /* 12.3: the file cannot be read, answering KPNP_SEV_FILE_NEED. */
 KPNP_API kpnp_result kpnp_server_file_fail(kpnp_server *s, kpnp_conn_id c, const kpnp_file_ref *f);
 /* 5.6: closes a connection with a reason and a text of at most KPNP_CLOSE_TEXT_MAX bytes: a KPNP_CLOSE_* reason, or
-   a number of the block of an extension active on the connection (KPNP_EXT_BASE_MIN and up, 4.7). 7 to 63 are
+   a number of the block of an extension active on the connection (KPNP_EXT_BASE_MIN and up, 4.7). 8 to 63 are
    KPNP_E_INVALID, and so is a number from KPNP_EXT_BASE_MIN up that lies in no active extension's block. The
    KPNP_SEV_CLOSED event that follows has cause KPNP_CAUSE_CALLER. */
 KPNP_API kpnp_result kpnp_server_close(kpnp_server *s, kpnp_conn_id c, kpnp_close_reason r, const char *text);
@@ -1055,7 +1066,9 @@ KPNP_API kpnp_result kpnp_client_conn_stats(const kpnp_client *c, kpnp_conn_stat
 KPNP_API kpnp_result kpnp_client_enter(kpnp_client *c, kpnp_level_serial s);
 /* 10: a movement command, as a row of the bound input class; *num is the number it was given. */
 KPNP_API kpnp_result kpnp_client_command(kpnp_client *c, const void *cmd_row, kpnp_time_us now, kpnp_cmd_num *num);
-/* 10: a console command for the server, at most KPNP_COMMAND_TEXT_MAX bytes. */
+/* 10: a console command for the server, at most KPNP_COMMAND_TEXT_MAX bytes. Text whose first word by the argument
+   split of 4.1.1 (exact case) is one of the protocol 32 sign-on or download commands ("new", "configstrings",
+   "baselines", "begin", "download", "nextdl", "download5", "nextdl2") is refused with KPNP_E_INVALID. */
 KPNP_API kpnp_result kpnp_client_console(kpnp_client *c, const char *text);
 /* 10: the client's user information, at most KPNP_USERINFO_MAX bytes. */
 KPNP_API kpnp_result kpnp_client_userinfo(kpnp_client *c, const char *text);
@@ -1073,7 +1086,7 @@ KPNP_API kpnp_result kpnp_client_file_done(kpnp_client *c, const kpnp_file_ref *
    entry has KPNP_MANIFEST_IN_BAND, and otherwise gives KPNP_CEV_FILE_FAILED. */
 KPNP_API kpnp_result kpnp_client_file_fail(kpnp_client *c, const kpnp_file_ref *f);
 /* 5.6: closes the connection with a reason and a text of at most KPNP_CLOSE_TEXT_MAX bytes: a KPNP_CLOSE_* reason,
-   or a number of the block of an extension active on the connection (KPNP_EXT_BASE_MIN and up, 4.7); 7 to 63, and
+   or a number of the block of an extension active on the connection (KPNP_EXT_BASE_MIN and up, 4.7); 8 to 63, and
    a number from KPNP_EXT_BASE_MIN up in no active extension's block, are KPNP_E_INVALID. A fault only the engine
    can see in the game's bytes (9.2, 9.3) closes with KPNP_CLOSE_PROTOCOL. The KPNP_CEV_CLOSED event that follows
    has cause KPNP_CAUSE_CALLER. */

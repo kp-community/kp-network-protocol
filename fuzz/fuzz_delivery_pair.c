@@ -16,7 +16,8 @@
      - every stream message sent on client stream 0, server stream 0, and server stream 1 arrives EXACTLY ONCE,
        IN ORDER, byte-for-byte identical — including messages larger than the window;
      - emitted datagrams stay within the peer MTU and empty datagrams never outnumber received ones;
-     - direct messages handed up match permitted types for the sender side. */
+     - direct messages handed up match permitted types for the sender side, and each is, byte for byte, one the
+       peer queued (its first body byte names it), handed up at most once. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -42,6 +43,7 @@
 #define MAX_MSGS_PER_STREAM 64u
 #define MAX_BODY_STORE 16384u
 #define MAX_CLEAN_STEPS 4000u
+#define MAX_DIRECTS 256u /* direct messages queued in one run: at most one per operation */
 
 static const uint64_t g_windows[] = { 256u, 512u, 1024u, 4096u };
 static const size_t g_histories[] = { 8u, 16u, 32u, 64u };
@@ -74,6 +76,13 @@ typedef struct channel {
 	uint8_t store[MAX_BODY_STORE];
 } channel;
 
+/* A direct message queued: who sent it and its length; its body is direct_byte(id, i). */
+typedef struct direct_rec {
+	uint32_t sender;
+	size_t len;
+	bool received;
+} direct_rec;
+
 typedef struct packet {
 	uint32_t to; /* 0 = client, 1 = server */
 	size_t n;
@@ -95,6 +104,10 @@ typedef struct pair_state {
 	packet flight[MAX_FLIGHT];
 	size_t flight_n;
 	channel ch[3];
+	direct_rec directs[MAX_DIRECTS];
+	size_t directs_n;
+	uint64_t empty_directs[2]; /* direct messages of no body queued by each side */
+	uint64_t empty_received[2];
 } pair_state;
 
 static uint8_t g_pair_mem[2][ARENA_BYTES];
@@ -153,6 +166,62 @@ static void check_emitted_pair(pair_state *ps, uint32_t side, const uint8_t *buf
 	}
 }
 
+/* Byte i of the body of direct message id: the first byte is the id, so a body names its message. */
+static uint8_t direct_byte(size_t id, size_t i)
+{
+	return (uint8_t)(i == 0u ? id : id * 7u + i * 13u + 1u);
+}
+
+/* A direct message handed up to side: one the peer queued, byte for byte, and not handed up before. */
+static void check_direct(pair_state *ps, uint32_t side, const kpnp_delivery_msg *m)
+{
+	uint32_t sender = side ^ 1u;
+	direct_rec *r;
+	size_t i;
+
+	CHECK(m->type.v == (side == 0u ? KPNP_MSG_SNAP : KPNP_MSG_INPUT));
+	if (m->body.n == 0u) {
+		ps->empty_received[side]++;
+		CHECK(ps->empty_received[side] <= ps->empty_directs[sender]);
+		return;
+	}
+	CHECK(m->body.p[0] < ps->directs_n);
+	r = &ps->directs[m->body.p[0]];
+	CHECK(r->sender == sender && r->len == m->body.n && !r->received);
+	for (i = 0u; i < m->body.n; i++) {
+		CHECK(m->body.p[i] == direct_byte(m->body.p[0], i));
+	}
+	r->received = true;
+}
+
+static void queue_direct(pair_state *ps, uint32_t sender, size_t len)
+{
+	uint8_t body[128];
+	size_t id = ps->directs_n;
+	size_t i;
+	kpnp_result res;
+
+	if (id >= MAX_DIRECTS || len > sizeof body) {
+		return;
+	}
+	for (i = 0u; i < len; i++) {
+		body[i] = direct_byte(id, i);
+	}
+	res = kpnp_delivery_direct(ps->d[sender], kpnp_msg_type_of(sender == 0u ? KPNP_MSG_INPUT : KPNP_MSG_SNAP),
+		kpnp_span_of(body, len), kpnp_time_of(ps->now + 500000u));
+	if (res != KPNP_OK) {
+		return;
+	}
+	if (len == 0u) {
+		ps->empty_directs[sender]++;
+		return;
+	}
+	ps->directs[id].sender = sender;
+	ps->directs[id].len = len;
+	ps->directs[id].received = false;
+	ps->directs_n++;
+}
+
 static void drain_side(pair_state *ps, uint32_t side)
 {
 	kpnp_delivery_msg m;
@@ -174,8 +243,7 @@ static void drain_side(pair_state *ps, uint32_t side)
 			c->recv_n++;
 		} else {
 			CHECK(m.place == KPNP_PLACE_D);
-			CHECK(m.type.v == (side == 0u ? KPNP_MSG_SNAP : KPNP_MSG_INPUT));
-			CHECK(m.body.n <= 128u);
+			check_direct(ps, side, &m);
 		}
 	}
 	CHECK(res == KPNP_EMPTY);
@@ -370,14 +438,7 @@ static void dispatch_op(pair_state *ps, fz_cursor *cur, uint8_t op)
 		break;
 	case 2u:
 		if (fz_cur_u8(cur, &a)) {
-			uint32_t sender = a & 1u;
-			uint8_t body[128];
-			size_t len = (size_t)(a >> 1);
-
-			memset(body, (int)op, len);
-			(void)kpnp_delivery_direct(ps->d[sender],
-				kpnp_msg_type_of(sender == 0u ? KPNP_MSG_INPUT : KPNP_MSG_SNAP),
-				kpnp_span_of(body, len), kpnp_time_of(ps->now + 500000u));
+			queue_direct(ps, a & 1u, (size_t)(a >> 1));
 		}
 		break;
 	case 3u:

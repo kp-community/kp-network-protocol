@@ -183,6 +183,37 @@ kpnp_result kpnp_delivery_close(kpnp_delivery *d, kpnp_close_reason r, kpnp_span
 	return KPNP_OK;
 }
 
+kpnp_result kpnp_delivery_protocol_error(kpnp_delivery *d, uint32_t diag, const kpnp_msg_type *type, kpnp_span text,
+	kpnp_time_us now)
+{
+	kpnp_span shown;
+
+	if (d == NULL || !kpnp_span_valid(text) || kpnp_diag_info_of(diag) == NULL || kpnp_time_lt(now, d->now)) {
+		return KPNP_E_INVALID;
+	}
+	if (d->state != KPNP_DSTATE_OPEN) {
+		return KPNP_E_CLOSED;
+	}
+	d->now = now;
+	shown = kpnp_close_text_shown(text);
+	if (shown.n > sizeof d->end_text) {
+		shown.n = sizeof d->end_text;
+	}
+	if (shown.n > 0u) {
+		memcpy(d->end_text, shown.p, shown.n);
+	}
+	kpnp_delivery_note_diag(d, diag, KPNP_E_PROTOCOL, type);
+	d->state = KPNP_DSTATE_CLOSING;
+	d->tx_close_left = KPNP_DELIVERY_CLOSE_COPIES;
+	d->end.cause = KPNP_DCAUSE_PROTOCOL;
+	d->end.reason = kpnp_close_reason_of(KPNP_CLOSE_PROTOCOL);
+	d->end.text = kpnp_span_of(d->end_text, shown.n);
+	d->end.diag = diag;
+	d->end.when = now;
+	d->tx_quiet = 0u;
+	return KPNP_OK;
+}
+
 /* ---- one datagram ---- */
 
 /* 5.1, 5.3: the header takes 14 bytes once a datagram was received (the acknowledgement fields are then in every
@@ -210,8 +241,21 @@ static kpnp_result wait_until(kpnp_delivery *d, kpnp_time_us at, size_t *len)
 	return quiet(d, len);
 }
 
+/* 5.3, REQ-ACK-004: the datagram just sent was the 16384th since the newest acknowledged: the connection is lost.
+   An open one is given up (no CLOSE); a closing one sends no further CLOSE copy. */
+static void lost_unacknowledged(kpnp_delivery *d)
+{
+	if (d->state == KPNP_DSTATE_OPEN) {
+		give_up(d, KPNP_DIAG_GIVEN_UP_ACKS);
+	} else {
+		d->state = KPNP_DSTATE_ENDED;
+		d->tx_close_left = 0u;
+	}
+}
+
 /* The datagram of b leaves: it is numbered, its header written (the acknowledgement fields with it), and the
-   components told. A connection that would send its 16384th datagram unacknowledged is given up instead. */
+   components told. When it is the 16384th datagram sent unacknowledged it still goes, and the connection is then
+   lost. */
 static kpnp_result emit(kpnp_delivery *d, kpnp_delivery_build *b, size_t hlen, kpnp_time_us now, size_t *len)
 {
 	kpnp_header h;
@@ -219,17 +263,8 @@ static kpnp_result emit(kpnp_delivery *d, kpnp_delivery_build *b, size_t hlen, k
 	size_t used = 0u;
 	kpnp_result res = kpnp_ackwin_sent(d->ack, seq, now, b->ranges, b->ranges_n, b->period);
 
-	if (res != KPNP_OK && res != KPNP_E_CLOSED) {
+	if (res != KPNP_OK) {
 		return res;
-	}
-	if (res == KPNP_E_CLOSED) {
-		if (d->state == KPNP_DSTATE_OPEN) {
-			give_up(d, KPNP_DIAG_GIVEN_UP_ACKS);
-		} else {
-			d->state = KPNP_DSTATE_ENDED;
-			d->tx_close_left = 0u;
-		}
-		return quiet(d, len);
 	}
 	memset(&h, 0, sizeof h);
 	h.size = (uint32_t)sizeof h;
@@ -241,12 +276,14 @@ static kpnp_result emit(kpnp_delivery *d, kpnp_delivery_build *b, size_t hlen, k
 		return KPNP_E_INVALID;
 	}
 	kpnp_pacing_sent(d->pacing, b->pos, b->messages > 0u, now);
-	d->rx_ack_named &= ~(UINT64_C(1) << (seq.v % KPNP_ACKWIN_TIMES));
 	KPNP_COUNT(d->counts.datagrams_sent++);
 	KPNP_COUNT(d->counts.bytes_sent += b->pos);
 	d->tx_quiet = 0u;
 	d->tx_blocked = 0u;
 	*len = b->pos;
+	if (kpnp_ackwin_lost(d->ack)) {
+		lost_unacknowledged(d);
+	}
 	return KPNP_OK;
 }
 
@@ -350,9 +387,11 @@ static bool window_blocked(const kpnp_delivery *d)
 	return false;
 }
 
-static bool stalled_now(const kpnp_delivery *d, const kpnp_delivery_build *b, size_t hlen, bool pending)
+/* Stream bytes wait for room in the history or the send window (the 4096 bytes before the peer's HELLO included),
+   whatever the rate allows at the moment: a poll the rate holds neither starts nor ends a stall. */
+static bool stalled_now(const kpnp_delivery *d, const kpnp_delivery_build *b, bool pending)
 {
-	return (b->streams_ok == 0u && pending) || (b->limit > hlen && b->ranges_n == 0u && window_blocked(d));
+	return (b->streams_ok == 0u && pending) || window_blocked(d);
 }
 
 /* Stream bytes wait for room in the history or the send window: the time they wait is counted. */
@@ -416,7 +455,7 @@ static kpnp_result poll_open(kpnp_delivery *d, kpnp_time_us now, kpnp_mspan out,
 			kpnp_delivery_compose(d, &b);
 		}
 	}
-	KPNP_COUNT(note_stall(d, stalled_now(d, &b, hlen, pending), now));
+	KPNP_COUNT(note_stall(d, stalled_now(d, &b, pending), now));
 	if (b.messages > 0u) {
 		return emit(d, &b, hlen, now, len);
 	}
@@ -465,6 +504,9 @@ static kpnp_result poll_close(kpnp_delivery *d, kpnp_time_us now, kpnp_mspan out
 	}
 	if (emit(d, &b, hlen, now, len) != KPNP_OK) {
 		return quiet(d, len);
+	}
+	if (d->state == KPNP_DSTATE_ENDED) {
+		return KPNP_OK; /* that copy was the 16384th datagram unacknowledged */
 	}
 	d->tx_close_first = copy == 0u ? now : d->tx_close_first;
 	d->tx_close_left--;

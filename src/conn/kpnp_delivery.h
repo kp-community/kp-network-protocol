@@ -15,6 +15,7 @@
 #ifndef KPNP_DELIVERY_H
 #define KPNP_DELIVERY_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -165,6 +166,25 @@ kpnp_stream_off kpnp_delivery_unacked(const kpnp_delivery *d, kpnp_stream_id s);
 kpnp_stream_off kpnp_delivery_delivered(const kpnp_delivery *d, kpnp_stream_id s);
 
 /* ---- diagnostics and statistics ---- */
+
+/* 5.6, REQ-TERM-001: closes an open connection with reason 1 for a protocol error found above delivery (session
+   or endpoint). KPNP_E_INVALID for NULL, invalid span, unknown diag or backwards now; KPNP_E_CLOSED if already
+   closing or ended (state, end and counts untouched). */
+kpnp_result kpnp_delivery_protocol_error(kpnp_delivery *d, uint32_t diag, const kpnp_msg_type *type, kpnp_span text,
+	kpnp_time_us now);
+
+/* Records a diagnostic that did not end the connection (survived or count-only). Ignores NULL d or unknown diag;
+   clamps a backwards now to d->now. */
+void kpnp_delivery_note_survived(kpnp_delivery *d, uint32_t diag, kpnp_result code, const kpnp_msg_type *type,
+	kpnp_time_us now);
+
+/* Returns the per-code diagnostic count array (entry d counts code d; entry 0 is zero) and sets *count to
+   kpnp_diag_count() + 1. Returns NULL and sets *count to 0 for NULL d. */
+const uint64_t *kpnp_delivery_diag_counts(const kpnp_delivery *d, size_t *count);
+
+/* 5.2, 5.3: true when the latest kpnp_delivery_datagram call passed header, sequence and framing checks and its
+   sequence was strictly newer than the highest received before it; false otherwise (and after kpnp_delivery_cut). */
+bool kpnp_delivery_rx_was_newest(const kpnp_delivery *d);
 
 /* kpnp/diag.h: the next diagnostic event queued, or KPNP_EMPTY. Count-only codes never become events; for the
    others the first of each code is queued, then at most one per code per second. */

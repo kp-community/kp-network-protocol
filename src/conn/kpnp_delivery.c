@@ -282,6 +282,32 @@ void kpnp_delivery_note_diag(kpnp_delivery *d, uint32_t diag, kpnp_result code, 
 	d->diag_last[diag] = d->now;
 }
 
+void kpnp_delivery_note_survived(kpnp_delivery *d, uint32_t diag, kpnp_result code, const kpnp_msg_type *type,
+	kpnp_time_us now)
+{
+	if (d == NULL || kpnp_diag_info_of(diag) == NULL) {
+		return;
+	}
+	if (!kpnp_time_lt(now, d->now)) {
+		d->now = now;
+	}
+	kpnp_delivery_note_diag(d, diag, code, type);
+}
+
+const uint64_t *kpnp_delivery_diag_counts(const kpnp_delivery *d, size_t *count)
+{
+	if (d == NULL) {
+		if (count != NULL) {
+			*count = 0u;
+		}
+		return NULL;
+	}
+	if (count != NULL) {
+		*count = (size_t)kpnp_diag_count() + 1u;
+	}
+	return d->diag_counts;
+}
+
 kpnp_result kpnp_delivery_next_diag(kpnp_delivery *d, kpnp_delivery_diag *g)
 {
 	if (d == NULL || g == NULL) {

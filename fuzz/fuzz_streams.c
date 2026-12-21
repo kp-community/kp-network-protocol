@@ -389,12 +389,19 @@ static void txrx_dispatch(txrx_state *st, fz_cursor *cur, uint8_t op)
 	}
 }
 
-/* Flush every remaining byte through tx -> rx with clean acks and verify exact FIFO delivery. */
+/* Flush every remaining byte through tx -> rx with clean acks and verify exact FIFO delivery. Whatever is still in
+   flight from the operations before never arrives, so it is reported lost first, as a sender's loss timer would
+   (5.4): a range sent and never acknowledged or reported lost is otherwise never sent again, and a full segment
+   table that folds acknowledged bytes back into a lost segment would resend the same bytes for ever. */
 static void txrx_flush_and_verify(txrx_state *st)
 {
 	uint32_t guard;
+	uint64_t u0 = kpnp_stream_tx_unacked(st->tx).v;
 
 	drain_rx(st);
+	if (u0 < st->log_len) {
+		txrx_loss(st, u0, (size_t)(st->log_len - u0), 250000u);
+	}
 	for (guard = 0u; guard < MAX_LOG + 64u; guard++) {
 		uint64_t u = kpnp_stream_tx_unacked(st->tx).v;
 		uint64_t d = kpnp_stream_rx_delivered(st->rx).v;

@@ -70,10 +70,11 @@ static kpnp_result check_header(kpnp_delivery *d, kpnp_span dg, kpnp_header *h, 
 
 /* 5.3, REQ-ACK-002, REQ-ACK-007: a sequence received before, or too far below the highest, is discarded. The window
    counts the discard; it records no sequence for it. */
-static kpnp_result check_sequence(kpnp_delivery *d, kpnp_seq16 seq, kpnp_time_us now)
+static kpnp_result check_sequence(kpnp_delivery *d, kpnp_seq16 seq, kpnp_time_us now, kpnp_rx_class *out_class)
 {
 	kpnp_rx_class c = kpnp_ackwin_classify(d->ack, seq);
 
+	*out_class = c;
 	if (c != KPNP_RX_DUPLICATE && c != KPNP_RX_TOO_OLD) {
 		return KPNP_OK;
 	}
@@ -137,61 +138,27 @@ void kpnp_delivery_route_report(kpnp_delivery *d, const kpnp_ack_report *rep)
 	}
 }
 
-/* 5.3: diagnostic event for an ignored acknowledgement or a usable acknowledgement that gave no RTT sample. */
-static void note_ack_diag(kpnp_delivery *d, const kpnp_header *h, uint64_t ignored_before, uint64_t samples_before)
-{
-	const kpnp_ackwin_counts *ac = kpnp_ackwin_counts_of(d->ack);
-	kpnp_seq next;
-	kpnp_seq last;
-	kpnp_seq acked;
-	bool in_ring;
-	uint64_t bit;
-
-	if ((h->flags & KPNP_HEADER_ACK) == 0u) {
-		return;
-	}
-	if (ac->acks_ignored > ignored_before) {
-		kpnp_delivery_note_diag(d, KPNP_DIAG_ACK_IGNORED, KPNP_OK, NULL);
-		return;
-	}
-	next = kpnp_ackwin_next_seq(d->ack);
-	last = kpnp_seq_of(next.v - 1u);
-	if (next.v == 0u || !kpnp_seq_extend(h->ack, last, &acked) || kpnp_seq_lt(last, acked)) {
-		return;
-	}
-	in_ring = last.v - acked.v < KPNP_ACKWIN_TIMES;
-	bit = in_ring ? (UINT64_C(1) << (acked.v % KPNP_ACKWIN_TIMES)) : 0u;
-	if (ac->rtt_samples > samples_before) {
-		d->rx_ack_named |= bit;
-	} else if (in_ring) {
-		if ((d->rx_ack_named & bit) == 0u) {
-			d->rx_ack_named |= bit;
-			kpnp_delivery_note_diag(d, KPNP_DIAG_RTT_NO_SAMPLE, KPNP_OK, NULL);
-		}
-	} else if (d->rx_have_ack == 0u || kpnp_seq_lt(d->rx_highest_ack, acked)) {
-		kpnp_delivery_note_diag(d, KPNP_DIAG_RTT_NO_SAMPLE, KPNP_OK, NULL);
-	}
-	if (d->rx_have_ack == 0u || kpnp_seq_lt(d->rx_highest_ack, acked)) {
-		d->rx_have_ack = 1u;
-		d->rx_highest_ack = acked;
-	}
-}
-
-/* 5.3: the peer's acknowledgement fields, called again while the window has more to report. */
+/* 5.3: the peer's acknowledgement fields, called again while the window has more to report; an "ack" field the
+   window refused, and one that named a datagram for the first time without a sample, are diagnostics. */
 static void take_acks(kpnp_delivery *d, const kpnp_header *h, kpnp_time_us now)
 {
-	const kpnp_ackwin_counts *ac = kpnp_ackwin_counts_of(d->ack);
-	uint64_t ignored_before = ac->acks_ignored;
-	uint64_t samples_before = ac->rtt_samples;
 	kpnp_ack_report rep;
+	bool ignored = false;
+	bool no_sample = false;
 
 	do {
 		if (kpnp_ackwin_on_ack(d->ack, h, now, &rep) != KPNP_OK) {
 			return;
 		}
+		ignored = ignored || rep.ack_ignored;
+		no_sample = no_sample || rep.rtt_no_sample;
 		kpnp_delivery_route_report(d, &rep);
 	} while (rep.more);
-	note_ack_diag(d, h, ignored_before, samples_before);
+	if (ignored) {
+		kpnp_delivery_note_diag(d, KPNP_DIAG_ACK_IGNORED, KPNP_OK, NULL);
+	} else if (no_sample) {
+		kpnp_delivery_note_diag(d, KPNP_DIAG_RTT_NO_SAMPLE, KPNP_OK, NULL);
+	}
 }
 
 /* 5.1, 5.3, REQ-RATE-008: the datagram is received. Only a received datagram earns the credit of empty datagrams. */
@@ -425,8 +392,12 @@ kpnp_result kpnp_delivery_datagram(kpnp_delivery *d, kpnp_span dg, kpnp_time_us 
 	kpnp_header h;
 	size_t header_len = 0u;
 	bool asks_ack = false;
+	kpnp_rx_class rx_class = KPNP_RX_DUPLICATE;
 	kpnp_result res;
 
+	if (d != NULL) {
+		d->rx_was_newest = 0u;
+	}
 	if (d == NULL || !kpnp_span_valid(dg) || kpnp_time_lt(now, d->now)) {
 		return KPNP_E_INVALID;
 	}
@@ -439,7 +410,7 @@ kpnp_result kpnp_delivery_datagram(kpnp_delivery *d, kpnp_span dg, kpnp_time_us 
 	}
 	res = check_header(d, dg, &h, &header_len);
 	if (res == KPNP_OK) {
-		res = check_sequence(d, h.seq, now);
+		res = check_sequence(d, h.seq, now, &rx_class);
 	}
 	if (res == KPNP_OK) {
 		res = check_framing(d, kpnp_span_of(dg.p + header_len, dg.n - header_len), &asks_ack);
@@ -447,6 +418,7 @@ kpnp_result kpnp_delivery_datagram(kpnp_delivery *d, kpnp_span dg, kpnp_time_us 
 	if (res != KPNP_OK) {
 		return res;
 	}
+	d->rx_was_newest = (rx_class == KPNP_RX_NEWER) ? 1u : 0u;
 	d->rx_datagram = dg;
 	receive(d, &h, asks_ack, now);
 	d->rx_pos = header_len;
@@ -463,8 +435,14 @@ kpnp_result kpnp_delivery_cut(kpnp_delivery *d, kpnp_time_us now)
 		return KPNP_E_INVALID;
 	}
 	d->now = now;
+	d->rx_was_newest = 0u;
 	KPNP_COUNT(d->counts.datagrams_discarded++);
 	return d->state == KPNP_DSTATE_OPEN ? KPNP_DISCARDED : KPNP_E_CLOSED;
+}
+
+bool kpnp_delivery_rx_was_newest(const kpnp_delivery *d)
+{
+	return d != NULL && d->rx_was_newest != 0u;
 }
 
 /* 6.5: reads the message at rx_pos, which the reading of the datagram reached, and steps over it. KPNP_OK: a

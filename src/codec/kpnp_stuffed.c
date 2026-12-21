@@ -8,12 +8,13 @@
      B.36  "play" takes every further word (play_arg, kpnp_stuffed_sound);
      B.38  a registered word acts only with the words its entry takes (action_of);
      B.40  a "cmd" text longer than 1023 bytes is discarded, not cut (cmd_text_fits);
-     B.45  a "cmd" text that is a sign-on command of protocol 32 is discarded (cmd_text_is_signon). */
+     B.45  a "cmd" text that is a sign-on command of protocol 32 is discarded (kpnp_cmd_is_p32_signon). */
 
 #include <string.h>
 
 #include "base/kpnp_argcheck.h"
 #include "base/kpnp_count.h"
+#include "codec/kpnp_stuffed.h"
 #include "kpnp/codec/gamebytes.h"
 #include "kpnp/codec/negotiate.h"
 #include "kpnp_negotiate.h"
@@ -155,7 +156,7 @@ static const char *const signon_words[] = {"new",      "configstrings", "baselin
 
 /* 10, 16 "cmd", REQ-REG-015, B.45: whether the first word of text by the argument split is one of the sign-on words,
    case included. The split removes the quotes of a quoted word, so "begin" is the word begin. */
-static bool cmd_text_is_signon(kpnp_span text)
+bool kpnp_cmd_is_p32_signon(kpnp_span text)
 {
 	kpnp_span word;
 	kpnp_span rest;
@@ -185,7 +186,7 @@ static void classify(kpnp_span command, kpnp_span word, kpnp_span after_word, kp
 		arg = play_arg(after_word);
 	} else if (action == KPNP_STUFF_CMD) {
 		arg = cmd_arg(after_word);
-		if (!cmd_text_fits(arg) || cmd_text_is_signon(arg)) {
+		if (!cmd_text_fits(arg) || kpnp_cmd_is_p32_signon(arg)) {
 			action = KPNP_STUFF_DISCARDED;
 			arg = command;
 		}

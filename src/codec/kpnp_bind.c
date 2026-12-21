@@ -290,6 +290,11 @@ kpnp_result kpnp_bind_compile(const kpnp_class *c, const kpnp_bind_src *src, kpn
 	return KPNP_OK;
 }
 
+bool kpnp_binding_holds(const kpnp_binding *b, size_t i)
+{
+	return b != NULL && i < b->count && b->fields[i].mode != MODE_NONE;
+}
+
 /* ---- a wire row into the caller's row ---- */
 
 /* The wire value of an integer field as a number. */

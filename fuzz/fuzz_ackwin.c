@@ -11,7 +11,7 @@
      - no (sequence, slot) pair is ever reported twice (neither acked twice, lost twice, nor both);
      - an acknowledgement only reports sequences named by ack/ack_bits and within 16384 of the last sent,
        and count-based losses are at least 3 below the highest acknowledged sequence;
-     - sending stops with KPNP_E_CLOSED at the 16384 unacknowledged limit (never on on_ack);
+     - the 16384th unacknowledged datagram is sent and sending then stops with KPNP_E_CLOSED (never on on_ack);
      - backwards time returns KPNP_E_INVALID on sent/on_ack/on_time and changes nothing;
      - receive-side classification matches an independent 16-bit/32-bit sliding window, DUPLICATE/TOO_OLD
        do not alter ack/ack_bits/ack_due, ack_delay_ms is always at most 255, ack_due obeys own_delay and
@@ -60,6 +60,8 @@ static const uint16_t g_rx_bases[] = { 0u, 1u, 32u, 0x7FF0u, 0x8000u, 0xFFE0u, 0
 
 /* Independent per-slot state of every datagram sent in a run. Only the used prefix is cleared after each input. */
 static uint8_t g_slot_state[MAX_SEND * KPNP_ACKWIN_RANGES];
+/* The period each datagram with ranges was sent with (zero: P of the moment); written when it is sent. */
+static uint64_t g_sent_period[MAX_SEND];
 static _Alignas(KPNP_ACKWIN_ALIGN) uint8_t g_win_buf[ACKWIN_BUF_BYTES];
 
 typedef struct ack_view_model {
@@ -171,7 +173,7 @@ static void check_range_once(ackwin_state *st, const kpnp_ack_range *r, const ac
 static void check_report(ackwin_state *st, const kpnp_ack_report *rep, const ack_view_model *base)
 {
 	ack_view_model vm = *base;
-	uint64_t seen_seq[KPNP_ACKWIN_REPORT];
+	uint64_t seen_seq[2u * KPNP_ACKWIN_REPORT]; /* the acked and the lost each name up to KPNP_ACKWIN_REPORT */
 	size_t nseen = 0u;
 	size_t i;
 
@@ -190,12 +192,17 @@ static void check_report(ackwin_state *st, const kpnp_ack_report *rep, const ack
 	for (i = 0u; i < rep->lost_n; i++) {
 		uint64_t s = rep->lost[i].range.off.v / SLOT_STRIDE;
 
+		uint64_t rtt = kpnp_ackwin_rtt(st->w).v;
+		uint64_t floor_p = fz_sat_add(fz_sat_add(rtt, rtt / 8u), st->peer_delay);
+
 		check_range_once(st, &rep->lost[i].range, &vm);
 		if (vm.has_view) {
-			CHECK(rep->lost[i].backoff.v == 0u);
+			/* 5.4: a loss by count does not double, and a doubling ends only with the ack: the back-off the
+			   datagram was sent with is passed on (at least P), and none when it was sent with P of the moment */
+			uint64_t given = g_sent_period[s];
+
+			CHECK(rep->lost[i].backoff.v == (given == 0u ? 0u : given > floor_p ? given : floor_p));
 		} else {
-			uint64_t rtt = kpnp_ackwin_rtt(st->w).v;
-			uint64_t floor_p = fz_sat_add(fz_sat_add(rtt, rtt / 8u), st->peer_delay);
 			uint64_t max_b = floor_p > BACKOFF_CAP_US ? floor_p : BACKOFF_CAP_US;
 
 			CHECK(rep->lost[i].backoff.v >= floor_p && rep->lost[i].backoff.v <= max_b);
@@ -231,7 +238,7 @@ static void op_send(ackwin_state *st, size_t n, uint64_t period)
 		ranges[i].len = 1u;
 	}
 	res = kpnp_ackwin_sent(st->w, seq, kpnp_time_of(st->now), n > 0u ? ranges : NULL, n, kpnp_dur_of(period));
-	if (since >= KPNP_ACK_RANGE_MAX) {
+	if (since > KPNP_ACK_RANGE_MAX) {
 		CHECK(res == KPNP_E_CLOSED);
 		CHECK(kpnp_ackwin_next_seq(st->w).v == st->sent_count);
 		return;
@@ -244,6 +251,7 @@ static void op_send(ackwin_state *st, size_t n, uint64_t period)
 	CHECK(res == KPNP_OK);
 	st->w_now = st->now;
 	if (n > 0u) {
+		g_sent_period[seq.v] = period;
 		for (i = 0u; i < n; i++) {
 			size_t idx = (size_t)(seq.v * KPNP_ACKWIN_RANGES + i);
 
@@ -268,7 +276,7 @@ static void op_send_burst(ackwin_state *st, uint32_t count)
 		uint64_t since = st->have_acked ? seq.v - st->newest_acked : seq.v + 1u;
 		kpnp_result res = kpnp_ackwin_sent(st->w, seq, kpnp_time_of(st->now), NULL, 0u, kpnp_dur_of(0u));
 
-		if (since >= KPNP_ACK_RANGE_MAX) {
+		if (since > KPNP_ACK_RANGE_MAX) {
 			CHECK(res == KPNP_E_CLOSED);
 			break;
 		}

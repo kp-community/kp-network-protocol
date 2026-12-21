@@ -22,6 +22,7 @@ typedef struct sent_entry {
 	kpnp_seq seq;
 	kpnp_time_us deadline; /* sent at + its period: when the time rule makes it lost */
 	kpnp_dur_us period;
+	bool backed_off; /* the period was given by the caller: a doubling of 5.4, kept until the bytes are acked */
 	kpnp_ack_range ranges[KPNP_ACKWIN_RANGES];
 	size_t n;
 } sent_entry;
@@ -43,6 +44,8 @@ struct kpnp_ackwin {
 	bool have_acked;
 	kpnp_seq newest_acked;
 	bool have_rtt;
+	bool have_usable;
+	kpnp_seq usable_newest;                  /* the newest datagram a usable "ack" field named */
 	kpnp_time_us sent_at[KPNP_ACKWIN_TIMES]; /* by sequence modulo the ring size */
 	uint64_t named;                          /* bit set: the "ack" field has named that slot's datagram */
 };
@@ -318,13 +321,16 @@ void kpnp_ackwin_ack_fields(kpnp_ackwin *w, kpnp_time_us now, kpnp_header *h)
 
 /* ---- the send side ---- */
 
-/* 5.3, REQ-ACK-004: whether sending seq would be the 16384th datagram since the newest acknowledged, or since
-   the first when none is. */
-static bool connection_lost(const kpnp_ackwin *w, kpnp_seq seq)
+/* 5.3, REQ-ACK-004: whether 16384 datagrams have been sent since the newest acknowledged, or in all when none is. */
+bool kpnp_ackwin_lost(const kpnp_ackwin *w)
 {
-	uint64_t since = w->have_acked ? seq.v - w->newest_acked.v : seq.v + 1u;
+	uint64_t sent_since;
 
-	return since >= KPNP_ACK_RANGE_MAX;
+	if (w == NULL) {
+		return false;
+	}
+	sent_since = w->have_acked ? w->tx.next.v - 1u - w->newest_acked.v : w->tx.next.v;
+	return sent_since >= KPNP_ACK_RANGE_MAX;
 }
 
 static void note_sent_time(kpnp_ackwin *w, kpnp_seq seq, kpnp_time_us now)
@@ -340,7 +346,8 @@ static sent_entry *new_entry(kpnp_ackwin *w, kpnp_seq seq, kpnp_time_us now, kpn
 	sent_entry *e = &entries_of(w)[w->used++];
 
 	e->seq = seq;
-	e->period = period.v == 0u ? period_now(w) : period;
+	e->backed_off = period.v != 0u;
+	e->period = e->backed_off ? period : period_now(w);
 	e->deadline = time_plus(now, e->period);
 	return e;
 }
@@ -365,7 +372,7 @@ kpnp_result kpnp_ackwin_sent(kpnp_ackwin *w, kpnp_seq seq, kpnp_time_us now, con
 		kpnp_time_lt(now, w->last_now)) {
 		return KPNP_E_INVALID;
 	}
-	if (connection_lost(w, seq)) {
+	if (kpnp_ackwin_lost(w)) {
 		return KPNP_E_CLOSED;
 	}
 	if (n > 0u && kpnp_ackwin_history_full(w)) {
@@ -427,37 +434,90 @@ static bool newest_named(const ack_view *v, kpnp_seq *out)
 	return false;
 }
 
-/* 3.6: a sample from the first "ack" naming a datagram of the ring of send times. */
-static void take_sample(kpnp_ackwin *w, const ack_view *v, uint32_t field, kpnp_time_us now)
+/* Whether the "ack" names a datagram whose send time the ring still holds. */
+static bool in_ring(const ack_view *v)
+{
+	return v->last.v - v->acked.v < KPNP_ACKWIN_TIMES;
+}
+
+/* 5.3: whether a usable "ack" names its datagram for the first time: within the ring, as its slot records; older,
+   when it is newer than every usable "ack" before. */
+static bool names_first(const kpnp_ackwin *w, const ack_view *v)
+{
+	if (in_ring(v)) {
+		return (w->named & (UINT64_C(1) << (v->acked.v % KPNP_ACKWIN_TIMES))) == 0u;
+	}
+	return !w->have_usable || kpnp_seq_lt(w->usable_newest, v->acked);
+}
+
+/* 3.6: the sample of an "ack" that names its datagram for the first time; false when it gives none (5.3). */
+static bool take_sample(kpnp_ackwin *w, const ack_view *v, uint32_t field, kpnp_time_us now)
 {
 	size_t slot = (size_t)(v->acked.v % KPNP_ACKWIN_TIMES);
 	uint64_t elapsed;
 	uint64_t held = (uint64_t)field * 1000u;
 
-	if (v->last.v - v->acked.v >= KPNP_ACKWIN_TIMES || (w->named & (UINT64_C(1) << slot)) != 0u) {
-		return;
+	if (!in_ring(v)) {
+		return false;
 	}
 	w->named |= UINT64_C(1) << slot;
 	elapsed = kpnp_time_since(now, w->sent_at[slot]).v;
 	if (field >= DELAY_FIELD_MAX || held > elapsed) {
-		return;
+		return false;
 	}
 	add_sample(w, elapsed - held);
+	return true;
+}
+
+static void note_ack_delay(kpnp_ackwin *w, uint32_t field)
+{
+	uint64_t us = (uint64_t)(field > DELAY_FIELD_MAX ? DELAY_FIELD_MAX : field) * 1000u;
+
+	if (us > w->counts.peer_ack_delay_max.v) {
+		w->counts.peer_ack_delay_max = kpnp_dur_of(us);
+	}
+}
+
+/* 5.3: a usable "ack" field: its delay, its sample, and whether it gave none where it could have. */
+static void take_usable(kpnp_ackwin *w, const ack_view *v, uint32_t field, kpnp_time_us now, kpnp_ack_report *rep)
+{
+	note_ack_delay(w, field);
+	if (names_first(w, v)) {
+		rep->rtt_no_sample = !take_sample(w, v, field, now);
+	}
+	if (!w->have_usable || kpnp_seq_lt(w->usable_newest, v->acked)) {
+		w->have_usable = true;
+		w->usable_newest = v->acked;
+	}
 }
 
 typedef enum fate { FATE_KEEP, FATE_ACKED, FATE_LOST_COUNT, FATE_LOST_TIME } fate;
 
-/* What an entry's datagram has become; *backoff is set for a loss by time. */
+/* What an entry's datagram has become; *backoff is set for a loss (zero: the resend takes P of the moment). */
 typedef fate (*fate_fn)(const kpnp_ackwin *w, const void *ctx, const sent_entry *e, kpnp_dur_us *backoff);
+
+/* 5.4: the period a resend gets when the first rule finds its datagram lost. The rule does not double, but a
+   doubling the bytes carry ends only when they are acknowledged, so a datagram sent with a back-off passes it on
+   (never below P as it now stands); one sent with P of the moment passes on nothing. */
+static kpnp_dur_us backoff_kept(const kpnp_ackwin *w, const sent_entry *e)
+{
+	kpnp_dur_us floor_p;
+
+	if (!e->backed_off) {
+		return kpnp_dur_of(0u);
+	}
+	floor_p = period_now(w);
+	return kpnp_dur_lt(e->period, floor_p) ? floor_p : e->period;
+}
 
 /* 5.4, first rule: acknowledged, or at least three below the newest acknowledged. */
 static fate fate_by_ack(const kpnp_ackwin *w, const void *ctx, const sent_entry *e, kpnp_dur_us *backoff)
 {
-	(void)backoff;
 	if (names((const ack_view *)ctx, e->seq)) {
 		return FATE_ACKED;
 	}
 	if (w->have_acked && e->seq.v <= w->newest_acked.v && w->newest_acked.v - e->seq.v >= COUNT_LOSS_GAP) {
+		*backoff = backoff_kept(w, e);
 		return FATE_LOST_COUNT;
 	}
 	return FATE_KEEP;
@@ -524,15 +584,6 @@ static void sweep(kpnp_ackwin *w, kpnp_ack_report *rep, fate_fn rule, const void
 	w->used = kept;
 }
 
-static void note_ack_delay(kpnp_ackwin *w, uint32_t field)
-{
-	uint64_t us = (uint64_t)(field > DELAY_FIELD_MAX ? DELAY_FIELD_MAX : field) * 1000u;
-
-	if (us > w->counts.peer_ack_delay_max.v) {
-		w->counts.peer_ack_delay_max = kpnp_dur_of(us);
-	}
-}
-
 /* 5.3, 5.4, REQ-ACK-003, REQ-LOSS-001 */
 kpnp_result kpnp_ackwin_on_ack(kpnp_ackwin *w, const kpnp_header *h, kpnp_time_us now, kpnp_ack_report *rep)
 {
@@ -550,13 +601,14 @@ kpnp_result kpnp_ackwin_on_ack(kpnp_ackwin *w, const kpnp_header *h, kpnp_time_u
 	v.last = kpnp_seq_of(w->tx.next.v - 1u);
 	if (w->tx.next.v == 0u || !kpnp_seq_extend(h->ack, v.last, &v.acked)) {
 		w->counts.acks_ignored++;
+		rep->ack_ignored = true;
 		return KPNP_OK;
 	}
 	if (!kpnp_tx_ack_usable(&w->tx, h->ack, NULL)) {
 		w->counts.acks_ignored++;
+		rep->ack_ignored = true;
 	} else {
-		note_ack_delay(w, h->ack_delay_ms);
-		take_sample(w, &v, h->ack_delay_ms, now);
+		take_usable(w, &v, h->ack_delay_ms, now, rep);
 	}
 	if (!newest_named(&v, &newest)) {
 		return KPNP_OK;

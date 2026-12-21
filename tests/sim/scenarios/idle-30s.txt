@@ -19,8 +19,10 @@ expect delivered s>c 0 = 265
 expect messages c>s 0 = 6
 expect messages s>c 0 = 6
 expect ended c timeout
-expect ended-at c >= 30s
+expect ended-at c = 31865ms
 expect ended s open
-expect stats.c.diagnostics >= 1
+expect stats.c.diagnostics = 2
+expect stats.c.datagrams_sent = 41
+expect stats.c.datagrams_received = 11
 
 hash: 203b2814a6a09b213177c227c388d939df76d062ab34f594440c0e20fed26c3e

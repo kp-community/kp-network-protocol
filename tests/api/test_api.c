@@ -144,6 +144,7 @@ static void init_configs(fixture *v)
 	v->ext[0].size = v->ext[1].size = SZ(v->ext[0]);
 	v->ext[0].name = "KP_TEST_1";
 	v->ext[1].name = "KP_TEST_2";
+	v->ext[1].needs_block = 1u;
 	v->scfg.size = SZ(v->scfg);
 	v->scfg.limits = &v->slim;
 	v->scfg.alloc = &v->alloc;
@@ -658,6 +659,7 @@ static void range_server_structs(fixture *v)
 	BAD_VALUE(v->chunk, serial, kpnp_level_serial_of(0u), kpnp_server_file_bytes(s, C1, &v->chunk));
 	BAD_VALUE(v->fref, serial, kpnp_level_serial_of(0u), kpnp_server_file_fail(s, C1, &v->fref));
 	BAD_VALUE(v->ext[1], name, "", kpnp_server_create(&v->scfg, &so));
+	BAD_VALUE(v->ext[1], needs_block, 2u, kpnp_server_create(&v->scfg, &so));
 }
 
 /* 4.6: a PARAM changes something; a server's interval is not zero, and a client's does not pass 1000000
@@ -796,6 +798,7 @@ static void limits_by_side(void)
 	BAD_VALUE(v->ccfg, version_count, 0u, kpnp_client_create(&v->ccfg, &c));
 	BAD_VALUE(v->ver, v, KPNP_PROTO_VER_MAX + 1u, kpnp_client_create(&v->ccfg, &c));
 	BAD_VALUE(v->ext[1], name, "", kpnp_client_create(&v->ccfg, &c));
+	BAD_VALUE(v->ext[1], needs_block, 2u, kpnp_client_create(&v->ccfg, &c));
 	BAD_VALUE(v->dlim, mtu, 1200u, kpnp_demo_player_create(&v->dcfg, &p));
 	BAD_VALUE(v->dlim, ack_delay, kpnp_dur_of_ms(25u), kpnp_demo_player_create(&v->dcfg, &p));
 	BAD_VALUE(v->dlim, max_entities, 0u, kpnp_demo_player_create(&v->dcfg, &p));
@@ -897,9 +900,7 @@ static void pads_of_configs(fixture *v)
 	BAD_VALUE(v->scfg, pad, 1u, kpnp_server_create(&v->scfg, &so));
 	BAD_VALUE(v->alloc, pad, 1u, kpnp_server_create(&v->scfg, &so));
 	BAD_VALUE(v->rnd, pad, 1u, kpnp_server_create(&v->scfg, &so));
-	BAD_VALUE(v->ext[1], pad, 1u, kpnp_server_create(&v->scfg, &so));
 	BAD_VALUE(v->ccfg, pad, 1u, kpnp_client_create(&v->ccfg, &co));
-	BAD_VALUE(v->ext[1], pad, 1u, kpnp_client_create(&v->ccfg, &co));
 	BAD_VALUE(v->dcfg, pad, 1u, kpnp_demo_player_create(&v->dcfg, &po));
 }
 

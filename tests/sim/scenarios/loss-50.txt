@@ -25,12 +25,14 @@ expect messages c>s 0 = 513
 expect messages s>c 0 = 513
 expect messages s>c 1 = 512
 expect direct s>c > 0
-expect stats.c.lost_by_count + lost_by_time > 0
-expect stats.s.lost_by_count + lost_by_time > 0
+expect stats.c.lost_by_count = 473
+expect stats.c.lost_by_time = 1256
+expect stats.s.lost_by_count = 2149
+expect stats.s.lost_by_time = 3343
 expect stats.c.stream0_resent > 0
 expect stats.s.stream0_resent > 0
 expect stats.s.stream1_resent > 0
 expect ended c open
 expect ended s open
 
-hash: 5a297c142a0e7b7885f15fb6c9bc556ccc849757b4c6b5b6655bd8ff4a186b2f
+hash: 3e90da46d8ea3e0a29570e8d5b7b3b22efc8e31c3b88f6806223b3bc1c851b78

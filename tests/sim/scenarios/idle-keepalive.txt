@@ -13,10 +13,10 @@ expect delivered c>s 0 = 5
 expect delivered s>c 0 = 5
 expect messages c>s 0 = 1
 expect messages s>c 0 = 1
-expect stats.c.datagrams_sent >= 20
-expect stats.s.datagrams_sent >= 20
-expect stats.c.empty_sent >= 19
-expect stats.s.empty_sent >= 19
+expect stats.c.datagrams_sent = 21
+expect stats.s.datagrams_sent = 21
+expect stats.c.empty_sent = 20
+expect stats.s.empty_sent = 20
 expect stats.c.lost_by_count + lost_by_time = 0
 expect stats.s.lost_by_count + lost_by_time = 0
 expect ended c open

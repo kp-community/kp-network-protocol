@@ -753,6 +753,9 @@ static void unheld_fields(void)
 	elems[0] = elem_of("xa", mem(KPNP_CT_U8, 0u), 5u);
 	elems[1] = elem_of("xc", mem(KPNP_CT_I64, 0u), 8u); /* a member that only the unknown field names */
 	CHECK_R(bind_with(elems, 2u, true, 100u), KPNP_OK);
+	/* held: the field a member names, of a defined encoding; nothing past the last field, nor in no binding */
+	TEST_CHECK(kpnp_binding_holds(g_bind, 0u) && !kpnp_binding_holds(g_bind, 1u) &&
+		!kpnp_binding_holds(g_bind, 2u) && !kpnp_binding_holds(g_bind, 3u) && !kpnp_binding_holds(NULL, 0u));
 	memset(g_wire, 0, sizeof g_wire);
 	g_wire[0].v = 9u;
 	g_wire[1].v = 8u;

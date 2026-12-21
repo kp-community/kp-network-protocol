@@ -1,0 +1,28 @@
+# backoff-chain: the same bytes lost by time, then by count, then by time; the doubled period survives the loss by
+# count (5.4: it ends only when the bytes are acknowledged), so the copy sent at 815 ms waits
+# 612500 us (resent at 1427.5 ms), not P of the moment (70 ms).
+scenario: backoff-chain
+seed: 123
+
+link c>s: delay 20ms
+link s>c: delay 20ms
+
+hello at 0
+
+send c stream 0 100 bytes every 150ms until 800ms
+drop c>s seq 0
+drop c>s seq 4
+drop c>s seq 8
+
+run until 3s
+
+expect delivered c>s 0 = 617
+expect messages c>s 0 = 7
+expect stats.c.lost_by_time = 2
+expect stats.c.lost_by_count = 1
+expect stats.c.stream0_resent = 321
+expect stats.c.datagrams_sent = 11
+expect ended c open
+expect ended s open
+
+hash: 7a278d74a207dfc0dc5b8ba4293469a68c155b4147331b8cb78310991fb08c98
