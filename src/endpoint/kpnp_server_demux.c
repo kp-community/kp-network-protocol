@@ -8,21 +8,6 @@
 #include "endpoint/kpnp_server_impl.h"
 #include "kpnp/codec/header.h"
 
-/* 5.1: bit 6 of the first byte one and bit 7 zero. */
-#define FLAGS_MASK 0xC0u
-#define FLAGS_KPNP 0x40u
-#define HEADER_LEAST 7u
-
-bool kpnp_srv_dgram_cid(kpnp_span d, kpnp_conn_id *cid)
-{
-	if (d.n < HEADER_LEAST || (d.p[0] & FLAGS_MASK) != FLAGS_KPNP) {
-		return false;
-	}
-	*cid = kpnp_conn_id_of((uint32_t)d.p[1] | (uint32_t)d.p[2] << 8 | (uint32_t)d.p[3] << 16 |
-		(uint32_t)d.p[4] << 24);
-	return true;
-}
-
 bool kpnp_srv_addr_eq(const kpnp_addr *a, const kpnp_addr *b, bool with_port)
 {
 	return a->family == b->family && a->scope_id == b->scope_id && memcmp(a->ip, b->ip, sizeof a->ip) == 0 &&
@@ -34,11 +19,10 @@ bool kpnp_srv_addr_eq(const kpnp_addr *a, const kpnp_addr *b, bool with_port)
 /* The connection's parts, its delivery and its started session. */
 static kpnp_result conn_objects(kpnp_server *s, kpnp_srv_slot *x)
 {
-	kpnp_delivery_config dc;
+	kpnp_delivery_config dc = kpnp_endpump_delivery_config(KPNP_FROM_SERVER, x->cid, &s->own_d, s->s0_queue,
+		x->addr.family == KPNP_AF_LOCAL);
 	kpnp_params_config pc;
 
-	kpnp_endpump_delivery_config(KPNP_FROM_SERVER, x->cid, &s->own_d, s->s0_queue, x->addr.family == KPNP_AF_LOCAL,
-		&dc);
 	kpnp_srv_session_config(s, x, &pc);
 	return kpnp_endpump_open(&x->conn, &x->conn_arena, &x->level_arena, &dc, &pc, s->now);
 }
@@ -85,7 +69,8 @@ static void move_port(const kpnp_server *s, kpnp_srv_slot *x, const kpnp_addr *f
 		return;
 	}
 	x->addr.port = from->port;
-	kpnp_delivery_note_survived(x->conn.d, KPNP_DIAG_PORT_MOVED, KPNP_OK, NULL, s->now);
+	/* refused never: the code survives, and s->now is the time the datagram was just given at */
+	(void)kpnp_delivery_note_survived(x->conn.d, KPNP_DIAG_PORT_MOVED, KPNP_OK, NULL, s->now);
 }
 
 /* 5.1: a pending connection takes only a datagram with its header and identifier; anything else is discarded
@@ -156,7 +141,7 @@ static kpnp_result deliver(kpnp_server *s, kpnp_srv_slot *x, const kpnp_addr *fr
 static kpnp_srv_slot *find(kpnp_server *s, const kpnp_addr *from, kpnp_span d, bool *test3)
 {
 	kpnp_conn_id cid = kpnp_conn_id_of(0u);
-	bool shaped = kpnp_srv_dgram_cid(d, &cid);
+	bool shaped = kpnp_header_peek(d, &cid) == KPNP_OK;
 	size_t i;
 
 	for (i = 0u; i < s->n_slots; i++) {

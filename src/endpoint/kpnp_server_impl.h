@@ -122,6 +122,7 @@ struct kpnp_server {
 	kpnp_srv_event *ev;              /* the event ring's entries */
 	kpnp_endring ring;               /* its counters; its reserve is n_slots, one ending event a slot */
 	size_t handed;                   /* the slot whose ending event was taken last, or SIZE_MAX */
+	bool catch_up_due;               /* a connection may have messages or diagnostics waiting for room */
 	kpnp_time_us now;
 	kpnp_arena level_arena;          /* the classes of the current level */
 	bool have_level;
@@ -175,9 +176,6 @@ void kpnp_srv_quarantine(kpnp_server *s, const kpnp_srv_slot *x, bool port_too, 
 bool kpnp_srv_quarantined(const kpnp_server *s, const kpnp_addr *from, kpnp_span d);
 
 /* ---- kpnp_server_demux.c ---- */
-
-/* 5.2 test 3's shape: at least 7 bytes, bit 6 of the first one and bit 7 zero; *cid from bytes 1 to 4. */
-bool kpnp_srv_dgram_cid(kpnp_span d, kpnp_conn_id *cid);
 
 /* 5.2: the same network address (family, ip, scope_id), and the same port when with_port. */
 bool kpnp_srv_addr_eq(const kpnp_addr *a, const kpnp_addr *b, bool with_port);
@@ -243,8 +241,8 @@ kpnp_srv_event *kpnp_srv_push(kpnp_server *s, const kpnp_srv_slot *x, uint32_t k
 /* t as the text of ring entry e: copied into its inline text (the text maxima fit, see kpnp_server_events.c). */
 kpnp_span kpnp_srv_text(kpnp_srv_event *e, kpnp_span t);
 
-/* Freezes the summary of slot x, pending or active, as it ends at closed with the code diag (0: none). */
-void kpnp_srv_freeze(kpnp_srv_slot *x, kpnp_time_us closed, uint32_t diag);
+/* Freezes the summary of slot x, pending or active, as it ends as end says (its when and diag; 0: none). */
+void kpnp_srv_freeze(kpnp_srv_slot *x, const kpnp_endclose *end);
 
 /* Ends slot x with a KPNP_SEV_CLOSED event as end gives it, its summary frozen first. */
 void kpnp_srv_push_closed(kpnp_server *s, kpnp_srv_slot *x, const kpnp_endclose *end);

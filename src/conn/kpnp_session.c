@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Per-connection session state above delivery (4.5, 4.6, 5.6, 11.1): creation, start, the action and event rings,
-   timers, the sends of PARAM and ENTER, close reasons and accessors. */
+   the tick, the sends of PARAM and ENTER, close reasons and accessors. */
 
 #include "conn/kpnp_session_impl.h"
 
@@ -33,12 +33,12 @@ static void ring_overflow(kpnp_session *s)
 	s->dead = true;
 }
 
-static bool waiting(const kpnp_session *s)
+bool kpnp_session_waiting(const kpnp_session *s)
 {
 	return s->act_n > 0u || s->ev_n > 0u || s->batch.on;
 }
 
-kpnp_result kpnp_session_gate(kpnp_session *s, kpnp_time_us now)
+kpnp_result kpnp_session_gate(const kpnp_session *s, kpnp_time_us now)
 {
 	if (s == NULL || kpnp_time_lt(now, s->now)) {
 		return KPNP_E_INVALID;
@@ -46,7 +46,7 @@ kpnp_result kpnp_session_gate(kpnp_session *s, kpnp_time_us now)
 	if (s->dead) {
 		return KPNP_E_CLOSED;
 	}
-	if (!s->started || waiting(s)) {
+	if (!s->started || kpnp_session_waiting(s)) {
 		return KPNP_E_STATE;
 	}
 	return KPNP_OK;
@@ -63,7 +63,7 @@ kpnp_session_action *kpnp_session_act(kpnp_session *s, kpnp_session_action_kind 
 	memset(a, 0, sizeof *a);
 	a->kind = kind;
 	a->msg_type = t;
-	a->has_msg_type = 1u;
+	a->has_msg_type = true;
 	a->expires = kpnp_time_never();
 	return a;
 }
@@ -244,7 +244,7 @@ kpnp_result kpnp_session_start(kpnp_session *s, kpnp_time_us now)
 	return KPNP_OK;
 }
 
-/* ---- timers ---- */
+/* ---- the tick ---- */
 
 kpnp_result kpnp_session_tick(kpnp_session *s, kpnp_time_us now)
 {
@@ -256,14 +256,6 @@ kpnp_result kpnp_session_tick(kpnp_session *s, kpnp_time_us now)
 	s->now = now;
 	kpnp_session_hold_release(s);
 	return KPNP_OK;
-}
-
-kpnp_time_us kpnp_session_wake(const kpnp_session *s)
-{
-	if (s == NULL) {
-		return kpnp_time_never();
-	}
-	return kpnp_session_hold_wake(s);
 }
 
 /* ---- PARAM and ENTER ---- */
@@ -291,6 +283,9 @@ kpnp_result kpnp_session_send_param(kpnp_session *s, const kpnp_param_update *p,
 	return KPNP_OK;
 }
 
+/* The body is written first, which changes nothing; the sign-on state then takes the ENTER. Its refusal (a serial
+   not that of a level whose READY was read, or an ENTER sent before) is the call's KPNP_E_STATE, and so is a serial
+   the writer refuses, which no level has. */
 kpnp_result kpnp_session_send_enter(kpnp_session *s, kpnp_level_serial serial, kpnp_time_us now)
 {
 	uint32_t diag = 0u;
@@ -303,14 +298,10 @@ kpnp_result kpnp_session_send_enter(kpnp_session *s, kpnp_level_serial serial, k
 	if (s->side != KPNP_FROM_CLIENT) {
 		return KPNP_E_INVALID;
 	}
-	if (!kpnp_signon_may_send_enter(s->signon, serial)) {
+	if (kpnp_serial_body_write(serial, kpnp_span_of(NULL, 0u), kpnp_session_scratch(s), &len) != KPNP_OK ||
+	    kpnp_signon_on_enter(s->signon, serial, &diag) != KPNP_OK) {
 		return KPNP_E_STATE;
 	}
-	r = kpnp_serial_body_write(serial, kpnp_span_of(NULL, 0u), kpnp_session_scratch(s), &len);
-	if (r != KPNP_OK) {
-		return r;
-	}
-	(void)kpnp_signon_on_enter(s->signon, serial, &diag);
 	s->now = now;
 	kpnp_session_send_scratch(s, kpnp_msg_type_of(KPNP_MSG_ENTER), len);
 	return KPNP_OK;

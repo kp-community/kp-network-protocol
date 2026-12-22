@@ -521,6 +521,7 @@ static void null_demo(fixture *v)
 
 static void null_codec(fixture *v)
 {
+	kpnp_conn_id cid = C1;
 	uint64_t u;
 	int64_t i;
 	size_t n;
@@ -539,6 +540,8 @@ static void null_codec(fixture *v)
 	INVALID(kpnp_header_decode(good_bytes(v), false, NULL, &n));
 	INVALID(kpnp_header_decode(good_bytes(v), false, &v->header, NULL));
 	INVALID(kpnp_header_decode(null_bytes(), false, &v->header, &n));
+	INVALID(kpnp_header_peek(good_bytes(v), NULL));
+	INVALID(kpnp_header_peek(null_bytes(), &cid));
 	INVALID(kpnp_header_encode(NULL, out, &n));
 	INVALID(kpnp_header_encode(&v->header, out, NULL));
 	INVALID(kpnp_header_encode(&v->header, null_out, &n));

@@ -98,6 +98,12 @@ KPNP_API kpnp_result kpnp_connect_word_append(kpnp_span request, const kpnp_vers
 /* 4.2: the first version of the client's list that the server implements; KPNP_EMPTY when there is none. */
 KPNP_API kpnp_result kpnp_version_choose(const kpnp_versions *client, const kpnp_versions *server,
                                          kpnp_proto_ver *out);
+/* 4.2: the most bytes kpnp_accept_write writes: " kpnp=" with three digits and " cid=" with eight. */
+#define KPNP_ACCEPT_TOKENS_MAX 22u
+/* 4.3: the bytes before a refusal's text in what kpnp_refusal_write writes: four bytes of all ones, "print" and a
+   line feed. */
+#define KPNP_REFUSAL_HEAD_LEN 10u
+
 /* 4.2: writes " kpnp=<v> cid=<8 lower-case hex digits>", the two tokens the server appends to its accepting answer.
    KPNP_E_INVALID for connection 0 and for a version of 0 or above 999. */
 KPNP_API kpnp_result kpnp_accept_write(kpnp_proto_ver v, kpnp_conn_id conn, kpnp_mspan out, size_t *len);

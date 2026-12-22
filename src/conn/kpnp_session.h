@@ -63,7 +63,7 @@ typedef enum kpnp_session_action_kind {
 typedef struct kpnp_session_action {
 	kpnp_session_action_kind kind;
 	kpnp_msg_type msg_type;
-	uint32_t has_msg_type;
+	bool has_msg_type;
 	uint32_t diag;
 	kpnp_result code;
 	kpnp_span body;
@@ -87,7 +87,7 @@ typedef enum kpnp_session_ev_kind {
 /* One event for the endpoint. */
 typedef struct kpnp_session_event {
 	kpnp_session_ev_kind kind;
-	uint32_t bound;              /* CLASS: 1 when a binding holds the class */
+	bool bound;                  /* CLASS: a binding holds the class */
 	kpnp_level_serial serial;    /* LEVEL, READY, ENTER */
 	kpnp_cmd_num after;          /* COMMAND */
 	kpnp_param_update param;     /* PARAM: the peer's values as read */
@@ -97,9 +97,9 @@ typedef struct kpnp_session_event {
 } kpnp_session_event;
 
 /* 7.2: a client's binding of the classes of one kind, or of one class of it, to the host's rows. The caller owns
-   it and its elements (kpnp_bind_expand_binds makes them), and they outlive the session. */
+   it and its elements, and they outlive the session. */
 typedef struct kpnp_session_class_bind {
-	uint64_t kind;
+	kpnp_class_kind kind;        /* one this document defines */
 	kpnp_name class_name;        /* ignored when any_name */
 	bool any_name;               /* binds every class of the kind that no binding names */
 	const kpnp_bind_elem *elems;
@@ -107,10 +107,10 @@ typedef struct kpnp_session_class_bind {
 	size_t row_size;
 } kpnp_session_class_bind;
 
-/* 7.2: one field of a declared class: its declaration, and whether the class's binding holds it (bound 1). */
+/* 7.2: one field of a declared class: its declaration, and whether the class's binding holds it. */
 typedef struct kpnp_session_field_info {
 	kpnp_fielddef def;
-	uint32_t bound;
+	bool bound;
 } kpnp_session_field_info;
 
 /* The most bytes kpnp_session_create and every later call take from conn_arena for cfg, alignment included
@@ -152,12 +152,12 @@ kpnp_result kpnp_session_next_action(kpnp_session *s, kpnp_session_action *out);
 kpnp_result kpnp_session_next_event(kpnp_session *s, kpnp_session_event *out);
 
 /* 7.1, 7.2, 11.1, 12.1: server: sends a level: the set's LEVEL, MANIFEST, TABLEDEF, CLASSDEF, TABLESET and BASELINE
-   bodies in kpnp_decl_write_next's order and then READY, as a batch. The set's storage must outlive the batch. The
-   set is first written to its end without being sent, at the peer's "max_message" and "max_manifest": over them,
-   or a "player" at or above the peer's "max_entities", or more classes than its "max_classes", is KPNP_E_LIMIT
-   (the level needs more than the client's limits). A body over the session's scratch (KPNP_SESSION_BODY_SERVER
-   bytes) that the peer's "max_message", being larger, would take is KPNP_E_NOMEM (the session's own capacity);
-   one over both is KPNP_E_LIMIT.
+   bodies in kpnp_decl_write_next's order and then READY, as a batch. The set and its storage must not change until
+   the batch ends. The set is first written to its end without being sent, at the peer's "max_message" and
+   "max_manifest": over them, or a "player" at or above the peer's "max_entities", or more classes than its
+   "max_classes", is KPNP_E_LIMIT (the level needs more than the client's limits). A body over the session's
+   scratch (KPNP_SESSION_BODY_SERVER bytes) that the peer's "max_message", being larger, would take is
+   KPNP_E_NOMEM (the session's own capacity); one over both is KPNP_E_LIMIT.
    A class number or name twice, two classes of kind 4, a serial that is not the next one and a changed game
    directory (REQ-LEVEL-004) are KPNP_E_INVALID; no class of kind 4 or none of kind 2 is KPNP_E_STATE
    (REQ-CLASS-017). KPNP_E_STATE before the HELLO exchange is done, KPNP_E_INVALID from a client or for a set of
@@ -165,7 +165,8 @@ kpnp_result kpnp_session_next_event(kpnp_session *s, kpnp_session_event *out);
    of the batch, READY included, each framed as 6.2 frames it (type, length, body): what queueing the batch on
    stream 0 takes. After the refusals above, a need above room is KPNP_E_BUFFER. The batch then writes the bytes
    counted. Nothing changes on a refusal. KPNP_E_CLOSED: the set changed while the call read it, so that the
-   sign-on state refused READY once the LEVEL was taken; the session is dead and nothing is sent. */
+   sign-on state refused READY once the LEVEL was taken; the session is dead and nothing is sent, but the sign-on
+   counters (kpnp_session_fill_stats: levels, level) have moved on to the new level. */
 kpnp_result kpnp_session_send_level(kpnp_session *s, const kpnp_decl_set *set, uint64_t room, kpnp_time_us now,
 	uint64_t *need);
 
@@ -192,9 +193,14 @@ kpnp_result kpnp_session_note_applied(kpnp_session *s, kpnp_cmd_num applied, kpn
    kind with any_name. Legal from creation (before start too) until the first LEVEL is read, then KPNP_E_STATE.
    A class that a binding fails to compile for, for any reason but KPNP_E_NOMEM, stays unbound with
    KPNP_DIAG_CANNOT_HOLD_CLASS and the compiler's result as its code. KPNP_E_INVALID: a server, a NULL list of
-   n > 0, a binding of more than KPNP_CLASS_MAX_FIELDS elements or of a count with no elements, and two bindings of
-   one kind and name, or of one kind with any_name. */
+   n > 0, a binding of a kind 7.2 does not define, of more than KPNP_CLASS_MAX_FIELDS elements or of a count with
+   no elements, and two bindings of one kind and name, or of one kind with any_name
+   (kpnp_session_bind_same_target). */
 kpnp_result kpnp_session_set_binds(kpnp_session *s, const kpnp_session_class_bind *binds, size_t n);
+
+/* 7.2: whether two bindings have one target: one kind and class name, or one kind with any_name (the class name
+   is then not read). Neither is NULL. */
+bool kpnp_session_bind_same_target(const kpnp_session_class_bind *a, const kpnp_session_class_bind *b);
 
 /* 7.2: client: field index of class cls of the current level, as its CLASSDEF declared it. KPNP_EMPTY at or beyond
    its field count; KPNP_E_STATE for a class the current level has not declared (always on a server). */

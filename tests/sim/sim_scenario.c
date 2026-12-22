@@ -12,7 +12,6 @@
 #include "sim_oracle.h"
 
 #define MAX_WORDS 24
-#define HASH_HEX_DIGITS 64u
 
 typedef enum field_kind {
 	F_U32,
@@ -58,31 +57,6 @@ static const field SIDE_FIELDS[] = {
 };
 
 /* ---- reading words ---- */
-
-/* Cuts the comment, then the words of the line, in place. */
-static int split_words(char *line, char **w, int max)
-{
-	int n = 0;
-	char *p = strchr(line, '#');
-
-	if (p != NULL) {
-		*p = '\0';
-	}
-	p = line;
-	while (*p != '\0' && n < max) {
-		while (*p == ' ' || *p == '\t' || *p == '\r') {
-			*p++ = '\0';
-		}
-		if (*p == '\0') {
-			break;
-		}
-		w[n++] = p;
-		while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\r') {
-			p++;
-		}
-	}
-	return n;
-}
 
 static void strip_colon(char *w)
 {
@@ -455,34 +429,12 @@ static int parse_run(parse_ctx *c, char **w, int n)
 	return fits(w, n, "run until *") ? num(c, w[2], 1, &c->sc->run_until) : fail(c, "run is: run until <t>", "");
 }
 
-static int hex_digits(const char *s)
-{
-	size_t i;
-
-	if (strlen(s) != HASH_HEX_DIGITS) {
-		return 0;
-	}
-	for (i = 0u; i < HASH_HEX_DIGITS; i++) {
-		if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) {
-			return 0;
-		}
-	}
-	return 1;
-}
-
 static int parse_hash(parse_ctx *c, char **w, int n)
 {
 	if (n != 2) {
 		return fail(c, "hash is: hash: <64 hex digits>|pending", "");
 	}
-	if (strcmp(w[1], "pending") == 0) {
-		return 1;
-	}
-	if (!hex_digits(w[1])) {
-		return fail(c, "a hash is 64 lower-case hex digits or pending, not", w[1]);
-	}
-	memcpy(c->sc->hash, w[1], HASH_HEX_DIGITS + 1u);
-	return 1;
+	return sim_text_hash(w[1], c->sc->hash) ? 1 : fail(c, "a hash is 64 lower-case hex digits or pending, not", w[1]);
 }
 
 typedef int (*directive_fn)(parse_ctx *c, char **w, int n);
@@ -585,8 +537,12 @@ static int parse_lines(parse_ctx *c, char *text)
 			*end = '\0';
 		}
 		number++;
-		n = split_words(line, w, MAX_WORDS);
-		if (n > 0 && !parse_line(c, w, n)) {
+		sim_text_uncomment(line);
+		n = sim_text_words(line, w, MAX_WORDS);
+		if (n < 0) {
+			(void)fail(c, "too many words", "");
+		}
+		if (n < 0 || (n > 0 && !parse_line(c, w, n))) {
 			char reason[256];
 
 			snprintf(reason, sizeof reason, "line %d: %s", number, c->err);

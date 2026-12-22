@@ -7,11 +7,13 @@
    arena a budget of 0 selects. A server and a client are each driven with the other side played by hand
    (server_harness.h, client_harness.h). */
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
 #include "acutest.h"
 #include "client_harness.h"
+#include "conn/kpnp_delivery.h"
 #include "endpoint/kpnp_client_impl.h"
 #include "endpoint/kpnp_server_impl.h"
 #include "kpnp/codec/class.h"
@@ -103,15 +105,27 @@ static kpnp_result srv_empty_from(sh_client *c, uint16_t port)
 	return sh_dgram(&gs, &from, kpnp_dg_span(&d));
 }
 
-/* This side's CLOSE datagrams of c given, one poll a second (they are spaced), until the CLOSED event is due. */
+/* Whether c's delivery has nothing more to send (5.6): its ending queued, or every CLOSE datagram given. */
+static bool srv_sent_all(const kpnp_srv_slot *x)
+{
+	return x->state == KPNP_SLOT_ENDED || (x->conn.d != NULL && kpnp_delivery_finished(x->conn.d));
+}
+
+/* This side's CLOSE datagrams of c given, a round of polls a second (they are spaced), until its delivery has
+   given them all; ten seconds at most. */
 static void srv_close_out(const sh_client *c)
 {
+	const kpnp_srv_slot *x = slot_of(c->cid);
 	size_t i;
 
-	for (i = 0u; i < 4u; i++) {
+	TEST_ASSERT(x != NULL);
+	for (i = 0u; i < 10u && !srv_sent_all(x); i++) {
 		(void)sh_poll_all(&gs, c->cid);
-		sh_at(&gs, 1000000u);
+		if (!srv_sent_all(x)) {
+			sh_at(&gs, 1000000u);
+		}
 	}
+	TEST_CHECK(srv_sent_all(x));
 }
 
 /* A pending connection gives zeros, the time of its answer and its age at the server's latest now. */
@@ -760,7 +774,8 @@ static void count_diag(void *owner, const kpnp_ev_diag *g)
 }
 
 /* kpnp/diag.h: a diagnostic that finds no room waits in delivery's queue and is handed up once there is room; it
-   is counted all the while. White-box: the rings are the test's. */
+   is counted all the while, and the connection says that diagnostics may wait. White-box: the rings are the
+   test's. */
 static void diag_ring_full_waits_counted(void)
 {
 	kpnp_endring full = {1u, 0u, 0u, 0u, 1u};
@@ -768,12 +783,25 @@ static void diag_ring_full_waits_counted(void)
 	size_t n = 0u;
 
 	cli_connected();
-	kpnp_delivery_note_survived(gc.c->conn.d, KPNP_DIAG_PORT_MOVED, KPNP_OK, NULL, gc.now);
+	TEST_CHECK(kpnp_delivery_note_survived(gc.c->conn.d, KPNP_DIAG_PORT_MOVED, KPNP_OK, NULL, gc.now) == KPNP_OK);
 	kpnp_endpump_diags(&gc.c->conn, &full, count_diag, &n);
-	TEST_CHECK(n == 0u);
+	TEST_CHECK(n == 0u && gc.c->conn.diag_wait);
 	TEST_CHECK(kpnp_delivery_diag_counts(gc.c->conn.d, NULL)[KPNP_DIAG_PORT_MOVED] == 1u);
 	kpnp_endpump_diags(&gc.c->conn, &roomy, count_diag, &n);
-	TEST_CHECK(n == 1u);
+	TEST_CHECK(n == 1u && !gc.c->conn.diag_wait);
+	TEST_CHECK(ch_destroy(&gc));
+}
+
+/* KPNP_CAUSE_FAULT: the first fault of this side's own closes the connection and names its result; a later one
+   changes neither. White-box: the faults are the test's. */
+static void first_fault_names_the_end(void)
+{
+	cli_connected();
+	kpnp_endpump_fault(&gc.c->conn, KPNP_E_CLOSED, gc.now);
+	TEST_CHECK(gc.c->conn.faulted && gc.c->conn.fault_code == KPNP_E_CLOSED);
+	kpnp_endpump_fault(&gc.c->conn, KPNP_E_NOMEM, gc.now);
+	TEST_CHECK(gc.c->conn.faulted && gc.c->conn.fault_code == KPNP_E_CLOSED);
+	TEST_CHECK(kpnp_endpump_closing(&gc.c->conn));
 	TEST_CHECK(ch_destroy(&gc));
 }
 
@@ -1051,6 +1079,7 @@ TEST_LIST = {
 	{"cannot_hold_class_event_after_class", cannot_hold_class_event_after_class},
 	{"diag_count_only_never_event", diag_count_only_never_event},
 	{"diag_ring_full_waits_counted", diag_ring_full_waits_counted},
+	{"first_fault_names_the_end", first_fault_names_the_end},
 	{"wake_backlog_closing_not_past", wake_backlog_closing_not_past},
 	{"cli_error_before_close_wins", cli_error_before_close_wins},
 	{"level_budget_default_holds_server", level_budget_default_holds_server},

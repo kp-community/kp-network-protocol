@@ -373,6 +373,242 @@
    "end": 1050000
   },
   {
+   "name": "level-client-tick-1000",
+   "rfc": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-008"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a \"tick_usec\" of 1000, the lowest of the range 1000 to 1000000, is read",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000126000009030101010B1D0102E80701046D61696E026D31054C6576656C086B702E706D6F766500"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 50000,
+     "op": "expect_event",
+     "kind": "level",
+     "values": {
+      "serial": 1,
+      "tick_usec": 1000
+     }
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "level-client-tick-1000000",
+   "rfc": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-008"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a \"tick_usec\" of 1000000, the highest of the range 1000 to 1000000, is read",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000127000009030101010B1E0102C0843D01046D61696E026D31054C6576656C086B702E706D6F766500"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 50000,
+     "op": "expect_event",
+     "kind": "level",
+     "values": {
+      "serial": 1,
+      "tick_usec": 1000000
+     }
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "level-client-tick-1000001",
+   "rfc": [
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-008"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a \"tick_usec\" of 1000001, above the range 1000 to 1000000, is a protocol error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000127000009030101010B1E0102C1843D01046D61696E026D31054C6576656C086B702E706D6F766500"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 50000,
+     "to": 1050000,
+     "op": "expect_no_event",
+     "kind": "level",
+     "values": {}
+    },
+    {
+     "at": 50000,
+     "to": 550000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "level-client-player-below-max-entities",
+   "rfc": [
+    "4.5",
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-009"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a client that states \"max_entities\" 64 reads a LEVEL whose \"player\" is 63, the highest entity number below it",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {
+     "max_entities": 64
+    }
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000127000009030101010B1E0102A08D063F046D61696E026D31054C6576656C086B702E706D6F766500"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 50000,
+     "op": "expect_event",
+     "kind": "level",
+     "values": {
+      "serial": 1,
+      "player": 63
+     }
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "level-client-player-at-max-entities",
+   "rfc": [
+    "4.5",
+    "7.1"
+   ],
+   "req": [
+    "REQ-LEVEL-009"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a LEVEL whose \"player\" is 64, at the \"max_entities\" of 64 the client stated, is a protocol error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {
+     "max_entities": 64
+    }
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000127000009030101010B1E0102A08D0640046D61696E026D31054C6576656C086B702E706D6F766500"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 50000,
+     "to": 1050000,
+     "op": "expect_no_event",
+     "kind": "level",
+     "values": {}
+    },
+    {
+     "at": 50000,
+     "to": 550000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    }
+   ],
+   "end": 1050000
+  },
+  {
    "name": "level-unknown-flag-ignored",
    "rfc": [
     "7.1"

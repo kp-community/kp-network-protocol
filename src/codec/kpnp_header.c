@@ -84,6 +84,24 @@ kpnp_result kpnp_header_decode(kpnp_span d, bool sealing_active, kpnp_header *h,
 	return res;
 }
 
+kpnp_result kpnp_header_peek(kpnp_span d, kpnp_conn_id *conn)
+{
+	kpnp_reader r;
+
+	if (conn == NULL || !kpnp_span_valid(d)) {
+		return KPNP_E_INVALID;
+	}
+	if (d.n > 0u && (d.p[0] & FLAGS_HIGH_MASK) != KPNP_HEADER_FIXED) {
+		return KPNP_E_MALFORMED;
+	}
+	if (d.n < KPNP_HEADER_MIN) {
+		return KPNP_E_SHORT;
+	}
+	kpnp_reader_init(&r, kpnp_span_of(d.p + 1, d.n - 1u)); /* the identifier follows the flags byte */
+	*conn = kpnp_conn_id_of(kpnp_read_u32le(&r));
+	return KPNP_OK;
+}
+
 /* 5.1, REQ-HDR-011: the whole header or nothing (KPNP_E_BUFFER); *len is 0 on a failure. */
 kpnp_result kpnp_header_encode(const kpnp_header *h, kpnp_mspan out, size_t *len)
 {

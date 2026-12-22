@@ -430,50 +430,143 @@ static void command_userinfo_events(void)
 	TEST_CHECK(sh_destroy(&g));
 }
 
-/* Back-pressure: more message events than the ring holds wait in the connection, and all of them come, in order. */
-static void event_backpressure_no_loss(void)
+/* c's next datagram: n USERINFO messages on stream 0 (n at most 100), the i-th a five-byte text ending in i in
+   two digits. */
+static kpnp_span userinfo_dg(sh_client *c, size_t n)
 {
+	static kpnp_dg d;
 	uint8_t framed[1100];
 	uint8_t body[16];
 	size_t at = 0u;
-	size_t len = 0u;
-	kpnp_dg d;
-	sh_client c;
-	size_t n = 0u;
 	size_t i;
 
-	sh_config(&g, 1u);
-	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
-	TEST_ASSERT(sh_connected(&g, &c, 1u, 1000u) == KPNP_OK);
-	for (i = 0u; i < 100u; i++) {
+	for (i = 0u; i < n && i < 100u; i++) {
 		char text[8];
+		size_t len = 0u;
 
 		text[0] = '\\';
 		text[1] = 'n';
 		text[2] = '\\';
 		text[3] = (char)('0' + (char)(i / 10u));
 		text[4] = (char)('0' + (char)(i % 10u));
-		TEST_ASSERT(kpnp_userinfo_write(kpnp_span_of(text, 5u), kpnp_mspan_of(body, sizeof body), &len) == KPNP_OK);
+		(void)kpnp_userinfo_write(kpnp_span_of(text, 5u), kpnp_mspan_of(body, sizeof body), &len);
 		at += kpnp_dg_frame(framed + at, KPNP_MSG_USERINFO, body, len);
 	}
-	kpnp_dg_start(&d, c.cid.v, c.seq++);
-	kpnp_dg_stream(&d, 0u, c.off, framed, at);
-	TEST_CHECK(sh_dgram(&g, &c.addr, kpnp_dg_span(&d)) == KPNP_OK);
-	TEST_CHECK(any_backlog());
-	sh_at(&g, 1000000u);
+	kpnp_dg_start(&d, c->cid.v, c->seq++);
+	kpnp_dg_stream(&d, 0u, c->off, framed, at);
+	c->off += at;
+	return kpnp_dg_span(&d);
+}
+
+/* Takes events until KPNP_EMPTY, polling c's connection before each take when poll; true when the USERINFO events
+   number n and come in order. */
+static bool userinfo_in_order(const sh_client *c, size_t n, bool poll)
+{
+	size_t got = 0u;
+	bool ordered = true;
+
 	for (;;) {
-		(void)sh_poll_all(&g, c.cid);
+		if (poll) {
+			(void)sh_poll_all(&g, c->cid);
+		}
 		if (sh_next(&g) != KPNP_OK) {
 			break;
 		}
 		if (g.ev.kind == KPNP_SEV_USERINFO) {
-			TEST_CHECK(g.ev.u.userinfo.text.n == 5u && (size_t)(g.ev.u.userinfo.text.p[3] - '0') == n / 10u &&
-			           (size_t)(g.ev.u.userinfo.text.p[4] - '0') == n % 10u);
-			n++;
+			ordered = ordered && g.ev.u.userinfo.text.n == 5u &&
+			          (size_t)(g.ev.u.userinfo.text.p[3] - '0') == got / 10u &&
+			          (size_t)(g.ev.u.userinfo.text.p[4] - '0') == got % 10u;
+			got++;
 		}
 	}
-	TEST_CHECK(n == 100u);
-	TEST_MSG("userinfo events: %u", (unsigned)n);
+	TEST_MSG("userinfo events: %u", (unsigned)got);
+	return ordered && got == n;
+}
+
+/* Back-pressure: more message events than the ring holds wait in the connection, and all of them come, in order.
+   White-box: next_event looks for waiting work while a connection is left with some, and stops once none is. */
+static void event_backpressure_no_loss(void)
+{
+	sh_client c;
+
+	sh_config(&g, 1u);
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(sh_connected(&g, &c, 1u, 1000u) == KPNP_OK);
+	TEST_CHECK(sh_dgram(&g, &c.addr, userinfo_dg(&c, 100u)) == KPNP_OK);
+	TEST_CHECK(any_backlog() && g.s->catch_up_due);
+	sh_at(&g, 1000000u);
+	TEST_CHECK(userinfo_in_order(&c, 100u, true));
+	TEST_CHECK(!any_backlog() && !g.s->catch_up_due);
+	TEST_CHECK(sh_destroy(&g));
+}
+
+/* The same with next_event alone: no poll and no datagram between the takes, so each step of the backlog is
+   handed up by next_event, which keeps looking while the connection is left with messages waiting. */
+static void event_backpressure_next_event_only(void)
+{
+	sh_client c;
+
+	sh_config(&g, 1u);
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(sh_connected(&g, &c, 1u, 1000u) == KPNP_OK);
+	TEST_CHECK(sh_dgram(&g, &c.addr, userinfo_dg(&c, 100u)) == KPNP_OK);
+	TEST_CHECK(any_backlog() && g.s->catch_up_due);
+	TEST_CHECK(userinfo_in_order(&c, 100u, false));
+	TEST_CHECK(!any_backlog() && !g.s->catch_up_due);
+	TEST_CHECK(sh_destroy(&g));
+}
+
+/* c's next datagram with nothing in it: received without a message for the session. */
+static kpnp_span bare_dg(sh_client *c)
+{
+	static kpnp_dg d;
+
+	kpnp_dg_start(&d, c->cid.v, c->seq++);
+	return kpnp_dg_span(&d);
+}
+
+/* kpnp/diag.h: a diagnostic that finds the ring full waits in delivery, with no message waiting anywhere, and
+   next_event alone hands it up once the caller has taken events: no poll and no datagram between the takes.
+   The ring is filled with USERINFO events and then with the PORT_MOVED events of empty datagrams a second apart
+   (one a second is the rate of a code; an empty datagram gives the session no message, which would wait). White-box: the ring's room is read to fill it. */
+static void diag_waits_for_room_next_event_only(void)
+{
+	const kpnp_addr ports[2] = {sh_addr(1u, 2000u), sh_addr(1u, 1000u)};
+	const kpnp_srv_slot *x;
+	size_t room;
+	size_t moves = 0u;
+	size_t moved = 0u;
+	sh_client c;
+
+	sh_config(&g, 1u);
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(sh_connected(&g, &c, 1u, 1000u) == KPNP_OK);
+	room = kpnp_endring_room(&g.s->ring);
+	TEST_ASSERT(room >= KPNP_ENDPUMP_STEP && room - (KPNP_ENDPUMP_STEP - 1u) <= 100u);
+	TEST_CHECK(sh_dgram(&g, &c.addr, userinfo_dg(&c, room - (KPNP_ENDPUMP_STEP - 1u))) == KPNP_OK);
+	TEST_ASSERT(!any_backlog() && kpnp_endring_room(&g.s->ring) == KPNP_ENDPUMP_STEP - 1u);
+	while (kpnp_endring_room(&g.s->ring) != 0u && moves <= KPNP_ENDPUMP_STEP) {
+		sh_at(&g, 1000000u);
+		TEST_CHECK(sh_dgram(&g, &ports[moves % 2u], bare_dg(&c)) == KPNP_OK);
+		moves++;
+	}
+	TEST_ASSERT(kpnp_endring_room(&g.s->ring) == 0u);
+	sh_at(&g, 1000000u);
+	TEST_CHECK(sh_dgram(&g, &ports[moves % 2u], bare_dg(&c)) == KPNP_OK);
+	moves++; /* its diagnostic finds no room */
+	x = kpnp_srv_find(g.s, c.cid);
+	TEST_ASSERT(x != NULL);
+	if (x == NULL) {
+		return;
+	}
+	TEST_CHECK(!any_backlog() && x->conn.diag_wait && g.s->catch_up_due);
+	g.diags = true;
+	while (sh_next(&g) == KPNP_OK) {
+		moved += g.ev.kind == KPNP_SEV_DIAGNOSTIC && g.ev.u.diagnostic.diag == KPNP_DIAG_PORT_MOVED ? 1u : 0u;
+	}
+	TEST_CHECK(moved == moves);
+	TEST_MSG("port moves %u, their events %u", (unsigned)moves, (unsigned)moved);
+	TEST_CHECK(!x->conn.diag_wait && !g.s->catch_up_due);
 	TEST_CHECK(sh_destroy(&g));
 }
 
@@ -1097,6 +1190,8 @@ TEST_LIST = {
 	{"param_in_out_rate", param_in_out_rate},
 	{"command_userinfo_events", command_userinfo_events},
 	{"event_backpressure_no_loss", event_backpressure_no_loss},
+	{"event_backpressure_next_event_only", event_backpressure_next_event_only},
+	{"diag_waits_for_room_next_event_only", diag_waits_for_room_next_event_only},
 	{"event_span_lifetime_release", event_span_lifetime_release},
 	{"poll_short_buffer_need", poll_short_buffer_need},
 	{"close_pending_zero_datagrams", close_pending_zero_datagrams},

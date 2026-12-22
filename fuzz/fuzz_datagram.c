@@ -62,6 +62,18 @@ static void check_header_model(const uint8_t *data, size_t size, kpnp_result off
 	CHECK(on == header_model(data, size, true));
 }
 
+/* 5.2 test 3: the peek finds an identifier only with bits 6 and 7 right and seven bytes or more, and it is the one
+   the decoder reads whenever the decoder reads one. */
+static void check_peek(const uint8_t *data, size_t size, kpnp_result off, const kpnp_header *h)
+{
+	kpnp_conn_id c = kpnp_conn_id_of(0u);
+	kpnp_result r = kpnp_header_peek(kpnp_span_of(data, size), &c);
+
+	CHECK(r == KPNP_OK || r == KPNP_E_SHORT || r == KPNP_E_MALFORMED);
+	CHECK((r == KPNP_OK) == (size >= KPNP_HEADER_MIN && (data[0] & 0xC0u) == 0x40u));
+	CHECK(off != KPNP_OK || (r == KPNP_OK && kpnp_conn_id_eq(c, h->conn)));
+}
+
 /* 5.1: the header, with sealing off and on; returns its length, or 0 when the datagram is discarded. */
 static size_t check_header(const uint8_t *data, size_t size)
 {
@@ -83,6 +95,7 @@ static size_t check_header(const uint8_t *data, size_t size)
 	check_result(roff);
 	check_result(ron);
 	check_header_model(data, size, roff, ron);
+	check_peek(data, size, roff, &off);
 	if (roff != KPNP_OK) {
 		CHECK(off_len == 0u);
 		return 0u;

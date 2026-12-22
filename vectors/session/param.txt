@@ -107,6 +107,18 @@ step: at 1000000 expect ended error 1
 step: at 1000000 expect no event param
 end: 1000000
 
+vector: param-client-snap-before-level-as-sent
+kind: session
+rfc: 4.6
+origin: hand
+why: a client that has read no LEVEL has no tick length to apply to the server's "snap_usec": it keeps 150000 as sent
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 150000 recv x"40A7C2015E0100" stream 0 5 x"25 05 0C 03 F0 93 09" -> accept
+step: at 150000 expect event param: snap_usec = 150000
+step: at 1050000 expect ended open
+end: 1050000
+
 vector: param-client-snap-zero-read-as-one-tick
 kind: session
 rfc: 4.6,7.1

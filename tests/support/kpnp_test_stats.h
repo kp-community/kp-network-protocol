@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Single list of kpnp_conn_stats members shared by tests/sim/sim_expect.c and tests/vectors/kpnp_dtestee.c. */
+/* Single list of kpnp_conn_stats members shared by tests/sim/sim_stat.c and tests/vectors/kpnp_dtestee.c. */
 
 #ifndef KPNP_TEST_STATS_H
 #define KPNP_TEST_STATS_H

@@ -16,6 +16,7 @@ project(kpnp VERSION ${kpnp_version_MAJOR}.${kpnp_version_MINOR}.${kpnp_version_
 option(KPNP_BUILD_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
 option(KPNP_SHARED "Build libkpnp as a shared library" OFF)
 option(KPNP_FUZZ "Build the libFuzzer targets" OFF)
+option(KPNP_WARNINGS "Build libkpnp with its own warning flags" ${PROJECT_IS_TOP_LEVEL})
 set(KPNP_EXPECT_POINTER_SIZE "" CACHE STRING
 	"Pointer size in bytes the preset is meant for (4 or 8); configuring fails when the compiler targets another")
 

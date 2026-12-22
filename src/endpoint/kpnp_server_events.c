@@ -59,7 +59,9 @@ void kpnp_srv_set_state(kpnp_server *s, kpnp_srv_slot *x, kpnp_srv_state st)
 	x->state = st;
 }
 
-/* The index of the slot of a live id, the slot whose ending event was taken left out; SIZE_MAX for none. */
+/* The index of the slot of a live id, the slot whose ending event was taken left out; SIZE_MAX for none. Leaving
+   it out matters to the const callers, which cannot give that slot back first; the others settle before they
+   look, so for them no slot is left out. */
 static size_t find_at(const kpnp_server *s, kpnp_conn_id c)
 {
 	size_t i;
@@ -130,19 +132,17 @@ kpnp_span kpnp_srv_text(kpnp_srv_event *e, kpnp_span t)
 	return kpnp_endpump_copy(e->text, sizeof e->text, t);
 }
 
-void kpnp_srv_freeze(kpnp_srv_slot *x, kpnp_time_us closed, uint32_t diag)
+void kpnp_srv_freeze(kpnp_srv_slot *x, const kpnp_endclose *end)
 {
 	kpnp_endinfo i;
 
 	i.opened = x->opened;
-	i.closed = closed;
 	i.peer = &x->addr;
 	i.version = x->version;
-	i.close_diag = diag;
 	if (x->state == KPNP_SLOT_ACTIVE) {
-		kpnp_endpump_freeze(&x->conn, &i, &x->sum);
+		kpnp_endpump_freeze(&x->conn, &i, end, &x->sum);
 	} else {
-		kpnp_endpump_freeze_none(&i, &x->sum);
+		kpnp_endpump_freeze_none(&i, end, &x->sum);
 	}
 }
 
@@ -150,7 +150,7 @@ void kpnp_srv_push_closed(kpnp_server *s, kpnp_srv_slot *x, const kpnp_endclose 
 {
 	kpnp_srv_event *e;
 
-	kpnp_srv_freeze(x, end->when, end->diag);
+	kpnp_srv_freeze(x, end);
 	e = kpnp_srv_push(s, x, KPNP_SEV_CLOSED, true);
 	e->ev.u.closed.reason = end->reason;
 	e->ev.u.closed.text = kpnp_srv_text(e, end->text);
@@ -160,11 +160,16 @@ void kpnp_srv_push_closed(kpnp_server *s, kpnp_srv_slot *x, const kpnp_endclose 
 	kpnp_srv_set_state(s, x, KPNP_SLOT_ENDED);
 }
 
-/* The active connections in slot order: the messages that waited for room, then the diagnostics. */
+/* The active connections in slot order: the messages that waited for room, then the diagnostics. Only when one
+   may have work waiting (catch_up_due): kpnp_srv_check_end sets it again for a connection still waiting. */
 static void catch_up(kpnp_server *s)
 {
 	size_t i;
 
+	if (!s->catch_up_due) {
+		return;
+	}
+	s->catch_up_due = false;
 	for (i = 0u; i < s->n_slots; i++) {
 		kpnp_srv_slot *x = &s->slot[i];
 

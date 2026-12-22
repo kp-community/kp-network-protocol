@@ -638,6 +638,71 @@ static void hello_body_bound(void)
 	TEST_CHECK(hello_read(kpnp_span_of(filler, 4097u), KPNP_FROM_SERVER, &h) == KPNP_E_LIMIT);
 }
 
+static kpnp_result hello_fault_of(const body *o, kpnp_reg_from from, uint64_t *fault)
+{
+	kpnp_hello h;
+
+	memset(&h, 0, sizeof h);
+	h.size = (uint32_t)sizeof h;
+	*fault = 99u;
+	return kpnp_hello_read_fault(as_span(o), from, &h, fault);
+}
+
+/* 4.5: the reader names the parameter a refusal is for: one whose value is out of range, one given twice, a bad
+   "ext", and "offered" when it is absent or lists too many versions for the side; 0 when the body is read, when it
+   does not split into parameters, and when it is refused before it is read. */
+static void hello_read_fault_names_the_parameter(void)
+{
+	static uint8_t filler[4100];
+	static const uint8_t bad_id[] = {0x80, 0x00, 0x00};
+	static const uint8_t two[] = {1, 2};
+	uint64_t fault = 99u;
+	body o;
+
+	memset(&o, 0, sizeof o);
+	put_bytes(&o, a2_client_hello, sizeof a2_client_hello);
+	TEST_CHECK(hello_fault_of(&o, KPNP_FROM_CLIENT, &fault) == KPNP_OK && fault == 0u);
+
+	TEST_CASE("a value out of range");
+	memset(&o, 0, sizeof o);
+	put_offered(&o);
+	put_param_varint(&o, KPNP_PID_MTU, 1u);
+	TEST_CHECK(hello_fault_of(&o, KPNP_FROM_CLIENT, &fault) == KPNP_E_RANGE && fault == KPNP_PID_MTU);
+
+	TEST_CASE("a parameter twice");
+	memset(&o, 0, sizeof o);
+	put_offered(&o);
+	put_param_varint(&o, KPNP_PID_RATE, 30000u);
+	put_param_varint(&o, KPNP_PID_RATE, 30000u);
+	TEST_CHECK(hello_fault_of(&o, KPNP_FROM_CLIENT, &fault) == KPNP_E_RANGE && fault == KPNP_PID_RATE);
+
+	TEST_CASE("a server's ext off the syntax");
+	memset(&o, 0, sizeof o);
+	put_offered(&o);
+	put_ext(&o, 0u, lit("kp_bad"), none());
+	TEST_CHECK(hello_fault_of(&o, KPNP_FROM_SERVER, &fault) == KPNP_E_RANGE && fault == KPNP_PID_EXT);
+
+	TEST_CASE("offered absent, and two versions from a server");
+	memset(&o, 0, sizeof o);
+	put_param_varint(&o, KPNP_PID_MTU, 1200u);
+	TEST_CHECK(hello_fault_of(&o, KPNP_FROM_CLIENT, &fault) == KPNP_E_RANGE && fault == KPNP_PID_OFFERED);
+	memset(&o, 0, sizeof o);
+	put_param(&o, KPNP_PID_OFFERED, two, sizeof two);
+	TEST_CHECK(hello_fault_of(&o, KPNP_FROM_SERVER, &fault) == KPNP_E_RANGE && fault == KPNP_PID_OFFERED);
+
+	TEST_CASE("no parameter at fault");
+	memset(&o, 0, sizeof o);
+	put_offered(&o);
+	put_bytes(&o, bad_id, sizeof bad_id);
+	TEST_CHECK(hello_fault_of(&o, KPNP_FROM_CLIENT, &fault) == KPNP_E_MALFORMED && fault == 0u);
+	memset(filler, 0xFF, sizeof filler);
+	memset(&o, 0, sizeof o);
+	put_bytes(&o, filler, 4097u);
+	TEST_CHECK(hello_fault_of(&o, KPNP_FROM_CLIENT, &fault) == KPNP_E_LIMIT && fault == 0u);
+	fault = 99u;
+	TEST_CHECK(kpnp_hello_read_fault(as_span(&o), KPNP_FROM_CLIENT, NULL, &fault) == KPNP_E_INVALID && fault == 0u);
+}
+
 /* 4.5, REQ-FRAME-010: a body cut anywhere is short or complete, a length that is not in its shortest form is
    malformed. */
 static void hello_cut_and_malformed(void)
@@ -1863,6 +1928,7 @@ TEST_LIST = {
 	{"hello_offered_server", hello_offered_server},
 	{"software_text", software_text},
 	{"hello_body_bound", hello_body_bound},
+	{"hello_read_fault_names_the_parameter", hello_read_fault_names_the_parameter},
 	{"hello_cut_and_malformed", hello_cut_and_malformed},
 	{"duplicate_scope", duplicate_scope},
 	{"ext_bases", ext_bases},

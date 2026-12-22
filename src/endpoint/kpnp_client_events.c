@@ -37,18 +37,15 @@ static void freeze(kpnp_client *c, const kpnp_endclose *end)
 	kpnp_endinfo i;
 
 	i.opened = c->answered;
-	i.closed = end->when;
 	i.peer = NULL;
 	i.version = c->version;
-	i.close_diag = end->diag;
 	if (c->state == KPNP_CLI_KPNP) {
-		kpnp_endpump_freeze(&c->conn, &i, &c->sum);
+		kpnp_endpump_freeze(&c->conn, &i, end, &c->sum);
 		return;
 	}
 	i.opened = c->now;
-	i.closed = c->now;
 	i.version = kpnp_proto_ver_of(0u);
-	kpnp_endpump_freeze_none(&i, &c->sum);
+	kpnp_endpump_freeze_none(&i, end, &c->sum); /* a close before the answer ends at the latest now */
 }
 
 void kpnp_cli_push_closed(kpnp_client *c, const kpnp_endclose *end)
@@ -96,7 +93,7 @@ static void class_event(kpnp_client *c, const kpnp_session_event *v)
 	e->ev.u.cls.kind = d.kind;
 	e->ev.u.cls.field_count = d.field_count;
 	e->ev.u.cls.id = d.id;
-	e->ev.u.cls.bound = v->bound;
+	e->ev.u.cls.bound = v->bound ? 1u : 0u;
 	e->ev.u.cls.name = d.name;
 }
 

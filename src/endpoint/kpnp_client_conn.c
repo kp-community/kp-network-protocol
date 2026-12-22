@@ -14,12 +14,16 @@
 
 void kpnp_cli_drain(kpnp_client *c)
 {
-	kpnp_endpump_drain(&c->conn, c->now, kpnp_cli_sink, c);
+	const kpnp_endsink k = {kpnp_cli_sink, c};
+
+	kpnp_endpump_drain(&c->conn, c->now, &k);
 }
 
 kpnp_result kpnp_cli_feed(kpnp_client *c)
 {
-	return kpnp_endpump_feed(&c->conn, c->now, &c->ring, kpnp_cli_sink, c);
+	const kpnp_endsink k = {kpnp_cli_sink, c};
+
+	return kpnp_endpump_feed(&c->conn, c->now, &c->ring, &k);
 }
 
 /* kpnp/diag.h: a diagnostic that does not end the connection, as KPNP_CEV_DIAGNOSTIC. */
@@ -52,15 +56,16 @@ void kpnp_cli_check_end(kpnp_client *c)
 
 void kpnp_cli_expire(kpnp_client *c)
 {
+	kpnp_time_us due;
+
 	if (c->state != KPNP_CLI_KPNP) {
 		return;
 	}
 	/* REQ-XLOSS-003: no datagram five seconds after the accepting answer; none is sent for it. A close under way
 	   ends as a close. */
-	if (!c->got_dgram && !kpnp_endpump_closing(&c->conn) &&
-	    !kpnp_time_lt(c->now, kpnp_endpump_hold_end(c->answered))) {
-		kpnp_endclose end = {KPNP_CAUSE_TIMEOUT, {0u}, {NULL, 0u}, KPNP_DIAG_CONNECT_TIMEOUT,
-		                     kpnp_endpump_hold_end(c->answered)};
+	due = kpnp_endpump_hold_end(c->answered);
+	if (!c->got_dgram && !kpnp_endpump_closing(&c->conn) && !kpnp_time_lt(c->now, due)) {
+		kpnp_endclose end = {KPNP_CAUSE_TIMEOUT, {0u}, {NULL, 0u}, KPNP_DIAG_CONNECT_TIMEOUT, due};
 
 		kpnp_cli_push_closed(c, &end);
 		return;
@@ -143,6 +148,7 @@ kpnp_result kpnp_client_datagram(kpnp_client *c, kpnp_span d, kpnp_time_us now)
 /* 5.5 */
 kpnp_result kpnp_client_poll(kpnp_client *c, kpnp_time_us now, kpnp_outgoing *out)
 {
+	const kpnp_endsink k = {kpnp_cli_sink, c};
 	kpnp_result r;
 
 	if (c == NULL || out == NULL) {
@@ -160,8 +166,7 @@ kpnp_result kpnp_client_poll(kpnp_client *c, kpnp_time_us now, kpnp_outgoing *ou
 	if (c->state != KPNP_CLI_KPNP) {
 		return KPNP_EMPTY;
 	}
-	r = kpnp_endpump_poll(&c->conn, c->now, kpnp_endring_room(&c->ring) >= KPNP_ENDPUMP_STEP, out, kpnp_cli_sink,
-		c);
+	r = kpnp_endpump_poll(&c->conn, c->now, kpnp_endring_room(&c->ring) >= KPNP_ENDPUMP_STEP, out, &k);
 	kpnp_cli_check_end(c); /* an ending that is due is queued, short buffer or not */
 	return r;
 }
@@ -359,7 +364,7 @@ kpnp_result kpnp_client_class_field(const kpnp_client *c, kpnp_class_id cls, siz
 	size = out->size;
 	memset(out, 0, size);
 	out->size = size;
-	out->bound = f.bound;
+	out->bound = f.bound ? 1u : 0u;
 	out->form = f.def.form;
 	out->enc = f.def.enc;
 	out->param = f.def.param;

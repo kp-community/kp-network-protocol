@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* unit.delivery_bridge: delivery helpers used by the session and endpoints (protocol_error, note_survived,
+/* unit.delivery_bridge: delivery helpers used by the session and endpoints (protocol_error, note_survived, now,
    diag_counts, rx_was_newest, stream_room, finished, out_need) and the shared kpnp_cmd_is_p32_signon helper. */
 
 #include <stddef.h>
@@ -67,6 +67,34 @@ static void protocol_error_closes_and_sends_three(void)
 	TEST_CHECK(ds_poll(200100u, &g) == KPNP_EMPTY);
 }
 
+/* 5.6: a CLOSE text of 255 bytes is kept and sent whole, and a longer one with no zero byte is cut to 255, for a
+   protocol error reported from above and for this side's close alike. */
+static void close_texts_kept_to_255_bytes(void)
+{
+	static const size_t lens[] = {255u, 256u, 300u};
+	uint8_t text[300];
+	kpnp_delivery_end_info e;
+	size_t i;
+	ds_dg g;
+
+	memset(text, 'a', sizeof text);
+	for (i = 0u; i < COUNT_OF(lens); i++) {
+		ds_open_as(KPNP_FROM_SERVER);
+		TEST_CHECK(kpnp_delivery_protocol_error(dl, KPNP_DIAG_HELLO_BAD, NULL, kpnp_span_of(text, lens[i]),
+		                                        AT(10u)) == KPNP_OK);
+		TEST_CHECK(kpnp_delivery_end(dl, &e) == KPNP_OK && e.text.n == 255u && memcmp(e.text.p, text, 255u) == 0);
+		TEST_CHECK(ds_poll(10u, &g) == KPNP_OK && ds_is_close(&g, KPNP_CLOSE_PROTOCOL, 255u));
+		TEST_MSG("protocol error, length %u", (unsigned)lens[i]);
+
+		ds_open_as(KPNP_FROM_CLIENT);
+		TEST_CHECK(kpnp_delivery_close(dl, kpnp_close_reason_of(0u), kpnp_span_of(text, lens[i]), AT(10u)) ==
+		           KPNP_OK);
+		TEST_CHECK(kpnp_delivery_end(dl, &e) == KPNP_OK && e.text.n == 255u && memcmp(e.text.p, text, 255u) == 0);
+		TEST_CHECK(ds_poll(10u, &g) == KPNP_OK && ds_is_close(&g, 0u, 255u));
+		TEST_MSG("close, length %u", (unsigned)lens[i]);
+	}
+}
+
 static void note_survived_and_count_only(void)
 {
 	kpnp_msg_type t = kpnp_msg_type_of(KPNP_MSG_COMMAND);
@@ -78,32 +106,60 @@ static void note_survived_and_count_only(void)
 	ds_open_as(KPNP_FROM_SERVER);
 	TEST_CHECK(ds_poll(500u, &g) == KPNP_EMPTY);
 
-	/* NULL and unknown diag are silently ignored. */
-	kpnp_delivery_note_survived(NULL, KPNP_DIAG_PORT_MOVED, KPNP_OK, NULL, AT(600u));
-	kpnp_delivery_note_survived(dl, 0u, KPNP_OK, NULL, AT(600u));
-	kpnp_delivery_note_survived(dl, kpnp_diag_count() + 1u, KPNP_OK, NULL, AT(600u));
+	/* NULL, an unknown code, a code that ends the connection and a backwards now are refused; nothing is
+	   recorded and the connection stays open. */
+	TEST_CHECK(kpnp_delivery_note_survived(NULL, KPNP_DIAG_PORT_MOVED, KPNP_OK, NULL, AT(600u)) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_note_survived(dl, 0u, KPNP_OK, NULL, AT(600u)) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_note_survived(dl, kpnp_diag_count() + 1u, KPNP_OK, NULL, AT(600u)) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_HELLO_BAD, KPNP_E_PROTOCOL, &t, AT(600u)) ==
+	           KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_OWN_FAULT, KPNP_E_CLOSED, NULL, AT(600u)) ==
+	           KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_FORBIDDEN_CMD, KPNP_OK, &t, AT(499u)) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_next_diag(dl, &gd) == KPNP_EMPTY);
+	TEST_CHECK(kpnp_delivery_now(dl).v == 500u && ds_open_still());
+
+	/* Count-only increments count but queues no event. */
+	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_STALE_LEVEL, KPNP_OK, &t, AT(500u)) == KPNP_OK);
 	TEST_CHECK(kpnp_delivery_next_diag(dl, &gd) == KPNP_EMPTY);
 
-	/* Count-only increments count but queues no event; backwards now is clamped. */
-	kpnp_delivery_note_survived(dl, KPNP_DIAG_STALE_LEVEL, KPNP_OK, &t, AT(100u));
-	TEST_CHECK(kpnp_delivery_next_diag(dl, &gd) == KPNP_EMPTY);
-
-	/* Survived queues event and uses clamped time (500u). */
-	kpnp_delivery_note_survived(dl, KPNP_DIAG_FORBIDDEN_CMD, KPNP_OK, &t, AT(100u));
+	/* Survived queues an event at the time given. */
+	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_FORBIDDEN_CMD, KPNP_OK, &t, AT(600u)) == KPNP_OK);
 	TEST_CHECK(kpnp_delivery_next_diag(dl, &gd) == KPNP_OK);
-	TEST_CHECK(gd.diag == KPNP_DIAG_FORBIDDEN_CMD && gd.code == KPNP_OK && gd.when.v == 500u);
+	TEST_CHECK(gd.diag == KPNP_DIAG_FORBIDDEN_CMD && gd.code == KPNP_OK && gd.when.v == 600u);
 	TEST_CHECK(gd.has_msg_type == 1u && gd.msg_type.v == KPNP_MSG_COMMAND);
+	TEST_CHECK(kpnp_delivery_now(dl).v == 600u);
 
 	/* Forward now advances clock; rate limit suppresses immediate repeat. */
-	kpnp_delivery_note_survived(dl, KPNP_DIAG_FORBIDDEN_CMD, KPNP_OK, &t, AT(1000u));
+	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_FORBIDDEN_CMD, KPNP_OK, &t, AT(1000u)) == KPNP_OK);
 	TEST_CHECK(kpnp_delivery_next_diag(dl, &gd) == KPNP_EMPTY);
-	kpnp_delivery_note_survived(dl, KPNP_DIAG_FORBIDDEN_CMD, KPNP_OK, &t, AT(1000500u));
-	TEST_CHECK(kpnp_delivery_next_diag(dl, &gd) == KPNP_OK && gd.when.v == 1000500u);
+	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_FORBIDDEN_CMD, KPNP_OK, &t, AT(1000600u)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_next_diag(dl, &gd) == KPNP_OK && gd.when.v == 1000600u);
 
 	dc = kpnp_delivery_diag_counts(dl, &count);
 	TEST_ASSERT(dc != NULL);
 	TEST_CHECK(dc[KPNP_DIAG_STALE_LEVEL] == 1u);
 	TEST_CHECK(dc[KPNP_DIAG_FORBIDDEN_CMD] == 3u);
+	TEST_CHECK(dc[KPNP_DIAG_HELLO_BAD] == 0u && dc[KPNP_DIAG_OWN_FAULT] == 0u && dc[KPNP_DIAG_PORT_MOVED] == 0u);
+}
+
+/* The latest now the object was given: the one it was created at, then that of each call that took a time, and
+   never that of a refused call. */
+static void now_is_the_latest_given(void)
+{
+	ds_dg g;
+
+	TEST_CHECK(kpnp_delivery_now(NULL).v == 0u);
+	ds_open_as(KPNP_FROM_SERVER);
+	TEST_CHECK(kpnp_delivery_now(dl).v == 0u);
+	TEST_CHECK(ds_feed(100u, 10u, -1, 0u) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_now(dl).v == 100u);
+	TEST_CHECK(ds_feed(50u, 11u, -1, 0u) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_now(dl).v == 100u);
+	(void)ds_poll(250u, &g);
+	TEST_CHECK(kpnp_delivery_now(dl).v == 250u);
+	TEST_CHECK(kpnp_delivery_close(dl, kpnp_close_reason_of(0u), NO_BYTES, AT(300u)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_now(dl).v == 300u);
 }
 
 static void diag_counts_array(void)
@@ -122,7 +178,7 @@ static void diag_counts_array(void)
 	for (i = 0u; i < count; i++) {
 		TEST_CHECK(dc[i] == 0u);
 	}
-	kpnp_delivery_note_survived(dl, KPNP_DIAG_PORT_MOVED, KPNP_OK, NULL, AT(10u));
+	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_PORT_MOVED, KPNP_OK, NULL, AT(10u)) == KPNP_OK);
 	TEST_CHECK(dc[0] == 0u && dc[KPNP_DIAG_PORT_MOVED] == 1u);
 }
 
@@ -171,9 +227,11 @@ static void rx_was_newest_edges(void)
 	TEST_CHECK(!kpnp_delivery_rx_was_newest(dl));
 }
 
-/* A refused call (KPNP_E_INVALID, KPNP_E_STATE) leaves no stale newest flag from the call before. */
-static void rx_was_newest_cleared_by_refusal(void)
+/* A refused call (KPNP_E_INVALID, KPNP_E_STATE) changes nothing, the answer for the datagram taken before included;
+   the next datagram taken, discarded or received, gives the answer again. */
+static void rx_was_newest_kept_by_refused_calls(void)
 {
+	kpnp_delivery_msg m;
 	kpnp_dg g;
 
 	ds_open_as(KPNP_FROM_SERVER);
@@ -181,11 +239,12 @@ static void rx_was_newest_cleared_by_refusal(void)
 	TEST_CHECK(kpnp_delivery_rx_was_newest(dl));
 	/* The time runs backwards: refused as invalid. */
 	TEST_CHECK(ds_feed(50u, 11u, -1, 0u) == KPNP_E_INVALID);
-	TEST_CHECK(!kpnp_delivery_rx_was_newest(dl));
-	/* An invalid span. */
-	TEST_CHECK(ds_feed(200u, 12u, -1, 0u) == KPNP_OK);
 	TEST_CHECK(kpnp_delivery_rx_was_newest(dl));
+	/* An invalid span. */
 	TEST_CHECK(kpnp_delivery_datagram(dl, kpnp_span_of(NULL, 1u), AT(300u)) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_rx_was_newest(dl));
+	/* A duplicate is taken and discarded: not newest. */
+	TEST_CHECK(ds_feed(300u, 10u, -1, 0u) == KPNP_DISCARDED);
 	TEST_CHECK(!kpnp_delivery_rx_was_newest(dl));
 
 	/* A datagram whose message is not taken yet: the next call is refused as a state error. */
@@ -193,9 +252,14 @@ static void rx_was_newest_cleared_by_refusal(void)
 	kpnp_dg_msg(&g, KPNP_MSG_INPUT, "a", 1u);
 	TEST_CHECK(kpnp_delivery_datagram(dl, kpnp_dg_span(&g), AT(400u)) == KPNP_OK);
 	TEST_CHECK(kpnp_delivery_rx_was_newest(dl));
-	kpnp_dg_start(&g, DS_CONN, 14u);
-	kpnp_dg_msg(&g, KPNP_MSG_SNAP, "x", 1u);
+	kpnp_dg_start(&g, DS_CONN, 12u);
+	kpnp_dg_msg(&g, KPNP_MSG_INPUT, "b", 1u);
 	TEST_CHECK(kpnp_delivery_datagram(dl, kpnp_dg_span(&g), AT(500u)) == KPNP_E_STATE);
+	TEST_CHECK(kpnp_delivery_rx_was_newest(dl));
+	/* Taken once the message before is: an older sequence, received and not newest. */
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_OK && m.type.v == KPNP_MSG_INPUT);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_EMPTY);
+	TEST_CHECK(kpnp_delivery_datagram(dl, kpnp_dg_span(&g), AT(500u)) == KPNP_OK);
 	TEST_CHECK(!kpnp_delivery_rx_was_newest(dl));
 }
 
@@ -326,10 +390,12 @@ static void has_untaken_until_empty(void)
 
 TEST_LIST = {
 	{"protocol_error_closes_and_sends_three", protocol_error_closes_and_sends_three},
+	{"close_texts_kept_to_255_bytes", close_texts_kept_to_255_bytes},
 	{"note_survived_and_count_only", note_survived_and_count_only},
+	{"now_is_the_latest_given", now_is_the_latest_given},
 	{"diag_counts_array", diag_counts_array},
 	{"rx_was_newest_edges", rx_was_newest_edges},
-	{"rx_was_newest_cleared_by_refusal", rx_was_newest_cleared_by_refusal},
+	{"rx_was_newest_kept_by_refused_calls", rx_was_newest_kept_by_refused_calls},
 	{"rx_was_newest_wrap_and_window", rx_was_newest_wrap_and_window},
 	{"p32_signon_helper", p32_signon_helper},
 	{"stream_room_counts_whole_messages", stream_room_counts_whole_messages},

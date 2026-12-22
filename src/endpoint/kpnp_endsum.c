@@ -18,15 +18,12 @@ static const uint64_t counts_pending[KPNP_DIAG_LAST + 1u] = {[KPNP_DIAG_PENDING_
 /* The live statistics at the library's own size: delivery's, the session's overlay, opened as given. */
 static void live(const kpnp_endconn *c, kpnp_time_us opened, kpnp_conn_stats *src)
 {
-	kpnp_time_us latest;
-
 	memset(src, 0, sizeof *src);
 	src->size = (uint32_t)sizeof *src;
 	(void)kpnp_delivery_stats(c->d, src); /* the library's own size: never refused */
 	kpnp_session_fill_stats(c->sess, src);
-	latest = kpnp_time_of(src->opened.v + src->age.v); /* delivery's latest now */
 	src->opened = opened;
-	src->age = kpnp_time_since(latest, opened);
+	src->age = kpnp_time_since(kpnp_delivery_now(c->d), opened);
 }
 
 kpnp_result kpnp_endpump_stats(const kpnp_endconn *c, kpnp_time_us opened, kpnp_conn_stats *out)
@@ -55,14 +52,6 @@ kpnp_result kpnp_endpump_stats_frozen(const kpnp_endsum *s, kpnp_conn_stats *out
 
 /* ---- diagnostics ---- */
 
-/* A code that ends the connection: a protocol error found here, or a giving up. */
-static bool ends(uint32_t diag)
-{
-	const kpnp_diag_info *i = kpnp_diag_info_of(diag);
-
-	return i != NULL && (i->kind == KPNP_DIAGK_PROTOCOL || i->kind == KPNP_DIAGK_ENDED);
-}
-
 /* A code only the endpoint finds, which delivery never counted: a client's five seconds, this side's own fault.
    (The pending time-out has no delivery: its counts are counts_pending.) */
 static bool endpoint_found(uint32_t diag)
@@ -86,7 +75,7 @@ static void event_of(const kpnp_delivery_diag *g, kpnp_ev_diag *out)
 /* The ending one is kept for the summary (the first, should there be two); false for it. */
 static bool keep_ending(kpnp_endconn *c, const kpnp_ev_diag *ev)
 {
-	if (!ends(ev->diag)) {
+	if (!kpnp_diag_ends(ev->diag)) {
 		return false;
 	}
 	if (c->ending.diag == 0u) {
@@ -100,8 +89,15 @@ void kpnp_endpump_diags(kpnp_endconn *c, const kpnp_endring *ring, kpnp_endpump_
 	kpnp_delivery_diag g;
 	kpnp_ev_diag ev;
 
-	/* kpnp/diag.h: one that finds no room waits in delivery's queue, in order, for a later call */
-	while (kpnp_endring_room(ring) >= 1u && kpnp_delivery_next_diag(c->d, &g) == KPNP_OK) {
+	for (;;) {
+		if (kpnp_endring_room(ring) < 1u) {
+			c->diag_wait = true; /* kpnp/diag.h: one that finds no room waits in delivery's queue, in order */
+			return;
+		}
+		if (kpnp_delivery_next_diag(c->d, &g) != KPNP_OK) {
+			c->diag_wait = false;
+			return;
+		}
 		event_of(&g, &ev);
 		if (!keep_ending(c, &ev)) {
 			f(o, &ev);
@@ -121,16 +117,16 @@ void kpnp_endpump_end_of(const kpnp_endconn *c, const kpnp_delivery_end_info *e,
 /* ---- the summary ---- */
 
 /* The members every summary has, counts the array it points to. */
-static void summary(const kpnp_endinfo *i, const uint64_t *counts, kpnp_endsum *out)
+static void summary(const kpnp_endinfo *i, const kpnp_endclose *end, const uint64_t *counts, kpnp_endsum *out)
 {
 	out->sum.size = (uint32_t)sizeof out->sum;
-	out->sum.closed = i->closed;
+	out->sum.closed = end->when;
 	out->sum.stats = &out->stats;
 	out->sum.peer = i->peer;
 	out->sum.diag_counts = counts;
 	out->sum.diag_code_count = (size_t)KPNP_DIAG_LAST + 1u;
 	out->sum.version = i->version;
-	out->sum.close_diag = i->close_diag;
+	out->sum.close_diag = end->diag;
 }
 
 /* The ending diagnostic event of code diag (0: none): the table's text, and the result and message type delivery
@@ -156,13 +152,13 @@ static void end_event(const kpnp_endconn *c, uint32_t diag, kpnp_endsum *out)
 	out->end_due = true;
 }
 
-void kpnp_endpump_freeze(kpnp_endconn *c, const kpnp_endinfo *i, kpnp_endsum *out)
+void kpnp_endpump_freeze(kpnp_endconn *c, const kpnp_endinfo *i, const kpnp_endclose *end, kpnp_endsum *out)
 {
 	kpnp_delivery_diag g;
 	kpnp_ev_diag ev;
 	kpnp_ev_hello h;
-	size_t n = 0u;
-	const uint64_t *counts = kpnp_delivery_diag_counts(c->d, &n);
+	/* kpnp_diag_count() + 1 entries, which is KPNP_DIAG_LAST + 1 (kpnp_diag.c holds them equal) */
+	const uint64_t *counts = kpnp_delivery_diag_counts(c->d, NULL);
 
 	while (kpnp_delivery_next_diag(c->d, &g) == KPNP_OK) {
 		event_of(&g, &ev);
@@ -170,36 +166,31 @@ void kpnp_endpump_freeze(kpnp_endconn *c, const kpnp_endinfo *i, kpnp_endsum *ou
 	}
 	memset(out, 0, sizeof *out);
 	live(c, i->opened, &out->stats);
-	memset(c->diag_counts, 0, ((size_t)KPNP_DIAG_LAST + 1u) * sizeof c->diag_counts[0]);
-	if (counts != NULL && n != 0u) {
-		n = n < (size_t)KPNP_DIAG_LAST + 1u ? n : (size_t)KPNP_DIAG_LAST + 1u;
-		memcpy(c->diag_counts, counts, n * sizeof counts[0]);
-	}
-	if (endpoint_found(i->close_diag)) {
-		c->diag_counts[i->close_diag]++;
+	memcpy(c->diag_counts, counts, ((size_t)KPNP_DIAG_LAST + 1u) * sizeof counts[0]);
+	if (endpoint_found(end->diag)) {
+		c->diag_counts[end->diag]++;
 		out->stats.diagnostics++;
 	}
-	summary(i, c->diag_counts, out);
+	summary(i, end, c->diag_counts, out);
 	kpnp_endpump_hello(c, &h); /* the CONNECTED event's storage, filled again with the same values */
 	out->sum.ext = h.ext;
 	out->sum.ext_count = h.ext_count;
 	out->sum.software = h.software;
-	end_event(c, i->close_diag, out);
+	end_event(c, end->diag, out);
 }
 
-void kpnp_endpump_freeze_none(const kpnp_endinfo *i, kpnp_endsum *out)
+void kpnp_endpump_freeze_none(const kpnp_endinfo *i, const kpnp_endclose *end, kpnp_endsum *out)
 {
-	bool timed_out = i->close_diag == KPNP_DIAG_PENDING_TIMEOUT;
+	bool timed_out = end->diag == KPNP_DIAG_PENDING_TIMEOUT;
 
 	memset(out, 0, sizeof *out);
 	out->stats.size = (uint32_t)sizeof out->stats;
 	out->stats.opened = i->opened;
-	out->stats.age = kpnp_time_since(i->closed, i->opened);
+	out->stats.age = kpnp_time_since(end->when, i->opened);
 	out->stats.diagnostics = timed_out ? 1u : 0u;
-	summary(i, timed_out ? counts_pending : counts_zero, out);
-	out->sum.close_diag = timed_out ? i->close_diag : 0u;
+	summary(i, end, timed_out ? counts_pending : counts_zero, out);
 	out->sum.software = kpnp_span_of(NULL, 0u);
-	end_event(NULL, out->sum.close_diag, out);
+	end_event(NULL, end->diag, out);
 }
 
 bool kpnp_endpump_end_diag(kpnp_endsum *s, kpnp_ev_diag *out)

@@ -12,6 +12,7 @@
 
 /* 4.3: the four bytes of all ones, "print" and a line feed begin a refusal. */
 static const uint8_t g_print_head[] = {0xFF, 0xFF, 0xFF, 0xFF, 'p', 'r', 'i', 'n', 't', '\n'};
+_Static_assert(sizeof g_print_head == KPNP_REFUSAL_HEAD_LEN, "kpnp/codec/negotiate.h gives the head's length");
 
 /* 4.3: how the first words of an answer read: the first is "client_connect", and some later one begins with
    "kpnp=" or "cid=". */

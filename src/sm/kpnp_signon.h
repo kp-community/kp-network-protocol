@@ -43,8 +43,8 @@ size_t kpnp_signon_need(void);
    KPNP_DIAG_HELLO_SECOND (REQ-HELLO-019). */
 kpnp_result kpnp_signon_rx_s0_check(const kpnp_signon *s, kpnp_msg_type t, uint32_t *diag);
 
-/* 4.5, 11.1: the peer's HELLO arrived; a second one is KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_SECOND (REQ-HELLO-019).
-   Once both HELLOs are done the phase is CONNECTED. */
+/* 4.5, 11.1: the peer's HELLO arrived; a second one is kpnp_signon_rx_s0_check's KPNP_E_PROTOCOL,
+   KPNP_DIAG_HELLO_SECOND (REQ-HELLO-019). Once both HELLOs are done the phase is CONNECTED. */
 kpnp_result kpnp_signon_on_peer_hello(kpnp_signon *s, uint32_t *diag);
 
 /* 4.5, 11.1: this side's HELLO was queued; KPNP_E_STATE the second time. */
@@ -78,14 +78,13 @@ kpnp_result kpnp_signon_on_ready(kpnp_signon *s, kpnp_level_serial serial, uint3
    is KPNP_E_INVALID. KPNP_E_STATE before the HELLO exchange is done. */
 kpnp_result kpnp_signon_on_enter(kpnp_signon *s, kpnp_level_serial serial, uint32_t *diag);
 
-/* 11.1, REQ-SIGNON-002: true iff the phase is PLAYING, when level-prefixed datagrams may be sent. */
-bool kpnp_signon_may_send_level_dgram(const kpnp_signon *s);
-
 /* 11.1, REQ-SIGNON-003: true iff READY of the current level has been read and serial is its serial. */
 bool kpnp_signon_may_send_enter(const kpnp_signon *s, kpnp_level_serial serial);
 
-/* 7.2, 11.1, REQ-CLASS-017: a kind 4 class and at least one kind 2 class are declared. */
-bool kpnp_signon_may_send_ready(const kpnp_signon *s);
+/* 7.2, 11.1, REQ-CLASS-017, REQ-CLASS-018: whether a level that declares kind2 classes of kind 2 and kind4 of
+   kind 4 may be READY: a class of kind 4 and at least one of kind 2. The one rule for the READY this side reads and
+   for the level a server checks before it sends one (two classes of kind 4 are refused before, REQ-CLASS-009). */
+bool kpnp_signon_classes_ready(uint64_t kind2, uint64_t kind4);
 
 /* 4.5, REQ-HELLO-016: true once this side's HELLO was queued; nothing else goes on stream 0 before it. */
 bool kpnp_signon_own_hello_sent(const kpnp_signon *s);

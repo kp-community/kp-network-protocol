@@ -37,6 +37,30 @@ step: at 150000 recv x"40A7C2015E0100" close 6 "map change" -> accept
 step: at 1050000 expect ended peer 6
 end: 1050000
 
+vector: close-client-reason-7-kept
+kind: session
+rfc: 5.6
+req: REQ-CLOSE-009
+origin: hand
+why: reason 7, the highest reason this document defines, is one a client knows: it is read as it is
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 150000 recv x"40A7C2015E0100" close 7 "x" -> accept
+step: at 1050000 expect ended peer 7
+end: 1050000
+
+vector: close-client-reason-8-read-as-1
+kind: session
+rfc: 5.6
+req: REQ-CLOSE-009
+origin: hand
+why: reason 8, the first above the reasons this document defines, is one a client does not know: it is read as reason 1
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 150000 recv x"40A7C2015E0100" close 8 "x" -> accept
+step: at 1050000 expect ended peer 1
+end: 1050000
+
 vector: close-client-reason-malformed
 kind: session
 rfc: 5.6

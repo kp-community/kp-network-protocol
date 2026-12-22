@@ -23,6 +23,8 @@
 #include <string.h>
 
 #include "base/kpnp_bytes.h"
+#include "base/kpnp_registry.h"
+#include "codec/kpnp_frame.h"
 #include "conn/kpnp_delivery.h"
 #include "conn/kpnp_delivery_impl.h"
 #include "kpnp/codec.h"
@@ -30,7 +32,7 @@
 /* 5.1, 5.3, 6.2: the side of the peer, which sent what arrives. */
 static kpnp_reg_from peer_side(const kpnp_delivery *d)
 {
-	return d->cfg.side == KPNP_FROM_CLIENT ? KPNP_FROM_SERVER : KPNP_FROM_CLIENT;
+	return kpnp_reg_peer_of(d->cfg.side);
 }
 
 /* 5.1, 5.3, 6.2: the datagram is discarded: no effect but its counters (REQ-HDR-010). */
@@ -178,25 +180,9 @@ static void receive(kpnp_delivery *d, const kpnp_header *h, bool asks_ack, kpnp_
 static kpnp_result protocol_error(kpnp_delivery *d, uint32_t diag, const kpnp_msg_type *type)
 {
 	kpnp_delivery_note_diag(d, diag, KPNP_E_PROTOCOL, type);
-	d->state = KPNP_DSTATE_CLOSING;
-	d->tx_close_left = KPNP_DELIVERY_CLOSE_COPIES;
-	d->end.cause = KPNP_DCAUSE_PROTOCOL;
-	d->end.reason = kpnp_close_reason_of(KPNP_CLOSE_PROTOCOL);
-	d->end.text = kpnp_span_of(d->end_text, 0u);
-	d->end.diag = diag;
-	d->end.when = d->now;
+	kpnp_delivery_begin_close(d, KPNP_DCAUSE_PROTOCOL, kpnp_close_reason_of(KPNP_CLOSE_PROTOCOL), diag,
+		kpnp_span_of(NULL, 0u));
 	return KPNP_E_PROTOCOL;
-}
-
-/* 6.5, REQ-MSG-004, -005, REQ-UNKNOWN-002: why a message the rule refuses is refused. */
-static uint32_t refusal_diag(kpnp_msg_type t, kpnp_reg_from from)
-{
-	const kpnp_reg_msg *row = kpnp_reg_msg_find(t);
-
-	if (row == NULL) {
-		return KPNP_DIAG_UNKNOWN_TYPE;
-	}
-	return (row->from & (uint32_t)from) == 0u ? KPNP_DIAG_WRONG_SIDE : KPNP_DIAG_WRONG_PLACE;
 }
 
 /* 6.4, REQ-STREAM-010, -011, -013: a STREAM message the reader refuses for its range is for an unknown stream
@@ -249,7 +235,7 @@ static kpnp_result judge_stream(kpnp_delivery *d, size_t at, uint32_t s)
 		} else if (res == KPNP_OK && kpnp_frame_rule(t, place, peer_side(d), &rule) != KPNP_OK) {
 			res = KPNP_E_INVALID;
 		} else if (res == KPNP_OK && rule == KPNP_MSG_REFUSE) {
-			res = protocol_error(d, refusal_diag(t, peer_side(d)), &t);
+			res = protocol_error(d, kpnp_frame_refusal_diag(t, peer_side(d)), &t);
 		}
 		if (res != KPNP_OK) {
 			break;
@@ -308,10 +294,7 @@ static kpnp_result apply_close(kpnp_delivery *d, kpnp_span body)
 	if (d->cfg.side == KPNP_FROM_CLIENT && cl.reason.v > KPNP_CLOSE_CANNOT_HOLD && cl.reason.v < KPNP_CORE_SPACE) {
 		cl.reason = kpnp_close_reason_of(KPNP_CLOSE_PROTOCOL); /* REQ-CLOSE-009: a client reads an unknown reason as 1 */
 	}
-	shown = kpnp_close_text_shown(cl.text);
-	if (shown.n > sizeof d->end_text) {
-		shown.n = sizeof d->end_text;
-	}
+	shown = kpnp_close_text_shown(cl.text); /* at most KPNP_CLOSE_TEXT_MAX bytes, which end_text holds */
 	if (shown.n > 0u) {
 		memcpy(d->end_text, shown.p, shown.n);
 	}
@@ -337,7 +320,7 @@ static kpnp_result read_message(kpnp_delivery *d, size_t at, const kpnp_msg_view
 		return KPNP_E_INVALID;
 	}
 	if (rule == KPNP_MSG_REFUSE) {
-		return protocol_error(d, refusal_diag(m->type, peer_side(d)), &m->type);
+		return protocol_error(d, kpnp_frame_refusal_diag(m->type, peer_side(d)), &m->type);
 	}
 	if (rule == KPNP_MSG_SKIP || m->type.v == KPNP_MSG_PAD) {
 		return KPNP_OK;
@@ -396,9 +379,6 @@ kpnp_result kpnp_delivery_datagram(kpnp_delivery *d, kpnp_span dg, kpnp_time_us 
 	kpnp_rx_class rx_class = KPNP_RX_DUPLICATE;
 	kpnp_result res;
 
-	if (d != NULL) {
-		d->rx_was_newest = 0u;
-	}
 	if (d == NULL || !kpnp_span_valid(dg) || kpnp_time_lt(now, d->now)) {
 		return KPNP_E_INVALID;
 	}
@@ -406,6 +386,7 @@ kpnp_result kpnp_delivery_datagram(kpnp_delivery *d, kpnp_span dg, kpnp_time_us 
 		return KPNP_E_STATE;
 	}
 	d->now = now;
+	d->rx_was_newest = 0u;
 	if (d->state != KPNP_DSTATE_OPEN) {
 		return discard(d, KPNP_DIAG_AFTER_CLOSE, KPNP_E_CLOSED);
 	}

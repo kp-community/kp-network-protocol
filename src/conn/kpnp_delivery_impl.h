@@ -159,6 +159,12 @@ size_t kpnp_delivery_direct_bytes(const kpnp_delivery *d);
 /* 5.3, 5.4: hands what an acknowledgement report found to the streams that sent the bytes (the receive path). */
 void kpnp_delivery_route_report(kpnp_delivery *d, const kpnp_ack_report *rep);
 
+/* 5.6, REQ-CLOSE-006: the connection starts closing at d->now: the CLOSE copies go next, and the end reads cause,
+   reason r, diag (0 for none) and text, which the caller has kept to KPNP_CLOSE_TEXT_MAX bytes. For this side's
+   close and for a protocol error, whether delivery found it or the session did. */
+void kpnp_delivery_begin_close(kpnp_delivery *d, kpnp_delivery_cause cause, kpnp_close_reason r, uint32_t diag,
+	kpnp_span text);
+
 /* Records a diagnostic found (kpnp/diag.h): counts its code and total, and queues an event when eligible
    (respecting the per-code rate limit and queue eviction for ending codes). type is the message it concerns, or NULL. */
 void kpnp_delivery_note_diag(kpnp_delivery *d, uint32_t diag, kpnp_result code, const kpnp_msg_type *type);

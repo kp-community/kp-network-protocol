@@ -16,98 +16,15 @@
 
 #include "esim_world.h"
 #include "sim_file.h"
+#include "sim_hashline.h"
 
 #define EXIT_USAGE 2
-#define SHOWN 200
 
 typedef struct args {
 	const char *scenario;
 	const char *trace;
 	int update;
 } args;
-
-/* Line number (from 1) of buf, printed after label. */
-static void show(const char *label, const uint8_t *buf, size_t len, size_t number)
-{
-	size_t at = 0u;
-	size_t end;
-
-	for (; number > 1u && at < len; at++) {
-		number -= buf[at] == '\n' ? 1u : 0u;
-	}
-	for (end = at; end < len && buf[end] != '\n'; end++) {
-	}
-	printf("  %s: %.*s\n", label, end - at > SHOWN ? SHOWN : (int)(end - at), (const char *)buf + at);
-}
-
-/* Writes the scenario again with "hash: <hex>" in place of its hash line, or at its end. */
-static int write_hash(const char *path, const char *hex)
-{
-	size_t len = 0u;
-	uint8_t *text = sim_file_read(path, &len);
-	char *copy;
-	size_t keep;
-	size_t after;
-	size_t n = 0u;
-	int ok;
-
-	if (text == NULL) {
-		return 0;
-	}
-	for (keep = 0u; keep < len; keep++) {
-		if ((keep == 0u || text[keep - 1u] == '\n') && strncmp((const char *)text + keep, "hash:", 5u) == 0) {
-			break;
-		}
-	}
-	for (after = keep; after < len && text[after] != '\n'; after++) {
-	}
-	copy = malloc(len + ESIM_HASH_BYTES + 16u);
-	if (copy == NULL) {
-		free(text);
-		return 0;
-	}
-	memcpy(copy, text, keep);
-	n = keep;
-	if (keep == len && len != 0u && text[len - 1u] != '\n') {
-		copy[n++] = '\n';
-	}
-	n += (size_t)snprintf(copy + n, ESIM_HASH_BYTES + 8u, "hash: %s", hex);
-	if (after < len) {
-		memcpy(copy + n, text + after, len - after);
-		n += len - after;
-	} else {
-		copy[n++] = '\n';
-	}
-	ok = sim_file_write(path, (const uint8_t *)copy, n);
-	free(copy);
-	free(text);
-	return ok;
-}
-
-static int hash_holds(const args *a, const esim_scenario *sc, const esim_report *rep, const uint8_t *old,
-	size_t old_len)
-{
-	size_t at;
-
-	if (a->update) {
-		printf("hash: %s\n", rep->hash);
-		return write_hash(a->scenario, rep->hash);
-	}
-	if (sc->hash[0] == '\0') {
-		printf("hash pending: the run gives %s\n", rep->hash);
-		return 0;
-	}
-	if (strcmp(sc->hash, rep->hash) == 0) {
-		return 1;
-	}
-	printf("hash differs: the scenario has %s, the run gives %s\n", sc->hash, rep->hash);
-	if (old != NULL && sim_trace_first_diff(old, old_len, rep->trace, rep->trace_len, &at)) {
-		printf(" the trace differs from the last one at line %zu:\n", at);
-		show("was", old, old_len, at);
-		show("now", rep->trace, rep->trace_len, at);
-	}
-	return 0;
-}
 
 static int run_scenario(const args *a)
 {
@@ -131,8 +48,18 @@ static int run_scenario(const args *a)
 	}
 	if (rep.status != ESIM_OK) {
 		printf("esim %s: FAILED: %s\n  hash %s\n", sc.name, rep.text, rep.hash);
-	} else if (hash_holds(a, &sc, &rep, old, old_len)) {
-		code = 0;
+	} else {
+		sim_hash_run h;
+
+		h.scenario = a->scenario;
+		h.want = sc.hash;
+		h.got = rep.hash;
+		h.update = a->update;
+		h.old = old;
+		h.old_len = old_len;
+		h.now = rep.trace;
+		h.now_len = rep.trace_len;
+		code = sim_hash_judge(&h) ? 0 : 1;
 	}
 	printf("esim %s: %s (%" PRIu64 " events, %" PRIu64 " datagrams)\n", sc.name, code == 0 ? "ok" : "FAILED",
 		rep.events, rep.datagrams);

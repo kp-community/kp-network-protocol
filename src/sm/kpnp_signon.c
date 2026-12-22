@@ -7,7 +7,7 @@
 
 #include <string.h>
 
-#include "kpnp/diag.h"
+#include "base/kpnp_diag.h"
 
 struct kpnp_signon {
 	kpnp_reg_from side;
@@ -27,16 +27,10 @@ static bool own_sends_level(const kpnp_signon *s)
 	return s->side == KPNP_FROM_SERVER;
 }
 
-static kpnp_result protocol(uint32_t *diag, uint32_t code)
-{
-	*diag = code;
-	return KPNP_E_PROTOCOL;
-}
-
 /* A broken rule: KPNP_E_PROTOCOL for a received message, own_r for this side's own send; *diag names the rule. */
 static kpnp_result refuse(bool own, kpnp_result own_r, uint32_t *diag, uint32_t code)
 {
-	kpnp_result r = protocol(diag, code);
+	kpnp_result r = kpnp_diag_protocol(diag, code);
 
 	return own ? own_r : r;
 }
@@ -97,22 +91,20 @@ kpnp_result kpnp_signon_rx_s0_check(const kpnp_signon *s, kpnp_msg_type t, uint3
 	}
 	*diag = 0u;
 	if (!s->peer_hello && !hello) {
-		return protocol(diag, KPNP_DIAG_HELLO_FIRST);
+		return kpnp_diag_protocol(diag, KPNP_DIAG_HELLO_FIRST);
 	}
 	if (s->peer_hello && hello) {
-		return protocol(diag, KPNP_DIAG_HELLO_SECOND);
+		return kpnp_diag_protocol(diag, KPNP_DIAG_HELLO_SECOND);
 	}
 	return KPNP_OK;
 }
 
 kpnp_result kpnp_signon_on_peer_hello(kpnp_signon *s, uint32_t *diag)
 {
-	if (s == NULL || diag == NULL) {
-		return KPNP_E_INVALID;
-	}
-	*diag = 0u;
-	if (s->peer_hello) {
-		return protocol(diag, KPNP_DIAG_HELLO_SECOND);
+	kpnp_result r = kpnp_signon_rx_s0_check(s, kpnp_msg_type_of(KPNP_MSG_HELLO), diag);
+
+	if (r != KPNP_OK) {
+		return r;
 	}
 	s->peer_hello = true;
 	hello_done(s);
@@ -217,7 +209,7 @@ kpnp_result kpnp_signon_on_ready(kpnp_signon *s, kpnp_level_serial serial, uint3
 	if (!current || s->phase != KPNP_PHASE_DECLARING) {
 		return ignore(own, diag);
 	}
-	if (!kpnp_signon_may_send_ready(s)) {
+	if (!kpnp_signon_classes_ready(s->kind2, s->kind4 ? 1u : 0u)) {
 		return refuse(own, KPNP_E_STATE, diag, KPNP_DIAG_READY_CLASSES);
 	}
 	s->phase = KPNP_PHASE_READY;
@@ -252,19 +244,14 @@ kpnp_result kpnp_signon_on_enter(kpnp_signon *s, kpnp_level_serial serial, uint3
 	return KPNP_OK;
 }
 
-bool kpnp_signon_may_send_level_dgram(const kpnp_signon *s)
-{
-	return s != NULL && s->phase == KPNP_PHASE_PLAYING;
-}
-
 bool kpnp_signon_may_send_enter(const kpnp_signon *s, kpnp_level_serial serial)
 {
 	return s != NULL && s->phase == KPNP_PHASE_READY && kpnp_level_serial_eq(serial, s->serial);
 }
 
-bool kpnp_signon_may_send_ready(const kpnp_signon *s)
+bool kpnp_signon_classes_ready(uint64_t kind2, uint64_t kind4)
 {
-	return s != NULL && s->kind4 && s->kind2 >= 1u;
+	return kind4 != 0u && kind2 != 0u;
 }
 
 bool kpnp_signon_own_hello_sent(const kpnp_signon *s)

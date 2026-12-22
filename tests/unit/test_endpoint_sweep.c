@@ -11,7 +11,6 @@
 
 #include "acutest.h"
 #include "client_harness.h"
-#include "endpoint/kpnp_server_impl.h"
 #include "kpnp_test_sweep.h"
 #include "server_harness.h"
 
@@ -149,9 +148,10 @@ static kpnp_result pair_connect(bool *random_seen)
 	ans.size = (uint32_t)sizeof ans;
 	r = kpnp_server_connect(p.s.s, &q, p.s.now, &ans);
 	if (r == KPNP_E_RANDOM) {
-		/* kpnp.h: no connection is taken and the answer is untouched; the server is usable */
+		/* kpnp.h: no connection is taken and the answer is untouched; the server is usable: no event is queued,
+		   the same request is then accepted, and nothing_taken looks for a connection the failure left behind */
 		*random_seen = true;
-		if (ans.kind != 0u || p.s.s->n_pending != 0u) {
+		if (ans.kind != 0u || sh_next(&p.s) != KPNP_EMPTY) {
 			return KPNP_E_STATE;
 		}
 		r = kpnp_server_connect(p.s.s, &q, p.s.now, &ans);
@@ -252,6 +252,18 @@ static kpnp_result lifecycle(bool *random_seen)
 	return r == KPNP_OK ? close_both() : r;
 }
 
+/* After a failed draw and the whole life: a connection the failed request had taken would have ended within five
+   seconds of its answer with an event of its own (4.4); six seconds on, the only ending event is still that of the
+   connection the retry opened. */
+static kpnp_result nothing_taken(void)
+{
+	pump(600u);
+	if (p.first != KPNP_OK) {
+		return p.first;
+	}
+	return p.sev[KPNP_SEV_CLOSED] == 1u && p.sev[KPNP_SEV_REPLACED] == 0u ? KPNP_OK : KPNP_E_STATE;
+}
+
 /* ---- the sweeps ---- */
 
 /* Both endpoints on the swept allocator; the server on the swept random port. */
@@ -263,6 +275,9 @@ static kpnp_result scenario(void *ctx, const kpnp_allocator *a, const kpnp_rando
 	(void)ctx;
 	if (res == KPNP_OK) {
 		res = lifecycle(&random_seen);
+	}
+	if (res == KPNP_OK && random_seen) {
+		res = nothing_taken();
 	}
 	pair_close();
 	if (res == KPNP_OK && random_seen) {

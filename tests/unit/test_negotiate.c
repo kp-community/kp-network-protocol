@@ -521,7 +521,7 @@ static void accept_bytes(void)
 	TEST_CHECK(len == 20u && memcmp(buf, " kpnp=1 cid=5e01c2a7", len) == 0);
 	TEST_CHECK(kpnp_accept_write(kpnp_proto_ver_of(999u), kpnp_conn_id_of(0xFFFFFFFFu), kpnp_mspan_of(buf, sizeof buf),
 	                             &len) == KPNP_OK);
-	TEST_CHECK(len == 22u && memcmp(buf, " kpnp=999 cid=ffffffff", len) == 0);
+	TEST_CHECK(len == KPNP_ACCEPT_TOKENS_MAX && memcmp(buf, " kpnp=999 cid=ffffffff", len) == 0);
 	TEST_CHECK(kpnp_accept_write(kpnp_proto_ver_of(12u), kpnp_conn_id_of(1u), kpnp_mspan_of(buf, sizeof buf), &len) ==
 	           KPNP_OK);
 	TEST_CHECK(len == 21u && memcmp(buf, " kpnp=12 cid=00000001", len) == 0);
@@ -703,14 +703,15 @@ static void refusal_a2(void)
 	TEST_CHECK(r == KPNP_OK && len == 30u && len == sizeof want30 - 1u && memcmp(out, want30, len) == 0);
 	len = refuse(text, sizeof text - 1u, 19u, ROOM(out, sizeof out), &r);
 	TEST_CHECK(r == KPNP_EMPTY && len == 0u);
+	TEST_CHECK(KPNP_REFUSAL_HEAD_LEN == sizeof(FF4 "print\n") - 1u);
 	/* 20 bytes: the head and the refusal-end, no text */
 	len = refuse(text, sizeof text - 1u, 20u, ROOM(out, sizeof out), &r);
 	TEST_CHECK(r == KPNP_OK && len == 20u && memcmp(out, FF4 "print\n (kpnp=1)\n", len) == 0);
 	/* the whole text fits at 60 bytes (the same length as the request is sent), and one byte less cuts one byte */
 	len = refuse(text, sizeof text - 1u, 60u, ROOM(out, sizeof out), &r);
-	TEST_CHECK(r == KPNP_OK && len == 60u && memcmp(out + 10, text, sizeof text - 1u) == 0);
+	TEST_CHECK(r == KPNP_OK && len == 60u && memcmp(out + KPNP_REFUSAL_HEAD_LEN, text, sizeof text - 1u) == 0);
 	len = refuse(text, sizeof text - 1u, 59u, ROOM(out, sizeof out), &r);
-	TEST_CHECK(r == KPNP_OK && len == 59u && memcmp(out + 10, text, sizeof text - 2u) == 0);
+	TEST_CHECK(r == KPNP_OK && len == 59u && memcmp(out + KPNP_REFUSAL_HEAD_LEN, text, sizeof text - 2u) == 0);
 	len = refuse(text, sizeof text - 1u, 1000u, ROOM(out, sizeof out), &r);
 	TEST_CHECK(r == KPNP_OK && len == 60u);
 }

@@ -15,6 +15,7 @@
   {"test": "unit.params", "case": "hello_out_of_memory", "level": "L2", "covers": ["type:kpnp_arena"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "server_intersects_extensions", "level": "L2", "covers": ["REQ-HELLO-008", "REQ-EXT-005", "REQ-EXT-007", "REQ-EXT-008"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "client_checks_server_extensions", "level": "L2", "covers": ["REQ-EXT-006", "REQ-EXT-007", "REQ-EXT-009", "REQ-EXT-010", "REQ-EXT-011", "REQ-HELLO-021"], "presets": "all", "reference": null},
+  {"test": "unit.params", "case": "server_hello_out_of_memory_part_way", "level": "L2", "covers": ["type:kpnp_arena", "REQ-EXT-008"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "failed_hello_keeps_nothing", "level": "L2", "covers": ["REQ-EXT-006"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "ext_owns_its_block", "level": "L2", "covers": ["REQ-EXT-002"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "ext_owns_two_blocks_on_a_server", "level": "L2", "covers": ["REQ-EXT-002", "REQ-EXT-008"], "presets": "all", "reference": null},

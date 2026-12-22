@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* What a receiver does with a message by its type, side and place (kpnp/codec/frame.h), 6.3 and 6.5. */
+/* What a receiver does with a message by its type, side and place (kpnp/codec/frame.h), 6.3 and 6.5, and why it
+   refuses one (codec/kpnp_frame.h). */
 
+#include "codec/kpnp_frame.h"
 #include "kpnp/codec/frame.h"
+#include "kpnp/diag.h"
 #include "kpnp/registry.h"
 
 /* 6.3, 6.5, REQ-UNKNOWN-001, -002, -004, REQ-MSG-004, -005: a core type is read when its side and its place are
@@ -25,4 +28,14 @@ kpnp_result kpnp_frame_rule(kpnp_msg_type t, kpnp_reg_place in, kpnp_reg_from fr
 		*rule = KPNP_MSG_REFUSE;
 	}
 	return KPNP_OK;
+}
+
+uint32_t kpnp_frame_refusal_diag(kpnp_msg_type t, kpnp_reg_from from)
+{
+	const kpnp_reg_msg *row = kpnp_reg_msg_find(t);
+
+	if (row == NULL) {
+		return KPNP_DIAG_UNKNOWN_TYPE;
+	}
+	return (row->from & (uint32_t)from) == 0u ? KPNP_DIAG_WRONG_SIDE : KPNP_DIAG_WRONG_PLACE;
 }

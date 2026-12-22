@@ -46,7 +46,7 @@
 #define SIM_MAX_FAULTS 16u
 #define SIM_MAX_EXPECTS 48u
 #define SIM_NAME_BYTES 64u
-#define SIM_HASH_BYTES 65u
+#define SIM_HASH_BYTES SIM_HASH_TEXT_BYTES
 #define SIM_MAX_MTU 4096u
 
 typedef struct sim_side_cfg {

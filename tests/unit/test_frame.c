@@ -10,9 +10,12 @@
 
 #include "acutest.h"
 #include "base/kpnp_count.h"
+#include "base/kpnp_registry.h"
+#include "codec/kpnp_frame.h"
 #include "kpnp/codec.h"
 #include "kpnp/codec/frame.h"
 #include "kpnp/codec/header.h"
+#include "kpnp/diag.h"
 #include "kpnp/registry.h"
 #include "kpnp_test_guard.h"
 #include "kpnp_test_rand.h"
@@ -455,6 +458,54 @@ static void rule_table(void)
 	}
 }
 
+/* The diagnostic 6.3 and 6.5 give a refused type, from the table above: not in it, from the wrong side, else in
+   the wrong place. */
+static uint32_t expected_refusal(uint64_t type, uint32_t from)
+{
+	size_t i;
+
+	for (i = 0; i < COUNT_OF(g_core); i++) {
+		if (g_core[i].type == type) {
+			return (g_core[i].from & from) == 0u ? KPNP_DIAG_WRONG_SIDE : KPNP_DIAG_WRONG_PLACE;
+		}
+	}
+	return KPNP_DIAG_UNKNOWN_TYPE;
+}
+
+/* 6.3, 6.5, REQ-MSG-004, -005, REQ-UNKNOWN-002: every type the rule refuses, in every place from every side, is
+   refused for the reason the table of 6.5 gives; and the side that sent what a side receives is the other one */
+static void refusal_diag_table(void)
+{
+	static const uint32_t places[] = { KPNP_PLACE_D, KPNP_PLACE_S0, KPNP_PLACE_S1 };
+	static const uint32_t sides[] = { KPNP_FROM_CLIENT, KPNP_FROM_SERVER };
+	size_t refused = 0u;
+	uint64_t type;
+	size_t p;
+	size_t s;
+
+	TEST_CHECK(kpnp_reg_peer_of(KPNP_FROM_CLIENT) == KPNP_FROM_SERVER);
+	TEST_CHECK(kpnp_reg_peer_of(KPNP_FROM_SERVER) == KPNP_FROM_CLIENT);
+	for (type = 0u; type < 130u; type++) {
+		for (p = 0; p < COUNT_OF(places); p++) {
+			for (s = 0; s < COUNT_OF(sides); s++) {
+				uint32_t diag;
+
+				if (expected_rule(type, places[p], sides[s]) != KPNP_MSG_REFUSE) {
+					continue;
+				}
+				refused++;
+				diag = kpnp_frame_refusal_diag(kpnp_msg_type_of(type), (kpnp_reg_from)sides[s]);
+				TEST_CHECK_(diag == expected_refusal(type, sides[s]), "type %llu place %u side %u: diag %u",
+					(unsigned long long)type, (unsigned)places[p], (unsigned)sides[s], (unsigned)diag);
+			}
+		}
+	}
+	TEST_CHECK(refused > 0u);
+	TEST_CHECK(kpnp_frame_refusal_diag(kpnp_msg_type_of(KPNP_MSG_INPUT), KPNP_FROM_SERVER) == KPNP_DIAG_WRONG_SIDE);
+	TEST_CHECK(kpnp_frame_refusal_diag(kpnp_msg_type_of(KPNP_MSG_SNAP), KPNP_FROM_SERVER) == KPNP_DIAG_WRONG_PLACE);
+	TEST_CHECK(kpnp_frame_refusal_diag(kpnp_msg_type_of(65u), KPNP_FROM_CLIENT) == KPNP_DIAG_UNKNOWN_TYPE);
+}
+
 /* 6.5: the registry holds exactly the 23 core types of the table, and what 6.5 says for each: its sender, its
    places, and the kind of body */
 static void core_types_table(void)
@@ -515,5 +566,6 @@ TEST_LIST = {
 	{ "rule_table", rule_table },
 	{ "core_types_table", core_types_table },
 	{ "rule_arguments", rule_arguments },
+	{ "refusal_diag_table", refusal_diag_table },
 	{ NULL, NULL }
 };

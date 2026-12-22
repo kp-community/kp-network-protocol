@@ -9,9 +9,8 @@
 #include <string.h>
 
 #include "esim_world.h"
-#include "sim_expect.h"
-
-#define EXT_BLOCK 32u
+#include "sim_stat.h"
+#include "sim_text.h"
 
 /* ---- summaries ---- */
 
@@ -138,7 +137,7 @@ void esim_check_client_ext(esim_world *w, esim_peer *p, const kpnp_ev_hello *h)
 		if (!offered(p, e)) {
 			esim_breach(w, "%s: an extension in use that the client did not offer", p->cfg->name);
 		}
-		if (e->base != 0u && (e->base < KPNP_EXT_BASE_MIN || e->base % EXT_BLOCK != 0u)) {
+		if (e->base != 0u && (e->base < KPNP_EXT_BASE_MIN || e->base % KPNP_EXT_BLOCK != 0u)) {
 			esim_breach(w, "%s: base %" PRIu64 " is no block of 4.7", p->cfg->name, e->base);
 		}
 		for (j = 0u; j < i; j++) {
@@ -181,6 +180,19 @@ void esim_check_accounts(esim_world *w)
 		account(w, p, "COMMAND", r->s_command, p->sent.console);
 		account(w, p, "USERINFO", r->s_userinfo, p->sent.userinfo);
 		account(w, p, "server PARAM", r->s_param, p->sent.param);
+	}
+}
+
+void esim_check_clients(esim_world *w)
+{
+	uint32_t i;
+
+	for (i = 0u; i < w->sc->npeers; i++) {
+		const esim_peer *p = &w->peer[i];
+
+		if (p->cfg->kind == ESIM_PEER_KPNP && p->rnd.calls != 0u) {
+			esim_breach(w, "%s: the client drew %" PRIu64 " random numbers", p->cfg->name, p->rnd.calls);
+		}
 	}
 }
 
@@ -243,25 +255,8 @@ static int fact_value(const esim_result *r, const char *fact, uint64_t *out)
 	return 0;
 }
 
-static bool holds(sim_op op, uint64_t got, uint64_t want)
-{
-	switch (op) {
-	case SIM_OP_EQ:
-		return got == want;
-	case SIM_OP_GE:
-		return got >= want;
-	case SIM_OP_LE:
-		return got <= want;
-	case SIM_OP_GT:
-		return got > want;
-	default:
-		return got < want;
-	}
-}
-
 void esim_check_expects(esim_world *w)
 {
-	static const char *const OPS[] = {"=", ">=", "<=", ">", "<"};
 	uint32_t i;
 
 	for (i = 0u; i < w->sc->npeers; i++) {
@@ -281,9 +276,9 @@ void esim_check_expects(esim_world *w)
 
 		if (!fact_value(&p->res, e->fact, &got)) {
 			esim_breach(w, "expect %s: no fact %s", p->cfg->name, e->fact);
-		} else if (!holds(e->op, got, e->value)) {
-			esim_breach(w, "expect %s %s %s %" PRIu64 ": it is %" PRIu64, p->cfg->name, e->fact, OPS[e->op], e->value,
-				got);
+		} else if (!sim_op_holds(e->op, got, e->value)) {
+			esim_breach(w, "expect %s %s %s %" PRIu64 ": it is %" PRIu64, p->cfg->name, e->fact, sim_op_word(e->op),
+				e->value, got);
 		}
 	}
 }

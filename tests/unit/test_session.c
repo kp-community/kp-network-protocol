@@ -264,7 +264,7 @@ static void proto_hello_first(void)
 	TEST_CHECK(to_server(KPNP_PLACE_S0, KPNP_MSG_PARAM, sp(o)) == KPNP_E_PROTOCOL);
 	check_proto(srv(), KPNP_DIAG_HELLO_FIRST);
 	a = &srv()->acts[0];
-	TEST_CHECK(a->code == KPNP_E_PROTOCOL && a->has_msg_type == 1u && a->msg_type.v == KPNP_MSG_PARAM);
+	TEST_CHECK(a->code == KPNP_E_PROTOCOL && a->has_msg_type && a->msg_type.v == KPNP_MSG_PARAM);
 	TEST_CHECK(a->body.n == kpnp_diag_info_of(KPNP_DIAG_HELLO_FIRST)->text.n);
 }
 
@@ -346,7 +346,7 @@ static void param_peer_rate_action(void)
 	kpnp_test_session_pair_pump(&g_pair);
 	a = action_of(srv(), KPNP_SACT_PEER_HELLO);
 	TEST_ASSERT(a != NULL);
-	TEST_CHECK(a->peer_limits.mtu == 1000u && a->has_msg_type == 0u);
+	TEST_CHECK(a->peer_limits.mtu == 1000u && !a->has_msg_type);
 	TEST_CHECK(action_of(cli(), KPNP_SACT_PEER_HELLO) != NULL);
 	kpnp_test_session_pair_clear(&g_pair);
 	o = fresh();
@@ -513,7 +513,7 @@ static void classdef_cannot_hold_diag(void)
 		a->msg_type.v == KPNP_MSG_CLASSDEF);
 	ev = kpnp_test_pair_last_event(cli(), KPNP_SESEV_CLASS);
 	TEST_ASSERT(ev != NULL);
-	TEST_CHECK(ev->bound == 0u && ev->cls != NULL && cli()->rx_result == KPNP_OK);
+	TEST_CHECK(!ev->bound && ev->cls != NULL && cli()->rx_result == KPNP_OK);
 	/* bindings are fixed once a LEVEL is read */
 	TEST_CHECK(kpnp_session_set_binds(cli()->s, g_binds, 1u) == KPNP_E_STATE);
 	/* what the compiler took before it refused is given back: the class takes what it takes with no binding */
@@ -534,7 +534,7 @@ static void classdef_cannot_hold_diag(void)
 	TEST_CHECK(a->diag == KPNP_DIAG_CANNOT_HOLD_CLASS && a->code == KPNP_E_CANNOT_HOLD && cli()->rx_result == KPNP_OK);
 	ev = kpnp_test_pair_last_event(cli(), KPNP_SESEV_CLASS);
 	TEST_ASSERT(ev != NULL);
-	TEST_CHECK(ev->bound == 0u);
+	TEST_CHECK(!ev->bound);
 }
 
 /* 7.2: each field of a declared class with whether the binding holds it; past the last field KPNP_EMPTY, a class
@@ -552,11 +552,11 @@ static void class_field_reports_bound(void)
 		KPNP_OK);
 	ev = kpnp_test_pair_last_event(cli(), KPNP_SESEV_CLASS);
 	TEST_ASSERT(ev != NULL);
-	TEST_CHECK(ev->bound == 1u);
+	TEST_CHECK(ev->bound);
 	TEST_CHECK(kpnp_session_class_field(cli()->s, cid(5u), 0u, &info) == KPNP_OK);
-	TEST_CHECK(info.bound == 1u && info.def.name.len == 2u && memcmp(info.def.name.text, "xa", 2u) == 0);
+	TEST_CHECK(info.bound && info.def.name.len == 2u && memcmp(info.def.name.text, "xa", 2u) == 0);
 	TEST_CHECK(kpnp_session_class_field(cli()->s, cid(5u), 1u, &info) == KPNP_OK);
-	TEST_CHECK(info.bound == 0u && info.def.form == 0u);
+	TEST_CHECK(!info.bound && info.def.form == 0u);
 	TEST_CHECK(kpnp_session_class_field(cli()->s, cid(5u), 2u, &info) == KPNP_EMPTY);
 	TEST_CHECK(kpnp_session_class_field(cli()->s, cid(6u), 0u, &info) == KPNP_E_STATE);
 	TEST_CHECK(kpnp_session_class_field(srv()->s, cid(5u), 0u, &info) == KPNP_E_STATE);
@@ -711,8 +711,9 @@ typedef struct refuse_case {
 	uint32_t diag;
 } refuse_case;
 
-/* 6.3, 6.5, REQ-MSG-004, -005, REQ-UNKNOWN-001, -002: a core type from the wrong side or in the wrong place, and
-   an unknown type with the lowest bit set, are protocol errors; an unknown even type is skipped. */
+/* 6.5, REQ-MSG-004, -005: a core type from the wrong side or in the wrong place is a protocol error with the
+   diagnostic the frame rule gives. The unknown types (an odd one refused, an even one skipped) show the session
+   takes the frame rule's answer; the rule itself, REQ-UNKNOWN-001 and -002, is unit.frame's and unit.delivery's. */
 static void proto_wrong_side_place_unknown(void)
 {
 	static const refuse_case cases[] = {
@@ -1065,14 +1066,25 @@ static void send_level_refusals(void)
 
 /* ---- more of a level ---- */
 
-/* 11.1, REQ-SIGNON-003: a client that has read LEVEL but not READY may not send ENTER. */
+/* 11.1, REQ-SIGNON-003: a client that has read LEVEL but not READY may not send ENTER, nor one of another serial,
+   nor a second one; a refused ENTER queues nothing and leaves the sign-on state as it was. */
 static void client_enter_waits_for_ready(void)
 {
+	const kpnp_signon *so;
+	kpnp_session_action a;
+
 	client_on_level_one();
+	so = kpnp_session_signon(cli()->s);
 	TEST_CHECK(kpnp_session_send_enter(cli()->s, kpnp_level_serial_of(1u), step(1u)) == KPNP_E_STATE);
+	TEST_CHECK(kpnp_signon_phase_of(so) == KPNP_PHASE_DECLARING);
 	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_READY, serial_body(1u)) == KPNP_OK);
 	TEST_CHECK(kpnp_session_send_enter(cli()->s, kpnp_level_serial_of(2u), step(2u)) == KPNP_E_STATE);
+	TEST_CHECK(kpnp_signon_phase_of(so) == KPNP_PHASE_READY);
+	TEST_CHECK(kpnp_session_next_action(cli()->s, &a) == KPNP_E_STATE);
 	TEST_CHECK(kpnp_session_send_enter(cli()->s, kpnp_level_serial_of(1u), step(3u)) == KPNP_OK);
+	TEST_CHECK(kpnp_signon_phase_of(so) == KPNP_PHASE_PLAYING);
+	kpnp_test_session_pair_drain(cli());
+	TEST_CHECK(kpnp_session_send_enter(cli()->s, kpnp_level_serial_of(1u), step(4u)) == KPNP_E_STATE);
 }
 
 /* 7.2, REQ-CLASS-013: a class declared after READY is taken. */
@@ -1105,7 +1117,7 @@ static uint32_t bound_of(uint32_t cls, size_t field)
 	kpnp_session_field_info info;
 
 	TEST_ASSERT(kpnp_session_class_field(cli()->s, cid(cls), field, &info) == KPNP_OK);
-	return info.bound;
+	return info.bound ? 1u : 0u;
 }
 
 /* 7.2: the binding that names a class goes before the one for any name of its kind. */
@@ -1156,6 +1168,23 @@ static void set_binds_refusals(void)
 	g_binds[0].elems = NULL;
 	TEST_CHECK(kpnp_session_set_binds(cli()->s, g_binds, 1u) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_session_set_binds(srv()->s, NULL, 0u) == KPNP_E_INVALID);
+	g_binds[0].elems = g_elems;
+	g_binds[0].kind = KPNP_KIND_NONE; /* a kind 7.2 does not define */
+	TEST_CHECK(kpnp_session_set_binds(cli()->s, g_binds, 1u) == KPNP_E_INVALID);
+}
+
+/* 7.2: set_binds is legal before start, and like every other call waits while an action is to be taken. */
+static void set_binds_waits_for_drain(void)
+{
+	kpnp_params_config c = kpnp_test_pair_config(KPNP_FROM_CLIENT);
+	kpnp_params_config s = kpnp_test_pair_config(KPNP_FROM_SERVER);
+
+	TEST_ASSERT(kpnp_test_session_pair_create(&g_pair, &c, &s, at(0u)) == KPNP_OK);
+	bind_kind1(KPNP_CT_U8, 0u); /* before start */
+	TEST_ASSERT(kpnp_session_start(cli()->s, at(0u)) == KPNP_OK); /* its HELLO waits */
+	TEST_CHECK(kpnp_session_set_binds(cli()->s, g_binds, 1u) == KPNP_E_STATE);
+	kpnp_test_session_pair_drain(cli());
+	TEST_CHECK(kpnp_session_set_binds(cli()->s, g_binds, 1u) == KPNP_OK);
 }
 
 /* ---- a server's level: limits, room, changes ---- */
@@ -1342,6 +1371,9 @@ static void send_level_dead_on_refused_ready(void)
 	TEST_CHECK(level_out(UINT64_MAX, NULL) == KPNP_E_CLOSED);
 	TEST_CHECK(kpnp_session_next_action(srv()->s, &a) == KPNP_E_STATE);
 	TEST_CHECK(kpnp_session_tick(srv()->s, step(2u)) == KPNP_E_CLOSED);
+	/* the sign-on counters had moved on to the level before READY was refused */
+	TEST_CHECK(kpnp_signon_levels_count(kpnp_session_signon(srv()->s)) == 1u);
+	TEST_CHECK(kpnp_signon_serial(kpnp_session_signon(srv()->s)).v == 1u);
 }
 
 /* A CLASSDEF the level arena cannot hold: KPNP_E_NOMEM, the message not taken and no time taken, so a later call
@@ -1358,6 +1390,33 @@ static void recv_nomem_takes_no_time(void)
 		step(5u)) == KPNP_E_NOMEM);
 	TEST_CHECK(kpnp_session_tick(cli()->s, step(3u)) == KPNP_OK);
 	TEST_CHECK(kpnp_test_pair_events(cli(), KPNP_SESEV_CLASS) == 0u);
+}
+
+/* A CLASSDEF refused for KPNP_E_NOMEM was not taken: given the room, the same CLASSDEF is taken as if it came
+   first, so the level's classes are whole and its READY is read. The level arena is set up again over the same
+   bytes: it held nothing then, since LEVEL keeps its texts in the session and the refused CLASSDEF was rewound. */
+static void recv_nomem_retaken(void)
+{
+	kpnp_arena_config c = kpnp_test_arena_config(0u, 0u, kpnp_mspan_of(cli()->level_mem, 16u), NULL);
+	kpnp_span player = class_body(1u, 2u, "kp.player");
+	uint8_t copy[256];
+
+	TEST_ASSERT(player.n <= sizeof copy);
+	memcpy(copy, player.p, player.n);
+	player = kpnp_span_of(copy, player.n);
+	connect_pair();
+	kpnp_test_arena_start(&cli()->level);
+	TEST_ASSERT(kpnp_arena_init(&cli()->level, &c) == KPNP_OK);
+	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_LEVEL, level_body(1u, "main", 100000u)) == KPNP_OK);
+	TEST_CHECK(kpnp_session_recv(cli()->s, KPNP_PLACE_S0, ty(KPNP_MSG_CLASSDEF), player, step(5u)) == KPNP_E_NOMEM);
+	c = kpnp_test_arena_config(0u, 0u, kpnp_mspan_of(cli()->level_mem, sizeof cli()->level_mem), NULL);
+	kpnp_test_arena_start(&cli()->level);
+	TEST_ASSERT(kpnp_arena_init(&cli()->level, &c) == KPNP_OK);
+	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_CLASSDEF, player) == KPNP_OK);
+	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_CLASSDEF, class_body(2u, 4u, "kp.input")) == KPNP_OK);
+	TEST_CHECK(kpnp_test_pair_events(cli(), KPNP_SESEV_CLASS) == 2u);
+	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_READY, serial_body(1u)) == KPNP_OK);
+	TEST_CHECK(kpnp_test_pair_events(cli(), KPNP_SESEV_READY) == 1u && cli()->rx_result == KPNP_OK);
 }
 
 /* 10, REQ-INPUT-008: a message of a type the frame rule skips still lets the held messages whose wait is over go. */
@@ -1668,12 +1727,14 @@ TEST_LIST = {
 	{"classdef_after_ready", classdef_after_ready},
 	{"binds_named_first", binds_named_first},
 	{"set_binds_refusals", set_binds_refusals},
+	{"set_binds_waits_for_drain", set_binds_waits_for_drain},
 	{"send_level_dry_run_limits", send_level_dry_run_limits},
 	{"send_level_need_and_room", send_level_need_and_room},
 	{"batch_set_changed", batch_set_changed},
 	{"send_level_dead_on_refused_ready", send_level_dead_on_refused_ready},
 	{"full_event_ring_overwrites_nothing", full_event_ring_overwrites_nothing},
 	{"recv_nomem_takes_no_time", recv_nomem_takes_no_time},
+	{"recv_nomem_retaken", recv_nomem_retaken},
 	{"skipped_type_releases_held", skipped_type_releases_held},
 	{"full_ring_overwrites_nothing", full_ring_overwrites_nothing},
 	{"command_fifo_mixed_deadlines", command_fifo_mixed_deadlines},

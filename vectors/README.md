@@ -549,7 +549,7 @@ runs for less than 30 seconds, so the rules of Sections 4.4 and 5.6 for silence 
 
 **Fields** are those of an exchange vector, with `kind: session`. **Setup**: `side` (`client` or `server`), `conn`, and
 `own/<name>` for a HELLO value the testee must state (`mtu`, `rate`, `window`, `max_message`, `ack_delay`, as in an
-exchange setup); a value left out is the testee's own. There is no `peer` in the setup: the peer's values are what
+exchange setup, and for a client `max_entities`, from 1 to 4294967295); a value left out is the testee's own. There is no `peer` in the setup: the peer's values are what
 the HELLO in the vector's datagrams says.
 
 **Steps.** `at <t>`, or `at <a>..<b>` for an expect step, then:

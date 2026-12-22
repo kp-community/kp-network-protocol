@@ -156,6 +156,7 @@ typedef struct set_var {
 	uint32_t mode; /* 0 as base, 1 fails at trip, 2 changes after trip reads */
 	uint32_t trip;
 	uint32_t reads;
+	bool changed;  /* mode 2 gave another class than the base for an index: the set did change */
 } set_var;
 
 static side g_side[2];
@@ -204,12 +205,17 @@ static kpnp_result var_class_at(void *user, size_t i, const kpnp_class **out)
 {
 	set_var *v = user;
 	size_t n = v->base->set.class_count;
+	size_t at = i;
 
 	v->reads++;
 	if (v->mode == 1u && i == v->trip) {
 		return KPNP_E_INVALID;
 	}
-	*out = v->base->classes[v->mode == 2u && v->reads > v->trip && n > 0u ? 0u : i];
+	if (v->mode == 2u && v->reads > v->trip && n > 0u) {
+		at = 0u;
+	}
+	v->changed = v->changed || v->base->classes[at] != v->base->classes[i];
+	*out = v->base->classes[at];
 	return KPNP_OK;
 }
 
@@ -233,6 +239,7 @@ static const kpnp_decl_set *level_set(uint8_t a, uint8_t b)
 	g_var.mode = (uint32_t)(b & 3u) % 3u;
 	g_var.trip = (uint32_t)((b >> 2) & 7u);
 	g_var.reads = 0u;
+	g_var.changed = false;
 	g_var_level = l->level;
 	g_var_set = l->set;
 	g_var_set.user = &g_var;
@@ -769,7 +776,7 @@ static void op_level(fz_cursor *cur, uint8_t op)
 	CHECK(level_known(r));
 	after_call(x, was, r, CALL_LEVEL);
 	if (!was) {
-		level_result(x, r, want, room, b >= 0x80u && (b & 3u) == 2u);
+		level_result(x, r, want, room, b >= 0x80u && g_var.changed);
 	}
 }
 

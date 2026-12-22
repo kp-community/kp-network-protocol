@@ -283,6 +283,34 @@ static void size_checks(void)
 	TEST_CHECK(kpnp_header_decode(kpnp_span_of(g_first, sizeof g_first), false, &h, &len) == KPNP_E_STRUCT_SIZE);
 }
 
+/* 5.2 test 3: the identifier of a datagram with the header's shape is read from bytes 1 to 4 whatever follows;
+   bits 6 and 7 not as 5.1 gives them, and fewer than seven bytes, give none, and bit 5 is not looked at. */
+static void peek_conn(void)
+{
+	uint8_t d[sizeof g_ack];
+	kpnp_conn_id c = kpnp_conn_id_of(7u);
+	size_t n;
+
+	memcpy(d, g_ack, sizeof d);
+	TEST_CHECK(kpnp_header_peek(kpnp_span_of(g_first, sizeof g_first), &c) == KPNP_OK && c.v == 0x5E01C2A7u);
+	c = kpnp_conn_id_of(7u);
+	d[0] = (uint8_t)(KPNP_HEADER_FIXED | KPNP_HEADER_SEALED | 0x1Eu);
+	TEST_CHECK(kpnp_header_peek(kpnp_span_of(d, sizeof d), &c) == KPNP_OK && c.v == 0x5E01C2A7u);
+	for (n = 0u; n < KPNP_HEADER_MIN; n++) {
+		c = kpnp_conn_id_of(7u);
+		TEST_CHECK(kpnp_header_peek(kpnp_span_of(g_first, n), &c) == KPNP_E_SHORT && c.v == 7u);
+		TEST_MSG("length %u", (unsigned)n);
+	}
+	d[0] = (uint8_t)(KPNP_HEADER_FIXED | FLAGS_BIT7);
+	TEST_CHECK(kpnp_header_peek(kpnp_span_of(d, sizeof d), &c) == KPNP_E_MALFORMED && c.v == 7u);
+	d[0] = 0x00u;
+	TEST_CHECK(kpnp_header_peek(kpnp_span_of(d, 1u), &c) == KPNP_E_MALFORMED && c.v == 7u);
+	d[0] = 0xFFu;
+	TEST_CHECK(kpnp_header_peek(kpnp_span_of(d, sizeof d), &c) == KPNP_E_MALFORMED && c.v == 7u);
+	TEST_CHECK(kpnp_header_peek(kpnp_span_of(g_first, sizeof g_first), NULL) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_header_peek(kpnp_span_of(NULL, 1u), &c) == KPNP_E_INVALID && c.v == 7u);
+}
+
 TEST_LIST = {
 	{ "a2_first", a2_first },
 	{ "a2_ack", a2_ack },
@@ -293,5 +321,6 @@ TEST_LIST = {
 	{ "header_roundtrip", header_roundtrip },
 	{ "encode_rules", encode_rules },
 	{ "size_checks", size_checks },
+	{ "peek_conn", peek_conn },
 	{ NULL, NULL }
 };

@@ -138,6 +138,16 @@ static void expand_rejects_misuse(void)
 	b[1].name = "arr.";
 	b[1].offset = 4u;
 	reject_one(b, 2u, 16u);
+
+	/* A name off the rules of 6.1, alone and as an array's. */
+	b[0].name = "9lives";
+	reject_one(b, 1u, 16u);
+	b[0].name = "two words";
+	reject_one(b, 1u, 16u);
+	b[0].name = "bad-arr.";
+	b[0].count = 2u;
+	b[0].stride = 4u;
+	reject_one(b, 1u, 16u);
 }
 
 static kpnp_result no_tables(void *user, kpnp_table_id id, kpnp_tabledef *out)
@@ -276,6 +286,7 @@ static void expand_index_names(void)
 	size_t count = 0u;
 	kpnp_name expected;
 	char longname[KPNP_NAME_MAX + 2u];
+	size_t i;
 
 	fill_bind(&b, "name.", KPNP_CT_U8, 0u, 12u, 1u);
 	TEST_ASSERT(kpnp_bind_expand_binds(&b, 1u, 16u, elems, &count) == KPNP_OK && count == 12u);
@@ -285,6 +296,14 @@ static void expand_index_names(void)
 	TEST_CHECK(kpnp_name_eq(&elems[10].name, &expected) && elems[10].offset == 10u);
 	TEST_ASSERT(kpnp_name_from_cstr("name.11", &expected) == KPNP_OK);
 	TEST_CHECK(kpnp_name_eq(&elems[11].name, &expected));
+	/* every byte of an element's name past its length is zero, the base name's included */
+	for (i = 0u; i < count; i++) {
+		size_t k;
+
+		for (k = elems[i].name.len; k < sizeof elems[i].name.text; k++) {
+			TEST_CHECK_(elems[i].name.text[k] == '\0', "element %u byte %u", (unsigned)i, (unsigned)k);
+		}
+	}
 
 	/* A name that fits for the indexes 0 to 9 but not once index 10 adds a digit. */
 	memset(longname, 'x', sizeof longname);

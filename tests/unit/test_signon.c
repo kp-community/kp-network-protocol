@@ -276,24 +276,22 @@ static void ready_needs_kind2_and_kind4(void)
 	kpnp_signon_note_class(s, KPNP_KIND_EVENT);
 	kpnp_signon_note_class(s, KPNP_KIND_CLIENT_EVENT);
 	kpnp_signon_note_class(s, KPNP_KIND_INPUT);
-	TEST_CHECK(!kpnp_signon_may_send_ready(s));
 	TEST_CHECK(ready(s, 1u, &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_READY_CLASSES);
 	TEST_CHECK(kpnp_signon_phase_of(s) == KPNP_PHASE_DECLARING);
 
 	level_ok(s, 2u);
 	kpnp_signon_note_class(s, KPNP_KIND_PLAYER);
 	kpnp_signon_note_class(s, KPNP_KIND_PLAYER);
-	TEST_CHECK(!kpnp_signon_may_send_ready(s));
 	TEST_CHECK(ready(s, 2u, &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_READY_CLASSES);
 	kpnp_signon_note_class(s, KPNP_KIND_INPUT);
-	TEST_CHECK(kpnp_signon_may_send_ready(s));
 	TEST_CHECK(ready(s, 2u, &diag) == KPNP_OK && diag == NO_DIAG);
 	TEST_CHECK(kpnp_signon_phase_of(s) == KPNP_PHASE_READY);
 	TEST_CHECK(ready(s, 2u, &diag) == KPNP_DISCARDED && diag == KPNP_DIAG_STALE_SIGNON);
 	TEST_CHECK(kpnp_signon_phase_of(s) == KPNP_PHASE_READY);
 
 	level_ok(s, 3u);
-	TEST_CHECK(!kpnp_signon_may_send_ready(s));
+	kpnp_signon_note_class(s, KPNP_KIND_INPUT);
+	TEST_CHECK(ready(s, 3u, &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_READY_CLASSES);
 
 	s = connected(KPNP_FROM_SERVER);
 	level_ok(s, 1u);
@@ -303,6 +301,16 @@ static void ready_needs_kind2_and_kind4(void)
 	TEST_CHECK(ready(s, 2u, &diag) == KPNP_E_INVALID);
 	TEST_CHECK(ready(s, 1u, &diag) == KPNP_OK && kpnp_signon_phase_of(s) == KPNP_PHASE_READY);
 	TEST_CHECK(ready(s, 1u, &diag) == KPNP_E_STATE);
+}
+
+/* 7.2, REQ-CLASS-017, REQ-CLASS-018: the rule by the counts, as a server's level is judged before it is sent: a
+   class of kind 4 and at least one of kind 2. */
+static void classes_ready_by_counts(void)
+{
+	TEST_CHECK(!kpnp_signon_classes_ready(0u, 0u));
+	TEST_CHECK(!kpnp_signon_classes_ready(1u, 0u) && !kpnp_signon_classes_ready(UINT64_MAX, 0u));
+	TEST_CHECK(!kpnp_signon_classes_ready(0u, 1u));
+	TEST_CHECK(kpnp_signon_classes_ready(1u, 1u) && kpnp_signon_classes_ready(3u, 1u));
 }
 
 /* ---- ENTER (11.1) ---- */
@@ -388,26 +396,6 @@ static void client_enter_gate(void)
 	TEST_CHECK(enter(s, 1u, &diag) == KPNP_OK && kpnp_signon_phase_of(s) == KPNP_PHASE_PLAYING);
 	TEST_CHECK(!kpnp_signon_may_send_enter(s, ser(1u)));
 	TEST_CHECK(enter(s, 1u, &diag) == KPNP_E_STATE);
-}
-
-/* 11.1, REQ-SIGNON-002: the server sends level-prefixed datagrams only once it has received ENTER of the current
-   level; the next LEVEL closes the gate again. */
-static void level_dgram_gate(void)
-{
-	kpnp_signon *s = connected(KPNP_FROM_SERVER);
-	uint32_t diag;
-
-	TEST_CHECK(!kpnp_signon_may_send_level_dgram(s));
-	level_ok(s, 1u);
-	TEST_CHECK(!kpnp_signon_may_send_level_dgram(s));
-	classes(s);
-	TEST_CHECK(ready(s, 1u, &diag) == KPNP_OK);
-	TEST_CHECK(!kpnp_signon_may_send_level_dgram(s));
-	TEST_CHECK(enter(s, 1u, &diag) == KPNP_OK);
-	TEST_CHECK(kpnp_signon_may_send_level_dgram(s));
-	level_ok(s, 2u);
-	TEST_CHECK(!kpnp_signon_may_send_level_dgram(s));
-	TEST_CHECK(!kpnp_signon_may_send_level_dgram(NULL));
 }
 
 /* 7.1, 11.2, REQ-SIGNON-005, REQ-SIGNON-006: each LEVEL moves the current serial on and counts one level; after
@@ -516,7 +504,7 @@ static void null_arguments(void)
 	TEST_CHECK(kpnp_signon_on_ready(s, ser(1u), NULL) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_signon_on_enter(s, ser(1u), NULL) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_signon_phase_of(s) == KPNP_PHASE_CONNECTED && kpnp_signon_levels_count(s) == 0u);
-	TEST_CHECK(!kpnp_signon_may_send_ready(NULL) && !kpnp_signon_may_send_enter(NULL, ser(0u)));
+	TEST_CHECK(!kpnp_signon_may_send_enter(NULL, ser(0u)));
 }
 
 /* Before the HELLO exchange is done, no LEVEL, READY or ENTER is taken. */
@@ -540,11 +528,11 @@ TEST_LIST = {
 	{"level_gamedir_invariant", level_gamedir_invariant},
 	{"ready_wrong_serial_ignored_before_classes", ready_wrong_serial_ignored_before_classes},
 	{"ready_needs_kind2_and_kind4", ready_needs_kind2_and_kind4},
+	{"classes_ready_by_counts", classes_ready_by_counts},
 	{"enter_wrong_serial_ignored", enter_wrong_serial_ignored},
 	{"enter_before_ready_refused", enter_before_ready_refused},
 	{"serial_zero_before_any_level", serial_zero_before_any_level},
 	{"client_enter_gate", client_enter_gate},
-	{"level_dgram_gate", level_dgram_gate},
 	{"counters", counters},
 	{"level_check_changes_nothing", level_check_changes_nothing},
 	{"need_holds_the_state", need_holds_the_state},

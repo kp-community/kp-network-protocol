@@ -30,9 +30,16 @@ static const char connect_line[] = "connect 32 27901 12345 \"\\name\\vector\" kp
 
 enum side { SIDE_NONE, SIDE_CLIENT, SIDE_SERVER };
 
-/* One event as the pipe writes it: the kind's word and the values it names. */
+/* The kinds of event the pipe names, and their words. */
+typedef enum tv_kind { EV_HELLO, EV_LEVEL, EV_CLASS, EV_READY, EV_ENTER, EV_PARAM } tv_kind;
+
+static const char *const KIND_WORDS[] = {"hello", "level", "class", "ready", "enter", "param"};
+
+_Static_assert(sizeof KIND_WORDS / sizeof KIND_WORDS[0] == (size_t)EV_PARAM + 1u, "a word for every event kind");
+
+/* One event as the pipe writes it: its kind and the values it names. */
 typedef struct tv_event {
-	const char *kind;
+	tv_kind kind;
 	uint64_t serial;
 	uint64_t flags;
 	uint64_t tick_usec;
@@ -72,6 +79,7 @@ struct tv_ctx {
 	kpnp_random random;
 	tv_event events[EVENTS_MAX];
 	size_t n_events;
+	bool events_lost; /* more than EVENTS_MAX since the last `events`: that op answers an error */
 	tv_end end;
 };
 
@@ -131,11 +139,12 @@ static kpnp_result port_fill(void *ctx, kpnp_mspan out)
 
 /* ---- the events ---- */
 
-static tv_event *event_add(tv_ctx *c, const char *kind)
+static tv_event *event_add(tv_ctx *c, tv_kind kind)
 {
 	tv_event *e;
 
 	if (c->n_events == EVENTS_MAX) {
+		c->events_lost = true;
 		return NULL;
 	}
 	e = &c->events[c->n_events++];
@@ -190,7 +199,7 @@ static void on_closed(tv_ctx *c, const kpnp_ev_closed *e)
 
 static void on_param(tv_ctx *c, const kpnp_ev_param *p)
 {
-	tv_event *e = event_add(c, "param");
+	tv_event *e = event_add(c, EV_PARAM);
 
 	if (e != NULL) {
 		e->has_rate = p->has_rate != 0u;
@@ -206,10 +215,10 @@ static void on_server_event(tv_ctx *c, const kpnp_server_event *ev)
 
 	switch (ev->kind) {
 	case KPNP_SEV_CONNECTED:
-		(void)event_add(c, "hello");
+		(void)event_add(c, EV_HELLO);
 		break;
 	case KPNP_SEV_ENTER:
-		e = event_add(c, "enter");
+		e = event_add(c, EV_ENTER);
 		if (e != NULL) {
 			e->serial = ev->u.enter.serial.v;
 		}
@@ -227,7 +236,7 @@ static void on_server_event(tv_ctx *c, const kpnp_server_event *ev)
 
 static void on_level(tv_ctx *c, const kpnp_client_event *ev)
 {
-	tv_event *e = event_add(c, "level");
+	tv_event *e = event_add(c, EV_LEVEL);
 	size_t n;
 
 	if (e == NULL) {
@@ -253,20 +262,20 @@ static void on_client_event(tv_ctx *c, const kpnp_client_event *ev)
 
 	switch (ev->kind) {
 	case KPNP_CEV_CONNECTED:
-		(void)event_add(c, "hello");
+		(void)event_add(c, EV_HELLO);
 		break;
 	case KPNP_CEV_LEVEL:
 		on_level(c, ev);
 		break;
 	case KPNP_CEV_CLASS:
-		e = event_add(c, "class");
+		e = event_add(c, EV_CLASS);
 		if (e != NULL) {
 			e->cls = ev->u.cls.id.v;
 			e->cls_kind = ev->u.cls.kind;
 		}
 		break;
 	case KPNP_CEV_READY:
-		e = event_add(c, "ready");
+		e = event_add(c, EV_READY);
 		if (e != NULL) {
 			e->serial = ev->u.ready.serial.v;
 		}
@@ -317,36 +326,57 @@ static void destroy(tv_ctx *c)
 	c->side = SIDE_NONE;
 }
 
-static uint64_t own_value(const tv_req *r, const char *name, uint64_t def)
+/* The setup's HELLO value own/<name>, or def when the setup has none. */
+static uint64_t own_u64(const tv_req *r, const char *name, uint64_t def)
 {
 	uint64_t v;
 
 	return tv_get_uf(r, &v, "own/%s", name) ? v : def;
 }
 
+/* As own_u64: false when the value is above max. */
+static bool own_value(const tv_req *r, const char *name, uint64_t def, uint64_t max, uint64_t *out)
+{
+	*out = own_u64(r, name, def);
+	return *out <= max;
+}
+
 /* The limits of the side: the HELLO values of the setup, the defaults of 4.5 for the others it sends, and what a
-   level may hold kept small. */
-static void limits_of(tv_ctx *c, const tv_req *r, bool client)
+   level may hold kept small. False when a value of the setup does not fit its limit. */
+static bool limits_of(tv_ctx *c, const tv_req *r, bool client)
 {
 	kpnp_limits *l = &c->lim;
+	uint64_t mtu;
+	uint64_t rate;
+	uint64_t ack_ms;
 
 	memset(l, 0, sizeof *l);
 	l->size = (uint32_t)sizeof *l;
-	l->mtu = (uint32_t)own_value(r, "mtu", 1200u);
-	l->rate = kpnp_rate_of(own_value(r, "rate", 25000u));
-	l->window = own_value(r, "window", 65536u);
-	l->max_message = own_value(r, "max_message", 65536u);
-	l->ack_delay = kpnp_dur_of(own_value(r, "ack_delay", 25u) * 1000u);
+	rate = own_u64(r, "rate", 25000u);
+	l->window = own_u64(r, "window", 65536u);
+	l->max_message = own_u64(r, "max_message", 65536u);
+	if (!own_value(r, "mtu", 1200u, UINT32_MAX, &mtu) || !own_value(r, "ack_delay", 25u, UINT64_MAX / 1000u, &ack_ms)) {
+		return false;
+	}
+	l->mtu = (uint32_t)mtu;
+	l->rate = kpnp_rate_of(rate);
+	l->ack_delay = kpnp_dur_of(ack_ms * 1000u);
 	l->max_table_bytes = 65536u;
 	l->max_manifest = 4096u;
 	if (client) {
-		l->max_entities = 2048u;
+		uint64_t entities;
+
+		if (!own_value(r, "max_entities", 2048u, UINT32_MAX, &entities)) {
+			return false;
+		}
+		l->max_entities = (uint32_t)entities;
 		l->max_classes = 256u;
 		l->max_tables = 64u;
 		l->max_table_entries = 65536u;
 		l->history = 32u;
 		l->max_parts = 32u;
 	}
+	return true;
 }
 
 static kpnp_level_desc level_desc(void)
@@ -505,9 +535,12 @@ static int op_open(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
 	}
 	memset(&c->end, 0, sizeof c->end);
 	c->n_events = 0u;
+	c->events_lost = false;
 	c->want_conn = (uint32_t)conn;
 	c->conn = kpnp_conn_id_of((uint32_t)conn);
-	limits_of(c, r, side == SIDE_CLIENT);
+	if (!limits_of(c, r, side == SIDE_CLIENT)) {
+		return tv_errf(outcome, "open: an own/<name> value does not fit its limit");
+	}
 	c->side = side;
 	res = side == SIDE_SERVER ? server_open(c, now, &why) : client_open(c, now, &why);
 	if (res != KPNP_OK) {
@@ -639,25 +672,37 @@ static int op_enter(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
 	return res == KPNP_OK ? TV_OK : tv_errf(outcome, "enter: %s", kpnp_result_name(res));
 }
 
+/* The text of a close step as the C string the close functions take: false when it is longer than 5.6 allows or
+   holds a zero byte, which such a string cannot carry. An absent text is empty. */
+static bool close_text(const tv_req *r, char text[KPNP_CLOSE_TEXT_MAX + 1u], kpnp_span *t)
+{
+	*t = kpnp_span_of(NULL, 0u);
+	if (tv_find(r, "text") != NULL && !tv_get_bytes(r, "text", t)) {
+		return false;
+	}
+	if (t->n > KPNP_CLOSE_TEXT_MAX || (t->n != 0u && (t->p == NULL || memchr(t->p, 0, t->n) != NULL))) {
+		return false;
+	}
+	if (t->n != 0u) {
+		/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): the zero is written after the counted bytes */
+		memcpy(text, t->p, t->n);
+	}
+	text[t->n] = '\0';
+	return true;
+}
+
 /* close: the game closes the connection with a reason and a text. */
 static int op_close(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
 {
 	char text[KPNP_CLOSE_TEXT_MAX + 1u];
 	uint64_t reason = 0u;
-	kpnp_span t = kpnp_span_of(NULL, 0u);
+	kpnp_span t;
 	kpnp_result res;
 
 	(void)o;
-	if (c->side == SIDE_NONE || !tv_get_u(r, "reason", &reason) ||
-		(tv_find(r, "text") != NULL && !tv_get_bytes(r, "text", &t)) || t.n > KPNP_CLOSE_TEXT_MAX ||
-		memchr(t.p == NULL ? (const uint8_t *)"" : t.p, 0, t.n) != NULL) {
-		return tv_errf(outcome, "close: an open endpoint, reason and a text with no zero byte");
+	if (c->side == SIDE_NONE || !tv_get_u(r, "reason", &reason) || !close_text(r, text, &t)) {
+		return tv_errf(outcome, "close: an open endpoint, reason and a text of at most 255 bytes with no zero byte");
 	}
-	if (t.n != 0u && t.p != NULL) {
-		/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): the zero is written after the counted bytes */
-		memcpy(text, t.p, t.n);
-	}
-	text[t.n] = '\0';
 	res = c->side == SIDE_SERVER ? kpnp_server_close(c->srv, c->conn, kpnp_close_reason_of(reason), text)
 	                             : kpnp_client_close(c->cli, kpnp_close_reason_of(reason), text);
 	if (res == KPNP_OK && !c->end.ended) {
@@ -706,30 +751,41 @@ static int op_poll(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
 
 static void put_event(tv_out *o, unsigned i, const tv_event *e)
 {
-	tv_put_strf(o, kpnp_span_of(e->kind, strlen(e->kind)), "event/%u/kind", i);
-	if (strcmp(e->kind, "level") == 0) {
+	const char *word = KIND_WORDS[e->kind];
+
+	tv_put_strf(o, kpnp_span_of(word, strlen(word)), "event/%u/kind", i);
+	switch (e->kind) {
+	case EV_LEVEL:
 		tv_put_uintf(o, e->serial, "event/%u/serial", i);
 		tv_put_uintf(o, e->flags, "event/%u/flags", i);
 		tv_put_uintf(o, e->tick_usec, "event/%u/tick_usec", i);
 		tv_put_uintf(o, e->player, "event/%u/player", i);
 		tv_put_strf(o, kpnp_span_of(e->game, strlen(e->game)), "event/%u/game", i);
 		tv_put_strf(o, kpnp_span_of(e->map, e->map_n), "event/%u/map", i);
-	} else if (strcmp(e->kind, "class") == 0) {
+		break;
+	case EV_CLASS:
 		tv_put_uintf(o, e->cls, "event/%u/class", i);
 		tv_put_uintf(o, e->cls_kind, "event/%u/class_kind", i);
-	} else if (strcmp(e->kind, "ready") == 0 || strcmp(e->kind, "enter") == 0) {
+		break;
+	case EV_READY:
+	case EV_ENTER:
 		tv_put_uintf(o, e->serial, "event/%u/serial", i);
-	} else if (strcmp(e->kind, "param") == 0) {
+		break;
+	case EV_PARAM:
 		if (e->has_rate) {
 			tv_put_uintf(o, e->rate, "event/%u/rate", i);
 		}
 		if (e->has_snap) {
 			tv_put_uintf(o, e->snap_usec, "event/%u/snap_usec", i);
 		}
+		break;
+	case EV_HELLO:
+		break;
 	}
 }
 
-/* events: the events the endpoint has given since the last `events`, in order. */
+/* events: the events the endpoint has given since the last `events`, in order; an error when more were given than
+   the testee keeps, so that none is lost unseen. */
 static int op_events(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
 {
 	size_t i;
@@ -739,6 +795,11 @@ static int op_events(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome
 		return tv_errf(outcome, "events: an open endpoint");
 	}
 	drain(c);
+	if (c->events_lost) {
+		c->events_lost = false;
+		c->n_events = 0u;
+		return tv_errf(outcome, "events: more than %u events since the last events", EVENTS_MAX);
+	}
 	for (i = 0u; i < c->n_events; i++) {
 		put_event(o, (unsigned)i, &c->events[i]);
 	}

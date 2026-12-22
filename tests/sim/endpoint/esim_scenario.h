@@ -53,8 +53,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "sim_expect.h"
 #include "sim_link.h"
+#include "sim_text.h"
 
 #define ESIM_MAX_PEERS 8u
 #define ESIM_MAX_STEPS 48u
@@ -65,7 +65,7 @@
 #define ESIM_NAME_BYTES 64u
 #define ESIM_WORD_BYTES 40u
 #define ESIM_TEXT_BYTES 256u
-#define ESIM_HASH_BYTES 65u
+#define ESIM_HASH_BYTES SIM_HASH_TEXT_BYTES
 #define ESIM_FACT_BYTES 40u
 
 typedef enum esim_peer_kind {

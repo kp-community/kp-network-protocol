@@ -10,10 +10,10 @@
 
 #include "kpnp/kpnp.h"
 #include "sim_file.h"
+#include "sim_text.h"
 
 #define MAX_WORDS 32
 #define LINE_BYTES 512u
-#define HEX_DIGITS 64u
 
 /* One line being read: its words (cut in place in buf), and the line as it was, for a text to its end. */
 typedef struct line {
@@ -54,8 +54,6 @@ static const named NAMES[] = {
 	{"pending_timeout", KPNP_DIAG_PENDING_TIMEOUT}
 };
 
-static const char *const OPS[] = {"=", ">=", "<=", ">", "<"};
-
 int esim_value_name(const char *w, uint64_t *out)
 {
 	size_t i;
@@ -71,37 +69,20 @@ int esim_value_name(const char *w, uint64_t *out)
 
 /* ---- words ---- */
 
-static int is_blank(char ch)
+/* The line without its comment, cut into words: 1, or 0 when the line is longer than LINE_BYTES - 1 bytes or has
+   more than MAX_WORDS words. */
+static int cut_words(line *ln, const char *text, size_t len)
 {
-	return ch == ' ' || ch == '\t' || ch == '\r';
-}
-
-/* The line without its comment, cut into words. */
-static void cut_words(line *ln, const char *text, size_t len)
-{
-	char *p;
-
 	if (len >= LINE_BYTES) {
-		len = LINE_BYTES - 1u;
+		ln->n = 0;
+		return 0;
 	}
 	memcpy(ln->buf, text, len);
 	ln->buf[len] = '\0';
-	p = strchr(ln->buf, '#');
-	if (p != NULL) {
-		*p = '\0';
-	}
+	sim_text_uncomment(ln->buf);
 	memcpy(ln->orig, ln->buf, LINE_BYTES);
-	ln->n = 0;
-	for (p = ln->buf; *p != '\0' && ln->n < MAX_WORDS;) {
-		if (is_blank(*p)) {
-			*p++ = '\0';
-			continue;
-		}
-		ln->w[ln->n++] = p;
-		while (*p != '\0' && !is_blank(*p)) {
-			p++;
-		}
-	}
+	ln->n = sim_text_words(ln->buf, ln->w, MAX_WORDS);
+	return ln->n >= 0;
 }
 
 /* The line as it was from word i to its end, without blanks at the end, copied into out. */
@@ -110,7 +91,7 @@ static int rest_of_line(const line *ln, int i, char *out, size_t size)
 	const char *from = ln->orig + (ln->w[i] - ln->buf);
 	size_t n = strlen(from);
 
-	while (n > 0u && is_blank(from[n - 1u])) {
+	while (n > 0u && sim_text_blank(from[n - 1u])) {
 		n--;
 	}
 	if (n >= size) {
@@ -187,36 +168,134 @@ static int dir_of(ctx *c, const char *w, uint32_t *out)
 	return fail(c, "not a direction", w);
 }
 
-/* ---- links ---- */
+/* ---- keys and values ---- */
 
-static int link_key(ctx *c, sim_link_cfg *l, const char *key, const char *value)
+typedef enum key_kind {
+	K_COUNT,      /* a number */
+	K_TIME,       /* a number or a time */
+	K_PER_MILLE,  /* 0 to 1000 */
+	K_HOST,       /* 1 to 254: the last byte of 10.0.0.host */
+	K_PORT        /* 1 to 65535 */
+} key_kind;
+
+/* A key of a line and the member of the configuration its value goes to. */
+typedef struct key_def {
+	const char *name;
+	size_t off;
+	size_t size;      /* the member's width: 4 or 8 bytes */
+	key_kind kind;
+} key_def;
+
+#define KEY(name, type, member, kind) {(name), offsetof(type, member), sizeof(((type *)0)->member), (kind)}
+#define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
+/* set_key stores 4 or 8 bytes: every member a table names is one of the two. */
+#define KEY_SIZE_OK(type, member) \
+	_Static_assert(sizeof(((type *)0)->member) == 4u || sizeof(((type *)0)->member) == 8u, #type "." #member)
+
+KEY_SIZE_OK(sim_link_cfg, loss_pm);
+KEY_SIZE_OK(sim_link_cfg, reorder_pm);
+KEY_SIZE_OK(sim_link_cfg, dup_pm);
+KEY_SIZE_OK(sim_link_cfg, delay_us);
+KEY_SIZE_OK(sim_link_cfg, jitter_us);
+KEY_SIZE_OK(sim_link_cfg, reorder_us);
+KEY_SIZE_OK(esim_server_cfg, conns);
+KEY_SIZE_OK(esim_server_cfg, pending);
+KEY_SIZE_OK(esim_server_cfg, take);
+KEY_SIZE_OK(esim_server_cfg, frame);
+KEY_SIZE_OK(esim_peer_cfg, host);
+KEY_SIZE_OK(esim_peer_cfg, port);
+KEY_SIZE_OK(esim_peer_cfg, qport);
+KEY_SIZE_OK(esim_peer_cfg, request);
+KEY_SIZE_OK(esim_peer_cfg, take);
+KEY_SIZE_OK(esim_peer_cfg, frame);
+KEY_SIZE_OK(esim_peer_cfg, packets);
+KEY_SIZE_OK(esim_peer_cfg, retry);
+KEY_SIZE_OK(esim_peer_cfg, every);
+
+static const key_def LINK_KEYS[] = {
+	KEY("loss", sim_link_cfg, loss_pm, K_PER_MILLE),
+	KEY("reorder", sim_link_cfg, reorder_pm, K_PER_MILLE),
+	KEY("dup", sim_link_cfg, dup_pm, K_PER_MILLE),
+	KEY("delay", sim_link_cfg, delay_us, K_TIME),
+	KEY("jitter", sim_link_cfg, jitter_us, K_TIME),
+	KEY("reorder_delay", sim_link_cfg, reorder_us, K_TIME)
+};
+
+static const key_def SERVER_KEYS[] = {
+	KEY("conns", esim_server_cfg, conns, K_COUNT),
+	KEY("pending", esim_server_cfg, pending, K_COUNT),
+	KEY("take", esim_server_cfg, take, K_COUNT),
+	KEY("frame", esim_server_cfg, frame, K_TIME)
+};
+
+static const key_def PEER_KEYS[] = {
+	KEY("host", esim_peer_cfg, host, K_HOST),
+	KEY("port", esim_peer_cfg, port, K_PORT),
+	KEY("qport", esim_peer_cfg, qport, K_COUNT),
+	KEY("request", esim_peer_cfg, request, K_COUNT),
+	KEY("take", esim_peer_cfg, take, K_COUNT),
+	KEY("frame", esim_peer_cfg, frame, K_TIME),
+	KEY("packets", esim_peer_cfg, packets, K_COUNT),
+	KEY("retry", esim_peer_cfg, retry, K_TIME),
+	KEY("every", esim_peer_cfg, every, K_TIME)
+};
+
+static const key_def *find_key(const key_def *table, size_t n, const char *name)
 {
-	static const char *const TIMES[] = {"delay", "jitter", "reorder_delay"};
-	uint64_t *time_at[3];
-	uint32_t *pm_at[3];
-	static const char *const PMS[] = {"loss", "reorder", "dup"};
 	size_t i;
-	uint64_t v;
 
-	time_at[0] = &l->delay_us;
-	time_at[1] = &l->jitter_us;
-	time_at[2] = &l->reorder_us;
-	pm_at[0] = &l->loss_pm;
-	pm_at[1] = &l->reorder_pm;
-	pm_at[2] = &l->dup_pm;
-	for (i = 0u; i < 3u; i++) {
-		if (strcmp(key, TIMES[i]) == 0) {
-			return number(c, value, 1, time_at[i]);
-		}
-		if (strcmp(key, PMS[i]) == 0) {
-			if (!number(c, value, 0, &v) || v > 1000u) {
-				return fail(c, "per mille", value);
-			}
-			*pm_at[i] = (uint32_t)v;
-			return 1;
+	for (i = 0u; i < n; i++) {
+		if (strcmp(table[i].name, name) == 0) {
+			return &table[i];
 		}
 	}
-	return fail(c, "unknown link key", key);
+	return NULL;
+}
+
+/* The largest value of a key. */
+static uint64_t key_max(const key_def *k)
+{
+	switch (k->kind) {
+	case K_PER_MILLE:
+		return 1000u;
+	case K_HOST:
+		return 254u;
+	case K_PORT:
+		return UINT16_MAX;
+	default:
+		return k->size == sizeof(uint32_t) ? UINT32_MAX : UINT64_MAX;
+	}
+}
+
+/* Stores the value v of key k in the configuration at base: 1, or 0 with err set when v is not a value of k. */
+static int set_key(ctx *c, void *base, const key_def *k, const char *v)
+{
+	uint8_t *at = (uint8_t *)base + k->off;
+	uint64_t n;
+
+	if (!number(c, v, k->kind == K_TIME, &n)) {
+		return 0;
+	}
+	if (n > key_max(k) || ((k->kind == K_HOST || k->kind == K_PORT) && n == 0u)) {
+		return fail(c, k->name, v);
+	}
+	if (k->size == sizeof(uint32_t)) {
+		uint32_t n32 = (uint32_t)n;
+
+		memcpy(at, &n32, sizeof n32);
+	} else {
+		memcpy(at, &n, sizeof n);
+	}
+	return 1;
+}
+
+/* ---- links ---- */
+
+static int link_key(ctx *c, sim_link_cfg *l, const char *name, const char *value)
+{
+	const key_def *k = find_key(LINK_KEYS, COUNT_OF(LINK_KEYS), name);
+
+	return k != NULL ? set_key(c, l, k, value) : fail(c, "unknown link key", name);
 }
 
 /* link: <key> <value> ... */
@@ -263,18 +342,10 @@ static int server_key(ctx *c, int i)
 	esim_server_cfg *s = &c->sc->server;
 	const char *k = c->ln->w[i];
 	const char *v = c->ln->w[i + 1];
+	const key_def *num = find_key(SERVER_KEYS, COUNT_OF(SERVER_KEYS), k);
 
-	if (strcmp(k, "conns") == 0) {
-		return number32(c, v, &s->conns);
-	}
-	if (strcmp(k, "pending") == 0) {
-		return number32(c, v, &s->pending);
-	}
-	if (strcmp(k, "take") == 0) {
-		return number32(c, v, &s->take);
-	}
-	if (strcmp(k, "frame") == 0) {
-		return number(c, v, 1, &s->frame);
+	if (num != NULL) {
+		return set_key(c, s, num, v);
 	}
 	if (strcmp(k, "level") == 0) {
 		s->open = strcmp(v, "open") == 0 ? 1u : 0u;
@@ -304,32 +375,10 @@ static int parse_server(ctx *c)
 
 static int peer_key(ctx *c, esim_peer_cfg *p, const char *k, const char *v)
 {
-	if (strcmp(k, "host") == 0) {
-		return number32(c, v, &p->host) && (p->host > 0u && p->host < 255u ? 1 : fail(c, "host", v));
-	}
-	if (strcmp(k, "port") == 0) {
-		return number32(c, v, &p->port) && (p->port > 0u && p->port <= UINT16_MAX ? 1 : fail(c, "port", v));
-	}
-	if (strcmp(k, "qport") == 0) {
-		return number32(c, v, &p->qport);
-	}
-	if (strcmp(k, "request") == 0) {
-		return number32(c, v, &p->request);
-	}
-	if (strcmp(k, "take") == 0) {
-		return number32(c, v, &p->take);
-	}
-	if (strcmp(k, "frame") == 0) {
-		return number(c, v, 1, &p->frame);
-	}
-	if (strcmp(k, "packets") == 0) {
-		return number32(c, v, &p->packets);
-	}
-	if (strcmp(k, "retry") == 0) {
-		return number(c, v, 1, &p->retry);
-	}
-	if (strcmp(k, "every") == 0) {
-		return number(c, v, 1, &p->every);
+	const key_def *num = find_key(PEER_KEYS, COUNT_OF(PEER_KEYS), k);
+
+	if (num != NULL) {
+		return set_key(c, p, num, v);
 	}
 	return strcmp(k, "ext") == 0 ? add_ext(c, &p->ext, v) : fail(c, "unknown peer key", k);
 }
@@ -424,22 +473,23 @@ static int parse_drop(ctx *c)
 typedef struct step_word {
 	const char *word;
 	esim_step_kind kind;
-	int words;   /* after the action: -1 for any */
+	int words;          /* after the action: -1 for any */
+	const char *key;    /* the key word before the value (rate, reason, port), or NULL */
 } step_word;
 
 static const step_word STEP_WORDS[] = {
-	{"connect", ESIM_ST_CONNECT, 1},
-	{"newlevel", ESIM_ST_NEWLEVEL, 0},
-	{"console", ESIM_ST_CONSOLE, 2},
-	{"userinfo", ESIM_ST_USERINFO, 2},
-	{"param", ESIM_ST_PARAM, 3},
-	{"sparam", ESIM_ST_SPARAM, 3},
-	{"close", ESIM_ST_CLOSE, 3},
-	{"sclose", ESIM_ST_SCLOSE, 3},
-	{"cancel", ESIM_ST_CANCEL, 1},
-	{"move", ESIM_ST_MOVE, 3},
-	{"crash", ESIM_ST_CRASH, 1},
-	{"forge", ESIM_ST_FORGE, -1}
+	{"connect", ESIM_ST_CONNECT, 1, NULL},
+	{"newlevel", ESIM_ST_NEWLEVEL, 0, NULL},
+	{"console", ESIM_ST_CONSOLE, 2, NULL},
+	{"userinfo", ESIM_ST_USERINFO, 2, NULL},
+	{"param", ESIM_ST_PARAM, 3, "rate"},
+	{"sparam", ESIM_ST_SPARAM, 3, "rate"},
+	{"close", ESIM_ST_CLOSE, 3, "reason"},
+	{"sclose", ESIM_ST_SCLOSE, 3, "reason"},
+	{"cancel", ESIM_ST_CANCEL, 1, NULL},
+	{"move", ESIM_ST_MOVE, 3, "port"},
+	{"crash", ESIM_ST_CRASH, 1, NULL},
+	{"forge", ESIM_ST_FORGE, -1, NULL}
 };
 
 static int forge_want(ctx *c, const char *w, esim_forge_want *out)
@@ -483,11 +533,14 @@ static int step_forge(ctx *c, esim_step *s)
 	return fail(c, "forge", "needs expect <result> last");
 }
 
-/* The value after a key word (rate, reason, port), or ext+k for a close. */
-static int step_value(ctx *c, esim_step *s)
+/* The value after the action's key word (rate, reason, port), or ext+k for a close. */
+static int step_value(ctx *c, esim_step *s, const char *key)
 {
 	const char *v = c->ln->w[5];
 
+	if (key == NULL || strcmp(c->ln->w[4], key) != 0) {
+		return fail(c, "the key word here is", key != NULL ? key : "none");
+	}
 	if (s->kind == ESIM_ST_CLOSE && strncmp(v, "ext+", 4u) == 0) {
 		s->ext_rel = 1u;
 		return number(c, v + 4, 0, &s->arg);
@@ -495,7 +548,7 @@ static int step_value(ctx *c, esim_step *s)
 	return number(c, v, 0, &s->arg);
 }
 
-static int step_args(ctx *c, esim_step *s)
+static int step_args(ctx *c, esim_step *s, const char *key)
 {
 	line *ln = c->ln;
 
@@ -514,7 +567,7 @@ static int step_args(ctx *c, esim_step *s)
 	case ESIM_ST_CLOSE:
 	case ESIM_ST_SCLOSE:
 	case ESIM_ST_MOVE:
-		return step_value(c, s);
+		return step_value(c, s, key);
 	case ESIM_ST_FORGE:
 		return step_forge(c, s);
 	default:
@@ -536,7 +589,7 @@ static int parse_at(ctx *c)
 	if (!number(c, ln->w[1], 1, &s->at)) {
 		return 0;
 	}
-	for (i = 0u; i < sizeof STEP_WORDS / sizeof STEP_WORDS[0]; i++) {
+	for (i = 0u; i < COUNT_OF(STEP_WORDS); i++) {
 		if (strcmp(STEP_WORDS[i].word, ln->w[2]) == 0) {
 			if (STEP_WORDS[i].words >= 0 && ln->n != 3 + STEP_WORDS[i].words) {
 				return fail(c, "wrong number of words for", ln->w[2]);
@@ -546,7 +599,7 @@ static int parse_at(ctx *c)
 			}
 			s->kind = STEP_WORDS[i].kind;
 			c->sc->nsteps++;
-			return step_args(c, s);
+			return step_args(c, s, STEP_WORDS[i].key);
 		}
 	}
 	return fail(c, "unknown action", ln->w[2]);
@@ -558,7 +611,6 @@ static int parse_expect(ctx *c)
 {
 	line *ln = c->ln;
 	esim_expect *e;
-	size_t i;
 
 	if (ln->n != 5 || c->sc->nexpects == ESIM_MAX_EXPECTS) {
 		return fail(c, "expect", ln->n != 5 ? "expect <peer> <fact> <op> <value>" : "too many");
@@ -568,12 +620,9 @@ static int parse_expect(ctx *c)
 	if (!peer_of(c, ln->w[1], &e->peer) || !copy_word(c, ln->w[2], e->fact, sizeof e->fact)) {
 		return 0;
 	}
-	for (i = 0u; i < sizeof OPS / sizeof OPS[0] && strcmp(OPS[i], ln->w[3]) != 0; i++) {
-	}
-	if (i == sizeof OPS / sizeof OPS[0]) {
+	if (!sim_op_parse(ln->w[3], &e->op)) {
 		return fail(c, "not an operator", ln->w[3]);
 	}
-	e->op = (sim_op)i;
 	c->sc->nexpects++;
 	if (esim_value_name(ln->w[4], &e->value)) {
 		return 1;
@@ -584,23 +633,8 @@ static int parse_expect(ctx *c)
 static int parse_hash(ctx *c)
 {
 	const char *h = c->ln->n == 2 ? c->ln->w[1] : "";
-	size_t n = strlen(h);
-	size_t i;
 
-	if (strcmp(h, "pending") == 0) {
-		c->sc->hash[0] = '\0';
-		return 1;
-	}
-	for (i = 0u; i < n; i++) {
-		if (!((h[i] >= '0' && h[i] <= '9') || (h[i] >= 'a' && h[i] <= 'f'))) {
-			break;
-		}
-	}
-	if (n != HEX_DIGITS || i != n) {
-		return fail(c, "hash: 64 lower-case hex digits or pending", h);
-	}
-	memcpy(c->sc->hash, h, n + 1u);
-	return 1;
+	return sim_text_hash(h, c->sc->hash) ? 1 : fail(c, "hash: 64 lower-case hex digits or pending", h);
 }
 
 static int parse_head(ctx *c)
@@ -691,10 +725,15 @@ int esim_scenario_parse(const char *text, esim_scenario *sc, char *err, size_t e
 	while (*p != '\0') {
 		const char *end = strchr(p, '\n');
 		size_t len = end != NULL ? (size_t)(end - p) : strlen(p);
+		int ok;
 
 		number_of_line++;
-		cut_words(&ln, p, len);
-		if (ln.n > 0 && !parse_line(&c)) {
+		if (cut_words(&ln, p, len)) {
+			ok = ln.n == 0 || parse_line(&c);
+		} else {
+			ok = fail(&c, "a line is at most 511 bytes and 32 words", "");
+		}
+		if (!ok) {
 			char why[256];
 
 			snprintf(why, sizeof why, "%s", err);

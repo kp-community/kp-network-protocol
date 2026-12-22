@@ -1,10 +1,12 @@
 {"schema": 1,
  "subjects": [
   {"test": "unit.delivery_bridge", "case": "protocol_error_closes_and_sends_three", "level": "L2", "covers": ["REQ-TERM-001", "REQ-CLOSE-006", "type:kpnp_diag_info"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_bridge", "case": "close_texts_kept_to_255_bytes", "level": "L2", "covers": ["REQ-TERM-001", "REQ-CLOSE-006"], "presets": "all", "reference": null},
   {"test": "unit.delivery_bridge", "case": "note_survived_and_count_only", "level": "L2", "covers": ["REQ-MSG-002", "REQ-INPUT-016", "type:kpnp_diag_info"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_bridge", "case": "now_is_the_latest_given", "level": "L2", "covers": ["type:kpnp_time_us"], "presets": "all", "reference": null},
   {"test": "unit.delivery_bridge", "case": "diag_counts_array", "level": "L2", "covers": ["api:kpnp_diag_count", "REQ-DEMUX-003", "type:kpnp_diag_info"], "presets": "all", "reference": null},
   {"test": "unit.delivery_bridge", "case": "rx_was_newest_edges", "level": "L2", "covers": ["REQ-DEMUX-003", "REQ-ACK-002", "REQ-HDR-005"], "presets": "all", "reference": null},
-  {"test": "unit.delivery_bridge", "case": "rx_was_newest_cleared_by_refusal", "level": "L2", "covers": ["REQ-DEMUX-003", "REQ-ACK-002"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_bridge", "case": "rx_was_newest_kept_by_refused_calls", "level": "L2", "covers": ["REQ-DEMUX-003", "REQ-ACK-002"], "presets": "all", "reference": null},
   {"test": "unit.delivery_bridge", "case": "rx_was_newest_wrap_and_window", "level": "L2", "covers": ["REQ-DEMUX-003", "REQ-ACK-002", "REQ-HDR-005"], "presets": "all", "reference": null},
   {"test": "unit.delivery_bridge", "case": "p32_signon_helper", "level": "L2", "covers": ["REQ-REG-015", "REQ-INPUT-016"], "presets": "all", "reference": null},
   {"test": "unit.bind_expand", "case": "expand_scalar_and_array", "level": "L2", "covers": ["type:kpnp_field_bind", "type:kpnp_name"], "presets": "all", "reference": null},

@@ -650,22 +650,16 @@ def load(root, requirements):
     return areas, found
 
 
-def mirror_dir(root):
-    return os.path.join(root, "json", "core")
-
-
-def mirror_path(root, area):
-    return os.path.join(mirror_dir(root), f"{area}.json")
-
-
-def check_mirrors(root, areas):
+def check_mirrors(root, sub, areas, to_json):
+    """Findings for the mirrors json/<sub>/<area>.json of the areas: each the bytes to_json gives for its source
+    <sub>/<area>.txt, and none without a source."""
     found = []
-    folder = mirror_dir(root)
+    folder = os.path.join(root, "json", sub)
     for area, items in areas.items():
-        rel = f"json/core/{area}.json"
-        want = dumps(file_json(f"core/{area}.txt", items))
+        rel = f"json/{sub}/{area}.json"
+        want = dumps(to_json(f"{sub}/{area}.txt", items))
         try:
-            with open(mirror_path(root, area), "rb") as handle:
+            with open(os.path.join(folder, f"{area}.json"), "rb") as handle:
                 have = handle.read().decode("utf-8")
         except OSError:
             found.append((rel, 0, "the mirror is missing; run kpnp_vecfmt.py --write"))
@@ -674,19 +668,21 @@ def check_mirrors(root, areas):
             found.append((rel, 0, "the mirror differs from its source; run kpnp_vecfmt.py --write"))
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if name.endswith(".json") and name[:-5] not in areas:
-            found.append((f"json/core/{name}", 0, "a mirror with no source file"))
+            found.append((f"json/{sub}/{name}", 0, "a mirror with no source file"))
     return found
 
 
-def write_mirrors(root, areas):
-    folder = mirror_dir(root)
-    os.makedirs(folder, exist_ok=True)
-    for name in os.listdir(folder):
+def write_mirrors(root, sub, areas, to_json):
+    """Writes the mirror json/<sub>/<area>.json of each area and removes a mirror whose source is gone."""
+    folder = os.path.join(root, "json", sub)
+    if areas:
+        os.makedirs(folder, exist_ok=True)
+    for name in os.listdir(folder) if os.path.isdir(folder) else []:
         if name.endswith(".json") and name[:-5] not in areas:
             os.remove(os.path.join(folder, name))
     for area, items in areas.items():
-        with open(mirror_path(root, area), "wb") as handle:
-            handle.write(dumps(file_json(f"core/{area}.txt", items)).encode("ascii"))
+        with open(os.path.join(folder, f"{area}.json"), "wb") as handle:
+            handle.write(dumps(to_json(f"{sub}/{area}.txt", items)).encode("ascii"))
 
 
 # ---- exchange vectors and pair scripts (vectors/delivery) -----------------------------------------------------------
@@ -1147,8 +1143,9 @@ def parse_step(text, line):
 # ---- one exchange file --------------------------------------------------------------------------------------------
 
 
-def parse_exchange_file(data, path=""):
-    """The exchange vectors of one file's bytes, in order; FormatError on the first fault."""
+def parse_vector_file(data, path, read_field):
+    """The exchange or session vectors of one file's bytes, in order; FormatError on the first fault. The two are laid
+    out alike; read_field(item, key, value, lineno) reads one field line by the grammar of the kind."""
     check_bytes(data)
     vectors = []
     item = None
@@ -1179,9 +1176,14 @@ def parse_exchange_file(data, path=""):
         if not match:
             raise FormatError(lineno, f"not a field line: {text!r}")
         key, value = match.groups()
-        read_xfield(item, key, value.rstrip(), lineno)
+        read_field(item, key, value.rstrip(), lineno)
         field = key
     return vectors
+
+
+def parse_exchange_file(data, path=""):
+    """The exchange vectors of one file's bytes, in order; FormatError on the first fault."""
+    return parse_vector_file(data, path, read_xfield)
 
 
 def read_xfield(item, key, value, lineno):
@@ -1207,8 +1209,9 @@ def read_xfield(item, key, value, lineno):
         item.field_lines[key] = lineno
 
 
-def check_xvector(item, requirements):
-    """The rules of vectors/README.md for one exchange vector; yields (line, message)."""
+def check_xvector(item, requirements, kind="exchange", folder="delivery"):
+    """The rules of vectors/README.md for one vector of an exchange file, or of a session file with kind "session"
+    and folder "session"; yields (line, message)."""
     f = item.fields
 
     def at(key):
@@ -1223,8 +1226,8 @@ def check_xvector(item, requirements):
         yield item.line, f"vector {item.name}: no step"
     if item.end is None:
         yield item.line, f"vector {item.name}: the field end is missing"
-    if f.get("kind", "exchange") != "exchange":
-        yield at("kind"), "kind is exchange in a file of vectors/delivery"
+    if f.get("kind", kind) != kind:
+        yield at("kind"), f"kind is {kind} in a file of vectors/{folder}"
     for sec in f.get("rfc", "").split(",") if "rfc" in f else []:
         if not SECTION.fullmatch(sec):
             yield (at("rfc"), f"rfc {sec!r} is not a section number (a comma list, no spaces)")
@@ -1544,6 +1547,9 @@ SESSION_EVENTS = {
     "param": ("rate", "snap_usec"),
 }
 SESSION_TEXT_VALUES = ("game", "map")  # the event values that are texts; every other value is a number
+# The HELLO values a session setup may state for the testee: those of a delivery setup, and a client's max_entities.
+SESSION_OWN = {**HELLO_RANGES, "max_entities": (1, 4294967295)}
+CLIENT_ONLY_OWN = ("max_entities",)
 
 
 def parse_session_setup(text, line):
@@ -1563,8 +1569,8 @@ def parse_session_setup(text, line):
                 if kind != "num" or not CONN_HEX.fullmatch(value):
                     toks.fault("conn is given once, as 0x and eight upper-case hex digits")
                 out["conn"] = int(value, 16)
-        elif path.startswith("own/") and path[4:] in HELLO_RANGES:
-            parse_hello_values(toks, ("own", path[4:]), out["own"])
+        elif path.startswith("own/") and path[4:] in SESSION_OWN:
+            parse_hello_values(toks, ("own", path[4:]), out["own"], SESSION_OWN)
         else:
             toks.fault(f"a session setup holds side, conn and own/<name>, not {path!r}")
         if toks.done():
@@ -1654,39 +1660,7 @@ def parse_session_step(text, line):
 def parse_session_file(data, path=""):
     """The session vectors of one file's bytes, in order; FormatError on the first fault. A session file is laid out
     as an exchange file; its setup and steps are read by the session grammar."""
-    check_bytes(data)
-    vectors = []
-    item = None
-    field = None
-    for lineno, text in enumerate(data.decode("ascii").split("\n")[:-1], 1):
-        if re.fullmatch(r"[ \t]*", text) or text.startswith("#"):
-            item = field = None
-            continue
-        header = HEADER_LINE.fullmatch(text)
-        if header and header.group(1) == "vector":
-            if not NAME.fullmatch(header.group(2)):
-                raise FormatError(
-                    lineno, f"a name is lower case letters, digits and -, starting with a letter: {text!r}"
-                )
-            item = XVector(header.group(2), lineno)
-            item.file = path
-            vectors.append(item)
-            field = None
-            continue
-        if item is None:
-            raise FormatError(lineno, "a line outside a vector")
-        if text.startswith("  "):
-            if field != "why":
-                raise FormatError(lineno, "an indented line that continues no why field")
-            item.fields["why"] += " " + text[2:].strip()
-            continue
-        match = XFIELD_LINE.fullmatch(text)
-        if not match:
-            raise FormatError(lineno, f"not a field line: {text!r}")
-        key, value = match.groups()
-        read_session_field(item, key, value.rstrip(), lineno)
-        field = key
-    return vectors
+    return parse_vector_file(data, path, read_session_field)
 
 
 def read_session_field(item, key, value, lineno):
@@ -1706,12 +1680,12 @@ def read_session_field(item, key, value, lineno):
 
 def check_session_vector(item, requirements):
     """The rules of vectors/README.md for one session vector; yields (line, message)."""
-    for line, message in check_xvector(item, requirements):
-        if message != "kind is exchange in a file of vectors/delivery":
-            yield line, message
-    if item.fields.get("kind", "session") != "session":
-        yield item.field_lines.get("kind", item.line), "kind is session in a file of vectors/session"
+    yield from check_xvector(item, requirements, "session", "session")
     side = item.setup["side"] if item.setup else None
+    for name in CLIENT_ONLY_OWN:
+        if side == "server" and name in item.setup["own"]:
+            message = f"own/{name} is a client's (4.5): a server does not state it"
+            yield item.field_lines.get("setup", item.line), message
     for step in item.steps:
         if step["op"] == "level" and side == "client":
             yield step["line"], "a level step is the server's: a client does not start a level"
@@ -1796,38 +1770,6 @@ def load_session(root, requirements):
     return areas, found
 
 
-def check_session_mirrors(root, areas):
-    found = []
-    folder = os.path.join(root, "json", "session")
-    for area, vectors in areas.items():
-        rel = f"json/session/{area}.json"
-        want = dumps(session_file_json(f"session/{area}.txt", vectors))
-        try:
-            with open(os.path.join(folder, f"{area}.json"), "rb") as handle:
-                have = handle.read().decode("utf-8")
-        except OSError:
-            found.append((rel, 0, "the mirror is missing; run kpnp_vecfmt.py --write"))
-            continue
-        if have != want:
-            found.append((rel, 0, "the mirror differs from its source; run kpnp_vecfmt.py --write"))
-    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-        if name.endswith(".json") and name[:-5] not in areas:
-            found.append((f"json/session/{name}", 0, "a mirror with no source file"))
-    return found
-
-
-def write_session_mirrors(root, areas):
-    folder = os.path.join(root, "json", "session")
-    if areas:
-        os.makedirs(folder, exist_ok=True)
-    for name in os.listdir(folder) if os.path.isdir(folder) else []:
-        if name.endswith(".json") and name[:-5] not in areas:
-            os.remove(os.path.join(folder, name))
-    for area, vectors in areas.items():
-        with open(os.path.join(folder, f"{area}.json"), "wb") as handle:
-            handle.write(dumps(session_file_json(f"session/{area}.txt", vectors)).encode("ascii"))
-
-
 # ---- the directory of exchange vectors ----------------------------------------------------------------------------
 
 
@@ -1865,42 +1807,6 @@ def load_delivery(root, requirements):
     return areas, pairs, found
 
 
-def delivery_mirror_dir(root):
-    return os.path.join(root, "json", "delivery")
-
-
-def check_delivery_mirrors(root, areas):
-    found = []
-    folder = delivery_mirror_dir(root)
-    for area, vectors in areas.items():
-        rel = f"json/delivery/{area}.json"
-        want = dumps(xfile_json(f"delivery/{area}.txt", vectors))
-        try:
-            with open(os.path.join(folder, f"{area}.json"), "rb") as handle:
-                have = handle.read().decode("utf-8")
-        except OSError:
-            found.append((rel, 0, "the mirror is missing; run kpnp_vecfmt.py --write"))
-            continue
-        if have != want:
-            found.append((rel, 0, "the mirror differs from its source; run kpnp_vecfmt.py --write"))
-    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-        if name.endswith(".json") and name[:-5] not in areas:
-            found.append((f"json/delivery/{name}", 0, "a mirror with no source file"))
-    return found
-
-
-def write_delivery_mirrors(root, areas):
-    folder = delivery_mirror_dir(root)
-    if areas:
-        os.makedirs(folder, exist_ok=True)
-    for name in os.listdir(folder) if os.path.isdir(folder) else []:
-        if name.endswith(".json") and name[:-5] not in areas:
-            os.remove(os.path.join(folder, name))
-    for area, vectors in areas.items():
-        with open(os.path.join(folder, f"{area}.json"), "wb") as handle:
-            handle.write(dumps(xfile_json(f"delivery/{area}.txt", vectors)).encode("ascii"))
-
-
 def name_clashes(areas, delivery):
     """Findings for an exchange vector whose name a vector or setup of core/ already has."""
     taken = {i.name: i for items in areas.values() for i in items}
@@ -1930,13 +1836,13 @@ def main(argv=None):
     session, more_session = load_session(root, requirements)
     found += more + more_session + name_clashes(areas, delivery) + name_clashes(areas, session)
     found += name_clashes(delivery, session)
+    mirrors = (("core", areas, file_json), ("delivery", delivery, xfile_json), ("session", session, session_file_json))
     if not found and args.write:
-        write_mirrors(root, areas)
-        write_delivery_mirrors(root, delivery)
-        write_session_mirrors(root, session)
+        for sub, these, to_json in mirrors:
+            write_mirrors(root, sub, these, to_json)
     elif not found:
-        found = check_mirrors(root, areas) + check_delivery_mirrors(root, delivery)
-        found += check_session_mirrors(root, session)
+        for sub, these, to_json in mirrors:
+            found += check_mirrors(root, sub, these, to_json)
     for rel, line, message in found:
         print(f"{rel}:{line}: {message}" if line else f"{rel}: {message}", file=sys.stderr)
     if found:

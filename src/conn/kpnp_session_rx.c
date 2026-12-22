@@ -6,6 +6,8 @@
 #include "conn/kpnp_session_impl.h"
 
 #include "base/kpnp_count.h"
+#include "base/kpnp_registry.h"
+#include "codec/kpnp_frame.h"
 #include "kpnp/codec/frame.h"
 #include "kpnp/codec/payload.h"
 
@@ -35,7 +37,7 @@ static kpnp_result rx_hello(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
 		return r;
 	}
 	a = kpnp_session_act(s, KPNP_SACT_PEER_HELLO, t);
-	a->has_msg_type = 0u;
+	a->has_msg_type = false;
 	a->peer_limits = *kpnp_params_peer_limits(s->params);
 	if (s->side == KPNP_FROM_SERVER) {
 		(void)kpnp_signon_on_own_hello(s->signon);
@@ -62,7 +64,7 @@ static kpnp_result rx_param(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
 	if (u.has_rate) {
 		kpnp_session_action *a = kpnp_session_act(s, KPNP_SACT_PEER_RATE, t);
 
-		a->has_msg_type = 0u;
+		a->has_msg_type = false;
 		a->peer_rate = kpnp_params_peer_limits(s->params)->rate;
 	}
 	e = kpnp_session_event_push(s, KPNP_SESEV_PARAM);
@@ -125,7 +127,8 @@ static kpnp_result rx_enter(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
 }
 
 /* 6.5, REQ-MSG-002, REQ-MSG-006: SNAP, EVENT, LEGACY, GAMEDATA, INPUT and CEVENT of another level than the current
-   one are discarded (every one before the first LEVEL). Those of the current level are not read further yet. */
+   one are discarded (every one before the first LEVEL). The session reads no further into those of the current
+   level. */
 static kpnp_result rx_prefixed(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
 {
 	kpnp_level_serial serial = kpnp_level_serial_of(0u);
@@ -140,7 +143,8 @@ static kpnp_result rx_prefixed(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
 	return KPNP_OK;
 }
 
-/* PAD, and the tables, baselines and files this session does not keep yet: taken without effect. */
+/* Every type the frame rule lets through that rx_table does not list: PAD, and the tables, baselines and files the
+   session does not keep. Taken without effect. */
 static kpnp_result rx_ignore(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
 {
 	(void)s;
@@ -156,26 +160,20 @@ typedef struct rx_row {
 	kpnp_session_rx_fn fn;
 } rx_row;
 
-/* Every core type delivery hands up that the frame rule reads; the rule has checked side and place. */
+/* The types the session reads; the frame rule has checked side and place. Every other is rx_ignore's. */
 static const rx_row rx_table[] = {
-	{{KPNP_MSG_PAD}, rx_ignore},
 	{{KPNP_MSG_EVENT}, rx_prefixed},
 	{{KPNP_MSG_SNAP}, rx_prefixed},
 	{{KPNP_MSG_INPUT}, rx_prefixed},
 	{{KPNP_MSG_HELLO}, rx_hello},
 	{{KPNP_MSG_LEVEL}, kpnp_session_rx_level},
 	{{KPNP_MSG_CLASSDEF}, kpnp_session_rx_classdef},
-	{{KPNP_MSG_TABLEDEF}, rx_ignore},
-	{{KPNP_MSG_TABLESET}, rx_ignore},
-	{{KPNP_MSG_BASELINE}, rx_ignore},
 	{{KPNP_MSG_MANIFEST}, kpnp_session_rx_manifest},
 	{{KPNP_MSG_READY}, rx_ready},
 	{{KPNP_MSG_ENTER}, rx_enter},
 	{{KPNP_MSG_LEGACY}, rx_prefixed},
 	{{KPNP_MSG_COMMAND}, kpnp_session_rx_command},
 	{{KPNP_MSG_USERINFO}, kpnp_session_rx_userinfo},
-	{{KPNP_MSG_FILEREQ}, rx_ignore},
-	{{KPNP_MSG_FILEDATA}, rx_ignore},
 	{{KPNP_MSG_PARAM}, rx_param},
 	{{KPNP_MSG_GAMEDATA}, rx_prefixed},
 	{{KPNP_MSG_CEVENT}, rx_prefixed},
@@ -193,25 +191,6 @@ static kpnp_session_rx_fn handler_of(kpnp_msg_type t)
 	return rx_ignore;
 }
 
-static kpnp_reg_from peer_side(const kpnp_session *s)
-{
-	return s->side == KPNP_FROM_CLIENT ? KPNP_FROM_SERVER : KPNP_FROM_CLIENT;
-}
-
-/* 6.3, 6.5, REQ-MSG-004, -005, REQ-UNKNOWN-002: what a refused type is refused for. */
-static uint32_t refused_for(const kpnp_session *s, kpnp_msg_type t)
-{
-	const kpnp_reg_msg *row = kpnp_reg_msg_find(t);
-
-	if (row == NULL) {
-		return KPNP_DIAG_UNKNOWN_TYPE;
-	}
-	if ((row->from & (uint32_t)peer_side(s)) == 0u) {
-		return KPNP_DIAG_WRONG_SIDE;
-	}
-	return KPNP_DIAG_WRONG_PLACE;
-}
-
 static bool place_ok(kpnp_reg_place place, kpnp_msg_type t)
 {
 	bool known = place == KPNP_PLACE_D || place == KPNP_PLACE_S0 || place == KPNP_PLACE_S1;
@@ -223,12 +202,13 @@ static bool place_ok(kpnp_reg_place place, kpnp_msg_type t)
    count as a first message (REQ-HELLO-017). */
 static kpnp_result judge(kpnp_session *s, kpnp_reg_place place, kpnp_msg_type t)
 {
+	kpnp_reg_from from = kpnp_reg_peer_of(s->side);
 	uint32_t rule = 0u;
 	uint32_t diag = 0u;
 
-	(void)kpnp_frame_rule(t, place, peer_side(s), &rule);
+	(void)kpnp_frame_rule(t, place, from, &rule);
 	if (rule == KPNP_MSG_REFUSE) {
-		return kpnp_session_fail(s, refused_for(s, t), t);
+		return kpnp_session_fail(s, kpnp_frame_refusal_diag(t, from), t);
 	}
 	if (rule == KPNP_MSG_SKIP) {
 		return KPNP_EMPTY;

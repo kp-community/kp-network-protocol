@@ -9,13 +9,13 @@
 
 #include "base/kpnp_arith.h"
 #include "base/kpnp_bytes.h"
+#include "base/kpnp_count.h"
+#include "base/kpnp_diag.h"
 #include "base/kpnp_names.h"
+#include "base/kpnp_registry.h"
 #include "codec/kpnp_control.h"
 #include "kpnp/codec/control.h"
-#include "kpnp/diag.h"
 
-#define EXT_BASE_FIRST 64u /* 4.7: the least base a server gives */
-#define EXT_BLOCK 32u      /* 4.7: the numbers of one block */
 #define URL_MAX 255u       /* 12.4: the longest base URL */
 #define US_PER_MS 1000u    /* "ack_delay" travels in milliseconds */
 
@@ -44,15 +44,14 @@ struct kpnp_params {
 	bool snap_due;           /* server: REQ-PARAM-004 */
 };
 
-static kpnp_reg_from peer_of(kpnp_reg_from side)
+/* The registry's row of a parameter this file names by a constant. Every such parameter is in the table (4.5), so
+   the empty row, which no side sends and which has no default or floor, stands only for the lookup's NULL. */
+static const kpnp_reg_param *param_row(uint32_t id)
 {
-	return side == KPNP_FROM_CLIENT ? KPNP_FROM_SERVER : KPNP_FROM_CLIENT;
-}
+	static const kpnp_reg_param none = {0};
+	const kpnp_reg_param *reg = kpnp_reg_param_find(kpnp_param_id_of(id));
 
-static kpnp_result protocol(uint32_t *diag, uint32_t code)
-{
-	*diag = code;
-	return KPNP_E_PROTOCOL;
+	return reg != NULL ? reg : &none;
 }
 
 /* s copied into a; an empty span takes no block. */
@@ -98,7 +97,7 @@ static size_t url_scheme(kpnp_span url)
 	static const char *const schemes[] = {"https://", "http://"};
 	size_t i;
 
-	for (i = 0u; i < sizeof schemes / sizeof schemes[0]; i++) {
+	for (i = 0u; i < COUNT_OF(schemes); i++) {
 		size_t n = strlen(schemes[i]);
 
 		if (url.n >= n && memcmp(url.p, schemes[i], n) == 0) {
@@ -166,9 +165,9 @@ static kpnp_result urls_read(kpnp_span bytes, kpnp_span *urls, size_t *valid, si
 /* 4.5: parameter id is sent when this side sends it in a HELLO and v is not its default. */
 static void send_if_set(kpnp_hello *h, kpnp_reg_from side, uint32_t id, uint64_t v)
 {
-	const kpnp_reg_param *reg = kpnp_reg_param_find(kpnp_param_id_of(id));
+	const kpnp_reg_param *reg = param_row(id);
 
-	if (reg != NULL && (reg->from & (uint32_t)side) != 0u && (reg->has_def == 0u || reg->def != v)) {
+	if ((reg->from & (uint32_t)side) != 0u && (reg->has_def == 0u || reg->def != v)) {
 		h->present |= kpnp_pid_bit(id);
 	}
 }
@@ -248,16 +247,15 @@ static void hello_build(const kpnp_params *p, kpnp_hello *h)
 
 /* ---- the extensions ---- */
 
-static void out_ext_set(kpnp_params *p, size_t i, const kpnp_param_ext *e)
+/* 4.7: this side's extension own as its HELLO lists it, at base: its name and its own bytes. */
+static void ext_view(const kpnp_param_ext *own, uint64_t base, kpnp_ext_view *v)
 {
-	kpnp_ext_view *v = &p->out_ext[i];
-
 	memset(v, 0, sizeof *v);
 	v->size = (uint32_t)sizeof *v;
 	v->name_ok = 1u;
-	v->base = e->base;
-	v->name = kpnp_ext_name_span(&e->name);
-	v->bytes = e->bytes;
+	v->base = base;
+	v->name = kpnp_ext_name_span(&own->name);
+	v->bytes = own->bytes;
 }
 
 /* The index of this side's extension named name; own_count when there is none. */
@@ -290,8 +288,8 @@ static kpnp_result server_activate(kpnp_params *p, kpnp_arena *a, uint32_t mask,
 			continue;
 		}
 		*e = p->own_ext[i];
-		e->base = e->needs_block ? EXT_BASE_FIRST + EXT_BLOCK * (uint64_t)blocks++ : 0u;
-		out_ext_set(p, n, e);
+		e->base = e->needs_block ? KPNP_EXT_BASE_MIN + KPNP_EXT_BLOCK * (uint64_t)blocks++ : 0u;
+		ext_view(&p->own_ext[i], e->base, &p->out_ext[n]);
 		r = span_copy(a, peer[i], &e->bytes);
 		if (r != KPNP_OK) {
 			return r;
@@ -336,7 +334,7 @@ static kpnp_result urls_take(kpnp_params *p, kpnp_span bytes, uint32_t *diag)
 	size_t count;
 
 	if (urls_read(bytes, p->urls, &valid, &count) != KPNP_OK) {
-		return protocol(diag, (uint32_t)KPNP_DIAG_HTTP_URLS);
+		return kpnp_diag_protocol(diag, (uint32_t)KPNP_DIAG_HTTP_URLS);
 	}
 	p->url_count = valid;
 	return KPNP_OK;
@@ -352,7 +350,7 @@ static kpnp_result client_take_ext(kpnp_params *p, kpnp_arena *a, const kpnp_ext
 
 	if (j == p->own_count || p->active_count == KPNP_PARAMS_MAX_EXT ||
 	    (p->own_ext[j].needs_block && e->base == 0u)) {
-		return protocol(diag, (uint32_t)KPNP_DIAG_EXT_BAD);
+		return kpnp_diag_protocol(diag, (uint32_t)KPNP_DIAG_EXT_BAD);
 	}
 	act = &p->active[p->active_count];
 	*act = p->own_ext[j];
@@ -388,9 +386,9 @@ static kpnp_result client_take_exts(kpnp_params *p, kpnp_arena *a, const kpnp_he
 /* 4.5, REQ-HELLO-015: a "rate" below the registry's floor is read as the floor. */
 static kpnp_rate rate_read(kpnp_rate v)
 {
-	const kpnp_reg_param *reg = kpnp_reg_param_find(kpnp_param_id_of(KPNP_PID_RATE));
+	const kpnp_reg_param *reg = param_row(KPNP_PID_RATE);
 
-	if (reg != NULL && reg->has_read_floor != 0u && v.v < reg->read_floor) {
+	if (reg->has_read_floor != 0u && v.v < reg->read_floor) {
 		return kpnp_rate_of(reg->read_floor);
 	}
 	return v;
@@ -481,12 +479,12 @@ kpnp_result kpnp_params_on_hello(kpnp_params *p, kpnp_arena *a, kpnp_span body, 
 	}
 	memset(&h, 0, sizeof h);
 	h.size = (uint32_t)sizeof h;
-	r = kpnp_hello_read_fault(body, peer_of(p->side), &h, &fault);
+	r = kpnp_hello_read_fault(body, kpnp_reg_peer_of(p->side), &h, &fault);
 	if (r != KPNP_OK) {
-		return protocol(diag, hello_refused(r, fault));
+		return kpnp_diag_protocol(diag, hello_refused(r, fault));
 	}
 	if (!offered_matches(p, &h)) {
-		return protocol(diag, (uint32_t)KPNP_DIAG_HELLO_OFFERED);
+		return kpnp_diag_protocol(diag, (uint32_t)KPNP_DIAG_HELLO_OFFERED);
 	}
 	start = kpnp_arena_mark_now(a);
 	r = p->side == KPNP_FROM_SERVER ? server_take_exts(p, a, &h) : client_take_exts(p, a, &h, diag);
@@ -571,7 +569,7 @@ static kpnp_result config_check(const kpnp_params_config *cfg)
 	return KPNP_OK;
 }
 
-/* The configuration's values, its spans still the caller's: enough for the HELLO writer to judge it. */
+/* The configuration's values, its spans still the caller's. */
 static void params_set(kpnp_params *p, const kpnp_params_config *cfg)
 {
 	size_t i;
@@ -587,16 +585,11 @@ static void params_set(kpnp_params *p, const kpnp_params_config *cfg)
 	for (i = 0u; i < cfg->ext_count; i++) {
 		p->own_ext[i] = cfg->ext[i];
 		p->own_ext[i].base = 0u;
-		if (p->side == KPNP_FROM_CLIENT) {
-			out_ext_set(p, i, &p->own_ext[i]);
-		}
-	}
-	if (p->side == KPNP_FROM_CLIENT) {
-		p->out_count = cfg->ext_count;
 	}
 }
 
-/* The spans params_set took from the caller, copied into a. */
+/* The spans params_set took from the caller, copied into a; then a client's HELLO lists its extensions, each with
+   base 0 and the copied bytes (a server's lists the active ones once it has read the client's HELLO). */
 static kpnp_result params_copy(kpnp_params *p, kpnp_arena *a)
 {
 	kpnp_result r = span_copy(a, p->software, &p->software);
@@ -604,11 +597,15 @@ static kpnp_result params_copy(kpnp_params *p, kpnp_arena *a)
 
 	for (i = 0u; i < p->own_count && r == KPNP_OK; i++) {
 		r = span_copy(a, p->own_ext[i].bytes, &p->own_ext[i].bytes);
-		if (p->side == KPNP_FROM_CLIENT) {
-			out_ext_set(p, i, &p->own_ext[i]);
-		}
 	}
-	return r;
+	if (r != KPNP_OK || p->side != KPNP_FROM_CLIENT) {
+		return r;
+	}
+	for (i = 0u; i < p->own_count; i++) {
+		ext_view(&p->own_ext[i], 0u, &p->out_ext[i]);
+	}
+	p->out_count = p->own_count;
+	return KPNP_OK;
 }
 
 /* 4.7: extension i of the configuration as this side's HELLO lists it: a server's with every extension it has
@@ -616,15 +613,12 @@ static kpnp_result params_copy(kpnp_params *p, kpnp_arena *a)
 static void config_ext_view(const kpnp_params_config *cfg, size_t i, uint64_t *blocks, kpnp_ext_view *v)
 {
 	const kpnp_param_ext *e = &cfg->ext[i];
+	uint64_t base = 0u;
 
-	memset(v, 0, sizeof *v);
-	v->size = (uint32_t)sizeof *v;
-	v->name_ok = 1u;
 	if (cfg->side == KPNP_FROM_SERVER && e->needs_block) {
-		v->base = EXT_BASE_FIRST + EXT_BLOCK * (*blocks)++;
+		base = KPNP_EXT_BASE_MIN + KPNP_EXT_BLOCK * (*blocks)++;
 	}
-	v->name = kpnp_ext_name_span(&e->name);
-	v->bytes = e->bytes;
+	ext_view(e, base, v);
 }
 
 /* What this side would send is judged by the HELLO writer's own rules (kpnp_hello_check), so that a configuration
@@ -773,8 +767,8 @@ kpnp_result kpnp_params_on_param(kpnp_params *p, kpnp_span body, kpnp_param_upda
 	}
 	memset(&m, 0, sizeof m);
 	m.size = (uint32_t)sizeof m;
-	if (kpnp_param_read(body, peer_of(p->side), &m) != KPNP_OK) {
-		return protocol(diag, (uint32_t)KPNP_DIAG_PARAM_BAD);
+	if (kpnp_param_read(body, kpnp_reg_peer_of(p->side), &m) != KPNP_OK) {
+		return kpnp_diag_protocol(diag, (uint32_t)KPNP_DIAG_PARAM_BAD);
 	}
 	if ((m.present & kpnp_pid_bit(KPNP_PID_RATE)) != 0u) {
 		p->peer.rate = rate_read(m.rate);
@@ -891,7 +885,7 @@ bool kpnp_params_ext_owns(const kpnp_params *p, uint64_t number)
 	for (i = 0u; i < p->active_count; i++) {
 		uint64_t base = p->active[i].base;
 
-		if (base != 0u && number >= base && number - base < EXT_BLOCK) {
+		if (base != 0u && number >= base && number - base < KPNP_EXT_BLOCK) {
 			return true;
 		}
 	}

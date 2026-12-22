@@ -78,6 +78,8 @@
 #define ESIM_HOLD_US UINT64_C(5000000)
 /* A host that left events untaken comes back after this. */
 #define ESIM_FRAME_US UINT64_C(10000)
+/* The most datagrams an endpoint's poll gives a connection at one turn. */
+#define ESIM_POLLS_MAX 4096u
 
 typedef struct esim_result {
 	uint64_t s_requests, s_answers, s_refusals, s_silent, s_p32, s_cids;
@@ -242,11 +244,63 @@ void esim_send(esim_world *w, esim_peer *p, uint32_t dir, const uint8_t *b, size
 /* The peer whose address (with the port) is a, or NULL; a crashed peer is skipped. */
 esim_peer *esim_peer_at(esim_world *w, const kpnp_addr *a);
 
-/* The peer whose newest identifier is c, or NULL. */
+/* The peer whose newest identifier is c: the one whose connection is live, else the one the server answered
+   last (an identifier may come back to another peer five seconds after its connection ended), or NULL. */
 esim_peer *esim_peer_of_cid(esim_world *w, kpnp_conn_id c);
 
 /* An IPv4 address 10.0.0.host, port. */
 kpnp_addr esim_addr(uint32_t host, uint32_t port);
+bool esim_same_addr(const kpnp_addr *a, const kpnp_addr *b);
+
+/* A connectionless packet: four bytes of all ones first. */
+bool esim_connless(const uint8_t *b, size_t n);
+
+/* A KPNP datagram that carries a CLOSE. */
+bool esim_has_close(const uint8_t *b, size_t n);
+
+/* Begins the server's next level (map m1, m2, ...) and declares its classes. */
+kpnp_result esim_begin_level(esim_world *w);
+
+/* ---- esim_server.c: the server's side ---- */
+
+/* The server's engine sends the peer the current level (kpnp_server_level); a full buffer leaves it due. */
+void esim_server_level(esim_world *w, esim_peer *p);
+
+/* One event the server's engine took. */
+void esim_server_event(esim_world *w, const kpnp_server_event *ev);
+
+/* The server's polls of every live connection, its events (as many as its host takes at a turn) and its pulls of
+   the statistics: true when a poll gave a datagram or an event was taken. */
+bool esim_server_polls(esim_world *w);
+bool esim_server_events(esim_world *w);
+void esim_server_pulls(esim_world *w);
+
+/* A datagram from p reaches the server's engine, from the address from. */
+void esim_arrive_server(esim_world *w, esim_peer *p, const kpnp_addr *from, const uint8_t *b, size_t n);
+
+/* ---- esim_client.c: a client's side ---- */
+
+/* One event the client's engine took. */
+void esim_client_event(esim_world *w, esim_peer *p, const kpnp_client_event *ev);
+
+/* The client's events (as many as its host takes at a turn) and polls: true when one was taken or a datagram
+   given. A pull keeps the client's statistics for the summary oracle. */
+bool esim_client_events(esim_world *w, esim_peer *p);
+bool esim_client_polls(esim_world *w, esim_peer *p);
+void esim_client_pull(esim_peer *p);
+
+/* A connectionless packet (the server's answer) and a datagram reach the client's engine. */
+void esim_client_answer(esim_world *w, esim_peer *p, const uint8_t *b, size_t n);
+void esim_client_datagram(esim_world *w, esim_peer *p, const uint8_t *b, size_t n);
+
+/* The connect request: the line of protocol 32 padded to the configured size, then the word before its line
+   feed. */
+void esim_client_request(esim_world *w, esim_peer *p);
+
+/* ---- esim_step.c: the scenario's steps ---- */
+
+/* The step's call, at its time. */
+void esim_run_step(esim_world *w, const esim_step *s);
 
 /* ---- esim_p32.c: connectionless packets and protocol 32 ---- */
 
@@ -286,5 +340,8 @@ void esim_check_accounts(esim_world *w);
 
 /* The expect lines: each that does not hold is a breach. */
 void esim_check_expects(esim_world *w);
+
+/* The client oracle at the end of the run: no client drew a random number. */
+void esim_check_clients(esim_world *w);
 
 #endif /* ESIM_WORLD_H */

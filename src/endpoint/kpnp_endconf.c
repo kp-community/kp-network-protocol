@@ -87,60 +87,64 @@ kpnp_result kpnp_endpump_exts_read(const kpnp_ext_offer *ext, size_t n, kpnp_par
 	return KPNP_OK;
 }
 
-void kpnp_endpump_offers_place(kpnp_endmem_layout *l, const kpnp_param_ext *ext, size_t n, const char *software,
-	kpnp_endoffers *at)
+void kpnp_endpump_offers_place(kpnp_endmem_layout *l, const kpnp_endoffers_in *in, kpnp_endoffers *at)
 {
-	size_t text = software != NULL ? strlen(software) + 1u : 0u; /* with its zero */
+	size_t text = in->software != NULL ? strlen(in->software) + 1u : 0u; /* with its zero */
 	size_t i;
 
-	at->ext = kpnp_endmem_place(l, n, sizeof(kpnp_param_ext), _Alignof(kpnp_param_ext));
-	for (i = 0u; i < n; i++) {
-		text = kpnp_size_add(text, ext[i].bytes.n);
+	at->ext = kpnp_endmem_place(l, in->n, sizeof(kpnp_param_ext), _Alignof(kpnp_param_ext));
+	for (i = 0u; i < in->n; i++) {
+		text = kpnp_size_add(text, in->ext[i].bytes.n);
 	}
 	at->bytes = kpnp_endmem_place(l, text, 1u, 1u);
 }
 
-void kpnp_endpump_offers_copy(void *block, const kpnp_endoffers *at, const kpnp_param_ext *ext, size_t n,
-	const char *software, kpnp_param_ext **ext_out, kpnp_span *software_out)
+kpnp_span kpnp_endpump_offers_copy(void *block, const kpnp_endoffers *at, const kpnp_endoffers_in *in,
+	kpnp_param_ext **ext_out)
 {
 	kpnp_param_ext *e = kpnp_endmem_at(block, at->ext);
 	uint8_t *to = kpnp_endmem_at(block, at->bytes);
+	size_t len;
 	size_t i;
 
-	for (i = 0u; i < n; i++) {
-		e[i] = ext[i];
-		if (ext[i].bytes.n != 0u) {
-			memcpy(to, ext[i].bytes.p, ext[i].bytes.n);
+	for (i = 0u; i < in->n; i++) {
+		size_t n = in->ext[i].bytes.n;
+
+		e[i] = in->ext[i];
+		if (n != 0u) {
+			memcpy(to, in->ext[i].bytes.p, n);
 		}
-		e[i].bytes = kpnp_span_of(ext[i].bytes.n != 0u ? to : NULL, ext[i].bytes.n);
-		to += ext[i].bytes.n;
+		e[i].bytes = kpnp_span_of(n != 0u ? to : NULL, n);
+		to += n;
 	}
 	*ext_out = e;
-	*software_out = kpnp_span_of(NULL, 0u);
-	if (software != NULL && software[0] != '\0') {
-		size_t len = strlen(software);
-
-		memcpy(to, software, len + 1u);
-		*software_out = kpnp_span_of(to, len);
+	if (in->software == NULL || in->software[0] == '\0') {
+		return kpnp_span_of(NULL, 0u);
 	}
+	len = strlen(in->software);
+	memcpy(to, in->software, len + 1u);
+	return kpnp_span_of(to, len);
 }
 
-void kpnp_endpump_delivery_config(kpnp_reg_from side, kpnp_conn_id cid, const kpnp_delivery_limits *own, size_t s0,
-	bool local, kpnp_delivery_config *out)
+kpnp_delivery_config kpnp_endpump_delivery_config(kpnp_reg_from side, kpnp_conn_id cid,
+	const kpnp_delivery_limits *own, size_t s0, bool local)
 {
-	memset(out, 0, sizeof *out);
-	out->side = side;
-	out->conn = cid;
-	out->own = *own;
-	out->send_queue[0] = s0;
-	out->send_queue[1] = S1_QUEUE;
-	out->direct_queue = DIRECT_QUEUE;
-	out->history = HISTORY;
-	out->pacing.keepalive = kpnp_dur_of(KEEPALIVE_US);
-	out->pacing.idle = kpnp_dur_of(IDLE_US);
-	out->pacing.close_gap = kpnp_dur_of(CLOSE_GAP_US);
-	out->pacing.ignore_rate = local ? 1u : 0u; /* 4.8: a peer in the same process */
-	out->grease = 1u;                          /* 6.3: one reserved type after the HELLO */
+	kpnp_delivery_config out;
+
+	memset(&out, 0, sizeof out);
+	out.side = side;
+	out.conn = cid;
+	out.own = *own;
+	out.send_queue[0] = s0;
+	out.send_queue[1] = S1_QUEUE;
+	out.direct_queue = DIRECT_QUEUE;
+	out.history = HISTORY;
+	out.pacing.keepalive = kpnp_dur_of(KEEPALIVE_US);
+	out.pacing.idle = kpnp_dur_of(IDLE_US);
+	out.pacing.close_gap = kpnp_dur_of(CLOSE_GAP_US);
+	out.pacing.ignore_rate = local ? 1u : 0u; /* 4.8: a peer in the same process */
+	out.grease = 1u;                          /* 6.3: one reserved type after the HELLO */
+	return out;
 }
 
 size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t given)
@@ -159,10 +163,9 @@ size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t gi
 
 size_t kpnp_endpump_conn_fixed(kpnp_reg_from side, const kpnp_delivery_limits *own, const kpnp_params_config *probe)
 {
-	kpnp_delivery_config d;
+	kpnp_delivery_config d = kpnp_endpump_delivery_config(side, kpnp_conn_id_of(0u), own, 0u, false);
 	size_t n;
 
-	kpnp_endpump_delivery_config(side, kpnp_conn_id_of(0u), own, 0u, false, &d);
 	n = kpnp_size_add(kpnp_delivery_size(&d), kpnp_session_need(probe));
 	return kpnp_size_add(kpnp_size_add(n, kpnp_endpump_conn_extra()), ARENA_SLACK);
 }

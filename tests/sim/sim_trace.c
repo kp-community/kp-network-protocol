@@ -9,8 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "sim_expect.h"
-#include "sim_oracle.h"
+#include "sim_dg.h"
+#include "sim_stat.h"
 
 #define LINE_MAX_BYTES 600u
 #define FIRST_CAP 4096u

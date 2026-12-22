@@ -173,6 +173,44 @@ step: at 0..500000 expect datagram: close 1
 step: at 1000000 expect ended error 1
 end: 1000000
 
+vector: hello-server-mtu-576
+kind: session
+rfc: 4.5
+req: REQ-HELLO-005
+origin: hand
+why: an mtu of 576, the lowest of the range 576 to 1392, is read: the server answers with its HELLO
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 07 01 01 01 02 02 C0 04" -> accept
+step: at 0 expect event hello
+step: at 500000 expect sent 9
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: hello-server-mtu-1392
+kind: session
+rfc: 4.5
+req: REQ-HELLO-005
+origin: hand
+why: an mtu of 1392, the highest of the range 576 to 1392, is read: the server answers with its HELLO
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 07 01 01 01 02 02 F0 0A" -> accept
+step: at 0 expect event hello
+step: at 500000 expect sent 9
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: hello-server-mtu-1393
+kind: session
+rfc: 4.5
+req: REQ-HELLO-005
+origin: hand
+why: an mtu of 1393, above the range 576 to 1392, is a protocol error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 07 01 01 01 02 02 F1 0A" -> close 1
+step: at 0..500000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+end: 1000000
+
 vector: hello-client-ack-delay-101
 kind: session
 rfc: 4.5

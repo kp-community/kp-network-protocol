@@ -371,6 +371,9 @@ kpnp_result kpnp_version_choose(const kpnp_versions *client, const kpnp_versions
 	return KPNP_EMPTY;
 }
 
+_Static_assert(KPNP_ACCEPT_TOKENS_MAX == (sizeof(" " KPNP_WORD_PREFIX) - 1u) + KPNP_VERSION_DIGITS_MAX +
+	(sizeof(" cid=") - 1u) + KPNP_CID_HEX_DIGITS, "the accepting tokens' length");
+
 /* 4.2, REQ-ANSWER-001: " kpnp=<v> cid=<8 lower-case hex digits>". The version 0 or above 999 and connection 0
    are KPNP_E_INVALID. The digit table maps a value to its character; kpnp_answer.c reads the characters back. */
 kpnp_result kpnp_accept_write(kpnp_proto_ver v, kpnp_conn_id conn, kpnp_mspan out, size_t *len)

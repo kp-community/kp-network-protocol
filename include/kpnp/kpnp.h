@@ -582,8 +582,10 @@ typedef struct kpnp_connect_req {
 } kpnp_connect_req;
 
 /* 4.3: the server's answer to a connect request. kind is a KPNP_ANS_* value. ACCEPT: text is to be appended to the
-   engine's answer; REFUSE: text is the whole text to print. text is NUL-terminated. For REFUSE the engine sends
-   FF FF FF FF, "print", a line feed and text, with no zero byte after it; that is never longer than the request. */
+   engine's answer; it begins with a space (" kpnp=<v> cid=<8 lower-case hex digits>", 4.2), so the engine appends
+   it directly after its own "client_connect", with no separator of its own. REFUSE: text is the whole text to
+   print. text is NUL-terminated. For REFUSE the engine sends FF FF FF FF, "print", a line feed and text, with no
+   zero byte after it; that is never longer than the request. */
 enum { KPNP_ANS_P32 = 1, KPNP_ANS_ACCEPT = 2, KPNP_ANS_REFUSE = 3, KPNP_ANS_SILENT = 4 };
 
 typedef struct kpnp_connect_ans {

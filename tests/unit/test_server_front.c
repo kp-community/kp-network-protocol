@@ -540,8 +540,9 @@ static void p32_answer_lifts_addr_port_quarantine(void)
 }
 
 /* 5.2 tests 3 and 4: a request answered KPNP_ANS_ACCEPT from the address and port of a connection that ended there
-   lifts the address-and-port half too. The new connection's HELLO comes from another port and moves it there
-   (test 3), and a protocol 32 packet from the old port is then not discarded. */
+   lifts the address-and-port half too, and the same request again (REQ-XLOSS-001) gets the same answer. The new
+   connection's HELLO comes from another port and moves it there (test 3), and a protocol 32 packet from the old
+   port is then not discarded. */
 static void accept_answer_lifts_addr_port_quarantine(void)
 {
 	kpnp_connect_ans ans;
@@ -554,6 +555,9 @@ static void accept_answer_lifts_addr_port_quarantine(void)
 	memset(&b, 0, sizeof b);
 	b.addr = c.addr;
 	b.cid = ans.conn;
+	sh_at(&g, 10u);
+	TEST_CHECK(sh_connect_line(&g, &c.addr, SH_LINE_WORD, NULL, &ans) == KPNP_OK && ans.kind == KPNP_ANS_ACCEPT);
+	TEST_CHECK(kpnp_conn_id_eq(ans.conn, b.cid));
 	TEST_CHECK(sh_send_hello_from(&g, &b, &moved) == KPNP_OK);
 	TEST_CHECK(sh_next(&g) == KPNP_OK && g.ev.kind == KPNP_SEV_CONNECTED && kpnp_conn_id_eq(g.ev.conn, b.cid));
 	TEST_CHECK(sh_dgram(&g, &c.addr, kpnp_span_of(p32_packet, sizeof p32_packet)) == KPNP_NOT_MINE);

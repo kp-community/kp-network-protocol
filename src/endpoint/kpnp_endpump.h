@@ -55,6 +55,7 @@ typedef struct kpnp_endconn {
 	kpnp_result fault_code;     /* what a fault of this side's own could not get past */
 	bool faulted;               /* closed for a fault of this side's own (kpnp_endpump_fault) */
 	bool backlog;               /* messages wait in delivery for room in the event ring */
+	bool diag_wait;             /* diagnostics may wait in delivery for room in the event ring */
 } kpnp_endconn;
 
 /* A connection's summary (kpnp_conn_summary) with what it points to that the connection does not hold elsewhere:
@@ -77,18 +78,22 @@ typedef struct kpnp_endclose {
 	kpnp_time_us when;
 } kpnp_endclose;
 
-/* What a summary records besides the connection's own counters: when the connection was opened (its first
-   answer) and closed, the peer's address (NULL on a client), the version and the code that ended it. */
+/* What a summary records besides the connection's own counters and how it ended (its kpnp_endclose): when the
+   connection was opened (its first answer), the peer's address (NULL on a client) and the version. */
 typedef struct kpnp_endinfo {
 	kpnp_time_us opened;
-	kpnp_time_us closed;
 	const kpnp_addr *peer;
 	kpnp_proto_ver version;
-	uint32_t close_diag;
 } kpnp_endinfo;
 
 /* Takes one event of the session, at the endpoint (owner). Called only while the ring has room for a step. */
 typedef void (*kpnp_endpump_sink)(void *owner, const kpnp_session_event *v);
+
+/* Where a pump hands the session's events: f, called with owner. */
+typedef struct kpnp_endsink {
+	kpnp_endpump_sink f;
+	void *owner;
+} kpnp_endsink;
 
 /* Takes one diagnostic event that does not end the connection, at the endpoint (owner). Called only while the
    ring has room for one more entry beyond its reserve. */
@@ -119,30 +124,37 @@ void kpnp_endpump_peer_limits(const kpnp_param_limits *p, kpnp_limits *out);
    to judge. The offers passed kpnp_args_ext_offers. */
 kpnp_result kpnp_endpump_exts_read(const kpnp_ext_offer *ext, size_t n, kpnp_param_ext *out);
 
+/* An endpoint's offers as its configuration gives them: the n extensions of ext (their bytes the caller's) and
+   the software text (or NULL). */
+typedef struct kpnp_endoffers_in {
+	const kpnp_param_ext *ext;
+	size_t n;
+	const char *software;
+} kpnp_endoffers_in;
+
 /* Where an endpoint's offers lie in its block: the extensions, then their bytes and the software text. */
 typedef struct kpnp_endoffers {
 	size_t ext;
 	size_t bytes;
 } kpnp_endoffers;
 
-/* Places the n extensions of ext (their bytes the caller's) and software (or NULL) in the layout l. */
-void kpnp_endpump_offers_place(kpnp_endmem_layout *l, const kpnp_param_ext *ext, size_t n, const char *software,
-	kpnp_endoffers *at);
+/* Places the offers of in in the layout l. */
+void kpnp_endpump_offers_place(kpnp_endmem_layout *l, const kpnp_endoffers_in *in, kpnp_endoffers *at);
 
-/* Copies them into block, placed at at: *ext_out the copies, their bytes in the block, *software_out the text
-   (empty for NULL or ""). */
-void kpnp_endpump_offers_copy(void *block, const kpnp_endoffers *at, const kpnp_param_ext *ext, size_t n,
-	const char *software, kpnp_param_ext **ext_out, kpnp_span *software_out);
+/* Copies them into block, placed at at: *ext_out the copies, their bytes in the block; the copy of the software
+   text (empty for NULL or ""). */
+kpnp_span kpnp_endpump_offers_copy(void *block, const kpnp_endoffers *at, const kpnp_endoffers_in *in,
+	kpnp_param_ext **ext_out);
 
 /* The delivery of a connection of side (KPNP_FROM_SERVER or KPNP_FROM_CLIENT) with identifier cid: this side's
    values, stream 0's queue of s0 bytes, and the rate not applied to a local peer (4.8). */
-void kpnp_endpump_delivery_config(kpnp_reg_from side, kpnp_conn_id cid, const kpnp_delivery_limits *own, size_t s0,
-	bool local, kpnp_delivery_config *out);
+kpnp_delivery_config kpnp_endpump_delivery_config(kpnp_reg_from side, kpnp_conn_id cid,
+	const kpnp_delivery_limits *own, size_t s0, bool local);
 
 /* The bytes of the level arena a class of KPNP_CLASS_MAX_FIELDS bound fields with the longest names can take, at
    this version's sizes: the compiled class, its binding and its node, with the chunk records and alignment of the
-   arena around them. A 64-bit build takes about 47 KiB a class on a server and 76 KiB on a client; this leaves room
-   above both, and a test holds the worst case within it. */
+   arena around them. It leaves room above what such a class takes on a server and on a client, and a test on each
+   side holds the worst case within it. */
 #define KPNP_ENDPUMP_CLASS_COST ((size_t)131072u)
 /* The classes a server's default level budget holds at their largest. */
 #define KPNP_ENDPUMP_SERVER_CLASSES ((size_t)64u)
@@ -175,23 +187,22 @@ kpnp_result kpnp_endpump_receive(kpnp_endconn *c, kpnp_span dg, kpnp_time_us now
 /* Takes every action and event the session has waiting (the session's draining rule), each event to f. A session
    found dead without a protocol error of the peer's (a level batch that could not be written to its end) is a
    fault. */
-void kpnp_endpump_drain(kpnp_endconn *c, kpnp_time_us now, kpnp_endpump_sink f, void *o);
+void kpnp_endpump_drain(kpnp_endconn *c, kpnp_time_us now, const kpnp_endsink *k);
 
 /* Hands the connection's waiting messages to its session while ring has room for a step (the sink fills it); sets
    or clears the backlog. The first of: KPNP_E_PROTOCOL when a message broke the protocol (the connection closes
    with reason 1), KPNP_E_NOMEM when the level arena could not hold what a message declares (a fault: it closes
    with reason 1 too); else KPNP_OK. */
-kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endring *ring, kpnp_endpump_sink f,
-	void *o);
+kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endring *ring, const kpnp_endsink *k);
 
 /* 5.5: the next datagram into out, or KPNP_EMPTY; tick: the ring has room for the session's timer work, which
-   then runs first. KPNP_E_BUFFER: out->buf is below what delivery needs, out->len set to it. */
+   then runs first, its events to k. KPNP_E_BUFFER: out->buf is below what delivery needs, out->len set to it. */
 kpnp_result kpnp_endpump_poll(kpnp_endconn *c, kpnp_time_us now, bool tick, kpnp_outgoing *out,
-	kpnp_endpump_sink f, void *o);
+	const kpnp_endsink *k);
 
 /* A refusal or a dead session that only this side can have caused (code: the result it could not get past): the
    connection closes with reason 1 and the fault text, and its end reads as KPNP_CAUSE_FAULT. A connection already
-   closing is left as it is, its cause and counts too. */
+   closing is left as it is, its cause, code and counts too: the first fault names it. */
 void kpnp_endpump_fault(kpnp_endconn *c, kpnp_result code, kpnp_time_us now);
 
 /* 4.5, 4.7: what the CONNECTED event points to, in the connection's arena. */
@@ -240,19 +251,20 @@ kpnp_result kpnp_endpump_stats_frozen(const kpnp_endsum *s, kpnp_conn_stats *out
 void kpnp_endpump_end_of(const kpnp_endconn *c, const kpnp_delivery_end_info *e, kpnp_endclose *out);
 
 /* Hands delivery's waiting diagnostics that do not end the connection to f while ring has room for one more
-   entry; the one that ends it is kept in the connection for its summary. */
+   entry; the one that ends it is kept in the connection for its summary. diag_wait is set when it stopped for
+   room, cleared when delivery had no more. */
 void kpnp_endpump_diags(kpnp_endconn *c, const kpnp_endring *ring, kpnp_endpump_diag_sink f, void *o);
 
-/* Freezes the summary of a connection at its end, into out: the statistics, the counts copied into the
-   connection's own array (i->close_diag counted when only the endpoint found it: a client's five seconds, or this
-   side's own fault), the peer's extensions and software, and the ending diagnostic event when i->close_diag is not
-   0. What delivery still holds of its diagnostics is taken: the ending one is kept, the others are dropped (their
-   counts stay). */
-void kpnp_endpump_freeze(kpnp_endconn *c, const kpnp_endinfo *i, kpnp_endsum *out);
+/* Freezes the summary of a connection that ended as end says (its when and diag) into out: the statistics, the
+   counts copied into the connection's own array (end->diag counted when only the endpoint found it: a client's
+   five seconds, or this side's own fault), the peer's extensions and software, and the ending diagnostic event
+   when end->diag is not 0. What delivery still holds of its diagnostics is taken: the ending one is kept, the
+   others are dropped (their counts stay). */
+void kpnp_endpump_freeze(kpnp_endconn *c, const kpnp_endinfo *i, const kpnp_endclose *end, kpnp_endsum *out);
 
 /* The summary of a connection that never opened (a pending one, or a client before its answer): zero counters,
-   no extensions, and i->close_diag 0 or KPNP_DIAG_PENDING_TIMEOUT, counted once. */
-void kpnp_endpump_freeze_none(const kpnp_endinfo *i, kpnp_endsum *out);
+   no extensions, and end->diag (0 or KPNP_DIAG_PENDING_TIMEOUT) counted once. */
+void kpnp_endpump_freeze_none(const kpnp_endinfo *i, const kpnp_endclose *end, kpnp_endsum *out);
 
 /* The ending diagnostic event of s into out, once, while it is due (next_event gives it before the closed event);
    false when there is none or it was given. */

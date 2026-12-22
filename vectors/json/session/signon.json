@@ -317,6 +317,79 @@
    "end": 1050000
   },
   {
+   "name": "signon-client-old-ready-after-second-level",
+   "rfc": [
+    "7.1",
+    "11.1"
+   ],
+   "req": [
+    "REQ-SIGNON-005"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "after the LEVEL with serial 2, a READY with serial 1, that of the level before, is not of the current level: it is ignored, and is no protocol error although level 2 has declared no class",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000149000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E7075740000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 50000,
+     "op": "expect_event",
+     "kind": "ready",
+     "values": {
+      "serial": 1
+     }
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100012200470B1E0202A08D0601046D61696E026D31054C6576656C086B702E706D6F766500"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "expect_event",
+     "kind": "level",
+     "values": {
+      "serial": 2
+     }
+    },
+    {
+     "at": 250000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E020001050067170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 250000,
+     "to": 1050000,
+     "op": "expect_no_event",
+     "kind": "ready",
+     "values": {}
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
    "name": "signon-client-no-enter-before-ready",
    "rfc": [
     "11.1"

@@ -132,6 +132,13 @@ bool kpnp_diag_is_event(uint32_t diag)
 	return i != NULL && i->kind != KPNP_DIAGK_COUNT_ONLY;
 }
 
+bool kpnp_diag_ends(uint32_t diag)
+{
+	const kpnp_diag_info *i = kpnp_diag_info_of(diag);
+
+	return i != NULL && (i->kind == KPNP_DIAGK_PROTOCOL || i->kind == KPNP_DIAGK_ENDED);
+}
+
 kpnp_result kpnp_stats_size_ok(uint32_t size, size_t v1, size_t now)
 {
 	if (size % 8u != 0u) {

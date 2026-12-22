@@ -1014,6 +1014,46 @@ static void client_checks_server_extensions(void)
 	}
 }
 
+/* 4.7: a server whose arena holds the client's bytes of its first extension but not of its second: KPNP_E_NOMEM,
+   nothing kept and the arena as it was; the same HELLO is then read whole, and the server's HELLO lists each
+   extension with its own bytes, not the client's. */
+static void server_hello_out_of_memory_part_way(void)
+{
+	static uint8_t room16[16];
+	kpnp_params_config c = config(KPNP_FROM_SERVER, 1u);
+	kpnp_arena room_arena;
+	kpnp_params *p;
+	body o;
+	uint32_t diag = 99u;
+	uint8_t buf[512];
+	size_t len = 0u;
+	kpnp_hello h;
+
+	arena_fresh();
+	g_ext[0] = ext_of(EXT_B, true, lit("own B"));
+	g_ext[1] = ext_of(EXT_C, true, lit("own C"));
+	c.ext = g_ext;
+	c.ext_count = 2u;
+	p = make(&c);
+	memset(&o, 0, sizeof o);
+	offered_one(&o, 1u);
+	ext(&o, 0u, EXT_B, lit("client B 10"));
+	ext(&o, 0u, EXT_C, lit("client C 10"));
+	TEST_CHECK(kpnp_params_on_hello(p, arena_of(&room_arena, room16, sizeof room16), span_of_body(&o), &diag) ==
+	           KPNP_E_NOMEM);
+	TEST_CHECK(kpnp_arena_used(&room_arena) == 0u && diag == NO_DIAG);
+	TEST_CHECK(kpnp_params_peer_limits(p) == NULL && kpnp_params_active_ext_count(p) == 0u);
+	TEST_CHECK(kpnp_params_write_hello(p, kpnp_mspan_of(buf, sizeof buf), &len) == KPNP_E_STATE);
+
+	TEST_ASSERT(hello_in(p, &o, &diag) == KPNP_OK);
+	TEST_CHECK(kpnp_params_active_ext_count(p) == 2u && span_is(active(p, 1u)->bytes, "client C 10"));
+	TEST_ASSERT(kpnp_params_write_hello(p, kpnp_mspan_of(buf, sizeof buf), &len) == KPNP_OK);
+	h = hello_back(kpnp_span_of(buf, len), KPNP_FROM_SERVER);
+	TEST_ASSERT(h.ext_count == 2u);
+	TEST_CHECK(span_is(ext_back(&h, 0u).bytes, "own B") && ext_back(&h, 0u).base == 64u);
+	TEST_CHECK(span_is(ext_back(&h, 1u).bytes, "own C") && ext_back(&h, 1u).base == 96u);
+}
+
 /* 4.7: a protocol error after an extension was accepted leaves none active, no URL, no peer limits and the arena as
    it was. */
 static void failed_hello_keeps_nothing(void)
@@ -1589,6 +1629,7 @@ TEST_LIST = {
 	{"hello_out_of_memory", hello_out_of_memory},
 	{"server_intersects_extensions", server_intersects_extensions},
 	{"client_checks_server_extensions", client_checks_server_extensions},
+	{"server_hello_out_of_memory_part_way", server_hello_out_of_memory_part_way},
 	{"failed_hello_keeps_nothing", failed_hello_keeps_nothing},
 	{"ext_owns_its_block", ext_owns_its_block},
 	{"ext_owns_two_blocks_on_a_server", ext_owns_two_blocks_on_a_server},

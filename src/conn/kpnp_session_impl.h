@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Private struct layout for conn/kpnp_session.h, and what its four source files share: kpnp_session.c (create,
-   start, the rings, timers, sends of PARAM and ENTER, close reasons, accessors), kpnp_session_rx.c (the receive
+   start, the rings, the tick, sends of PARAM and ENTER, close reasons, accessors), kpnp_session_rx.c (the receive
    dispatch, HELLO, PARAM, READY, ENTER and the level-prefixed messages), kpnp_session_level.c (a client's LEVEL,
-   CLASSDEF and MANIFEST, a server's level batch, bindings) and kpnp_session_hold.c (COMMAND and USERINFO). */
+   CLASSDEF and MANIFEST, a server's level batch, bindings) and kpnp_session_hold.c (COMMAND and USERINFO, and the
+   wake time of the messages a server holds). */
 
 #ifndef KPNP_SESSION_IMPL_H
 #define KPNP_SESSION_IMPL_H
@@ -21,14 +22,20 @@
 _Static_assert(KPNP_SESSION_HOLD_TEXT >= KPNP_COMMAND_TEXT_MAX && KPNP_SESSION_HOLD_TEXT >= KPNP_USERINFO_MAX,
 	"a hold slot takes the longest COMMAND and USERINFO text");
 
+/* 7.2: what tells the classes of one level apart: number, kind (KPNP_KIND_NONE for one this document does not
+   define, 7.2: a CLASSDEF may carry any kind) and name. */
+typedef struct kpnp_session_class_key {
+	kpnp_class_id id;
+	kpnp_class_kind kind;
+	kpnp_name name;
+} kpnp_session_class_key;
+
 /* A class a client read for the current level, in level_arena, in declaration order. */
 typedef struct kpnp_session_class {
 	struct kpnp_session_class *next;
 	const kpnp_class *cls;
 	const kpnp_binding *binding; /* NULL when no binding holds the class */
-	kpnp_class_id id;
-	uint64_t kind;
-	kpnp_name name;
+	kpnp_session_class_key key;
 } kpnp_session_class;
 
 /* A COMMAND or USERINFO a server holds until it may act on it (10). */
@@ -91,12 +98,15 @@ struct kpnp_session {
 
 /* ---- kpnp_session.c ---- */
 
-/* The common gate of a non-const call that takes a time: KPNP_E_INVALID for a NULL session or an earlier now,
-   KPNP_E_CLOSED when dead, KPNP_E_STATE before start or while an action, event or batch waits. It changes nothing:
-   the call sets the session's now once it has passed its own refusals. */
-kpnp_result kpnp_session_gate(kpnp_session *s, kpnp_time_us now);
+/* Whether an action, an event or a batch waits to be taken (see Draining). */
+bool kpnp_session_waiting(const kpnp_session *s);
 
-/* Queues an action of kind with the type t (has_msg_type 1). The ring always has room (see Draining); were it
+/* The common gate of a non-const call that takes a time: KPNP_E_INVALID for a NULL session or an earlier now,
+   KPNP_E_CLOSED when dead, KPNP_E_STATE before start or while something waits. It changes nothing: the call sets
+   the session's now once it has passed its own refusals. */
+kpnp_result kpnp_session_gate(const kpnp_session *s, kpnp_time_us now);
+
+/* Queues an action of kind with the type t (has_msg_type true). The ring always has room (see Draining); were it
    full, the action would be lost and the session dead, nothing queued overwritten. */
 kpnp_session_action *kpnp_session_act(kpnp_session *s, kpnp_session_action_kind kind, kpnp_msg_type t);
 
@@ -140,8 +150,5 @@ kpnp_result kpnp_session_rx_userinfo(kpnp_session *s, kpnp_msg_type t, kpnp_span
 
 /* 10, REQ-INPUT-008: releases, in order, the held messages whose wait is over at the session's now. */
 void kpnp_session_hold_release(kpnp_session *s);
-
-/* When the first held message's wait ends, or kpnp_time_never(). */
-kpnp_time_us kpnp_session_hold_wake(const kpnp_session *s);
 
 #endif /* KPNP_SESSION_IMPL_H */

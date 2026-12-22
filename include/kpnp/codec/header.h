@@ -58,6 +58,12 @@ typedef struct kpnp_header {
 /* 5.1: reads the header at the start of d; *header_len is its length. sealing_active tells whether the connection
    seals its datagrams (the header is then followed by the seal). The caller sets h->size. */
 KPNP_API kpnp_result kpnp_header_decode(kpnp_span d, bool sealing_active, kpnp_header *h, size_t *header_len);
+/* 5.2 test 3: the connection identifier of a datagram that has the header's shape, without judging the rest of
+   the header: bit 6 of the first byte one and bit 7 zero (bit 5 is not looked at), and at least KPNP_HEADER_MIN
+   bytes; *conn is bytes 1 to 4, least significant first. KPNP_E_MALFORMED for bits 6 and 7 not so (judged as soon
+   as the first byte is there), else KPNP_E_SHORT for a shorter datagram; KPNP_E_INVALID for NULL conn or an
+   invalid span. *conn changes only on KPNP_OK. */
+KPNP_API kpnp_result kpnp_header_peek(kpnp_span d, kpnp_conn_id *conn);
 /* 5.1: writes h at the start of out; *len is the bytes written. ack, ack_bits or ack_delay_ms not zero while
    KPNP_HEADER_ACK is clear is KPNP_E_INVALID. */
 KPNP_API kpnp_result kpnp_header_encode(const kpnp_header *h, kpnp_mspan out, size_t *len);

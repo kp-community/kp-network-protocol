@@ -20,14 +20,13 @@
 
 #include <string.h>
 
+#include "base/kpnp_bytes.h"
 #include "endpoint/kpnp_server_impl.h"
+#include "kpnp/codec/header.h"
+#include "kpnp/codec/negotiate.h"
 
 /* 4.3: the text for the user when the engine gives none. */
 #define REFUSAL_DEFAULT "This server needs a newer client"
-/* 4.3: FF FF FF FF, "print" and a line feed. */
-#define PRINT_PREFIX 10u
-/* The accepting tokens: " kpnp=" with three digits, " cid=" with eight. */
-#define ACCEPT_MAX 32u
 
 /* ---- the quarantine (5.2 test 4, 5.6) ---- */
 
@@ -84,7 +83,7 @@ static void quar_unport(kpnp_server *s, const kpnp_addr *from)
 bool kpnp_srv_quarantined(const kpnp_server *s, const kpnp_addr *from, kpnp_span d)
 {
 	kpnp_conn_id cid = kpnp_conn_id_of(0u);
-	bool shaped = kpnp_srv_dgram_cid(d, &cid);
+	bool shaped = kpnp_header_peek(d, &cid) == KPNP_OK;
 	size_t i;
 
 	for (i = 0u; i < s->quar_cap; i++) {
@@ -129,12 +128,14 @@ static kpnp_result cid_draw(const kpnp_server *s, kpnp_conn_id *out)
 
 	for (k = 0u; k < KPNP_SRV_CID_DRAWS; k++) {
 		uint8_t b[4] = {0u, 0u, 0u, 0u};
+		kpnp_reader rd;
 		kpnp_conn_id c;
 
 		if (s->random.fill(s->random.ctx, kpnp_mspan_of(b, sizeof b)) != KPNP_OK) {
 			return KPNP_E_RANDOM;
 		}
-		c = kpnp_conn_id_of((uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24);
+		kpnp_reader_init(&rd, kpnp_span_of(b, sizeof b));
+		c = kpnp_conn_id_of(kpnp_read_u32le(&rd));
 		if (kpnp_conn_id_valid(c) && !cid_taken(s, c)) {
 			*out = c;
 			return KPNP_OK;
@@ -167,10 +168,12 @@ void kpnp_srv_expire(kpnp_server *s)
 /* 4.4: X ends for a fresh attempt from its address and port; by is the new id, or {0}. */
 static void end_replaced(kpnp_server *s, kpnp_srv_slot *x, kpnp_conn_id by)
 {
+	/* the summary's: ended now, by no diagnostic (REPLACED carries no cause, reason or text) */
+	kpnp_endclose end = {0u, {0u}, {NULL, 0u}, 0u, s->now};
 	kpnp_srv_event *e;
 
 	kpnp_srv_quarantine(s, x, false, kpnp_endpump_hold_end(s->now));
-	kpnp_srv_freeze(x, s->now, 0u);
+	kpnp_srv_freeze(x, &end);
 	e = kpnp_srv_push(s, x, KPNP_SEV_REPLACED, true);
 	e->ev.conn = by;
 	e->ev.u.replaced.summary = &x->sum.sum;
@@ -257,7 +260,7 @@ static void ans_set(kpnp_connect_ans *a, uint32_t kind, kpnp_conn_id c, kpnp_spa
 
 static void ans_accept(kpnp_connect_ans *a, kpnp_proto_ver v, kpnp_conn_id c)
 {
-	uint8_t buf[ACCEPT_MAX];
+	uint8_t buf[KPNP_ACCEPT_TOKENS_MAX];
 	size_t len = 0u;
 
 	(void)kpnp_accept_write(v, c, kpnp_mspan_of(buf, sizeof buf), &len);
@@ -268,15 +271,16 @@ static void ans_accept(kpnp_connect_ans *a, kpnp_proto_ver v, kpnp_conn_id c)
    (the refusal-end included). No answer at all when even the refusal-end does not fit. */
 static void ans_refuse(const kpnp_server *s, const kpnp_connect_req *req, kpnp_connect_ans *a)
 {
-	uint8_t buf[PRINT_PREFIX + KPNP_ANSWER_TEXT_MAX];
+	uint8_t buf[KPNP_REFUSAL_HEAD_LEN + KPNP_ANSWER_TEXT_MAX];
 	const char *text = req->refusal_text != NULL ? req->refusal_text : REFUSAL_DEFAULT;
 	size_t cap = req->request.n < sizeof buf ? req->request.n : sizeof buf;
 	size_t len = 0u;
 	kpnp_result r = kpnp_refusal_write(kpnp_span_of(text, strlen(text)), &s->versions, cap,
 		kpnp_mspan_of(buf, sizeof buf), &len);
 
-	if (r == KPNP_OK && len >= PRINT_PREFIX) {
-		ans_set(a, KPNP_ANS_REFUSE, kpnp_conn_id_of(0u), kpnp_span_of(buf + PRINT_PREFIX, len - PRINT_PREFIX));
+	if (r == KPNP_OK && len >= KPNP_REFUSAL_HEAD_LEN) {
+		ans_set(a, KPNP_ANS_REFUSE, kpnp_conn_id_of(0u),
+			kpnp_span_of(buf + KPNP_REFUSAL_HEAD_LEN, len - KPNP_REFUSAL_HEAD_LEN));
 	} else {
 		ans_set(a, KPNP_ANS_SILENT, kpnp_conn_id_of(0u), kpnp_span_of(NULL, 0u)); /* REQ-FALLBACK-017 */
 	}
@@ -310,9 +314,8 @@ static kpnp_result answer_kpnp(kpnp_server *s, kpnp_srv_slot *x, const request *
 	kpnp_result r;
 
 	if (x != NULL && x->state == KPNP_SLOT_PENDING && kpnp_span_eq(kpnp_span_of(x->word, x->word_n), q->word)) {
-		/* REQ-XLOSS-001: one attempt, the same answer */
+		/* REQ-XLOSS-001: one attempt, the same answer; the first answer lifted the quarantine already */
 		x->deadline = kpnp_endpump_hold_end(s->now);
-		quar_unport(s, from);
 		ans_accept(ans, x->version, x->cid);
 		return KPNP_OK;
 	}

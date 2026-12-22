@@ -36,6 +36,9 @@
      - after every connection has been polled to KPNP_EMPTY and every event taken, kpnp_server_wake is later than
        now; the event ring never holds more than its capacity; KPNP_E_NOMEM and KPNP_E_RANDOM only when the
        allocator or the random port was made to fail;
+     - an ending event is always delivered: at the end of the run, with time moved on to each wake and everything
+       polled and taken, every connection still live has ended with its CLOSED or REPLACED event within 120
+       seconds, and while one is live the wake is never "never";
      - destroy leaves no block allocated and no misuse of the allocator. */
 
 #include <stdbool.h>
@@ -64,6 +67,10 @@
 #define T0 UINT64_C(1000000)
 #define POLL_MAX 64u
 #define DG_BUF 2048u
+/* The end of a run: how long and how many wakes a live connection may take to end. 5.6's thirty seconds of silence
+   and its five of CLOSE repeats, with room to spare. */
+#define RUN_OUT_US UINT64_C(120000000)
+#define RUN_OUT_ROUNDS 4096u
 
 enum { M_LIVE = 1, M_ENDED = 2, M_CANCELLED = 3 };
 
@@ -822,20 +829,29 @@ static void no_silent_pending(void)
 	}
 }
 
-/* 5.5, 5.6: every connection polled and every event taken, the wake is later than now; bit 4 moves time to it
-   (when it is within ten seconds). */
+/* 5.5, 5.6: every connection polled and every event taken, twice (the events taken may have let a backlog through):
+   the wake is later than now, unless a poll stopped at POLL_MAX. Returns the wake. */
+static uint64_t settle(void)
+{
+	uint64_t w;
+
+	poll_all();
+	take_events();
+	g.poll_capped = false;
+	poll_all();
+	take_events();
+	w = kpnp_server_wake(g.s).v;
+	CHECK(w > g.now || g.poll_capped);
+	return w;
+}
+
+/* The wake after settle; bit 4 moves time to it (when it is within ten seconds). */
 static void op_wake(fz_cursor *cur, uint8_t op)
 {
 	uint64_t w;
 
 	(void)cur;
-	poll_all();
-	take_events();
-	g.poll_capped = false;
-	poll_all(); /* the events taken may have let a backlog through */
-	take_events();
-	w = kpnp_server_wake(g.s).v;
-	CHECK(w > g.now || g.poll_capped);
+	w = settle();
 	no_silent_pending();
 	if ((op & 0x10u) != 0u && w != KPNP_TIME_NEVER && w - g.now <= 2u * HOLD) {
 		g.now = w;
@@ -919,11 +935,44 @@ static void init_run(uint8_t cfg, uint8_t seed)
 	op_level_begin(NULL, (uint8_t)(0x40u | (cfg & 0x10u)));
 }
 
+static bool any_live(void)
+{
+	size_t i;
+
+	for (i = 0u; i < g.n_conn; i++) {
+		if (live(&g.conn[i])) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* An ending event is always delivered: time moves on to each wake, with every connection polled and every event
+   taken, until no connection of the model is live; within RUN_OUT_US and RUN_OUT_ROUNDS every one has ended with
+   its event. */
+static void run_out(void)
+{
+	uint64_t until = g.now + RUN_OUT_US;
+	uint32_t round;
+	uint64_t w;
+
+	for (round = 0u; round < RUN_OUT_ROUNDS && g.now <= until; round++) {
+		w = settle();
+		if (!any_live()) {
+			return;
+		}
+		CHECK(w != KPNP_TIME_NEVER);
+		g.now = w > g.now ? w : g.now + 1u;
+	}
+	CHECK(!any_live());
+}
+
 static void end_run(void)
 {
 	char what[160];
 
 	take_events();
+	run_out();
 	kpnp_server_destroy(g.s);
 	g.s = NULL;
 	if (!kpnp_test_alloc_clean(&g_alloc)) {

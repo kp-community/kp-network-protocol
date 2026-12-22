@@ -408,8 +408,8 @@ static void diag_info_of_unknown_codes(void)
 }
 
 /* Each row gives the kind, result, section and requirement of the design; a kind goes with its result (a discard
-   is KPNP_DISCARDED, a protocol error KPNP_E_PROTOCOL, a connection given up KPNP_E_CLOSED); and only a count-only
-   code never becomes an event. */
+   is KPNP_DISCARDED, a protocol error KPNP_E_PROTOCOL, a connection given up KPNP_E_CLOSED); only a count-only
+   code never becomes an event; and only a protocol error and a giving up end the connection. */
 static void diag_rows_as_designed(void)
 {
 	size_t i;
@@ -431,9 +431,27 @@ static void diag_rows_as_designed(void)
 		}
 		TEST_CHECK_(kpnp_diag_is_event(codes[i].code) == (info->kind != KPNP_DIAGK_COUNT_ONLY), "%s: event",
 		            codes[i].name);
+		TEST_CHECK_(kpnp_diag_ends(codes[i].code) ==
+		                (info->kind == KPNP_DIAGK_PROTOCOL || info->kind == KPNP_DIAGK_ENDED),
+		            "%s: ends", codes[i].name);
 	}
 	TEST_CHECK(!kpnp_diag_is_event(0u));
 	TEST_CHECK(!kpnp_diag_is_event(kpnp_diag_count() + 1u));
+	TEST_CHECK(!kpnp_diag_ends(0u));
+	TEST_CHECK(!kpnp_diag_ends(kpnp_diag_count() + 1u));
+}
+
+/* The codes the session hands to the endpoint as a diagnostic that leaves the connection open never end it: the
+   endpoint passes them to delivery, which refuses an ending code (a fault). */
+static void session_notes_never_end(void)
+{
+	static const uint32_t notes[] = {KPNP_DIAG_FORBIDDEN_CMD, KPNP_DIAG_COMMAND_RATE, KPNP_DIAG_CANNOT_HOLD_CLASS,
+	                                 KPNP_DIAG_STALE_LEVEL, KPNP_DIAG_STALE_SIGNON};
+	size_t i;
+
+	for (i = 0u; i < COUNT_OF(notes); i++) {
+		TEST_CHECK_(kpnp_diag_info_of(notes[i]) != NULL && !kpnp_diag_ends(notes[i]), "code %u", (unsigned)notes[i]);
+	}
 }
 
 TEST_LIST = {
@@ -449,6 +467,7 @@ TEST_LIST = {
 	{"diag_count_is_the_last_code", diag_count_is_the_last_code},
 	{"diag_info_of_every_code", diag_info_of_every_code},
 	{"diag_info_of_unknown_codes", diag_info_of_unknown_codes},
+	{"session_notes_never_end", session_notes_never_end},
 	{"diag_rows_as_designed", diag_rows_as_designed},
 	{NULL, NULL}
 };

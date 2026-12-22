@@ -94,6 +94,68 @@ step: at 50000..550000 expect datagram: close 1
 step: at 1050000 expect ended error 1
 end: 1050000
 
+vector: level-client-tick-1000
+kind: session
+rfc: 7.1
+req: REQ-LEVEL-008
+origin: hand
+why: a "tick_usec" of 1000, the lowest of the range 1000 to 1000000, is read
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1D 01 02 E8 07 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 50000 expect event level: serial = 1, tick_usec = 1000
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: level-client-tick-1000000
+kind: session
+rfc: 7.1
+req: REQ-LEVEL-008
+origin: hand
+why: a "tick_usec" of 1000000, the highest of the range 1000 to 1000000, is read
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 C0 84 3D 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 50000 expect event level: serial = 1, tick_usec = 1000000
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: level-client-tick-1000001
+kind: session
+rfc: 7.1
+req: REQ-LEVEL-008
+origin: hand
+why: a "tick_usec" of 1000001, above the range 1000 to 1000000, is a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 C1 84 3D 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> close 1
+step: at 50000..1050000 expect no event level
+step: at 50000..550000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: level-client-player-below-max-entities
+kind: session
+rfc: 4.5,7.1
+req: REQ-LEVEL-009
+origin: hand
+why: a client that states "max_entities" 64 reads a LEVEL whose "player" is 63, the highest entity number below it
+setup: side = client, conn = 0x5E01C2A7, own/max_entities = 64
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 3F 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 50000 expect event level: serial = 1, player = 63
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: level-client-player-at-max-entities
+kind: session
+rfc: 4.5,7.1
+req: REQ-LEVEL-009
+origin: hand
+why: a LEVEL whose "player" is 64, at the "max_entities" of 64 the client stated, is a protocol error
+setup: side = client, conn = 0x5E01C2A7, own/max_entities = 64
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 40 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> close 1
+step: at 50000..1050000 expect no event level
+step: at 50000..550000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
 vector: level-unknown-flag-ignored
 kind: session
 rfc: 7.1

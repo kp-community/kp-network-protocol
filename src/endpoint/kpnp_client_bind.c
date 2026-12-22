@@ -59,21 +59,12 @@ static void plan_of(const kpnp_client *c, const kpnp_class_bind *b, size_t n, bi
 	p->elems = kpnp_endmem_place(&p->l, elems, sizeof(kpnp_bind_elem), _Alignof(kpnp_bind_elem));
 }
 
-/* 7.2: two bindings of one kind and class name, or of one kind for every class name. */
-static bool same_target(const kpnp_session_class_bind *a, const kpnp_session_class_bind *b)
-{
-	if (a->kind != b->kind || a->any_name != b->any_name) {
-		return false;
-	}
-	return a->any_name || kpnp_name_eq(&a->class_name, &b->class_name);
-}
-
 /* Binding b as the session takes it, its elements expanded into el: KPNP_E_INVALID for a class name off the names
    rules, and what the expander refuses. */
 static kpnp_result bind_read(const kpnp_class_bind *b, kpnp_bind_elem *el, kpnp_session_class_bind *out)
 {
 	memset(out, 0, sizeof *out);
-	out->kind = b->kind;
+	out->kind = (kpnp_class_kind)b->kind; /* kpnp_args_class_binds took only a kind 7.2 defines */
 	out->any_name = b->class_name == NULL;
 	out->elems = el;
 	out->row_size = b->row_size;
@@ -105,7 +96,7 @@ static kpnp_result table_fill(const kpnp_client *c, const kpnp_class_bind *b, si
 		}
 		el += t[at].count;
 		for (j = 0u; j < at; j++) {
-			if (same_target(&t[j], &t[at])) {
+			if (kpnp_session_bind_same_target(&t[j], &t[at])) {
 				return KPNP_E_INVALID; /* kpnp/kpnp.h: bound by an earlier call, or twice in this one */
 			}
 		}

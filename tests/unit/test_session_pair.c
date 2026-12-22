@@ -122,13 +122,12 @@ static void sign_on_level_one(void)
 	TEST_ASSERT(ev != NULL);
 	lv = ev->level;
 	TEST_CHECK(lv != NULL && lv->map.n == 2u && memcmp(lv->map.p, "m1", 2u) == 0);
-	/* REQ-SIGNON-002: nothing level-prefixed may go directly before ENTER */
-	TEST_CHECK(!kpnp_signon_may_send_level_dgram(server));
+	TEST_CHECK(kpnp_signon_phase_of(server) == KPNP_PHASE_READY);
 	TEST_CHECK(kpnp_session_send_enter(g_pair.client.s, kpnp_level_serial_of(1u), step(20u)) == KPNP_OK);
 	kpnp_test_session_pair_pump(&g_pair);
 	ev = kpnp_test_pair_last_event(&g_pair.server, KPNP_SESEV_ENTER);
 	TEST_ASSERT(ev != NULL);
-	TEST_CHECK(ev->serial.v == 1u && kpnp_signon_may_send_level_dgram(server));
+	TEST_CHECK(ev->serial.v == 1u && kpnp_signon_phase_of(server) == KPNP_PHASE_PLAYING);
 }
 
 static void control_both_ways(void)

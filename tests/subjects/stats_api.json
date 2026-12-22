@@ -12,6 +12,7 @@
   {"test": "api.stats", "case": "diag_count_is_the_last_code", "level": "L2", "covers": ["api:kpnp_diag_count"], "presets": "all", "reference": null},
   {"test": "api.stats", "case": "diag_info_of_every_code", "level": "L2", "covers": ["api:kpnp_diag_info_of", "api:kpnp_diag_count", "type:kpnp_diag_info"], "presets": "all", "reference": null},
   {"test": "api.stats", "case": "diag_info_of_unknown_codes", "level": "L2", "covers": ["api:kpnp_diag_info_of"], "presets": "all", "reference": null},
+  {"test": "api.stats", "case": "session_notes_never_end", "level": "L2", "covers": ["api:kpnp_diag_info_of", "type:kpnp_diag_info"], "presets": "all", "reference": null},
   {"test": "api.stats", "case": "diag_rows_as_designed", "level": "L2", "covers": ["api:kpnp_diag_info_of", "type:kpnp_diag_info"], "presets": "all", "reference": null},
   {"test": "tools.diag_table", "case": null, "level": "L2", "covers": ["api:kpnp_diag_info_of"], "presets": "all", "reference": null}
  ]}

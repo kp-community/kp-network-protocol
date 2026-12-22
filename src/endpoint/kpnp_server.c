@@ -79,6 +79,7 @@ typedef struct block_plan {
 	size_t ring;
 	size_t el;
 	size_t fd;
+	kpnp_endoffers_in in; /* the configuration's offers */
 	kpnp_endoffers offers;
 } block_plan;
 
@@ -91,7 +92,10 @@ static void block_plan_of(const kpnp_server_config *cfg, const kpnp_param_ext *e
 	p->ring = kpnp_endmem_place(&p->l, z->ring, sizeof(kpnp_srv_event), _Alignof(kpnp_srv_event));
 	p->el = kpnp_endmem_place(&p->l, KPNP_CLASS_MAX_FIELDS, sizeof(kpnp_bind_elem), _Alignof(kpnp_bind_elem));
 	p->fd = kpnp_endmem_place(&p->l, KPNP_CLASS_MAX_FIELDS, sizeof(kpnp_fielddef), _Alignof(kpnp_fielddef));
-	kpnp_endpump_offers_place(&p->l, ext, cfg->ext_count, cfg->software, &p->offers);
+	p->in.ext = ext;
+	p->in.n = cfg->ext_count;
+	p->in.software = cfg->software;
+	kpnp_endpump_offers_place(&p->l, &p->in, &p->offers);
 }
 
 static void server_init(kpnp_server *s, const kpnp_server_config *cfg, const sizes *z, const block_plan *p)
@@ -169,7 +173,7 @@ kpnp_result kpnp_server_create(const kpnp_server_config *cfg, kpnp_server **out)
 		return KPNP_E_NOMEM;
 	}
 	server_init(s, cfg, &z, &plan);
-	kpnp_endpump_offers_copy(s, &plan.offers, ext, cfg->ext_count, cfg->software, &s->ext, &s->software);
+	s->software = kpnp_endpump_offers_copy(s, &plan.offers, &plan.in, &s->ext);
 	r = kpnp_endmem_arena(&s->mem, &s->level_arena,
 		kpnp_endpump_level_budget(cfg->limits, KPNP_ENDPUMP_SERVER_CLASSES, cfg->level_arena_budget));
 	if (r != KPNP_OK) {

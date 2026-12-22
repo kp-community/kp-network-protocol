@@ -65,20 +65,22 @@ static void event_in(void *owner, const kpnp_session_event *v)
 void kpnp_srv_drain(kpnp_server *s, kpnp_srv_slot *x)
 {
 	srv_pump q = {s, x};
+	const kpnp_endsink k = {event_in, &q};
 
-	kpnp_endpump_drain(&x->conn, s->now, event_in, &q);
+	kpnp_endpump_drain(&x->conn, s->now, &k);
 }
 
 void kpnp_srv_feed(kpnp_server *s, kpnp_srv_slot *x)
 {
 	srv_pump q = {s, x};
+	const kpnp_endsink k = {event_in, &q};
 
 	if (x->state != KPNP_SLOT_ACTIVE) {
 		x->conn.backlog = false;
 		return;
 	}
 	/* a protocol error closes this connection only (kpnp_server_datagram), and a server session holds no level */
-	(void)kpnp_endpump_feed(&x->conn, s->now, &s->ring, event_in, &q);
+	(void)kpnp_endpump_feed(&x->conn, s->now, &s->ring, &k);
 }
 
 /* ---- the end ---- */
@@ -107,6 +109,9 @@ void kpnp_srv_check_end(kpnp_server *s, kpnp_srv_slot *x)
 		return;
 	}
 	kpnp_endpump_diags(&x->conn, &s->ring, diag_in, &q);
+	if (x->conn.backlog || x->conn.diag_wait) {
+		s->catch_up_due = true; /* next_event hands them up as the caller takes events */
+	}
 	if (!kpnp_endpump_end_ready(&x->conn, s->now, &e)) {
 		return;
 	}
@@ -134,8 +139,9 @@ kpnp_result kpnp_srv_open_conn(kpnp_server *s, kpnp_conn_id c, kpnp_srv_slot **o
 static kpnp_result poll_active(kpnp_server *s, kpnp_srv_slot *x, kpnp_outgoing *out, kpnp_addr *to)
 {
 	srv_pump q = {s, x};
+	const kpnp_endsink k = {event_in, &q};
 	bool tick = kpnp_endring_room(&s->ring) >= KPNP_ENDPUMP_STEP;
-	kpnp_result r = kpnp_endpump_poll(&x->conn, s->now, tick, out, event_in, &q);
+	kpnp_result r = kpnp_endpump_poll(&x->conn, s->now, tick, out, &k);
 
 	if (r == KPNP_OK) {
 		*to = x->addr;

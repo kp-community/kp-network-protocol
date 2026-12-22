@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The simulator's own reader of datagrams (declared in sim_oracle.h). It is written from Sections 5.1, 6.1, 6.2 and
+/* The simulator's own reader of datagrams (sim_dg.h). It is written from Sections 5.1, 6.1, 6.2 and
    6.4 and shares nothing with the library's codecs, so that an oracle built on it checks the library and does not
    repeat it. */
 
 #include <stddef.h>
 #include <stdint.h>
 
-#include "sim_oracle.h"
+#include "sim_dg.h"
 
 #define HEADER_BYTES 7u
 #define ACK_BYTES 7u

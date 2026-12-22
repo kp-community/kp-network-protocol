@@ -83,6 +83,23 @@ step: at 1050000 expect no event ready
 step: at 1050000 expect ended open
 end: 1050000
 
+vector: signon-client-old-ready-after-second-level
+kind: session
+rfc: 7.1,11.1
+req: REQ-SIGNON-005
+origin: hand
+why: after the LEVEL with serial 2, a READY with serial 1, that of the level before, is not of the current level: it is
+  ignored, and is no protocol error although level 2 has declared no class
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 17 01 01" -> accept
+step: at 50000 expect event ready: serial = 1
+step: at 150000 recv x"40A7C2015E0100" stream 0 71 x"0B 1E 02 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 150000 expect event level: serial = 2
+step: at 250000 recv x"40A7C2015E0200" stream 0 103 x"17 01 01" -> accept
+step: at 250000..1050000 expect no event ready
+step: at 1050000 expect ended open
+end: 1050000
+
 vector: signon-client-no-enter-before-ready
 kind: session
 rfc: 11.1

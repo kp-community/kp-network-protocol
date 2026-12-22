@@ -19,6 +19,9 @@
 /* kpnp/diag.h: at most one event per non-ending code per second. */
 #define DIAG_RATE_LIMIT_US UINT64_C(1000000)
 
+/* 5.6: a CLOSE's text, kept whole in end_text (kpnp_delivery_begin_close and the peer's CLOSE). */
+_Static_assert(KPNP_DELIVERY_TEXT_MAX >= KPNP_CLOSE_TEXT_MAX, "end_text holds the longest CLOSE text");
+
 /* The streams a side sends: stream 0, and stream 1 on a server; the streams it receives are the others. */
 static size_t sent_streams(const kpnp_delivery_config *cfg)
 {
@@ -225,6 +228,27 @@ kpnp_result kpnp_delivery_end(const kpnp_delivery *d, kpnp_delivery_end_info *e)
 	return KPNP_OK;
 }
 
+void kpnp_delivery_begin_close(kpnp_delivery *d, kpnp_delivery_cause cause, kpnp_close_reason r, uint32_t diag,
+	kpnp_span text)
+{
+	if (text.n > 0u) {
+		memcpy(d->end_text, text.p, text.n);
+	}
+	d->state = KPNP_DSTATE_CLOSING;
+	d->tx_close_left = KPNP_DELIVERY_CLOSE_COPIES;
+	d->end.cause = cause;
+	d->end.reason = r;
+	d->end.text = kpnp_span_of(d->end_text, text.n);
+	d->end.diag = diag;
+	d->end.when = d->now;
+	d->tx_quiet = 0u;
+}
+
+kpnp_time_us kpnp_delivery_now(const kpnp_delivery *d)
+{
+	return d == NULL ? kpnp_time_of(0u) : d->now;
+}
+
 kpnp_stream_off kpnp_delivery_unacked(const kpnp_delivery *d, kpnp_stream_id s)
 {
 	if (d == NULL || s.v > 1u || d->tx[s.v] == NULL) {
@@ -273,7 +297,7 @@ void kpnp_delivery_note_diag(kpnp_delivery *d, uint32_t diag, kpnp_result code, 
 	if (info == NULL || !kpnp_diag_is_event(diag)) {
 		return;
 	}
-	ends = info->kind == KPNP_DIAGK_PROTOCOL || info->kind == KPNP_DIAGK_ENDED;
+	ends = kpnp_diag_ends(diag);
 	if (!ends && !kpnp_time_eq(d->diag_last[diag], kpnp_time_never()) &&
 		kpnp_time_since(d->now, d->diag_last[diag]).v < DIAG_RATE_LIMIT_US) {
 		return;
@@ -300,16 +324,15 @@ void kpnp_delivery_note_diag(kpnp_delivery *d, uint32_t diag, kpnp_result code, 
 	d->diag_last[diag] = d->now;
 }
 
-void kpnp_delivery_note_survived(kpnp_delivery *d, uint32_t diag, kpnp_result code, const kpnp_msg_type *type,
-	kpnp_time_us now)
+kpnp_result kpnp_delivery_note_survived(kpnp_delivery *d, uint32_t diag, kpnp_result code,
+	const kpnp_msg_type *type, kpnp_time_us now)
 {
-	if (d == NULL || kpnp_diag_info_of(diag) == NULL) {
-		return;
+	if (d == NULL || kpnp_diag_info_of(diag) == NULL || kpnp_diag_ends(diag) || kpnp_time_lt(now, d->now)) {
+		return KPNP_E_INVALID;
 	}
-	if (!kpnp_time_lt(now, d->now)) {
-		d->now = now;
-	}
+	d->now = now;
 	kpnp_delivery_note_diag(d, diag, code, type);
+	return KPNP_OK;
 }
 
 const uint64_t *kpnp_delivery_diag_counts(const kpnp_delivery *d, size_t *count)

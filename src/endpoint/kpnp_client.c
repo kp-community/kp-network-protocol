@@ -144,12 +144,11 @@ static kpnp_result config_judge(const kpnp_client_config *cfg, kpnp_param_ext *e
 
 kpnp_result kpnp_cli_open(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver chosen)
 {
-	kpnp_delivery_config dc;
+	/* 4.8: a client's peer is never in its process as far as delivery knows: the rate always applies */
+	kpnp_delivery_config dc = kpnp_endpump_delivery_config(KPNP_FROM_CLIENT, cid, &c->own_d, c->s0_queue, false);
 	kpnp_params_config pc;
 	kpnp_result r;
 
-	/* 4.8: a client's peer is never in its process as far as delivery knows: the rate always applies */
-	kpnp_endpump_delivery_config(KPNP_FROM_CLIENT, cid, &c->own_d, c->s0_queue, false, &dc);
 	params_config(&c->offer, chosen, &pc);
 	r = kpnp_endpump_open(&c->conn, &c->conn_arena, &c->level_arena, &dc, &pc, c->now);
 	if (r == KPNP_OK) {
@@ -171,6 +170,7 @@ kpnp_result kpnp_cli_open(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver chose
 typedef struct block_plan {
 	kpnp_endmem_layout l;
 	size_t ring;
+	kpnp_endoffers_in in; /* the configuration's offers */
 	kpnp_endoffers offers;
 } block_plan;
 
@@ -179,13 +179,15 @@ static void block_plan_of(const kpnp_client_config *cfg, const kpnp_param_ext *e
 	memset(p, 0, sizeof *p);
 	(void)kpnp_endmem_place(&p->l, 1u, sizeof(kpnp_client), _Alignof(kpnp_client));
 	p->ring = kpnp_endmem_place(&p->l, KPNP_CLI_RING, sizeof(kpnp_cli_event), _Alignof(kpnp_cli_event));
-	kpnp_endpump_offers_place(&p->l, ext, cfg->ext_count, cfg->software, &p->offers);
+	p->in.ext = ext;
+	p->in.n = cfg->ext_count;
+	p->in.software = cfg->software;
+	kpnp_endpump_offers_place(&p->l, &p->in, &p->offers);
 }
 
 static void client_init(kpnp_client *c, const kpnp_client_config *cfg, const judged *j, const block_plan *p)
 {
 	kpnp_endmem_init(&c->mem, cfg->alloc);
-	c->random = *cfg->random;
 	c->block = p->l;
 	c->offer = j->offer;
 	c->own_d = j->own_d;
@@ -249,8 +251,7 @@ kpnp_result kpnp_client_create(const kpnp_client_config *cfg, kpnp_client **out)
 		return KPNP_E_NOMEM;
 	}
 	client_init(c, cfg, &j, &plan);
-	kpnp_endpump_offers_copy(c, &plan.offers, ext, cfg->ext_count, cfg->software, &c->offer.ext,
-		&c->offer.software);
+	c->offer.software = kpnp_endpump_offers_copy(c, &plan.offers, &plan.in, &c->offer.ext);
 	r = client_arenas(c, kpnp_endpump_level_budget(cfg->limits, (size_t)cfg->limits->max_classes,
 		cfg->level_arena_budget));
 	if (r != KPNP_OK) {

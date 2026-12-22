@@ -474,6 +474,53 @@
    "end": 1000000
   },
   {
+   "name": "param-client-snap-before-level-as-sent",
+   "rfc": [
+    "4.6"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a client that has read no LEVEL has no tick length to apply to the server's \"snap_usec\": it keeps 150000 as sent",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E01000109000525050C03F09309"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "expect_event",
+     "kind": "param",
+     "values": {
+      "snap_usec": 150000
+     }
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
    "name": "param-client-snap-zero-read-as-one-tick",
    "rfc": [
     "4.6",

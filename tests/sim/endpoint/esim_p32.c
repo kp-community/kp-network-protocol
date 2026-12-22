@@ -21,6 +21,13 @@
 #define P32_PACKET_BYTES 11u
 #define P32_QPORT_AT 8u
 #define P32_REPLY_BYTES 9u
+/* 4.1: the connect word, its versions (1 to 999, at most eight), and the argument it may be first (the command
+   name is argument 0, the protocol number 1, the user information string 4). */
+#define CONNECT_WORD_PREFIX "kpnp="
+#define CONNECT_WORD_PREFIX_BYTES 5u
+#define VERSION_DIGITS_MAX 3u
+#define VERSIONS_MAX 8u
+#define WORD_FIRST_ARG 5u
 
 static uint32_t le32_at(const uint8_t *b)
 {
@@ -35,16 +42,88 @@ static void put_le32(uint8_t *b, uint32_t v)
 	b[3] = (uint8_t)(v >> 24);
 }
 
-/* Whether the request carries the word "kpnp=1" as an argument of its own (4.1): after a space, before a space,
-   a line feed or the end. */
-static bool asks_version1(const uint8_t *b, size_t n)
+/* The next argument of the line b[0, n) from *at, by the argument split of 4.1.1: true with its bytes in
+   [*start, *end), or false at the end of the line. */
+static bool next_arg(const uint8_t *b, size_t n, size_t *at, size_t *start, size_t *end)
 {
-	size_t i;
+	size_t i = *at;
 
-	for (i = 0u; i + 7u <= n; i++) {
-		if (b[i] == ' ' && memcmp(b + i + 1u, "kpnp=1", 6u) == 0 &&
-			(i + 7u == n || b[i + 7u] == ' ' || b[i + 7u] == '\n')) {
-			return true;
+	while (i < n && b[i] >= 0x01u && b[i] <= 0x20u) {
+		i++;
+	}
+	if (i >= n || (i + 1u < n && b[i] == '/' && b[i + 1u] == '/')) {
+		return false;
+	}
+	if (b[i] == '"') {
+		*start = ++i;
+		while (i < n && b[i] != '"') {
+			i++;
+		}
+		*end = i;
+		*at = i < n ? i + 1u : i;
+		return true;
+	}
+	*start = i;
+	while (i < n && !(b[i] >= 0x01u && b[i] <= 0x20u)) {
+		i++;
+	}
+	*end = i;
+	*at = i;
+	return true;
+}
+
+/* A connect-word of 4.1 (b[0, n) begins with "kpnp=") that matches the grammar and lists version 1. */
+static bool word_lists_version1(const uint8_t *b, size_t n)
+{
+	size_t i = CONNECT_WORD_PREFIX_BYTES;
+	uint32_t versions = 0u;
+	bool one = false;
+
+	for (;;) {
+		size_t first = i;
+		uint32_t v = 0u;
+
+		while (i < n && b[i] >= '0' && b[i] <= '9' && i - first < VERSION_DIGITS_MAX) {
+			v = v * 10u + (uint32_t)(b[i] - '0');
+			i++;
+		}
+		if (i == first || b[first] == '0' || ++versions > VERSIONS_MAX) {
+			return false;
+		}
+		one = one || v == 1u;
+		if (i == n) {
+			return one;
+		}
+		if (b[i] != ',') {
+			return false;
+		}
+		i++;
+	}
+}
+
+/* Whether the request asks for version 1 (4.1): its line (after the four bytes of all ones, up to the first line
+   feed, zero byte or 0xFF) has, from its fifth argument on, a first argument that begins with "kpnp=", and that
+   word matches the grammar and lists version 1. The command name is not counted. */
+static bool asks_version1(const uint8_t *req, size_t n)
+{
+	const uint8_t *line;
+	size_t len = 0u;
+	size_t at = 0u;
+	size_t start = 0u;
+	size_t end = 0u;
+	uint32_t k;
+
+	if (n < ALL_ONES_BYTES) {
+		return false;
+	}
+	line = req + ALL_ONES_BYTES;
+	while (ALL_ONES_BYTES + len < n && line[len] != '\n' && line[len] != 0u && line[len] != 0xFFu) {
+		len++;
+	}
+	for (k = 0u; next_arg(line, len, &at, &start, &end); k++) {
+		if (k >= WORD_FIRST_ARG && end - start >= CONNECT_WORD_PREFIX_BYTES &&
+			memcmp(line + start, CONNECT_WORD_PREFIX, CONNECT_WORD_PREFIX_BYTES) == 0) {
+			return word_lists_version1(line + start, end - start);
 		}
 	}
 	return false;

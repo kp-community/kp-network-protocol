@@ -54,7 +54,9 @@ static bool in_row(const kpnp_field_bind *b, size_t elem_size, size_t row_size)
 	return b->count == 1u || b->stride <= room / (b->count - 1u);
 }
 
-static kpnp_result check_one_bind(const kpnp_field_bind *b, size_t row_size, size_t *elem_size)
+/* The binding's own checks, and its name (6.1) in *name: an array's name ends in "." and has room for the digits of
+   its last index (array_ok), so every element's name is a name too. */
+static kpnp_result check_one_bind(const kpnp_field_bind *b, size_t row_size, size_t *elem_size, kpnp_name *name)
 {
 	size_t sz = kpnp_ct_size(b->ctype, b->capacity);
 
@@ -64,37 +66,46 @@ static kpnp_result check_one_bind(const kpnp_field_bind *b, size_t row_size, siz
 	if (!capacity_ok(b) || (b->scale != 0u && !kpnp_ct_is_int(b->ctype))) {
 		return KPNP_E_INVALID;
 	}
-	if (!kpnp_arg_text(b->name, 1u, KPNP_NAME_MAX) || !array_ok(b, sz) || !in_row(b, sz, row_size)) {
+	if (!kpnp_arg_text(b->name, 1u, KPNP_NAME_MAX) || kpnp_name_from_cstr(b->name, name) != KPNP_OK) {
+		return KPNP_E_INVALID;
+	}
+	if (!array_ok(b, sz) || !in_row(b, sz, row_size)) {
 		return KPNP_E_INVALID;
 	}
 	*elem_size = sz;
 	return KPNP_OK;
 }
 
-static void format_elem_name(const kpnp_field_bind *b, size_t ix, char *buf)
+/* Element ix of an array: the array's name with the index in decimal after it, for which check_one_bind made room.
+   The digits are written here, not by snprintf: the library takes nothing from <stdio.h>. */
+static kpnp_name elem_name(const kpnp_name *base, size_t count, size_t ix)
 {
-	size_t n = strlen(b->name);
+	kpnp_name n = *base;
+	size_t d;
+	size_t k;
 
-	memcpy(buf, b->name, n);
-	if (b->count > 1u) {
-		size_t d = decimal_digits(ix);
-		size_t k;
-
-		for (k = d; k > 0u; k--) {
-			buf[n + k - 1u] = (char)('0' + (int)(ix % 10u));
-			ix /= 10u;
-		}
-		n += d;
+	if (count == 1u) {
+		return n;
 	}
-	buf[n] = '\0';
+	d = decimal_digits(ix);
+	for (k = d; k > 0u; k--) {
+		n.text[n.len + k - 1u] = (char)('0' + (int)(ix % 10u));
+		ix /= 10u;
+	}
+	n.len = (uint8_t)(n.len + d);
+	n.text[n.len] = '\0';
+	return n;
 }
 
 static kpnp_result append_bind(const kpnp_field_bind *b, size_t row_size, kpnp_bind_elem *out, size_t *total)
 {
 	size_t elem_size = 0u;
+	kpnp_name base;
 	size_t i;
-	kpnp_result r = check_one_bind(b, row_size, &elem_size);
+	kpnp_result r;
 
+	memset(&base, 0, sizeof base); /* the parser writes len and text up to it; elem_name copies all */
+	r = check_one_bind(b, row_size, &elem_size, &base);
 	if (r != KPNP_OK) {
 		return r;
 	}
@@ -102,14 +113,10 @@ static kpnp_result append_bind(const kpnp_field_bind *b, size_t row_size, kpnp_b
 		return KPNP_E_INVALID;
 	}
 	for (i = 0u; i < b->count; i++) {
-		char name_buf[KPNP_NAME_MAX + 1u];
 		kpnp_bind_elem *dst = &out[*total];
 
-		format_elem_name(b, i, name_buf);
 		memset(dst, 0, sizeof *dst);
-		if (kpnp_name_from_cstr(name_buf, &dst->name) != KPNP_OK) {
-			return KPNP_E_INVALID;
-		}
+		dst->name = elem_name(&base, b->count, i);
 		dst->ctype = b->ctype;
 		dst->scale = b->scale;
 		dst->offset = b->offset + i * b->stride;
@@ -145,6 +152,19 @@ static kpnp_result check_pairwise(const kpnp_bind_elem *elems, size_t total)
 	return KPNP_OK;
 }
 
+/* The tail both expanders share: the elements, all appended (r), judged pair by pair; the count given only when
+   they pass. */
+static kpnp_result expand_end(kpnp_result r, const kpnp_bind_elem *out, size_t total, size_t *out_count)
+{
+	if (r == KPNP_OK) {
+		r = check_pairwise(out, total);
+	}
+	if (r == KPNP_OK) {
+		*out_count = total;
+	}
+	return r;
+}
+
 kpnp_result kpnp_bind_expand_binds(const kpnp_field_bind *binds, size_t bind_count, size_t row_size,
 	kpnp_bind_elem *out, size_t *out_count)
 {
@@ -163,13 +183,7 @@ kpnp_result kpnp_bind_expand_binds(const kpnp_field_bind *binds, size_t bind_cou
 		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(binds, i));
 		r = append_bind(&one, row_size, out, &total);
 	}
-	if (r == KPNP_OK) {
-		r = check_pairwise(out, total);
-	}
-	if (r == KPNP_OK) {
-		*out_count = total;
-	}
-	return r;
+	return expand_end(r, out, total, out_count);
 }
 
 static kpnp_result load_desc_bind(const kpnp_field_desc *fd, kpnp_field_bind *out)
@@ -208,11 +222,5 @@ kpnp_result kpnp_bind_expand_class(const kpnp_class_desc *desc, kpnp_bind_elem *
 			r = append_bind(&fb, desc->row_size, out, &total);
 		}
 	}
-	if (r == KPNP_OK) {
-		r = check_pairwise(out, total);
-	}
-	if (r == KPNP_OK) {
-		*out_count = total;
-	}
-	return r;
+	return expand_end(r, out, total, out_count);
 }

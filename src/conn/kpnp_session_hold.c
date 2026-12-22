@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* COMMAND and USERINFO (10): a client's sends, and a server's queue of the messages it may not act on yet. The
+/* COMMAND and USERINFO (10): a client's sends, and a server's queue of the messages it may not act on at once. The
    server acts on stream 0 in its order, so a COMMAND whose "after" command is not applied yet holds back every
    COMMAND and USERINFO behind it, for at most one second (REQ-INPUT-008). A server limits the COMMAND messages it
    takes in a second (REQ-INPUT-007) and ignores the sign-on and download commands of protocol 32
@@ -13,8 +13,10 @@
 #include "codec/kpnp_stuffed.h"
 #include "kpnp/codec/control.h"
 
-#define WAIT_US 1000000u /* 10: the longest a server waits for the command a message comes after */
-#define RATE_WINDOW_US 1000000u
+/* 10: the longest a server waits for the command a message comes after. */
+static const kpnp_dur_us hold_wait = {1000000u};
+/* 10, REQ-INPUT-007: the window KPNP_SESSION_CMD_PER_SEC counts in. */
+static const kpnp_dur_us rate_window = {1000000u};
 
 kpnp_result kpnp_session_hold_create(kpnp_session *s)
 {
@@ -32,7 +34,7 @@ static kpnp_time_us deadline_of(const kpnp_session_hold *h)
 {
 	kpnp_time_us end;
 
-	return kpnp_time_add(h->arrival, kpnp_dur_of(WAIT_US), &end) ? end : kpnp_time_never();
+	return kpnp_time_add(h->arrival, hold_wait, &end) ? end : kpnp_time_never();
 }
 
 /* REQ-INPUT-008: the head may be acted on once its command is applied or its wait is over. */
@@ -63,9 +65,9 @@ void kpnp_session_hold_release(kpnp_session *s)
 	}
 }
 
-kpnp_time_us kpnp_session_hold_wake(const kpnp_session *s)
+kpnp_time_us kpnp_session_wake(const kpnp_session *s)
 {
-	if (s->hold == NULL || s->dead || s->hold_n == 0u) {
+	if (s == NULL || s->hold == NULL || s->dead || s->hold_n == 0u) {
 		return kpnp_time_never();
 	}
 	return deadline_of(&s->hold[s->hold_head]);
@@ -103,7 +105,7 @@ static bool rate_take(kpnp_session *s)
 		s->rate_n++;
 		return true;
 	}
-	if (!kpnp_time_add(s->rate_at[s->rate_head], kpnp_dur_of(RATE_WINDOW_US), &end) || kpnp_time_lt(s->now, end)) {
+	if (!kpnp_time_add(s->rate_at[s->rate_head], rate_window, &end) || kpnp_time_lt(s->now, end)) {
 		return false;
 	}
 	s->rate_at[s->rate_head] = s->now;

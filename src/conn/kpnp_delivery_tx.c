@@ -159,8 +159,6 @@ static void give_up(kpnp_delivery *d, uint32_t diag)
 
 kpnp_result kpnp_delivery_close(kpnp_delivery *d, kpnp_close_reason r, kpnp_span text, kpnp_time_us now)
 {
-	size_t n;
-
 	if (d == NULL || !kpnp_span_valid(text) || kpnp_time_lt(now, d->now)) {
 		return KPNP_E_INVALID;
 	}
@@ -168,26 +166,16 @@ kpnp_result kpnp_delivery_close(kpnp_delivery *d, kpnp_close_reason r, kpnp_span
 		return KPNP_E_CLOSED;
 	}
 	d->now = now;
-	n = text.n < KPNP_CLOSE_TEXT_MAX ? text.n : KPNP_CLOSE_TEXT_MAX; /* 5.6: a sender sends at most 255 bytes */
-	if (n > 0u) {
-		memcpy(d->end_text, text.p, n);
+	if (text.n > KPNP_CLOSE_TEXT_MAX) {
+		text.n = KPNP_CLOSE_TEXT_MAX; /* 5.6: a sender sends at most 255 bytes */
 	}
-	d->state = KPNP_DSTATE_CLOSING;
-	d->tx_close_left = KPNP_DELIVERY_CLOSE_COPIES;
-	d->end.cause = KPNP_DCAUSE_CALLER;
-	d->end.reason = r;
-	d->end.text = kpnp_span_of(d->end_text, n);
-	d->end.diag = 0u;
-	d->end.when = now;
-	d->tx_quiet = 0u;
+	kpnp_delivery_begin_close(d, KPNP_DCAUSE_CALLER, r, 0u, text);
 	return KPNP_OK;
 }
 
 kpnp_result kpnp_delivery_protocol_error(kpnp_delivery *d, uint32_t diag, const kpnp_msg_type *type, kpnp_span text,
 	kpnp_time_us now)
 {
-	kpnp_span shown;
-
 	if (d == NULL || !kpnp_span_valid(text) || kpnp_diag_info_of(diag) == NULL || kpnp_time_lt(now, d->now)) {
 		return KPNP_E_INVALID;
 	}
@@ -198,22 +186,9 @@ kpnp_result kpnp_delivery_protocol_error(kpnp_delivery *d, uint32_t diag, const 
 	}
 	d->rx_peer_close = 0u;
 	d->now = now;
-	shown = kpnp_close_text_shown(text);
-	if (shown.n > sizeof d->end_text) {
-		shown.n = sizeof d->end_text;
-	}
-	if (shown.n > 0u) {
-		memcpy(d->end_text, shown.p, shown.n);
-	}
 	kpnp_delivery_note_diag(d, diag, KPNP_E_PROTOCOL, type);
-	d->state = KPNP_DSTATE_CLOSING;
-	d->tx_close_left = KPNP_DELIVERY_CLOSE_COPIES;
-	d->end.cause = KPNP_DCAUSE_PROTOCOL;
-	d->end.reason = kpnp_close_reason_of(KPNP_CLOSE_PROTOCOL);
-	d->end.text = kpnp_span_of(d->end_text, shown.n);
-	d->end.diag = diag;
-	d->end.when = now;
-	d->tx_quiet = 0u;
+	kpnp_delivery_begin_close(d, KPNP_DCAUSE_PROTOCOL, kpnp_close_reason_of(KPNP_CLOSE_PROTOCOL), diag,
+		kpnp_close_text_shown(text));
 	return KPNP_OK;
 }
 

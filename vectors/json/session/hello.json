@@ -681,6 +681,139 @@
    "end": 1000000
   },
   {
+   "name": "hello-server-mtu-576",
+   "rfc": [
+    "4.5"
+   ],
+   "req": [
+    "REQ-HELLO-005"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an mtu of 576, the lowest of the range 576 to 1392, is read: the server answers with its HELLO",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010B000009070101010202C004"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_event",
+     "kind": "hello",
+     "values": {}
+    },
+    {
+     "at": 500000,
+     "op": "expect_sent",
+     "type": 9
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "hello-server-mtu-1392",
+   "rfc": [
+    "4.5"
+   ],
+   "req": [
+    "REQ-HELLO-005"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an mtu of 1392, the highest of the range 576 to 1392, is read: the server answers with its HELLO",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010B000009070101010202F00A"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_event",
+     "kind": "hello",
+     "values": {}
+    },
+    {
+     "at": 500000,
+     "op": "expect_sent",
+     "type": 9
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "hello-server-mtu-1393",
+   "rfc": [
+    "4.5"
+   ],
+   "req": [
+    "REQ-HELLO-005"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an mtu of 1393, above the range 576 to 1392, is a protocol error",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010B000009070101010202F10A"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    }
+   ],
+   "end": 1000000
+  },
+  {
    "name": "hello-client-ack-delay-101",
    "rfc": [
     "4.5"

@@ -10,6 +10,8 @@
 #include <stdint.h>
 
 #include "kpnp/diag.h"
+#include "sim_stat.h"
+#include "sim_text.h"
 
 typedef enum sim_end {
 	SIM_END_OPEN,
@@ -35,14 +37,6 @@ typedef struct sim_side_result {
 typedef struct sim_results {
 	sim_side_result side[2];
 } sim_results;
-
-typedef enum sim_op {
-	SIM_OP_EQ,
-	SIM_OP_GE,
-	SIM_OP_LE,
-	SIM_OP_GT,
-	SIM_OP_LT
-} sim_op;
 
 typedef enum sim_expect_kind {
 	SIM_X_DELIVERED, /* bytes of whole messages handed up on a stream */
@@ -72,15 +66,5 @@ int sim_expect_parse(char **w, int n, sim_expect *e, char *err, size_t errsize);
 
 /* 1 when the predicate holds; else 0 with a sentence in msg. */
 int sim_expect_check(const sim_expect *e, const sim_results *r, char *msg, size_t size);
-
-/* A time or a count as scenario text gives it ("20ms", "3s", "1500", "20us"): 1 and the value in microseconds or
-   units, or 0. */
-int sim_parse_number(const char *s, int time_units, uint64_t *out);
-
-/* Members of kpnp_conn_stats: all 36, and the first 30 kept by delivery. */
-uint32_t sim_stat_count(void);
-uint32_t sim_stat_delivery_count(void);
-const char *sim_stat_name(uint32_t index);
-uint64_t sim_stat_value(const kpnp_conn_stats *st, uint32_t index);
 
 #endif /* SIM_EXPECT_H */

@@ -209,8 +209,10 @@ static kpnp_result class_compile(kpnp_server *s, const kpnp_class_desc *d, kpnp_
 	def.rate = d->rate;
 	def.fields = s->fd;
 	def.field_count = n;
-	(void)kpnp_name_from_cstr(d->name, &def.name); /* classes_dups read it */
-	r = kpnp_arena_alloc(&s->level_arena, sizeof *k, _Alignof(kpnp_srv_class), &p);
+	r = kpnp_name_from_cstr(d->name, &def.name); /* classes_dups read it once already: KPNP_OK */
+	if (r == KPNP_OK) {
+		r = kpnp_arena_alloc(&s->level_arena, sizeof *k, _Alignof(kpnp_srv_class), &p);
+	}
 	if (r != KPNP_OK) {
 		return r;
 	}
@@ -371,6 +373,7 @@ static kpnp_result level_result(kpnp_server *s, kpnp_srv_slot *x, kpnp_result r,
 			kpnp_srv_check_end(s, x); /* the session died writing the batch: closed with reason 1 */
 			return KPNP_E_CLOSED;
 		}
+		kpnp_srv_check_end(s, x); /* the diagnostics the batch left, as kpnp_server_param does */
 		x->level_gen = s->level_gen;
 		s->level_sent = true;
 		return KPNP_OK;

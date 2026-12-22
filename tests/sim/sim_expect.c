@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The predicates of a scenario (sim_expect.h). */
 
-#include "kpnp_test_stats.h"
 #include "sim_expect.h"
 
 #include <inttypes.h>
@@ -12,74 +11,6 @@
 #define DIRECTION_S2C "s>c"
 
 static const char *const END_WORDS[] = {"open", "closed", "peer", "error", "timeout"};
-static const char *const OP_WORDS[] = {"=", ">=", "<=", ">", "<"};
-
-#define STAT_ROW(name, is_time) {#name, offsetof(kpnp_conn_stats, name), (is_time)},
-
-static const struct {
-	const char *name;
-	size_t offset;
-	int is_time;
-} STAT_FIELDS[] = {
-	KPNP_TEST_STATS_FIELDS(STAT_ROW)
-};
-
-#define STAT_FIELD_COUNT ((uint32_t)KPNP_TEST_STAT_COUNT)
-
-uint32_t sim_stat_count(void)
-{
-	return STAT_FIELD_COUNT;
-}
-
-uint32_t sim_stat_delivery_count(void)
-{
-	return KPNP_TEST_DELIVERY_STAT_COUNT;
-}
-
-const char *sim_stat_name(uint32_t index)
-{
-	return index < STAT_FIELD_COUNT ? STAT_FIELDS[index].name : "";
-}
-
-uint64_t sim_stat_value(const kpnp_conn_stats *st, uint32_t index)
-{
-	uint64_t v = 0u;
-
-	if (st != NULL && index < STAT_FIELD_COUNT) {
-		memcpy(&v, (const uint8_t *)st + STAT_FIELDS[index].offset, sizeof v);
-	}
-	return v;
-}
-
-int sim_parse_number(const char *s, int time_units, uint64_t *out)
-{
-	uint64_t v = 0u;
-	uint64_t scale = 1u;
-	const char *p = s;
-
-	if (*p < '0' || *p > '9') {
-		return 0;
-	}
-	while (*p >= '0' && *p <= '9') {
-		if (v > (UINT64_MAX - 9u) / 10u) {
-			return 0;
-		}
-		v = v * 10u + (uint64_t)(*p - '0');
-		p++;
-	}
-	if (time_units && strcmp(p, "ms") == 0) {
-		scale = 1000u;
-	} else if (time_units && strcmp(p, "s") == 0) {
-		scale = 1000000u;
-	} else if (*p != '\0' && !(time_units && strcmp(p, "us") == 0)) {
-		return 0;
-	}
-	if (v > UINT64_MAX / scale) {
-		return 0;
-	}
-	*out = v * scale;
-	return 1;
-}
 
 static int word_index(const char *const *words, size_t count, const char *w)
 {
@@ -113,17 +44,10 @@ static int side_of(const char *w)
 /* The operator and the number at w[at] and w[at + 1]. */
 static int parse_compare(char **w, int n, int at, int time_units, sim_expect *e)
 {
-	int op;
-
 	if (n != at + 2) {
 		return 0;
 	}
-	op = word_index(OP_WORDS, sizeof OP_WORDS / sizeof OP_WORDS[0], w[at]);
-	if (op < 0 || !sim_parse_number(w[at + 1], time_units, &e->value)) {
-		return 0;
-	}
-	e->op = (sim_op)op;
-	return 1;
+	return sim_op_parse(w[at], &e->op) && sim_parse_number(w[at + 1], time_units, &e->value);
 }
 
 /* delivered|messages <direction> <stream> <op> <n> */
@@ -163,19 +87,6 @@ static int parse_ended(char **w, int n, sim_expect *e)
 	return 1;
 }
 
-static int find_stat(const char *name, uint32_t *out)
-{
-	uint32_t i;
-
-	for (i = 0u; i < STAT_FIELD_COUNT; i++) {
-		if (strcmp(name, STAT_FIELDS[i].name) == 0) {
-			*out = i;
-			return 1;
-		}
-	}
-	return 0;
-}
-
 /* stats.<c|s>.<a> <op> <n>  or  stats.<c|s>.<a> + <b> <op> <n> */
 static int parse_stat(char **w, int n, sim_expect *e)
 {
@@ -193,22 +104,22 @@ static int parse_stat(char **w, int n, sim_expect *e)
 	} else {
 		return 0;
 	}
-	if (w[0][7] != '.' || !find_stat(w[0] + 8, &first)) {
+	if (w[0][7] != '.' || !sim_stat_find(w[0] + 8, &first)) {
 		return 0;
 	}
 	e->kind = SIM_X_STAT;
 	e->side = (uint32_t)side;
 	e->stat = first;
 	if (n == 5) {
-		if (strcmp(w[1], "+") != 0 || !find_stat(w[2], &second)
-			|| STAT_FIELDS[first].is_time != STAT_FIELDS[second].is_time) {
+		if (strcmp(w[1], "+") != 0 || !sim_stat_find(w[2], &second)
+			|| sim_stat_is_time(first) != sim_stat_is_time(second)) {
 			return 0;
 		}
 		e->has_stat2 = 1;
 		e->stat2 = second;
-		return parse_compare(w, n, 3, STAT_FIELDS[first].is_time, e);
+		return parse_compare(w, n, 3, sim_stat_is_time(first), e);
 	}
-	return parse_compare(w, n, 1, STAT_FIELDS[first].is_time, e);
+	return parse_compare(w, n, 1, sim_stat_is_time(first), e);
 }
 
 int sim_expect_parse(char **w, int n, sim_expect *e, char *err, size_t errsize)
@@ -240,23 +151,6 @@ int sim_expect_parse(char **w, int n, sim_expect *e, char *err, size_t errsize)
 		snprintf(err, errsize, "an expect line is not understood: %s", n >= 1 ? w[0] : "(empty)");
 	}
 	return ok;
-}
-
-static int holds(sim_op op, uint64_t got, uint64_t want)
-{
-	switch (op) {
-	case SIM_OP_EQ:
-		return got == want;
-	case SIM_OP_GE:
-		return got >= want;
-	case SIM_OP_LE:
-		return got <= want;
-	case SIM_OP_GT:
-		return got > want;
-	case SIM_OP_LT:
-		return got < want;
-	}
-	return 0;
 }
 
 /* The number a counting predicate compares. */
@@ -305,23 +199,23 @@ int sim_expect_check(const sim_expect *e, const sim_results *r, char *msg, size_
 		return check_ended(e, s, msg, size);
 	}
 	got = counted(e, s);
-	if (holds(e->op, got, e->value)) {
+	if (sim_op_holds(e->op, got, e->value)) {
 		return 1;
 	}
 	if (e->kind == SIM_X_STAT) {
 		if (e->has_stat2) {
 			snprintf(msg, size, "expected stats.%c.%s + %s %s %" PRIu64 ", got %" PRIu64,
 				e->side == 0u ? 'c' : 's', sim_stat_name(e->stat), sim_stat_name(e->stat2),
-				OP_WORDS[e->op], e->value, got);
+				sim_op_word(e->op), e->value, got);
 		} else {
 			snprintf(msg, size, "expected stats.%c.%s %s %" PRIu64 ", got %" PRIu64,
-				e->side == 0u ? 'c' : 's', sim_stat_name(e->stat), OP_WORDS[e->op], e->value, got);
+				e->side == 0u ? 'c' : 's', sim_stat_name(e->stat), sim_op_word(e->op), e->value, got);
 		}
 		return 0;
 	}
 	snprintf(msg, size, "expected %s of side %u (stream %u) %s %" PRIu64 ", got %" PRIu64,
 		e->kind == SIM_X_DELIVERED ? "delivered bytes" : e->kind == SIM_X_MESSAGES ? "messages"
 			: e->kind == SIM_X_DIRECT ? "direct messages" : "ended-at",
-		(unsigned)e->side, (unsigned)e->stream, OP_WORDS[e->op], e->value, got);
+		(unsigned)e->side, (unsigned)e->stream, sim_op_word(e->op), e->value, got);
 	return 0;
 }

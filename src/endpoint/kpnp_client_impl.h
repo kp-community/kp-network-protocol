@@ -86,7 +86,6 @@ typedef struct kpnp_cli_offer {
 
 struct kpnp_client {
 	kpnp_endmem mem;
-	kpnp_random random;              /* no draws yet: a client of this library draws nothing */
 	kpnp_endmem_layout block;        /* the block this struct heads */
 	kpnp_cli_offer offer;
 	const kpnp_session_class_bind *binds; /* 7.2: the table of the newest bind block; the session's */

@@ -129,6 +129,90 @@
    "end": 1050000
   },
   {
+   "name": "close-client-reason-7-kept",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-009"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "reason 7, the highest reason this document defines, is one a client knows: it is read as it is",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E010007020778"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "peer",
+     "reason": 7
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "close-client-reason-8-read-as-1",
+   "rfc": [
+    "5.6"
+   ],
+   "req": [
+    "REQ-CLOSE-009"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "reason 8, the first above the reasons this document defines, is one a client does not know: it is read as reason 1",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E010007020878"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "peer",
+     "reason": 1
+    }
+   ],
+   "end": 1050000
+  },
+  {
    "name": "close-client-reason-malformed",
    "rfc": [
     "5.6"

@@ -128,6 +128,12 @@ class Setup(unittest.TestCase):
         setup = sparse(svector(setup="side = client, conn = 0x5E01C2A7, own/window = 4096"))[0].setup
         self.assertEqual(setup, {"side": "client", "conn": 0x5E01C2A7, "own": {"window": 4096}})
 
+    def test_a_clients_max_entities(self):
+        setup = sparse(svector(setup="side = client, conn = 0x5E01C2A7, own/max_entities = 64"))[0].setup
+        self.assertEqual(setup["own"], {"max_entities": 64})
+        text = svector(setup="side = server, conn = 0x5E01C2A7, own/max_entities = 64")
+        self.assertIn("own/max_entities is a client's", findings(text)[0])
+
     def test_faults(self):
         cases = {
             "side = client": "the setup has no conn",
@@ -137,6 +143,8 @@ class Setup(unittest.TestCase):
             "side = client, side = server, conn = 0x5E01C2A7": "side twice",
             "side = client, conn = 5": "conn is given once",
             "side = client, conn = 0x5E01C2A7, own/mtu = 100": "own/mtu is from 576 to 1392",
+            "side = client, conn = 0x5E01C2A7, own/max_entities = 0": "own/max_entities is from 1 to 4294967295",
+            "side = client, conn = 0x5E01C2A7, own/max_classes = 9": "a session setup holds",
         }
         for text, wanted in cases.items():
             with self.subTest(text=text):

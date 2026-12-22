@@ -90,7 +90,7 @@ kpnp_result kpnp_endpump_receive(kpnp_endconn *c, kpnp_span dg, kpnp_time_us now
 
 static const kpnp_msg_type *type_of(const kpnp_session_action *a)
 {
-	return a->has_msg_type != 0u ? &a->msg_type : NULL;
+	return a->has_msg_type ? &a->msg_type : NULL;
 }
 
 /* SEND_S0 and SEND_S1: the stream the kind names. */
@@ -132,8 +132,7 @@ static kpnp_result act_proto(kpnp_endconn *c, const kpnp_session_action *a, kpnp
 
 static kpnp_result act_diag(kpnp_endconn *c, const kpnp_session_action *a, kpnp_time_us now)
 {
-	kpnp_delivery_note_survived(c->d, a->diag, a->code, type_of(a), now);
-	return KPNP_OK;
+	return kpnp_delivery_note_survived(c->d, a->diag, a->code, type_of(a), now);
 }
 
 /* delivery's causes are the public ones, passed on as they are */
@@ -152,12 +151,10 @@ _Static_assert(COUNT_OF(acts) == (size_t)KPNP_SACT_DIAG + 1u, "one entry for eve
 
 void kpnp_endpump_fault(kpnp_endconn *c, kpnp_result code, kpnp_time_us now)
 {
-	/* only a close that took effect is this fault's: one already under way keeps its own cause */
+	/* only a close that took effect is this fault's: one already under way keeps its own cause and code */
 	if (kpnp_delivery_close(c->d, kpnp_close_reason_of(KPNP_CLOSE_PROTOCOL), c->fault_text, now) == KPNP_OK) {
 		c->faulted = true;
 		c->fault_code = code;
-	} else if (c->faulted && c->fault_code == KPNP_E_CLOSED) {
-		c->fault_code = code; /* the same fault, named by what was refused (a dead session is found first) */
 	}
 }
 
@@ -175,7 +172,9 @@ static void act(kpnp_endconn *c, const kpnp_session_action *a, kpnp_time_us now)
 
 /* ---- the pumps ---- */
 
-void kpnp_endpump_drain(kpnp_endconn *c, kpnp_time_us now, kpnp_endpump_sink f, void *o)
+/* The drain; a session found dead is a fault named by dead (KPNP_E_CLOSED, or what the call before it could not
+   get past). */
+static void drain_as(kpnp_endconn *c, kpnp_time_us now, const kpnp_endsink *k, kpnp_result dead)
 {
 	kpnp_session_action a;
 	kpnp_session_event v;
@@ -186,21 +185,26 @@ void kpnp_endpump_drain(kpnp_endconn *c, kpnp_time_us now, kpnp_endpump_sink f, 
 		r = kpnp_session_next_action(c->sess, &a);
 	}
 	while (kpnp_session_next_event(c->sess, &v) == KPNP_OK) {
-		f(o, &v);
+		k->f(k->owner, &v);
 	}
 	if (r == KPNP_E_CLOSED) {
-		kpnp_endpump_fault(c, KPNP_E_CLOSED, now); /* the peer can no longer have the whole level */
+		kpnp_endpump_fault(c, dead, now); /* the peer can no longer have the whole level */
 	}
 }
 
-kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endring *ring, kpnp_endpump_sink f,
-	void *o)
+void kpnp_endpump_drain(kpnp_endconn *c, kpnp_time_us now, const kpnp_endsink *k)
+{
+	drain_as(c, now, k, KPNP_E_CLOSED);
+}
+
+kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endring *ring, const kpnp_endsink *k)
 {
 	kpnp_result out = KPNP_OK;
 	kpnp_delivery_msg m;
 
 	for (;;) {
 		kpnp_result r;
+		bool own;
 
 		if (!kpnp_delivery_has_untaken(c->d)) {
 			c->backlog = false;
@@ -215,10 +219,12 @@ kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endr
 			return out;
 		}
 		r = kpnp_session_recv(c->sess, m.place, m.type, m.body, now);
-		kpnp_endpump_drain(c, now, f, o);
 		/* KPNP_E_PROTOCOL and KPNP_E_CLOSED: the session is dead, the connection closing, and the rest is taken and
-		   dropped; any other refusal cannot come from the peer */
-		if (r != KPNP_OK && r != KPNP_E_PROTOCOL && r != KPNP_E_CLOSED) {
+		   dropped; any other refusal cannot come from the peer: a fault named by r, the session found dead by the
+		   drain too */
+		own = r != KPNP_OK && r != KPNP_E_PROTOCOL && r != KPNP_E_CLOSED;
+		drain_as(c, now, k, own ? r : KPNP_E_CLOSED);
+		if (own) {
 			kpnp_endpump_fault(c, r, now);
 		}
 		if (out == KPNP_OK && (r == KPNP_E_PROTOCOL || r == KPNP_E_NOMEM)) {
@@ -228,7 +234,7 @@ kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endr
 }
 
 kpnp_result kpnp_endpump_poll(kpnp_endconn *c, kpnp_time_us now, bool tick, kpnp_outgoing *out,
-	kpnp_endpump_sink f, void *o)
+	const kpnp_endsink *k)
 {
 	size_t len = 0u;
 	kpnp_result r;
@@ -238,7 +244,7 @@ kpnp_result kpnp_endpump_poll(kpnp_endconn *c, kpnp_time_us now, bool tick, kpnp
 		return KPNP_E_BUFFER;
 	}
 	if (tick && kpnp_session_tick(c->sess, now) == KPNP_OK) {
-		kpnp_endpump_drain(c, now, f, o);
+		kpnp_endpump_drain(c, now, k);
 	}
 	r = kpnp_delivery_poll(c->d, now, out->buf, &len);
 	out->len = r == KPNP_OK ? len : 0u;
