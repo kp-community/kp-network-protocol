@@ -75,6 +75,11 @@ void kpnp_stream_tx_lost(kpnp_stream_tx *s, const kpnp_ack_range *r, kpnp_dur_us
 /* U: the first byte not acknowledged, for the baselines of Section 8.5. */
 kpnp_stream_off kpnp_stream_tx_unacked(const kpnp_stream_tx *s);
 
+/* The bytes of whole messages (type, length and body, as kpnp_stream_tx_message counts them) the queue can still
+   take: its size less the bytes held from U on. A stream 1 message is further bounded by the window's limit. Zero
+   for NULL. */
+size_t kpnp_stream_tx_room(const kpnp_stream_tx *s);
+
 /* ---- the stream this side receives ---- */
 
 /* The bytes a receiver of this window and message limit takes; SIZE_MAX when they pass what a size_t holds. They

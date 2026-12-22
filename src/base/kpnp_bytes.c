@@ -29,6 +29,14 @@ size_t kpnp_varint_size(uint64_t v)
 	return n;
 }
 
+/* 6.2 */
+size_t kpnp_framed_size(kpnp_msg_type t, size_t len)
+{
+	size_t head = kpnp_varint_size(t.v) + kpnp_varint_size(len);
+
+	return len > SIZE_MAX - head ? SIZE_MAX : head + len;
+}
+
 /* 6.1 */
 size_t kpnp_zigzag_size(int64_t v)
 {

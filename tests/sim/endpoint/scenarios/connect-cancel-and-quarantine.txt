@@ -1,0 +1,38 @@
+# connect-cancel-and-quarantine: the engine cancels an accepted connection before its first datagram. The
+# identifier is dead at once with no event, the client's datagrams are discarded for five seconds (still at 4.9
+# seconds after the cancel, protocol 32's at 5.1 seconds), and the client
+# gives up five seconds after its answer. The random port gives the cancelled identifier to the next request
+# too: the server draws again (4.2, 5.6).
+scenario: connect-cancel-and-quarantine
+seed: 8
+
+server: cid 11111111 cid 11111111 cid 22222222
+link: delay 20ms
+client a: host 1 port 27901
+client b: host 2 port 27901
+
+at 0 connect a
+at 50ms cancel a
+at 1s connect b
+at 3s forge a expect discarded
+at 4950ms forge a expect discarded
+at 5150ms forge a expect not_mine
+
+run until 12s
+
+expect a s.answers = 1
+expect a s.connected = 0
+expect a s.closed = 0
+expect a s.discarded >= 1
+expect a s.not_mine = 0
+expect a c.closed = 1
+expect a c.cause = timeout
+expect a c.close_diag = connect_timeout
+expect b s.cids = 1
+expect b s.connected = 1
+expect b c.connected = 1
+expect b c.ready = 1
+expect a s.accounted = 0
+expect b s.accounted = 1
+
+hash: 1a5458727bf3ddddd09454414f6427c09d50e493ac6c7ccb5da3545315ca67d3

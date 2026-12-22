@@ -1,0 +1,665 @@
+{
+ "schema": 1,
+ "file": "session/signon.txt",
+ "vectors": [
+  {
+   "name": "signon-client-ready-with-classes",
+   "rfc": [
+    "7.2",
+    "11.1"
+   ],
+   "req": [
+    "REQ-CLASS-018"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a READY after a class of kind 2 and one of kind 4 is read; ENTER with its serial follows once the game has loaded the level",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000149000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E7075740000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 50000,
+     "op": "expect_event",
+     "kind": "class",
+     "values": {
+      "class": 1,
+      "class_kind": 2
+     }
+    },
+    {
+     "at": 50000,
+     "op": "expect_event",
+     "kind": "class",
+     "values": {
+      "class": 2,
+      "class_kind": 4
+     }
+    },
+    {
+     "at": 50000,
+     "op": "expect_event",
+     "kind": "ready",
+     "values": {
+      "serial": 1
+     }
+    },
+    {
+     "at": 50000,
+     "to": 149999,
+     "op": "expect_not_sent",
+     "type": 25
+    },
+    {
+     "at": 150000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 650000,
+     "op": "expect_sent",
+     "type": 25,
+     "prefix": {
+      "hex": "01"
+     }
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "signon-client-ready-no-classes",
+   "rfc": [
+    "7.2",
+    "11.1"
+   ],
+   "req": [
+    "REQ-CLASS-018"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a READY of the current level after no class is a protocol error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000012A000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F766500170101"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 50000,
+     "to": 550000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    },
+    {
+     "at": 1050000,
+     "op": "expect_no_event",
+     "kind": "ready",
+     "values": {}
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "signon-client-ready-no-kind-2",
+   "rfc": [
+    "7.2",
+    "11.1"
+   ],
+   "req": [
+    "REQ-CLASS-018"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a READY of the current level after a class of kind 4 and none of kind 2 is a protocol error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000139000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0D0204086B702E696E7075740000170101"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 50000,
+     "to": 550000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    },
+    {
+     "at": 1050000,
+     "op": "expect_no_event",
+     "kind": "ready",
+     "values": {}
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "signon-client-ready-no-kind-4",
+   "rfc": [
+    "7.2",
+    "11.1"
+   ],
+   "req": [
+    "REQ-CLASS-018"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a READY of the current level after a class of kind 2 and none of kind 4 is a protocol error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000013A000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C617965720000170101"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 50000,
+     "to": 550000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    },
+    {
+     "at": 1050000,
+     "op": "expect_no_event",
+     "kind": "ready",
+     "values": {}
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "signon-client-ready-serial-0-ignored",
+   "rfc": [
+    "11.1"
+   ],
+   "req": [
+    "REQ-SIGNON-005"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a READY with serial 0 is not of the current level, serial 1: it is ignored",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000149000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E7075740000170100"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1050000,
+     "op": "expect_no_event",
+     "kind": "ready",
+     "values": {}
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "signon-client-ready-other-serial-before-classes",
+   "rfc": [
+    "7.2",
+    "11.1"
+   ],
+   "req": [
+    "REQ-SIGNON-005"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a READY with serial 2 at level 1 is ignored, and the serial is tested before the classes READY needs: with no class declared it is still no protocol error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000012A000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F766500170102"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1050000,
+     "op": "expect_no_event",
+     "kind": "ready",
+     "values": {}
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "signon-client-no-enter-before-ready",
+   "rfc": [
+    "11.1"
+   ],
+   "req": [
+    "REQ-SIGNON-003"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a client does not send ENTER for a level whose READY it has not read, whatever its game asks",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000146000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E7075740000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 50000,
+     "to": 1050000,
+     "op": "expect_not_sent",
+     "type": 25
+    },
+    {
+     "at": 150000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "signon-server-enter-read",
+   "rfc": [
+    "7.1",
+    "11.1"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "why": "the server sends LEVEL 1, its classes and READY 1; an ENTER with serial 1 after that is read",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "level"
+    },
+    {
+     "at": 500000,
+     "op": "expect_sent",
+     "type": 11,
+     "prefix": {
+      "hex": "01"
+     }
+    },
+    {
+     "at": 500000,
+     "op": "expect_sent",
+     "type": 23,
+     "prefix": {
+      "hex": "01"
+     }
+    },
+    {
+     "at": 600000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E010001050005190101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 600000,
+     "op": "expect_event",
+     "kind": "enter",
+     "values": {
+      "serial": 1
+     }
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "signon-server-enter-serial-0-ignored",
+   "rfc": [
+    "11.1"
+   ],
+   "req": [
+    "REQ-SIGNON-006"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an ENTER with serial 0, at level 1, is an ENTER with another serial: it is ignored",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "level"
+    },
+    {
+     "at": 600000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E010001050005190100"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1000000,
+     "op": "expect_no_event",
+     "kind": "enter",
+     "values": {}
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "signon-server-enter-serial-2-ignored",
+   "rfc": [
+    "11.1"
+   ],
+   "req": [
+    "REQ-SIGNON-006"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an ENTER with serial 2, at level 1, is an ENTER with another serial: it is ignored",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "level"
+    },
+    {
+     "at": 600000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E010001050005190102"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1000000,
+     "op": "expect_no_event",
+     "kind": "enter",
+     "values": {}
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "signon-server-enter-before-any-level-ignored",
+   "rfc": [
+    "6.5",
+    "11.1"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an ENTER with serial 1 before the server has sent any LEVEL names another serial than the current one, which is 0: it is ignored",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010A00000903010101190101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1000000,
+     "op": "expect_no_event",
+     "kind": "enter",
+     "values": {}
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "signon-server-level-from-client",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-004"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a LEVEL from the client is a core message from the wrong side: a protocol error",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000127000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F766500"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 0,
+     "to": 500000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "signon-server-second-level-serial-2",
+   "rfc": [
+    "7.1",
+    "11.2"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "why": "the server's next level on the same connection has serial 2, one more than the level before",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "level"
+    },
+    {
+     "at": 100000,
+     "op": "level"
+    },
+    {
+     "at": 600000,
+     "op": "expect_sent",
+     "type": 11,
+     "prefix": {
+      "hex": "02"
+     }
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  }
+ ]
+}

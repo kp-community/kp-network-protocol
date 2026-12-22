@@ -191,9 +191,12 @@ kpnp_result kpnp_delivery_protocol_error(kpnp_delivery *d, uint32_t diag, const 
 	if (d == NULL || !kpnp_span_valid(text) || kpnp_diag_info_of(diag) == NULL || kpnp_time_lt(now, d->now)) {
 		return KPNP_E_INVALID;
 	}
-	if (d->state != KPNP_DSTATE_OPEN) {
+	/* REQ-CLOSE-016: a fault in a message before the peer's CLOSE ends the reading there, so that CLOSE is ignored
+	   and this side closes with reason 1; the messages before a CLOSE are the only ones handed up after it */
+	if (d->state != KPNP_DSTATE_OPEN && d->rx_peer_close == 0u) {
 		return KPNP_E_CLOSED;
 	}
+	d->rx_peer_close = 0u;
 	d->now = now;
 	shown = kpnp_close_text_shown(text);
 	if (shown.n > sizeof d->end_text) {

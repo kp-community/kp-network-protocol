@@ -1,0 +1,2 @@
+# Session vectors that kpnp-etestee is known to fail, one to a line: <area>/<vector>, a tab and the reason (the
+# --expect-fail file of the driver). None at present: the endpoints pass every vector of vectors/session.

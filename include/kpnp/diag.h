@@ -94,7 +94,8 @@ typedef struct kpnp_conn_stats {
    keeps its number and its meaning; new codes are added at the end. Every diagnostic is counted in the
    connection's statistics and summary. A count-only code never becomes an event. For the others the library queues
    an event for the first of each code on a connection and then at most one per code per second (by the now
-   arguments); a diagnostic that ends the connection is always an event. */
+   arguments). An event that finds no room in the event queue is dropped; its count stays. The diagnostic that ends
+   a connection is always an event: it is the event just before the connection's closed event. */
 enum {
 	KPNP_DIAG_SHORT_HEADER = 1,        /* 5.1: shorter than a header */
 	KPNP_DIAG_BAD_FLAGS = 2,           /* 5.1: bits 6 and 7 not as given */
@@ -139,8 +140,11 @@ enum {
 	KPNP_DIAG_STALE_SIGNON = 41,       /* 11.1: pre-ENTER message for an older level dropped */
 	KPNP_DIAG_FORBIDDEN_CMD = 42,      /* 10: protocol 32 sign-on or download command ignored */
 	KPNP_DIAG_PORT_MOVED = 43,         /* 5.2: connection peer address changed port */
-	KPNP_DIAG_CONNECT_TIMEOUT = 44,    /* 4.4: pending connection received no datagram in time */
-	KPNP_DIAG_COMMAND_RATE = 45        /* 10: a COMMAND over the server's per-second limit ignored */
+	KPNP_DIAG_CONNECT_TIMEOUT = 44,    /* 4.4: a client received no datagram in the five seconds after the answer */
+	KPNP_DIAG_COMMAND_RATE = 45,       /* 10: a COMMAND over the server's per-second limit ignored */
+	/* 4.4: a pending connection received no datagram in the five seconds after its last answer */
+	KPNP_DIAG_PENDING_TIMEOUT = 46,
+	KPNP_DIAG_OWN_FAULT = 47           /* 5.6: this side could not go on for a failure of its own */
 };
 
 /* What a diagnostic is (kpnp_diag_info.kind). */
@@ -148,7 +152,7 @@ enum {
 	KPNP_DIAGK_DISCARD = 1,    /* the datagram was discarded: no effect at all but its counter */
 	KPNP_DIAGK_SURVIVED = 2,   /* the library noticed it and carried on */
 	KPNP_DIAGK_PROTOCOL = 3,   /* the peer broke the protocol: the connection closed with reason 1 */
-	KPNP_DIAGK_ENDED = 4,      /* the connection was given up (5.6) */
+	KPNP_DIAGK_ENDED = 4,      /* the connection was given up, or closed for a fault of this side's own (5.6) */
 	KPNP_DIAGK_COUNT_ONLY = 5  /* the network's or the sender's normal life: counted, never an event */
 };
 

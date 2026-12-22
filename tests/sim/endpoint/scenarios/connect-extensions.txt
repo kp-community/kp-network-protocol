@@ -1,0 +1,29 @@
+# connect-extensions: extensions offered on both sides (4.7). The server's HELLO lists only those the client
+# offered: KP_DRAFT_HASHFETCH_1, which numbers nothing, and one with a block of its own; both CONNECTED events give
+# these two, the extensions in use. The client closes with a reason from that block, which the server reads as
+# it was sent.
+scenario: connect-extensions
+seed: 9
+
+server: ext KP_DRAFT_HASHFETCH_1 ext ESIM_ALPHA_V1 ext ESIM_BETA_V1
+link: delay 20ms
+client a: host 1 port 27901 ext KP_DRAFT_HASHFETCH_1 ext ESIM_BETA_V1 ext ESIM_GAMMA_V1
+
+at 0 connect a
+at 6s close a reason ext+1
+
+run until 12s
+
+expect a s.connected = 1
+expect a s.ext = 2
+expect a c.connected = 1
+expect a c.ext = 2
+expect a c.ext_block = 1
+expect a s.closed = 1
+expect a s.cause = peer
+expect a s.reason_off = 1
+expect a s.sum_ext = 2
+expect a c.cause = caller
+expect a s.accounted = 1
+
+hash: 109225fdb99854e295e8588d41457635d056eff3eebd2d1864765443d3834b38

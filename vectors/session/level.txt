@@ -1,0 +1,107 @@
+# Session vectors: LEVEL on a client: the succession of serials, the game directory and the fields read (Section 7.1).
+# The connection identifier is 5e01c2a7 (bytes A7 C2 01 5E).
+
+vector: level-first-serial-1
+kind: session
+rfc: 7.1
+req: REQ-LEVEL-007
+origin: hand
+why: the first LEVEL of a connection has serial 1, one more than the serial 0 before it: it is read
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 50000 expect event level: serial = 1, game = "main", map = "m1", tick_usec = 100000, player = 1
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: level-serial-1-then-2
+kind: session
+rfc: 7.1,11.2
+req: REQ-LEVEL-007
+origin: hand
+why: a LEVEL with serial 2 after serial 1 starts the next level
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 150000 recv x"40A7C2015E0100" stream 0 37 x"0B 1E 02 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 150000 expect event level: serial = 2
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: level-serial-1-then-3
+kind: session
+rfc: 7.1
+req: REQ-LEVEL-007
+origin: hand
+why: a LEVEL with serial 3 after serial 1 is not one more than the serial before: a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 150000 recv x"40A7C2015E0100" stream 0 37 x"0B 1E 03 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> close 1
+step: at 150000..1050000 expect no event level
+step: at 150000..650000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: level-serial-1-then-1
+kind: session
+rfc: 7.1
+req: REQ-LEVEL-007
+origin: hand
+why: a LEVEL with serial 1 after serial 1 is not one more than the serial before: a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 150000 recv x"40A7C2015E0100" stream 0 37 x"0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> close 1
+step: at 150000..1050000 expect no event level
+step: at 150000..650000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: level-first-serial-2
+kind: session
+rfc: 7.1
+req: REQ-LEVEL-007
+origin: hand
+why: a first LEVEL with serial 2, on a connection whose serial before is 0, is a protocol error: a connection does not
+  start in the middle of a succession of levels
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 02 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> close 1
+step: at 50000..1050000 expect no event level
+step: at 50000..550000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: level-game-directory-change
+kind: session
+rfc: 7.1,11.3
+req: REQ-LEVEL-014
+origin: hand
+why: a LEVEL with serial 2 and the game directory "other" after "main" is a protocol error: a change of game directory
+  is a restart, closed with reason 6, not a level change
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 150000 recv x"40A7C2015E0100" stream 0 37 x"0B 1F 02 02 A0 8D 06 01 05 6F 74 68 65 72 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> close 1
+step: at 150000..650000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: level-client-tick-999
+kind: session
+rfc: 7.1
+req: REQ-LEVEL-008
+origin: hand
+why: a "tick_usec" of 999, below the range 1000 to 1000000, is a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1D 01 02 E7 07 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> close 1
+step: at 50000..550000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: level-unknown-flag-ignored
+kind: session
+rfc: 7.1
+req: REQ-LEVEL-001
+origin: hand
+why: a LEVEL with flag bit 5 set, a bit this document does not define, is read and the bit ignored
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 22 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 50000 expect event level: serial = 1
+step: at 1050000 expect ended open
+end: 1050000

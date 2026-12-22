@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* api.stats: the connection statistics and the diagnostic table of kpnp/diag.h, and the pull functions of kpnp/kpnp.h. The input rule for a struct the
-   caller gives to be filled (an older caller, a newer one, a size below the first version, a size that is not a
-   multiple of 8, NULL), through the pull functions' argument checks and through the library's own fill; the layout
-   rule of kpnp_conn_stats; the table of diagnostic codes. */
+/* api.stats: the connection statistics and the diagnostic table of kpnp/diag.h, and the pull functions of
+   kpnp/kpnp.h on real endpoints. The input rule for a struct the caller gives to be filled (an older caller, a
+   newer one, a size below the first version, a size that is not a multiple of 8, NULL), through the pull
+   functions and through the library's own fill; the layout rule of kpnp_conn_stats; the table of diagnostic
+   codes. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -12,6 +13,7 @@
 #include "api_test.h"
 #include "base/kpnp_diag.h"
 #include "kpnp_test_count.h"
+#include "kpnp/codec/negotiate.h"
 #include "kpnp/kpnp.h"
 
 static const kpnp_conn_id C1 = {1u};
@@ -55,40 +57,157 @@ static void struct_sizes(void)
 	TEST_CHECK(sizeof(kpnp_diag_info) == (wide ? 80u : 48u));
 }
 
-/* ---- the pull functions' argument checks ---- */
+/* ---- the pull functions ---- */
 
+#define T1 kpnp_time_of(1000000u)
+
+/* A real server with a level begun and one connection accepted at T1 from 127.0.0.1, pending; its id in *c. NULL
+   when any step fails. */
+static kpnp_server *server_pending(kpnp_conn_id *c)
+{
+	static const char request[] = "\xff\xff\xff\xff" "connect 32 1234 5678 \"\\name\\x\" kpnp=1\n";
+	kpnp_server *s = api_real_server();
+	kpnp_level_desc lv;
+	kpnp_connect_req req;
+	kpnp_connect_ans ans;
+	kpnp_addr from;
+
+	memset(&lv, 0, sizeof lv);
+	lv.size = SZ(lv);
+	lv.flags = KPNP_LEVEL_OPEN;
+	lv.tick_len = kpnp_dur_of(100000u);
+	lv.game = "main";
+	lv.map = "test";
+	lv.title = "Test";
+	lv.movement = "kp.pmove";
+	memset(&from, 0, sizeof from);
+	from.size = SZ(from);
+	from.family = KPNP_AF_IPV4;
+	from.ip[0] = 127u;
+	from.ip[3] = 1u;
+	from.port = 27910u;
+	memset(&req, 0, sizeof req);
+	req.size = SZ(req);
+	req.request = kpnp_span_of(request, sizeof request - 1u);
+	req.from = &from;
+	memset(&ans, 0, sizeof ans);
+	ans.size = SZ(ans);
+	if (s == NULL || kpnp_server_level_begin(s, &lv) != KPNP_OK || kpnp_server_connect(s, &req, T1, &ans) != KPNP_OK ||
+	    ans.kind != KPNP_ANS_ACCEPT) {
+		return NULL;
+	}
+	*c = ans.conn;
+	return s;
+}
+
+/* A real client whose accepting answer was read at T1: its connection is open, nothing received. NULL when any
+   step fails. */
+static kpnp_client *client_accepted(void)
+{
+	static const char head[] = "client_connect";
+	char line[64];
+	size_t len = 0u;
+	kpnp_answer_in in;
+	kpnp_answer_out out;
+	kpnp_client *c = api_real_client();
+
+	memcpy(line, head, sizeof head - 1u);
+	if (c == NULL || kpnp_accept_write(kpnp_proto_ver_of(1u), kpnp_conn_id_of(0x1234abcdu),
+		kpnp_mspan_of((uint8_t *)line + sizeof head - 1u, sizeof line - sizeof head), &len) != KPNP_OK) {
+		return NULL;
+	}
+	line[sizeof head - 1u + len] = '\0';
+	memset(&in, 0, sizeof in);
+	in.size = SZ(in);
+	in.kind = KPNP_AIN_CLIENT_CONNECT;
+	in.line = line;
+	memset(&out, 0, sizeof out);
+	out.size = SZ(out);
+	if (kpnp_client_answer(c, &in, T1, &out) != KPNP_OK || out.kind != KPNP_AOUT_KPNP) {
+		return NULL;
+	}
+	return c;
+}
+
+/* The arguments, then the state: a dead id is KPNP_E_CLOSED, a client before its accepting answer KPNP_E_STATE. */
 static void pull_checks_arguments(void)
 {
 	kpnp_conn_stats st;
+	kpnp_server *s = api_real_server();
+	kpnp_client *c = api_real_client();
 
+	TEST_ASSERT(s != NULL && c != NULL);
 	memset(&st, 0, sizeof st);
 	st.size = SZ(st);
 	EXPECT(kpnp_server_conn_stats(NULL, C1, &st), KPNP_E_INVALID);
-	EXPECT(kpnp_server_conn_stats(api_server(), C1, NULL), KPNP_E_INVALID);
-	EXPECT(kpnp_server_conn_stats(api_server(), C0, &st), KPNP_E_INVALID);
+	EXPECT(kpnp_server_conn_stats(s, C1, NULL), KPNP_E_INVALID);
+	EXPECT(kpnp_server_conn_stats(s, C0, &st), KPNP_E_INVALID);
 	EXPECT(kpnp_client_conn_stats(NULL, &st), KPNP_E_INVALID);
-	EXPECT(kpnp_client_conn_stats(api_client(), NULL), KPNP_E_INVALID);
-	PASSES(kpnp_server_conn_stats(api_server(), C1, &st));
-	PASSES(kpnp_client_conn_stats(api_client(), &st));
+	EXPECT(kpnp_client_conn_stats(c, NULL), KPNP_E_INVALID);
+	EXPECT(kpnp_server_conn_stats(s, C1, &st), KPNP_E_CLOSED);
+	EXPECT(kpnp_client_conn_stats(c, &st), KPNP_E_STATE);
+	api_real_server_end();
+	api_real_client_end();
 }
 
-/* A size the input rule refuses is KPNP_E_STRUCT_SIZE and the struct is left as it was. */
+/* A size the input rule refuses is KPNP_E_STRUCT_SIZE and the struct is left as it was, on a connection that has
+   statistics to give. */
 static void pull_refuses_sizes(void)
 {
 	kpnp_conn_stats st;
 	const uint32_t bad[] = {0u, 4u, 8u, SZ(st) - 8u, SZ(st) + 8u, SZ(st) + 1u, SZ(st) - 4u, 0xFFFFFFF8u};
+	kpnp_conn_id id = C0;
+	kpnp_server *s = server_pending(&id);
+	kpnp_client *c = client_accepted();
 	size_t i;
 
+	TEST_ASSERT(s != NULL && c != NULL);
 	for (i = 0u; i < COUNT_OF(bad); i++) {
 		unsigned char before[sizeof st];
 
 		memset(&st, 0xA5, sizeof st);
 		st.size = bad[i];
 		memcpy(before, &st, sizeof st);
-		EXPECT(kpnp_server_conn_stats(api_server(), C1, &st), KPNP_E_STRUCT_SIZE);
-		EXPECT(kpnp_client_conn_stats(api_client(), &st), KPNP_E_STRUCT_SIZE);
+		EXPECT(kpnp_server_conn_stats(s, id, &st), KPNP_E_STRUCT_SIZE);
+		EXPECT(kpnp_client_conn_stats(c, &st), KPNP_E_STRUCT_SIZE);
 		TEST_CHECK(memcmp(before, &st, sizeof st) == 0);
 	}
+	api_real_server_end();
+	api_real_client_end();
+}
+
+/* A caller's struct inside a larger buffer: the size it names is filled, the canary after it untouched, the pad
+   zero; a pending connection gives zeros with its opened, an open client its opened too. */
+static void pull_fills_size_and_canary(void)
+{
+	union {
+		kpnp_conn_stats st;
+		unsigned char bytes[sizeof(kpnp_conn_stats) + 8u];
+	} buf;
+	kpnp_conn_id id = C0;
+	kpnp_server *s = server_pending(&id);
+	kpnp_client *c = client_accepted();
+	size_t i;
+
+	TEST_ASSERT(s != NULL && c != NULL);
+	memset(&buf, 0xC5, sizeof buf);
+	buf.st.size = SZ(buf.st);
+	EXPECT(kpnp_server_conn_stats(s, id, &buf.st), KPNP_OK);
+	TEST_CHECK(buf.st.size == sizeof buf.st && buf.st.pad == 0u);
+	TEST_CHECK(kpnp_time_eq(buf.st.opened, T1) && buf.st.datagrams_received == 0u && buf.st.diagnostics == 0u);
+	for (i = sizeof buf.st; i < sizeof buf.bytes; i++) {
+		TEST_CHECK(buf.bytes[i] == 0xC5u);
+	}
+	memset(&buf, 0xC5, sizeof buf);
+	buf.st.size = SZ(buf.st);
+	EXPECT(kpnp_client_conn_stats(c, &buf.st), KPNP_OK);
+	TEST_CHECK(buf.st.size == sizeof buf.st && buf.st.pad == 0u);
+	TEST_CHECK(kpnp_time_eq(buf.st.opened, T1) && buf.st.datagrams_received == 0u && buf.st.levels == 0u);
+	for (i = sizeof buf.st; i < sizeof buf.bytes; i++) {
+		TEST_CHECK(buf.bytes[i] == 0xC5u);
+	}
+	api_real_server_end();
+	api_real_client_end();
 }
 
 /* ---- the input rule, through the library's own fill ---- */
@@ -242,6 +361,8 @@ static const struct {
 	CODE(KPNP_DIAG_PORT_MOVED, KPNP_DIAGK_SURVIVED, KPNP_OK, "5.2", "REQ-DEMUX-003"),
 	CODE(KPNP_DIAG_CONNECT_TIMEOUT, KPNP_DIAGK_ENDED, KPNP_E_CLOSED, "4.4", "REQ-XLOSS-003"),
 	CODE(KPNP_DIAG_COMMAND_RATE, KPNP_DIAGK_SURVIVED, KPNP_OK, "10", "REQ-INPUT-007"),
+	CODE(KPNP_DIAG_PENDING_TIMEOUT, KPNP_DIAGK_ENDED, KPNP_E_CLOSED, "4.4", "REQ-XLOSS-002"),
+	CODE(KPNP_DIAG_OWN_FAULT, KPNP_DIAGK_ENDED, KPNP_E_CLOSED, "5.6", ""),
 };
 
 static bool span_is(kpnp_span s, const char *text)
@@ -252,7 +373,8 @@ static bool span_is(kpnp_span s, const char *text)
 static void diag_count_is_the_last_code(void)
 {
 	TEST_CHECK(kpnp_diag_count() == COUNT_OF(codes));
-	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_COMMAND_RATE);
+	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_OWN_FAULT);
+	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_LAST);
 }
 
 /* Each code from 1 to the count has info whose name is its enum name, with a section, text and kind. */
@@ -319,6 +441,7 @@ TEST_LIST = {
 	{"struct_sizes", struct_sizes},
 	{"pull_checks_arguments", pull_checks_arguments},
 	{"pull_refuses_sizes", pull_refuses_sizes},
+	{"pull_fills_size_and_canary", pull_fills_size_and_canary},
 	{"fill_older_caller", fill_older_caller},
 	{"fill_current_caller", fill_current_caller},
 	{"fill_refuses_sizes", fill_refuses_sizes},

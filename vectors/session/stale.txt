@@ -1,0 +1,90 @@
+# Session vectors: Messages of another level, discarded by their serial (Section 6.5). The connection identifier is
+# 5e01c2a7 (bytes A7 C2 01 5E).
+
+vector: stale-client-snap-before-level
+kind: session
+rfc: 6.5
+req: REQ-MSG-006
+origin: hand
+why: a SNAP with serial 1 before the first LEVEL is discarded by its serial, without error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 150000 recv x"40A7C2015E0100" msg 3 x"01" -> accept
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: stale-client-snap-serial-0-before-level
+kind: session
+rfc: 6.5
+req: REQ-MSG-006
+origin: hand
+why: a SNAP with serial 0 before the first LEVEL is discarded, without error: no level has the serial 0
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 150000 recv x"40A7C2015E0100" msg 3 x"00" -> accept
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: stale-client-event-next-serial
+kind: session
+rfc: 6.5
+req: REQ-MSG-002
+origin: hand
+why: an EVENT directly in a datagram with serial 2, at level 1, is discarded without error, and the rest of its body (a
+  byte FF, no whole varint) is not read
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 150000 recv x"40A7C2015E0100" msg 2 x"02 FF" -> accept
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: stale-client-legacy-level-before
+kind: session
+rfc: 6.5,11.2
+req: REQ-MSG-002
+origin: hand
+why: a LEGACY directly in a datagram with serial 1, arriving after LEVEL 2, belongs to the level before and is discarded
+  without error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0B 1E 02 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 150000 recv x"40A7C2015E0100" msg 27 x"01 FF" -> accept
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: stale-server-input-before-level
+kind: session
+rfc: 6.5
+req: REQ-MSG-006
+origin: hand
+why: an INPUT with serial 1 before the server has sent any LEVEL is discarded by its serial, without error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 100000 recv x"40A7C2015E0100" msg 5 x"01 FF" -> accept
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: stale-server-input-next-serial
+kind: session
+rfc: 6.5
+req: REQ-MSG-002
+origin: hand
+why: an INPUT with serial 2, at level 1, is discarded by its serial, without error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 level
+step: at 100000 recv x"40A7C2015E0100" msg 5 x"02 FF" -> accept
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: stale-server-cevent-serial-0
+kind: session
+rfc: 6.5
+req: REQ-MSG-002
+origin: hand
+why: a CEVENT directly in a datagram with serial 0, at level 1, is discarded by its serial, without error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 level
+step: at 100000 recv x"40A7C2015E0100" msg 41 x"00 FF" -> accept
+step: at 1000000 expect ended open
+end: 1000000

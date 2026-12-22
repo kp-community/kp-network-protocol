@@ -1,0 +1,49 @@
+# connect-clean: a client connects, signs on to a level, enters, changes its rate and the server's, sends a
+# console command and its user information, follows a change of level and closes. Nothing is lost, so every
+# message is an event once and the summaries count no loss and no diagnostic.
+scenario: connect-clean
+seed: 1
+
+link: delay 20ms
+client a: host 1 port 27901
+
+at 0 connect a
+at 2s param a rate 40000
+at 2s sparam a rate 45000
+at 2s console a say_hi
+at 2s userinfo a \name\y
+at 3s newlevel
+at 9s close a reason 0
+
+run until 16s
+
+expect a c.aout = aout_kpnp
+expect a s.cids = 1
+expect a s.connected = 1
+expect a c.connected = 1
+expect a c.level = 2
+expect a c.class = 4
+expect a c.bound = 4
+expect a c.ready = 2
+expect a s.enter = 2
+expect a s.command = 1
+expect a s.userinfo = 1
+expect a s.param = 1
+expect a c.param = 1
+expect a s.closed = 1
+expect a s.cause = peer
+expect a s.reason = 0
+expect a s.close_diag = 0
+expect a c.closed = 1
+expect a c.cause = caller
+expect a c.close_diag = 0
+expect a s.sum.levels = 2
+expect a s.sum.level = 2
+expect a c.sum.levels = 2
+expect a c.sum.level = 2
+expect a s.lost = 0
+expect a c.lost = 0
+expect a s.version = 1
+expect a s.accounted = 1
+
+hash: 0f380063a2dee6c2973fd1b3fce0b969b34baa358fc69dd089d671ca018a5ae8

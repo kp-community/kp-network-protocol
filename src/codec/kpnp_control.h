@@ -68,6 +68,18 @@ kpnp_reg_param kpnp_param_reg_for(const kpnp_reg_param *reg, kpnp_reg_from from)
 /* 4.5: a parameter whose value is one varint. */
 void kpnp_param_put_varint(kpnp_writer *w, uint64_t id, uint64_t v);
 
+/* 4.5: the rules of kpnp_hello_write without the writing: KPNP_OK with *len the body's bytes, or the result the
+   writer gives a HELLO it refuses (KPNP_E_INVALID, a body over KPNP_HELLO_BODY_MAX bytes included), with *len 0.
+   It writes nothing else, so a configuration can be judged before any memory is taken. h and len are not NULL. */
+kpnp_result kpnp_hello_check(const kpnp_hello *h, kpnp_reg_from from, size_t *len);
+
+/* 4.5: kpnp_hello_read, and in *fault the identifier of the parameter a refusal is for: one whose value, repeat
+   or clash with an earlier one was refused, or KPNP_PID_OFFERED when "offered" is absent or lists a number of
+   versions the side may not send. *fault is 0 on KPNP_OK, for a body that does not split into parameters, and for
+   a refusal before the body is read (KPNP_E_LIMIT over KPNP_HELLO_BODY_MAX bytes among them). The results are
+   kpnp_hello_read's. fault is not NULL. */
+kpnp_result kpnp_hello_read_fault(kpnp_span body, kpnp_reg_from from, kpnp_hello *h, uint64_t *fault);
+
 /* 4.5, 4.6, 5.6, 6.4, 10: the bodies. */
 void kpnp_hello_put(kpnp_writer *w, const kpnp_hello *h);
 void kpnp_param_put(kpnp_writer *w, const kpnp_param *p);

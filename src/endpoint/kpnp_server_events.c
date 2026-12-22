@@ -1,0 +1,253 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* The server's events and slots: the ring of events, next_event, wake, and the life of a slot.
+
+   The ring never overflows, by construction. Its capacity is n_slots + 2 steps + a spare. An ending event (CLOSED,
+   REPLACED) is pushed only when a slot moves from PENDING or ACTIVE to ENDED, and a slot leaves ENDED only when it
+   is released after its ending event was taken; so each slot has at most one ending event in the ring, and they
+   number at most n_slots. A message event is pushed only by a session call or drain, which a connection makes
+   only when kpnp_endring_room (capacity - n_slots - message events waiting) is at least one step, and one step
+   gives at most KPNP_ENDPUMP_STEP - 2 events; so message events number at most capacity - n_slots. Together at
+   most the capacity. A connection's messages wait in its delivery while there is no room for a step
+   (back-pressure): next_event hands them up as the caller takes events, so no message event is lost. A
+   DIAGNOSTIC event is pushed only while the room is at least one, so it keeps the same bound. The diagnostic that
+   ends a connection takes no entry: next_event gives it from the slot when it reaches that connection's CLOSED
+   event, which it gives at the next call (kpnp_endpump.h).
+
+   A slot whose ending event the caller has taken keeps its memory, which that event pointed into, until the next
+   non-const call on the server; that call gives it back first. */
+
+#include <string.h>
+
+#include "base/kpnp_arith.h"
+#include "endpoint/kpnp_server_impl.h"
+
+/* ---- slots ---- */
+
+void kpnp_srv_slot_unmem(kpnp_server *s, kpnp_srv_slot *x)
+{
+	kpnp_endmem_layout l = {s->conn_budget};
+
+	if (!x->has_mem) {
+		return;
+	}
+	kpnp_arena_release(&x->conn_arena);
+	kpnp_arena_release(&x->level_arena);
+	kpnp_endmem_free(&s->mem.alloc, x->block, &l);
+	x->block = NULL;
+	memset(&x->conn, 0, sizeof x->conn);
+	x->has_mem = false;
+	s->n_mem--;
+}
+
+static void count(kpnp_server *s, kpnp_srv_state st, bool add)
+{
+	size_t *n = st == KPNP_SLOT_PENDING ? &s->n_pending : st == KPNP_SLOT_ACTIVE ? &s->n_active : NULL;
+
+	if (n != NULL) {
+		*n = add ? *n + 1u : *n - 1u;
+	}
+}
+
+void kpnp_srv_set_state(kpnp_server *s, kpnp_srv_slot *x, kpnp_srv_state st)
+{
+	count(s, x->state, false);
+	count(s, st, true);
+	if (st == KPNP_SLOT_FREE) {
+		kpnp_srv_slot_unmem(s, x);
+		memset(x, 0, sizeof *x);
+	}
+	x->state = st;
+}
+
+/* The index of the slot of a live id, the slot whose ending event was taken left out; SIZE_MAX for none. */
+static size_t find_at(const kpnp_server *s, kpnp_conn_id c)
+{
+	size_t i;
+
+	for (i = 0u; i < s->n_slots; i++) {
+		const kpnp_srv_slot *x = &s->slot[i];
+
+		if (x->state != KPNP_SLOT_FREE && i != s->handed && kpnp_conn_id_eq(x->cid, c)) {
+			return i;
+		}
+	}
+	return SIZE_MAX;
+}
+
+kpnp_srv_slot *kpnp_srv_lookup(kpnp_server *s, kpnp_conn_id c)
+{
+	size_t i = find_at(s, c);
+
+	return i != SIZE_MAX ? &s->slot[i] : NULL;
+}
+
+const kpnp_srv_slot *kpnp_srv_find(const kpnp_server *s, kpnp_conn_id c)
+{
+	size_t i = find_at(s, c);
+
+	return i != SIZE_MAX ? &s->slot[i] : NULL;
+}
+
+void kpnp_srv_settle(kpnp_server *s)
+{
+	if (s->handed != SIZE_MAX) {
+		kpnp_srv_set_state(s, &s->slot[s->handed], KPNP_SLOT_FREE);
+		s->handed = SIZE_MAX;
+	}
+}
+
+kpnp_result kpnp_srv_enter(kpnp_server *s, kpnp_time_us now)
+{
+	if (kpnp_time_lt(now, s->now)) {
+		return KPNP_E_INVALID;
+	}
+	kpnp_srv_settle(s);
+	s->now = now;
+	return KPNP_OK;
+}
+
+/* ---- the ring ---- */
+
+kpnp_srv_event *kpnp_srv_push(kpnp_server *s, const kpnp_srv_slot *x, uint32_t kind, bool ending)
+{
+	kpnp_srv_event *e = &s->ev[kpnp_endring_push(&s->ring, ending)];
+
+	memset(e, 0, sizeof *e);
+	e->ev.size = (uint32_t)sizeof e->ev;
+	e->ev.kind = kind;
+	e->ev.conn = x->cid;
+	e->slot = ending ? (size_t)(x - s->slot) : SIZE_MAX;
+	return e;
+}
+
+/* Every text an event carries fits its entry: the readers of COMMAND, USERINFO and CLOSE and the caller's checks
+   bound them by these maxima. */
+_Static_assert(KPNP_SRV_TEXT > KPNP_COMMAND_TEXT_MAX && KPNP_SRV_TEXT > KPNP_USERINFO_MAX &&
+	KPNP_SRV_TEXT > KPNP_CLOSE_TEXT_MAX, "an event's inline text holds the longest COMMAND, USERINFO and CLOSE text");
+
+kpnp_span kpnp_srv_text(kpnp_srv_event *e, kpnp_span t)
+{
+	return kpnp_endpump_copy(e->text, sizeof e->text, t);
+}
+
+void kpnp_srv_freeze(kpnp_srv_slot *x, kpnp_time_us closed, uint32_t diag)
+{
+	kpnp_endinfo i;
+
+	i.opened = x->opened;
+	i.closed = closed;
+	i.peer = &x->addr;
+	i.version = x->version;
+	i.close_diag = diag;
+	if (x->state == KPNP_SLOT_ACTIVE) {
+		kpnp_endpump_freeze(&x->conn, &i, &x->sum);
+	} else {
+		kpnp_endpump_freeze_none(&i, &x->sum);
+	}
+}
+
+void kpnp_srv_push_closed(kpnp_server *s, kpnp_srv_slot *x, const kpnp_endclose *end)
+{
+	kpnp_srv_event *e;
+
+	kpnp_srv_freeze(x, end->when, end->diag);
+	e = kpnp_srv_push(s, x, KPNP_SEV_CLOSED, true);
+	e->ev.u.closed.reason = end->reason;
+	e->ev.u.closed.text = kpnp_srv_text(e, end->text);
+	e->ev.u.closed.summary = &x->sum.sum;
+	e->ev.u.closed.cause = end->cause;
+	e->ev.u.closed.by_peer = end->cause == KPNP_CAUSE_PEER ? 1u : 0u;
+	kpnp_srv_set_state(s, x, KPNP_SLOT_ENDED);
+}
+
+/* The active connections in slot order: the messages that waited for room, then the diagnostics. */
+static void catch_up(kpnp_server *s)
+{
+	size_t i;
+
+	for (i = 0u; i < s->n_slots; i++) {
+		kpnp_srv_slot *x = &s->slot[i];
+
+		if (x->state != KPNP_SLOT_ACTIVE) {
+			continue;
+		}
+		if (x->conn.backlog) {
+			kpnp_srv_feed(s, x);
+		}
+		kpnp_srv_check_end(s, x);
+	}
+}
+
+/* kpnp/diag.h: the diagnostic that ends the connection of e, when e is its CLOSED event and it is still due. */
+static bool ending_diag(kpnp_server *s, const kpnp_srv_event *e, kpnp_server_event *ev)
+{
+	kpnp_ev_diag g;
+
+	if (e->slot == SIZE_MAX || e->ev.kind != KPNP_SEV_CLOSED || !kpnp_endpump_end_diag(&s->slot[e->slot].sum, &g)) {
+		return false;
+	}
+	ev->kind = KPNP_SEV_DIAGNOSTIC;
+	ev->conn = e->ev.conn;
+	ev->u.diagnostic = g;
+	return true;
+}
+
+/* Library interface; no section of the RFC applies. */
+kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *ev)
+{
+	const kpnp_srv_event *e;
+	uint32_t size;
+	kpnp_result r;
+
+	if (s == NULL || ev == NULL) {
+		return KPNP_E_INVALID;
+	}
+	r = kpnp_check_size(ev->size, sizeof *ev, sizeof *ev);
+	if (r != KPNP_OK) {
+		return r;
+	}
+	kpnp_srv_settle(s);
+	catch_up(s);
+	if (s->ring.n == 0u) {
+		return KPNP_EMPTY;
+	}
+	e = &s->ev[kpnp_endring_front(&s->ring)];
+	size = ev->size;
+	memset(ev, 0, size);
+	if (ending_diag(s, e, ev)) {
+		ev->size = size;
+		return KPNP_OK; /* the CLOSED event at the next call */
+	}
+	kpnp_endring_pop(&s->ring, e->slot != SIZE_MAX);
+	*ev = e->ev;
+	ev->size = size;
+	s->handed = e->slot;
+	return KPNP_OK;
+}
+
+/* ---- wake ---- */
+
+/* 5.5 */
+kpnp_time_us kpnp_server_wake(const kpnp_server *s)
+{
+	kpnp_time_us wake = kpnp_time_never();
+	size_t i;
+
+	if (s == NULL) {
+		return wake;
+	}
+	for (i = 0u; i < s->n_slots; i++) {
+		const kpnp_srv_slot *x = &s->slot[i];
+		kpnp_time_us t = wake;
+
+		if (x->state == KPNP_SLOT_PENDING) {
+			t = x->deadline; /* 4.4: its five seconds */
+		} else if (x->state == KPNP_SLOT_ACTIVE) {
+			t = kpnp_endpump_wake(&x->conn);
+		}
+		if (kpnp_time_lt(t, wake)) {
+			wake = t;
+		}
+	}
+	return wake;
+}

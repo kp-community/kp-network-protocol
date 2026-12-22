@@ -25,7 +25,7 @@
     {"id": "header", "level": 1, "codec": true, "files": ["src/codec/kpnp_header.c"]},
     {"id": "framing", "level": 1, "codec": true, "files": ["src/codec/kpnp_frame.c", "src/codec/kpnp_frame_rule.c", "src/codec/kpnp_outcome.c"]},
     {"id": "control", "level": 1, "codec": true, "files": ["src/codec/kpnp_control.c", "src/codec/kpnp_control.h", "src/codec/kpnp_hello.c"]},
-    {"id": "decl", "level": 1, "codec": true, "files": ["src/codec/kpnp_decl.c", "src/codec/kpnp_decl_class.c", "src/codec/kpnp_decl_write.c", "src/codec/kpnp_decl_private.h"]},
+    {"id": "decl", "level": 1, "codec": true, "files": ["src/codec/kpnp_decl.c", "src/codec/kpnp_decl_class.c", "src/codec/kpnp_decl_write.c", "src/codec/kpnp_decl_private.h", "src/codec/kpnp_decl_set.h"]},
     {"id": "fields", "level": 1, "codec": true, "files": ["src/codec/kpnp_fields.c", "src/codec/kpnp_fields.h"]},
     {"id": "records", "level": 1, "codec": true, "files": ["src/codec/kpnp_record.c", "src/codec/kpnp_record.h", "src/codec/kpnp_record_args.h"]},
     {"id": "payload", "level": 1, "codec": true, "files": ["src/codec/kpnp_payload.c", "src/codec/kpnp_payload_misc.c"]},
@@ -44,10 +44,10 @@
     {"id": "files", "level": 2, "codec": false, "files": ["src/sm/kpnp_files.c"]},
     {"id": "delivery", "level": 3, "codec": false, "files": ["src/conn/kpnp_delivery.c", "src/conn/kpnp_delivery.h", "src/conn/kpnp_delivery_impl.h", "src/conn/kpnp_delivery_rx.c", "src/conn/kpnp_delivery_tx.c", "src/conn/kpnp_delivery_policy.c"]},
     {"id": "session", "level": 3, "codec": false, "files": ["src/conn/kpnp_session.h", "src/conn/kpnp_session_impl.h", "src/conn/kpnp_session.c", "src/conn/kpnp_session_rx.c", "src/conn/kpnp_session_level.c", "src/conn/kpnp_session_hold.c"]},
-    {"id": "server", "level": 4, "codec": false, "files": ["src/endpoint/kpnp_server.c"]},
-    {"id": "client", "level": 4, "codec": false, "files": ["src/endpoint/kpnp_client.c"]},
+    {"id": "server", "level": 4, "codec": false, "files": ["src/endpoint/kpnp_server_impl.h", "src/endpoint/kpnp_server.c", "src/endpoint/kpnp_server_args.c", "src/endpoint/kpnp_server_front.c", "src/endpoint/kpnp_server_demux.c", "src/endpoint/kpnp_server_conn.c", "src/endpoint/kpnp_server_events.c", "src/endpoint/kpnp_server_level.c"]},
+    {"id": "client", "level": 4, "codec": false, "files": ["src/endpoint/kpnp_client_impl.h", "src/endpoint/kpnp_client.c", "src/endpoint/kpnp_client_front.c", "src/endpoint/kpnp_client_bind.c", "src/endpoint/kpnp_client_conn.c", "src/endpoint/kpnp_client_events.c"]},
     {"id": "demo", "level": 4, "codec": false, "files": ["src/endpoint/kpnp_demo.c"]},
-    {"id": "endargs", "level": 4, "codec": false, "files": ["src/endpoint/kpnp_endargs.h", "src/endpoint/kpnp_bind_expand.h", "src/endpoint/kpnp_bind_expand.c"]},
+    {"id": "endargs", "level": 4, "codec": false, "files": ["src/endpoint/kpnp_endargs.h", "src/endpoint/kpnp_bind_expand.h", "src/endpoint/kpnp_bind_expand.c", "src/endpoint/kpnp_endmem.h", "src/endpoint/kpnp_endmem.c", "src/endpoint/kpnp_endpump.h", "src/endpoint/kpnp_endpump.c", "src/endpoint/kpnp_endconf.c", "src/endpoint/kpnp_endsum.c"]},
     {"id": "api", "level": 5, "codec": false, "files": ["include/kpnp/kpnp.h", "include/kpnp/ports.h", "include/kpnp/codec.h", "include/kpnp/codec/*.h"]}
   ],
   "public_headers": {
@@ -130,7 +130,10 @@
     {"function": "kpnp_session_note", "param": "diag", "reason": "a KPNP_DIAG_* code, as kpnp_diag_info_of"},
     {"function": "kpnp_params_ext_owns", "param": "number", "reason": "a close reason, message type or parameter number checked against an extension's 32-number block (4.7)"},
     {"function": "kpnp_stats_size_ok", "param": "size", "reason": "the size member of a public struct is a uint32_t byte count (R6)"},
-    {"function": "kpnp_stats_check", "param": "size", "reason": "the size member of a public struct is a uint32_t byte count (R6)"}
+    {"function": "kpnp_stats_check", "param": "size", "reason": "the size member of a public struct is a uint32_t byte count (R6)"},
+    {"function": "kpnp_srv_push", "param": "kind", "reason": "a KPNP_SEV_* event kind as kpnp_server_event carries it, a uint32_t member of a public struct"},
+    {"function": "kpnp_srv_freeze", "param": "diag", "reason": "a KPNP_DIAG_* code, as kpnp_diag_info_of"},
+    {"function": "kpnp_cli_push", "param": "kind", "reason": "a KPNP_CEV_* event kind as kpnp_client_event carries it, a uint32_t member of a public struct"}
   ],
   "std_includes": ["stddef.h", "stdint.h", "stdbool.h", "string.h", "limits.h", "math.h", "float.h"],
   "spdx": {"include/kpnp/": "MIT", "": "GPL-2.0-or-later"},

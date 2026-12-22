@@ -15,7 +15,6 @@
 #include "sm/kpnp_signon.h"
 
 #define ARENA_BYTES 4096u
-#define TICK UINT64_C(100000)
 #define NO_DIAG 0u
 #define STALE 99u /* a value no call leaves in *diag, to show that a call set it */
 
@@ -75,7 +74,7 @@ static kpnp_result level(kpnp_signon *s, uint64_t serial, const char *game, uint
 	kpnp_gamedir g = dir(game);
 
 	*diag = STALE;
-	return kpnp_signon_on_level(s, ser(serial), &g, kpnp_dur_of(TICK), diag);
+	return kpnp_signon_on_level(s, ser(serial), &g, diag);
 }
 
 static void level_ok(kpnp_signon *s, uint64_t serial)
@@ -334,19 +333,38 @@ static void enter_wrong_serial_ignored(void)
 	TEST_CHECK(kpnp_signon_phase_of(s) == KPNP_PHASE_PLAYING);
 }
 
-/* 11.1, REQ-SIGNON-007: an ENTER with the right serial before the server sent READY is a protocol error: before
-   any LEVEL (serial 0) and while the level is declared. */
+/* 11.1, REQ-SIGNON-007: an ENTER with the right serial before the server sent READY is a protocol error while the
+   level is declared. Before any LEVEL no serial is current (6.5: no level has the serial zero), so ENTER 0 is
+   ignored as any other serial is. */
 static void enter_before_ready_refused(void)
 {
 	kpnp_signon *s = connected(KPNP_FROM_SERVER);
 	uint32_t diag;
 
-	TEST_CHECK(enter(s, 0u, &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_ENTER_EARLY);
+	TEST_CHECK(enter(s, 0u, &diag) == KPNP_DISCARDED && diag == KPNP_DIAG_STALE_SIGNON);
 	TEST_CHECK(kpnp_signon_phase_of(s) == KPNP_PHASE_CONNECTED);
 	level_ok(s, 1u);
 	classes(s);
 	TEST_CHECK(enter(s, 1u, &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_ENTER_EARLY);
 	TEST_CHECK(kpnp_signon_phase_of(s) == KPNP_PHASE_DECLARING);
+}
+
+/* 6.5, 11.1, REQ-SIGNON-005, REQ-SIGNON-006: no level has the serial zero, so before the first LEVEL a READY 0 or
+   ENTER 0 that arrives is ignored, and this side's own is the caller's mistake (KPNP_E_INVALID); nothing changes. */
+static void serial_zero_before_any_level(void)
+{
+	kpnp_signon *s = connected(KPNP_FROM_CLIENT);
+	uint32_t diag;
+
+	TEST_CHECK(ready(s, 0u, &diag) == KPNP_DISCARDED && diag == KPNP_DIAG_STALE_SIGNON);
+	TEST_CHECK(enter(s, 0u, &diag) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_signon_phase_of(s) == KPNP_PHASE_CONNECTED);
+
+	s = connected(KPNP_FROM_SERVER);
+	classes(s);
+	TEST_CHECK(ready(s, 0u, &diag) == KPNP_E_INVALID);
+	TEST_CHECK(enter(s, 0u, &diag) == KPNP_DISCARDED && diag == KPNP_DIAG_STALE_SIGNON);
+	TEST_CHECK(kpnp_signon_phase_of(s) == KPNP_PHASE_CONNECTED && kpnp_signon_levels_count(s) == 0u);
 }
 
 /* 11.1, REQ-SIGNON-003: a client may send ENTER only after it read the READY of the current level, and only with
@@ -357,7 +375,7 @@ static void client_enter_gate(void)
 	uint32_t diag;
 
 	TEST_CHECK(!kpnp_signon_may_send_enter(s, ser(0u)));
-	TEST_CHECK(enter(s, 0u, &diag) == KPNP_E_STATE);
+	TEST_CHECK(enter(s, 0u, &diag) == KPNP_E_INVALID);
 	level_ok(s, 1u);
 	classes(s);
 	TEST_CHECK(!kpnp_signon_may_send_enter(s, ser(1u)));
@@ -392,8 +410,8 @@ static void level_dgram_gate(void)
 	TEST_CHECK(!kpnp_signon_may_send_level_dgram(NULL));
 }
 
-/* 7.1, 11.2, REQ-LCHANGE-001: each LEVEL moves the current serial on, counts one level and keeps its tick length;
-   after a level change, the READY and ENTER of the level before are discarded by their serial. */
+/* 7.1, 11.2, REQ-SIGNON-005, REQ-SIGNON-006: each LEVEL moves the current serial on and counts one level; after
+   a level change, the READY and ENTER of the level before are discarded by their serial. */
 static void counters(void)
 {
 	kpnp_signon *s = connected(KPNP_FROM_SERVER);
@@ -401,12 +419,10 @@ static void counters(void)
 	uint32_t diag;
 
 	TEST_CHECK(kpnp_signon_serial(s).v == 0u && kpnp_signon_levels_count(s) == 0u);
-	TEST_CHECK(kpnp_signon_tick_len(s).v == 0u);
 	level_ready(s, 1u);
 	TEST_CHECK(enter(s, 1u, &diag) == KPNP_OK);
-	TEST_CHECK(kpnp_signon_on_level(s, ser(2u), &g, kpnp_dur_of(50000u), &diag) == KPNP_OK);
+	TEST_CHECK(kpnp_signon_on_level(s, ser(2u), &g, &diag) == KPNP_OK);
 	TEST_CHECK(kpnp_signon_serial(s).v == 2u && kpnp_signon_levels_count(s) == 2u);
-	TEST_CHECK(kpnp_signon_tick_len(s).v == 50000u);
 	TEST_CHECK(enter(s, 1u, &diag) == KPNP_DISCARDED && diag == KPNP_DIAG_STALE_SIGNON);
 	TEST_CHECK(kpnp_signon_phase_of(s) == KPNP_PHASE_DECLARING);
 
@@ -414,9 +430,51 @@ static void counters(void)
 	level_ready(s, 1u);
 	level_ok(s, 2u);
 	TEST_CHECK(ready(s, 1u, &diag) == KPNP_DISCARDED && diag == KPNP_DIAG_STALE_SIGNON);
-	TEST_CHECK(kpnp_signon_levels_count(s) == 2u && kpnp_signon_tick_len(s).v == TICK);
+	TEST_CHECK(kpnp_signon_levels_count(s) == 2u);
 	TEST_CHECK(kpnp_signon_serial(NULL).v == 0u && kpnp_signon_levels_count(NULL) == 0u);
-	TEST_CHECK(kpnp_signon_tick_len(NULL).v == 0u && kpnp_signon_phase_of(NULL) == KPNP_PHASE_INIT);
+	TEST_CHECK(kpnp_signon_phase_of(NULL) == KPNP_PHASE_INIT);
+}
+
+/* 7.1: the judgement of a LEVEL alone gives on_level's results and changes nothing. */
+static void level_check_changes_nothing(void)
+{
+	kpnp_signon *s = fresh(KPNP_FROM_CLIENT);
+	kpnp_gamedir g = dir("main");
+	kpnp_gamedir other = dir("other");
+	uint32_t diag = STALE;
+
+	TEST_CHECK(kpnp_signon_level_check(s, ser(1u), &g, &diag) == KPNP_E_STATE);
+	s = connected(KPNP_FROM_CLIENT);
+	TEST_CHECK(kpnp_signon_level_check(s, ser(1u), &g, &diag) == KPNP_OK && diag == NO_DIAG);
+	TEST_CHECK(kpnp_signon_level_check(s, ser(2u), &g, &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_LEVEL_SERIAL);
+	TEST_CHECK(kpnp_signon_phase_of(s) == KPNP_PHASE_CONNECTED && kpnp_signon_serial(s).v == 0u);
+	level_ok(s, 1u);
+	TEST_CHECK(kpnp_signon_level_check(s, ser(2u), &other, &diag) == KPNP_E_PROTOCOL);
+	TEST_CHECK(diag == KPNP_DIAG_LEVEL_GAMEDIR);
+	TEST_CHECK(kpnp_signon_serial(s).v == 1u && kpnp_signon_levels_count(s) == 1u);
+
+	s = connected(KPNP_FROM_SERVER);
+	TEST_CHECK(kpnp_signon_level_check(s, ser(2u), &g, &diag) == KPNP_E_INVALID && diag == KPNP_DIAG_LEVEL_SERIAL);
+	TEST_CHECK(kpnp_signon_level_check(NULL, ser(1u), &g, &diag) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_signon_level_check(s, ser(1u), NULL, &diag) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_signon_level_check(s, ser(1u), &g, NULL) == KPNP_E_INVALID);
+}
+
+/* The state fits an arena of kpnp_signon_need() bytes, at any of 16 places in the storage. */
+static void need_holds_the_state(void)
+{
+	size_t skew;
+
+	for (skew = 0u; skew < 16u; skew++) {
+		kpnp_arena_config c = kpnp_test_arena_config(0u, 0u, kpnp_mspan_of(g_storage + skew, kpnp_signon_need()),
+			NULL);
+		kpnp_signon *s = NULL;
+
+		kpnp_test_arena_start(&g_arena);
+		TEST_ASSERT(kpnp_arena_init(&g_arena, &c) == KPNP_OK);
+		TEST_CHECK_(kpnp_signon_create(&g_arena, KPNP_FROM_SERVER, &s) == KPNP_OK && s != NULL, "skew %u",
+			(unsigned)skew);
+	}
 }
 
 /* ---- create and arguments ---- */
@@ -446,15 +504,15 @@ static void null_arguments(void)
 	TEST_CHECK(kpnp_signon_rx_s0_check(NULL, kpnp_msg_type_of(KPNP_MSG_HELLO), &diag) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_signon_on_peer_hello(NULL, &diag) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_signon_on_own_hello(NULL) == KPNP_E_INVALID);
-	TEST_CHECK(kpnp_signon_on_level(NULL, ser(1u), &g, kpnp_dur_of(TICK), &diag) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_signon_on_level(NULL, ser(1u), &g, &diag) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_signon_on_ready(NULL, ser(1u), &diag) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_signon_on_enter(NULL, ser(1u), &diag) == KPNP_E_INVALID);
 	kpnp_signon_note_class(NULL, KPNP_KIND_PLAYER);
 	s = connected(KPNP_FROM_CLIENT);
 	TEST_CHECK(kpnp_signon_rx_s0_check(s, kpnp_msg_type_of(KPNP_MSG_HELLO), NULL) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_signon_on_peer_hello(s, NULL) == KPNP_E_INVALID);
-	TEST_CHECK(kpnp_signon_on_level(s, ser(1u), NULL, kpnp_dur_of(TICK), &diag) == KPNP_E_INVALID);
-	TEST_CHECK(kpnp_signon_on_level(s, ser(1u), &g, kpnp_dur_of(TICK), NULL) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_signon_on_level(s, ser(1u), NULL, &diag) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_signon_on_level(s, ser(1u), &g, NULL) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_signon_on_ready(s, ser(1u), NULL) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_signon_on_enter(s, ser(1u), NULL) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_signon_phase_of(s) == KPNP_PHASE_CONNECTED && kpnp_signon_levels_count(s) == 0u);
@@ -484,9 +542,12 @@ TEST_LIST = {
 	{"ready_needs_kind2_and_kind4", ready_needs_kind2_and_kind4},
 	{"enter_wrong_serial_ignored", enter_wrong_serial_ignored},
 	{"enter_before_ready_refused", enter_before_ready_refused},
+	{"serial_zero_before_any_level", serial_zero_before_any_level},
 	{"client_enter_gate", client_enter_gate},
 	{"level_dgram_gate", level_dgram_gate},
 	{"counters", counters},
+	{"level_check_changes_nothing", level_check_changes_nothing},
+	{"need_holds_the_state", need_holds_the_state},
 	{"create_nomem", create_nomem},
 	{"null_arguments", null_arguments},
 	{"nothing_before_hello", nothing_before_hello},

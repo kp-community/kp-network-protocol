@@ -1,0 +1,9 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "fuzz.session.smoke", "case": null, "level": "L1", "covers": ["tb:TB1", "REQ-TERM-001", "REQ-HELLO-019", "REQ-LEVEL-007", "REQ-SIGNON-003", "REQ-SIGNON-005", "REQ-SIGNON-007", "REQ-CLASS-017", "REQ-LEVEL-004"], "presets": "all", "reference": null},
+  {"test": "fuzz.server.smoke", "case": null, "level": "L1", "covers": ["tb:TB1", "tb:TB2", "REQ-DEMUX-001", "REQ-DEMUX-004", "REQ-DEMUX-005", "REQ-COMPAT-003", "REQ-SEC-001", "REQ-ANSWER-002", "REQ-ANSWER-003", "REQ-CONNECT-007", "REQ-XLOSS-001", "REQ-XLOSS-002", "REQ-CLOSE-008", "port:K2", "port:K3"], "presets": "all", "reference": null},
+  {"test": "unit.endpoint_sweep", "case": "sweep_alloc_pair_lifecycle", "level": "L2", "covers": ["tb:TB7", "port:K2", "api:kpnp_server_create", "api:kpnp_client_create", "api:kpnp_client_bind", "api:kpnp_server_classes", "api:kpnp_server_datagram", "api:kpnp_client_datagram"], "presets": "all", "reference": null},
+  {"test": "unit.endpoint_sweep", "case": "sweep_random_server_cids", "level": "L2", "covers": ["tb:TB7", "port:K3", "REQ-ANSWER-002", "api:kpnp_server_connect"], "presets": "all", "reference": null},
+  {"test": "unit.endpoint_sweep", "case": "client_k3_zero_draws", "level": "L2", "covers": ["tb:TB7", "port:K3", "api:kpnp_client_create"], "presets": "all", "reference": null},
+  {"test": "unit.endpoint_sweep", "case": "k2_only_create_promotion_classes_bind_levels", "level": "L2", "covers": ["tb:TB7", "port:K2"], "presets": "all", "reference": null}
+ ]}

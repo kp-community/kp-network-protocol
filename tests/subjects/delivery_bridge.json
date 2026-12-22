@@ -13,5 +13,9 @@
   {"test": "unit.bind_expand", "case": "expand_index_names", "level": "L2", "covers": ["type:kpnp_field_bind", "type:kpnp_name"], "presets": "all", "reference": null},
   {"test": "unit.bind_expand", "case": "expand_class_misuse", "level": "L2", "covers": ["type:kpnp_field_bind", "type:kpnp_class_desc"], "presets": "all", "reference": null},
   {"test": "unit.bind_expand", "case": "compile_rejects_unholdable_member", "level": "L2", "covers": ["type:kpnp_field_bind", "api:kpnp_class_compile"], "presets": "all", "reference": null},
-  {"test": "unit.bind_expand", "case": "expand_class_and_compile_integration", "level": "L2", "covers": ["type:kpnp_field_bind", "type:kpnp_class_desc", "api:kpnp_class_compile"], "presets": "all", "reference": null}
+  {"test": "unit.bind_expand", "case": "expand_class_and_compile_integration", "level": "L2", "covers": ["type:kpnp_field_bind", "type:kpnp_class_desc", "api:kpnp_class_compile"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_bridge", "case": "stream_room_counts_whole_messages", "level": "L2", "covers": ["msg:STREAM"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_bridge", "case": "finished_after_close_copies", "level": "L2", "covers": ["REQ-CLOSE-006"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_bridge", "case": "out_need_follows_peer_mtu", "level": "L2", "covers": ["REQ-HELLO-013"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_bridge", "case": "has_untaken_until_empty", "level": "L2", "covers": ["msg:STREAM"], "presets": "all", "reference": null}
  ]}

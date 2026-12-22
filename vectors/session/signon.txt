@@ -1,0 +1,177 @@
+# Session vectors: Sign-on: READY and ENTER, their serials and the classes READY needs (Sections 7.2 and 11.1). The
+# connection identifier is 5e01c2a7 (bytes A7 C2 01 5E).
+
+vector: signon-client-ready-with-classes
+kind: session
+rfc: 7.2,11.1
+req: REQ-CLASS-018
+origin: hand
+why: a READY after a class of kind 2 and one of kind 4 is read; ENTER with its serial follows once the game has loaded
+  the level
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 17 01 01" -> accept
+step: at 50000 expect event class: class = 1, class_kind = 2
+step: at 50000 expect event class: class = 2, class_kind = 4
+step: at 50000 expect event ready: serial = 1
+step: at 50000..149999 expect not sent 25
+step: at 150000 enter 1
+step: at 650000 expect sent 25 x"01"
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: signon-client-ready-no-classes
+kind: session
+rfc: 7.2,11.1
+req: REQ-CLASS-018
+origin: hand
+why: a READY of the current level after no class is a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 17 01 01" -> close 1
+step: at 50000..550000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+step: at 1050000 expect no event ready
+end: 1050000
+
+vector: signon-client-ready-no-kind-2
+kind: session
+rfc: 7.2,11.1
+req: REQ-CLASS-018
+origin: hand
+why: a READY of the current level after a class of kind 4 and none of kind 2 is a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 17 01 01" -> close 1
+step: at 50000..550000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+step: at 1050000 expect no event ready
+end: 1050000
+
+vector: signon-client-ready-no-kind-4
+kind: session
+rfc: 7.2,11.1
+req: REQ-CLASS-018
+origin: hand
+why: a READY of the current level after a class of kind 2 and none of kind 4 is a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 17 01 01" -> close 1
+step: at 50000..550000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+step: at 1050000 expect no event ready
+end: 1050000
+
+vector: signon-client-ready-serial-0-ignored
+kind: session
+rfc: 11.1
+req: REQ-SIGNON-005
+origin: hand
+why: a READY with serial 0 is not of the current level, serial 1: it is ignored
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 17 01 00" -> accept
+step: at 1050000 expect no event ready
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: signon-client-ready-other-serial-before-classes
+kind: session
+rfc: 7.2,11.1
+req: REQ-SIGNON-005
+origin: hand
+why: a READY with serial 2 at level 1 is ignored, and the serial is tested before the classes READY needs: with no class
+  declared it is still no protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 17 01 02" -> accept
+step: at 1050000 expect no event ready
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: signon-client-no-enter-before-ready
+kind: session
+rfc: 11.1
+req: REQ-SIGNON-003
+origin: hand
+why: a client does not send ENTER for a level whose READY it has not read, whatever its game asks
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00" -> accept
+step: at 50000..1050000 expect not sent 25
+step: at 150000 enter 1
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: signon-server-enter-read
+kind: session
+rfc: 7.1,11.1
+origin: hand
+why: the server sends LEVEL 1, its classes and READY 1; an ENTER with serial 1 after that is read
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 level
+step: at 500000 expect sent 11 x"01"
+step: at 500000 expect sent 23 x"01"
+step: at 600000 recv x"40A7C2015E0100" stream 0 5 x"19 01 01" -> accept
+step: at 600000 expect event enter: serial = 1
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: signon-server-enter-serial-0-ignored
+kind: session
+rfc: 11.1
+req: REQ-SIGNON-006
+origin: hand
+why: an ENTER with serial 0, at level 1, is an ENTER with another serial: it is ignored
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 level
+step: at 600000 recv x"40A7C2015E0100" stream 0 5 x"19 01 00" -> accept
+step: at 1000000 expect no event enter
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: signon-server-enter-serial-2-ignored
+kind: session
+rfc: 11.1
+req: REQ-SIGNON-006
+origin: hand
+why: an ENTER with serial 2, at level 1, is an ENTER with another serial: it is ignored
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 level
+step: at 600000 recv x"40A7C2015E0100" stream 0 5 x"19 01 02" -> accept
+step: at 1000000 expect no event enter
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: signon-server-enter-before-any-level-ignored
+kind: session
+rfc: 6.5,11.1
+origin: hand
+why: an ENTER with serial 1 before the server has sent any LEVEL names another serial than the current one, which is 0:
+  it is ignored
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 19 01 01" -> accept
+step: at 1000000 expect no event enter
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: signon-server-level-from-client
+kind: session
+rfc: 6.5
+req: REQ-MSG-004
+origin: hand
+why: a LEVEL from the client is a core message from the wrong side: a protocol error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> close 1
+step: at 0..500000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+end: 1000000
+
+vector: signon-server-second-level-serial-2
+kind: session
+rfc: 7.1,11.2
+origin: hand
+why: the server's next level on the same connection has serial 2, one more than the level before
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 level
+step: at 100000 level
+step: at 600000 expect sent 11 x"02"
+step: at 1000000 expect ended open
+end: 1000000

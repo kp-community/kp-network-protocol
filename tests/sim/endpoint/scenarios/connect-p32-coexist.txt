@@ -1,0 +1,41 @@
+# connect-p32-coexist: a protocol 32 client and a KPNP client behind one address translator (5.2 tests 1 to 5).
+# The protocol 32 client's packets all go to protocol 32; the KPNP client's address translator moves its port and
+# the server follows it; its identifier from another address is protocol 32's, and an identifier nobody was
+# given is discarded on its address and protocol 32's elsewhere (15); after its close its identifier is
+# quarantined for five seconds: still at 4.9 seconds after the end, protocol 32's at 5.1 seconds.
+scenario: connect-p32-coexist
+seed: 6
+
+link: delay 20ms
+client a: host 1 port 27901
+p32 p: host 1 port 27902 qport 2000 packets 40 every 100ms
+
+at 0 connect p
+at 0 connect a
+at 2s move a port 28001
+at 3s console a say_hi
+at 4s forge a host 9 expect not_mine
+at 5s forge a cid 5eed5eed expect discarded
+at 5s forge a cid 5eed5eed host 9 expect not_mine
+at 8s close a reason 0
+at 12920ms forge a port 28001 expect discarded
+at 13120ms forge a port 28001 expect not_mine
+
+run until 18s
+
+expect p s.p32 = 1
+expect p p.answers = 1
+expect p p.sent = 40
+expect p p.not_mine = 40
+expect p p.replies = 40
+expect a s.connected = 1
+expect a c.connected = 1
+expect a s.command = 1
+expect a s.not_mine = 0
+expect a s.diag >= 1
+expect a s.closed = 1
+expect a s.cause = peer
+expect a c.cause = caller
+expect a s.accounted = 1
+
+hash: 40711a68fa0f4a5c661dcdfb98ed4e613b9d44b37c94342a2e09ac4872676cb7

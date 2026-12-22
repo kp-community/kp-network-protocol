@@ -51,7 +51,7 @@ static kpnp_result rx_param(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
 	kpnp_param_update u;
 	kpnp_session_event *e;
 	uint32_t diag = 0u;
-	kpnp_result r = kpnp_params_on_param(s->params, body, kpnp_signon_tick_len(s->signon), &u, &diag);
+	kpnp_result r = kpnp_params_on_param(s->params, body, &u, &diag);
 
 	if (r == KPNP_E_PROTOCOL) {
 		return kpnp_session_fail(s, diag, t);
@@ -242,6 +242,7 @@ static kpnp_result judge(kpnp_session *s, kpnp_reg_place place, kpnp_msg_type t)
 kpnp_result kpnp_session_recv(kpnp_session *s, kpnp_reg_place place, kpnp_msg_type type, kpnp_span body,
 	kpnp_time_us now)
 {
+	kpnp_time_us before;
 	kpnp_result r = kpnp_session_gate(s, now);
 
 	if (r != KPNP_OK) {
@@ -250,12 +251,16 @@ kpnp_result kpnp_session_recv(kpnp_session *s, kpnp_reg_place place, kpnp_msg_ty
 	if (!place_ok(place, type) || (body.p == NULL && body.n != 0u)) {
 		return KPNP_E_INVALID;
 	}
+	before = s->now;
 	s->now = now;
 	r = judge(s, place, type);
-	if (r != KPNP_OK) {
-		return r == KPNP_EMPTY ? KPNP_OK : r;
+	if (r == KPNP_OK) {
+		r = handler_of(type)(s, type, body);
 	}
-	r = handler_of(type)(s, type, body);
+	if (r == KPNP_E_NOMEM) {
+		s->now = before; /* the message was not taken: the call took no time */
+		return r;
+	}
 	kpnp_session_hold_release(s);
-	return r;
+	return r == KPNP_EMPTY ? KPNP_OK : r;
 }

@@ -17,6 +17,10 @@ vectors/
                      pair scripts: two implementations talking to each other over a lossy link
   json/delivery/<area>.json
                      the exchange vectors as JSON, generated from the source; never edited
+  session/<area>.txt session vectors: a script of datagrams in and out for a whole endpoint, a server or a client,
+                     from the accepting answer on (see "Session vectors")
+  json/session/<area>.json
+                     the session vectors as JSON, generated from the source; never edited
 ```
 
 The areas of `core/` are `prim` (varints, zigzag integers, bit strings, strings), `header` (the datagram header),
@@ -34,7 +38,7 @@ registry restricts its further words).
 
 `tools/kpnp_vecfmt.py` is the reference parser. `python tools/kpnp_vecfmt.py --check vectors` parses every source
 file, applies the rules below and compares the JSON files with what the sources give; `--write vectors` writes them.
-It also checks the exchange vectors of `delivery/` and their mirror. Only the Python standard library is needed. A
+It also checks the exchange vectors of `delivery/`, the session vectors of `session/` and their mirrors. Only the Python standard library is needed. A
 reader in another language can use either form; the JSON form needs no parser for the text format but is bulkier.
 
 ## The source format
@@ -510,6 +514,109 @@ step is `{"at", "to" (when it is a window), "op", ...}` with `op` one of `recv` 
 (`rate`), `close` (`reason`, `text`), `expect_datagram` and `expect_no_datagram` (`preds`, each `{"pred": "ack" | "ack_bits"
 | "ack_delay" | "flags_has" | "size" | "stream_covers" | "stream_below" | "close" | "no_stream" | "no_message" | "seq" | "msg", ...}`), `expect_count` (`mode` `most` or `least`, `n`, `unit` `datagrams` or `bytes`, `preds`), a step that repeats has `"repeat": {"count", "every"}`,
 `expect_delivered` (`stream`, `data`), `expect_message` (`type`, `place`, `body`) and `expect_ended` (`cause`, `reason`).
+
+## Session vectors
+
+An exchange vector drives the delivery layer alone. A **session vector** drives a whole endpoint, a server or a
+client, through the messages of Sections 4.5, 4.6, 5.6, 6.5, 7.1, 7.2 and 11.1: the order and size of HELLO, PARAM, the
+succession of LEVEL serials, READY and ENTER, the messages a side discards by their serial, and CLOSE. Vectors are in
+`session/<area>.txt`, their mirror in `json/session/<area>.json`; a file is laid out as an exchange file, and the names
+of all vectors (`core/`, `delivery/` and `session/`) are unique together. One example:
+
+```
+vector: level-serial-1-then-3
+kind: session
+rfc: 7.1
+req: REQ-LEVEL-007
+origin: hand
+why: a LEVEL with serial 3 after serial 1 is not one more than the serial before: a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 ..." -> accept
+step: at 150000 recv x"40A7C2015E0100" stream 0 37 x"0B 1E 03 ..." -> close 1
+step: at 150000..1050000 expect no event level
+step: at 150000..650000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+```
+
+**The connection.** The testee opens its connection at time 0, as its engine would after the connect exchange of
+Sections 4.1 to 4.3: a server testee accepts a connect request that carries the word `kpnp=1` and answers it with the
+setup's identifier (`conn`); a client testee sends the word `kpnp=1` and reads the accept-line `client_connect kpnp=1
+cid=<conn>`. The vector plays the peer: its datagrams carry the identifier, and the client the vector plays sends its
+first datagram at time 0; the server the vector plays sends nothing before it has received one (Section 4.2), so a
+client vector feeds its first datagram after time 0, at 50000. Every vector feeds a datagram well before 5000000 and
+runs for less than 30 seconds, so the rules of Sections 4.4 and 5.6 for silence never end it.
+
+**Fields** are those of an exchange vector, with `kind: session`. **Setup**: `side` (`client` or `server`), `conn`, and
+`own/<name>` for a HELLO value the testee must state (`mtu`, `rate`, `window`, `max_message`, `ack_delay`, as in an
+exchange setup); a value left out is the testee's own. There is no `peer` in the setup: the peer's values are what
+the HELLO in the vector's datagrams says.
+
+**Steps.** `at <t>`, or `at <a>..<b>` for an expect step, then:
+
+| Step | Meaning |
+|---|---|
+| `recv x"..." [helper...] -> <outcome>` | a datagram from the peer, as in an exchange vector, with the same helpers and outcomes (`accept`, `discard`, `close 1`, `any`); it may repeat |
+| `level` | a server's game sends its level to the connection (Sections 7.1 and 11.1): LEVEL, the classes READY needs (one of kind 4 and at least one of kind 2), and READY. The first `level` sends the level the server runs; each later one starts the next level, with the same game directory, and sends it. The serial is the server's (1 for the first, one more for each after it) |
+| `enter <serial>` | a client's game has loaded the level of that serial and asks to send ENTER; a client may refuse (it has not read that level's READY, Section 11.1), which is an accepted outcome: the expect steps judge what it sent |
+| `close <reason> "text"` | the game closes the connection |
+| `expect datagram: ...`, `expect no datagram`, `expect at most ...`, `expect at least ...` | as in an exchange vector, with the same predicates |
+| `expect event <kind>[: <name> = <value>, ...]` | the side handed its game an event of that kind, with those values |
+| `expect no event <kind>[: ...]` | it handed none |
+| `expect sent <type> [x"<first bytes of the body>"]` | a message of that type, whose body begins with those bytes, is on the side's stream 0 as its datagrams carried it |
+| `expect not sent <type> [x"..."]` | none is |
+| `expect ended <cause> <reason>`, `expect ended open` | as in an exchange vector |
+
+An `expect event`, `no event`, `sent` or `not sent` at one time `t` holds **by** `t` (from the start of the run); with a
+window it holds within the window. The times of these expectations, like the 500 milliseconds of the liveness
+convention, are generous bounds within which a side that is not stuck has acted; they are not deadlines the RFC sets. An event or a message counts at the time of the poll after which the driver saw
+it. A `no event` or `not sent` rests on a MUST: Section 11.1's "MUST ignore" and "MUST NOT send ENTER", for instance.
+
+**Events** are what a side hands its game once it has read a message; a vector names a kind and any of its values:
+
+| Event | When | Values |
+|---|---|---|
+| `hello` | the peer's HELLO is read (Section 4.5) | none |
+| `level` | a LEVEL is read and its level is current (Section 7.1, a client) | `serial`, `flags`, `tick_usec`, `player`, and the texts `game` and `map` |
+| `class` | a CLASSDEF is read (Section 7.2, a client) | `class` (its number) and `class_kind` |
+| `ready` | a READY of the current level is read (Section 11.1, a client) | `serial` |
+| `enter` | an ENTER of the current level is read (Section 11.1, a server) | `serial` |
+| `param` | a PARAM is read (Section 4.6) | `rate` and `snap_usec` when the PARAM carries them, as the side reads them: a rate below 2500 is 2500, and a client reads a server's `snap_usec` as whole ticks |
+
+**Always-on rules.** Every datagram the testee sends is checked against the always-on rules of the exchange vectors,
+with the peer's values taken from the HELLO the vector fed it (576 bytes and the absolute stream bound of 4096 until a
+datagram with a whole HELLO is accepted); and the driver reads the testee's stream 0 back from its datagrams (the first
+copy of each byte, Section 6.4) and its messages directly in a datagram, and checks: the first message of stream 0 is
+HELLO and there is no second (Section 4.5); every core message is one the testee's side sends, in a place Section 6.5
+allows; a client's first datagram carries stream 0 from offset 0 unless it carries a CLOSE (Section 4.5). The reader is
+`tools/kpnp_xvec.py`, as for the exchange vectors.
+
+### The session pipe
+
+The pipe of the session vectors is the delivery pipe's framing, with these ops (every op but `hello` carries `now`):
+
+| Op | Request paths | Answer |
+|---|---|---|
+| `hello` | none | `ok`; `testee = "<name>"`, `draft = "<number>"` |
+| `open` | `side = client` or `server`; `conn = 0x5E01C2A7`; `own/<name> = <n>` | `ok` once the connection is open as "The connection" says, else `error` |
+| `recv` | `bytes = x"..."` | `ok` (the vector's `accept`), `discard` or `close 1`; no path |
+| `level` | none | `ok`, or `error` when the server cannot send its level |
+| `enter` | `serial = <n>` | `ok`, or `error` for a refusal |
+| `close` | `reason = <n>`; `text = "<text>"` | `ok` |
+| `poll` | none | as the delivery pipe: `bytes = x"..."` or `bytes = none`; `wake = <t>` |
+| `events` | none | `ok`; the events given since the last `events`, in order: `event/<i>/kind = "<kind>"` and `event/<i>/<name> = <value>` for its values (a number, or a text for `game` and `map`), i from 0. A testee leaves out a kind this table does not name |
+| `ended` | none | as the delivery pipe; `cause` is `"closed"`, `"peer"`, `"error"` or a give-up's word, and a testee may give another word for an end no vector expects |
+
+The driver calls `events` and then `ended` after it has polled at each time. `python tools/kpnp_vectors.py xcheck
+--testee CMD [--require session] vectors/session` runs the session vectors; `--require session` makes every area of
+`session/` required.
+
+### The JSON form of session vectors
+
+As the exchange vectors' form, with `"kind": "session"`, `setup` `{"side", "conn", "own": {name: n}}`, and the step ops
+`recv`, `level`, `enter` (`serial`), `close`, the expect ops of the exchange form but `expect_delivered` and
+`expect_message`, `expect_event` and `expect_no_event` (`kind`, `values`: `{name: n}`, a text as `{"str": "..."}`), and
+`expect_sent` and `expect_not_sent` (`type`, and `prefix` as `{"hex": "..."}` when the step gives one).
 
 ## Adding a vector
 

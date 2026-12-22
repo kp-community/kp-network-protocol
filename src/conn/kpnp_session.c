@@ -6,6 +6,7 @@
 
 #include <string.h>
 
+#include "base/kpnp_arith.h"
 #include "kpnp/codec/payload.h"
 
 /* ---- the rings ---- */
@@ -15,14 +16,21 @@
 _Static_assert(KPNP_SESSION_ACTIONS >= 2u, "the most actions one call queues");
 _Static_assert(KPNP_SESSION_EVENTS >= KPNP_SESSION_HOLD + 1u, "the most events one call queues");
 
-/* The slot for the next entry of a ring of cap entries holding n from head; a full ring (which the draining rule
-   and the asserts above rule out) reuses its newest slot rather than write past it. */
+/* The slot for the next entry of a ring of cap entries holding *n from head, or cap when the ring is full. */
 static uint32_t ring_slot(uint32_t head, uint32_t *n, uint32_t cap)
 {
-	if (*n < cap) {
-		(*n)++;
+	if (*n == cap) {
+		return cap;
 	}
+	(*n)++;
 	return (head + *n - 1u) % cap;
+}
+
+/* A full ring, which the draining rule and the asserts above rule out: nothing queued is overwritten; the entry
+   goes to a slot no one reads, and the session is dead (KPNP_E_CLOSED from then on). */
+static void ring_overflow(kpnp_session *s)
+{
+	s->dead = true;
 }
 
 static bool waiting(const kpnp_session *s)
@@ -46,20 +54,28 @@ kpnp_result kpnp_session_gate(kpnp_session *s, kpnp_time_us now)
 
 kpnp_session_action *kpnp_session_act(kpnp_session *s, kpnp_session_action_kind kind, kpnp_msg_type t)
 {
-	kpnp_session_action *a = &s->act[ring_slot(s->act_head, &s->act_n, KPNP_SESSION_ACTIONS)];
+	uint32_t i = ring_slot(s->act_head, &s->act_n, KPNP_SESSION_ACTIONS);
+	kpnp_session_action *a = i < KPNP_SESSION_ACTIONS ? &s->act[i] : &s->act_lost;
 
+	if (a == &s->act_lost) {
+		ring_overflow(s);
+	}
 	memset(a, 0, sizeof *a);
 	a->kind = kind;
 	a->msg_type = t;
 	a->has_msg_type = 1u;
-	a->expires = kpnp_time_of(UINT64_MAX);
+	a->expires = kpnp_time_never();
 	return a;
 }
 
 kpnp_session_event *kpnp_session_event_push(kpnp_session *s, kpnp_session_ev_kind kind)
 {
-	kpnp_session_event *e = &s->ev[ring_slot(s->ev_head, &s->ev_n, KPNP_SESSION_EVENTS)];
+	uint32_t i = ring_slot(s->ev_head, &s->ev_n, KPNP_SESSION_EVENTS);
+	kpnp_session_event *e = i < KPNP_SESSION_EVENTS ? &s->ev[i] : &s->ev_lost;
 
+	if (e == &s->ev_lost) {
+		ring_overflow(s);
+	}
 	memset(e, 0, sizeof *e);
 	e->kind = kind;
 	return e;
@@ -129,11 +145,6 @@ kpnp_result kpnp_session_next_event(kpnp_session *s, kpnp_session_event *out)
 
 /* ---- creation ---- */
 
-static size_t add_sat(size_t a, size_t b)
-{
-	return a > SIZE_MAX - b ? SIZE_MAX : a + b;
-}
-
 /* What create takes, in its order: the session, params (with the peer's HELLO), signon, the scratch and on a
    server the hold queue, each with its worst padding. */
 size_t kpnp_session_need(const kpnp_params_config *cfg)
@@ -143,13 +154,13 @@ size_t kpnp_session_need(const kpnp_params_config *cfg)
 	if (cfg == NULL) {
 		return SIZE_MAX;
 	}
-	n = add_sat(sizeof(kpnp_session) + _Alignof(kpnp_session) - 1u, kpnp_params_need(cfg));
-	n = add_sat(n, kpnp_signon_need());
+	n = kpnp_size_add(sizeof(kpnp_session) + _Alignof(kpnp_session) - 1u, kpnp_params_need(cfg));
+	n = kpnp_size_add(n, kpnp_signon_need());
 	if (cfg->side != KPNP_FROM_SERVER) {
-		return add_sat(n, KPNP_SESSION_BODY_CLIENT);
+		return kpnp_size_add(n, KPNP_SESSION_BODY_CLIENT);
 	}
-	n = add_sat(n, KPNP_SESSION_BODY_SERVER);
-	return add_sat(n, KPNP_SESSION_HOLD_SLOTS * sizeof(kpnp_session_hold) + _Alignof(kpnp_session_hold) - 1u);
+	n = kpnp_size_add(n, KPNP_SESSION_BODY_SERVER);
+	return kpnp_size_add(n, KPNP_SESSION_HOLD_SLOTS * sizeof(kpnp_session_hold) + _Alignof(kpnp_session_hold) - 1u);
 }
 
 /* The parts in conn_arena after the session itself. */
@@ -250,7 +261,7 @@ kpnp_result kpnp_session_tick(kpnp_session *s, kpnp_time_us now)
 kpnp_time_us kpnp_session_wake(const kpnp_session *s)
 {
 	if (s == NULL) {
-		return kpnp_time_of(UINT64_MAX);
+		return kpnp_time_never();
 	}
 	return kpnp_session_hold_wake(s);
 }
@@ -271,7 +282,7 @@ kpnp_result kpnp_session_send_param(kpnp_session *s, const kpnp_param_update *p,
 	if (!kpnp_signon_own_hello_sent(s->signon)) {
 		return KPNP_E_STATE;
 	}
-	r = kpnp_params_write_param(s->params, p, kpnp_signon_tick_len(s->signon), kpnp_session_scratch(s), &len);
+	r = kpnp_params_write_param(s->params, p, kpnp_session_scratch(s), &len);
 	if (r != KPNP_OK) {
 		return r;
 	}

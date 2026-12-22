@@ -322,6 +322,7 @@ static kpnp_result apply_close(kpnp_delivery *d, kpnp_span body)
 	d->end.text = kpnp_span_of(d->end_text, shown.n);
 	d->end.diag = 0u;
 	d->end.when = d->now;
+	d->rx_peer_close = 1u;
 	return KPNP_E_CLOSED;
 }
 
@@ -427,6 +428,11 @@ kpnp_result kpnp_delivery_datagram(kpnp_delivery *d, kpnp_span dg, kpnp_time_us 
 	d->rx_step = 0u;
 	res = read_messages(d, header_len);
 	return res == KPNP_E_CLOSED ? KPNP_OK : res;
+}
+
+bool kpnp_delivery_has_untaken(const kpnp_delivery *d)
+{
+	return d != NULL && untaken(d);
 }
 
 kpnp_result kpnp_delivery_cut(kpnp_delivery *d, kpnp_time_us now)

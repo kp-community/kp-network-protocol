@@ -102,14 +102,14 @@ kpnp_result kpnp_frame_next(kpnp_frame_iter *it, kpnp_msg_view *m)
 kpnp_result kpnp_frame_write(kpnp_msg_type t, kpnp_span body, kpnp_mspan out, size_t *len)
 {
 	kpnp_writer w;
-	size_t head;
+	size_t need;
 
 	if (len == NULL || !kpnp_span_valid(body) || !kpnp_mspan_valid(out)) {
 		return KPNP_E_INVALID;
 	}
 	*len = 0u;
-	head = kpnp_varint_size(t.v) + kpnp_varint_size(body.n);
-	if (!kpnp_fits_room(head, body.n, out.n)) {
+	need = kpnp_framed_size(t, body.n);
+	if (need == SIZE_MAX || need > out.n) {
 		return KPNP_E_BUFFER;
 	}
 	kpnp_writer_init(&w, out);

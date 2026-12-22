@@ -1,0 +1,168 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* An endpoint's configuration as the levels below take it (kpnp_endpump.h): its limits, its extension offers, a
+   connection's delivery, and the bytes a connection's arena needs. */
+
+#include <string.h>
+
+#include "base/kpnp_arith.h"
+#include "base/kpnp_names.h"
+#include "endpoint/kpnp_endargs.h"
+#include "endpoint/kpnp_endmem.h"
+#include "endpoint/kpnp_endpump.h"
+
+/* A connection's arena is fixed over one block (no chunk records): what the alignment of its blocks besides the
+   session's (delivery's, its receive copy, its CONNECTED storage) can take, with room to spare. */
+#define ARENA_SLACK ((size_t)1024u)
+/* The sender's policy (conn/kpnp_delivery.h): stream 1's queue, the direct queue and the history. */
+#define S1_QUEUE ((size_t)16384u)
+#define DIRECT_QUEUE ((size_t)8192u)
+#define HISTORY ((size_t)64u)
+#define KEEPALIVE_US UINT64_C(1000000)  /* 5.6: a datagram a second */
+#define IDLE_US UINT64_C(30000000)      /* 5.6: no giving up before 30 s of silence */
+#define CLOSE_GAP_US UINT64_C(50000)
+
+void kpnp_endpump_own_limits(const kpnp_limits *l, kpnp_param_limits *p, kpnp_delivery_limits *d)
+{
+	memset(p, 0, sizeof *p);
+	p->mtu = l->mtu;
+	p->rate = l->rate;
+	p->window = l->window;
+	p->max_message = l->max_message;
+	p->max_table_bytes = l->max_table_bytes;
+	p->max_manifest = l->max_manifest;
+	p->snap_interval = l->snap_interval;
+	p->ack_delay = l->ack_delay;
+	p->max_entities = l->max_entities;
+	p->max_classes = l->max_classes;
+	p->max_tables = l->max_tables;
+	p->max_table_entries = l->max_table_entries;
+	p->history = l->history;
+	p->max_parts = l->max_parts;
+	memset(d, 0, sizeof *d);
+	d->mtu = l->mtu;
+	d->rate = l->rate;
+	d->window = l->window;
+	d->max_message = l->max_message;
+	d->ack_delay = l->ack_delay;
+}
+
+void kpnp_endpump_peer_limits(const kpnp_param_limits *p, kpnp_limits *out)
+{
+	memset(out, 0, sizeof *out);
+	out->size = (uint32_t)sizeof *out;
+	out->mtu = p->mtu;
+	out->rate = p->rate;
+	out->window = p->window;
+	out->max_message = p->max_message;
+	out->max_table_bytes = p->max_table_bytes;
+	out->max_manifest = p->max_manifest;
+	out->snap_interval = p->snap_interval;
+	out->ack_delay = p->ack_delay;
+	out->max_entities = p->max_entities;
+	out->max_classes = p->max_classes;
+	out->max_tables = p->max_tables;
+	out->max_table_entries = p->max_table_entries;
+	out->history = p->history;
+	out->max_parts = p->max_parts;
+}
+
+kpnp_result kpnp_endpump_exts_read(const kpnp_ext_offer *ext, size_t n, kpnp_param_ext *out)
+{
+	size_t i;
+
+	if (n > KPNP_PARAMS_MAX_EXT) {
+		return KPNP_E_INVALID;
+	}
+	for (i = 0u; i < n; i++) {
+		kpnp_ext_offer one;
+
+		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(ext, i));
+		memset(&out[i], 0, sizeof out[i]);
+		if (kpnp_ext_name_parse(kpnp_span_of(one.name, strlen(one.name)), &out[i].name) != KPNP_OK) {
+			return KPNP_E_INVALID;
+		}
+		out[i].bytes = one.bytes;
+		out[i].needs_block = one.needs_block != 0u;
+	}
+	return KPNP_OK;
+}
+
+void kpnp_endpump_offers_place(kpnp_endmem_layout *l, const kpnp_param_ext *ext, size_t n, const char *software,
+	kpnp_endoffers *at)
+{
+	size_t text = software != NULL ? strlen(software) + 1u : 0u; /* with its zero */
+	size_t i;
+
+	at->ext = kpnp_endmem_place(l, n, sizeof(kpnp_param_ext), _Alignof(kpnp_param_ext));
+	for (i = 0u; i < n; i++) {
+		text = kpnp_size_add(text, ext[i].bytes.n);
+	}
+	at->bytes = kpnp_endmem_place(l, text, 1u, 1u);
+}
+
+void kpnp_endpump_offers_copy(void *block, const kpnp_endoffers *at, const kpnp_param_ext *ext, size_t n,
+	const char *software, kpnp_param_ext **ext_out, kpnp_span *software_out)
+{
+	kpnp_param_ext *e = kpnp_endmem_at(block, at->ext);
+	uint8_t *to = kpnp_endmem_at(block, at->bytes);
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		e[i] = ext[i];
+		if (ext[i].bytes.n != 0u) {
+			memcpy(to, ext[i].bytes.p, ext[i].bytes.n);
+		}
+		e[i].bytes = kpnp_span_of(ext[i].bytes.n != 0u ? to : NULL, ext[i].bytes.n);
+		to += ext[i].bytes.n;
+	}
+	*ext_out = e;
+	*software_out = kpnp_span_of(NULL, 0u);
+	if (software != NULL && software[0] != '\0') {
+		size_t len = strlen(software);
+
+		memcpy(to, software, len + 1u);
+		*software_out = kpnp_span_of(to, len);
+	}
+}
+
+void kpnp_endpump_delivery_config(kpnp_reg_from side, kpnp_conn_id cid, const kpnp_delivery_limits *own, size_t s0,
+	bool local, kpnp_delivery_config *out)
+{
+	memset(out, 0, sizeof *out);
+	out->side = side;
+	out->conn = cid;
+	out->own = *own;
+	out->send_queue[0] = s0;
+	out->send_queue[1] = S1_QUEUE;
+	out->direct_queue = DIRECT_QUEUE;
+	out->history = HISTORY;
+	out->pacing.keepalive = kpnp_dur_of(KEEPALIVE_US);
+	out->pacing.idle = kpnp_dur_of(IDLE_US);
+	out->pacing.close_gap = kpnp_dur_of(CLOSE_GAP_US);
+	out->pacing.ignore_rate = local ? 1u : 0u; /* 4.8: a peer in the same process */
+	out->grease = 1u;                          /* 6.3: one reserved type after the HELLO */
+}
+
+size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t given)
+{
+	uint64_t need;
+
+	if (given != 0u) {
+		return given;
+	}
+	need = l->max_manifest > UINT64_MAX - l->max_table_bytes ? UINT64_MAX : l->max_table_bytes + l->max_manifest;
+	if (need > (uint64_t)SIZE_MAX) {
+		return SIZE_MAX;
+	}
+	return kpnp_size_add((size_t)need, kpnp_size_mul(classes, KPNP_ENDPUMP_CLASS_COST));
+}
+
+size_t kpnp_endpump_conn_fixed(kpnp_reg_from side, const kpnp_delivery_limits *own, const kpnp_params_config *probe)
+{
+	kpnp_delivery_config d;
+	size_t n;
+
+	kpnp_endpump_delivery_config(side, kpnp_conn_id_of(0u), own, 0u, false, &d);
+	n = kpnp_size_add(kpnp_delivery_size(&d), kpnp_session_need(probe));
+	return kpnp_size_add(kpnp_size_add(n, kpnp_endpump_conn_extra()), ARENA_SLACK);
+}

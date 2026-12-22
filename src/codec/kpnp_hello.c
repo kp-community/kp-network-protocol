@@ -256,8 +256,9 @@ static kpnp_result hello_apply(kpnp_hello *h, kpnp_reg_from from, const kpnp_par
 	return r;
 }
 
-/* The walk over the body, applying each parameter after the check against those before it. */
-static kpnp_result hello_walk(kpnp_hello *h, kpnp_span body, kpnp_reg_from from)
+/* The walk over the body, applying each parameter after the check against those before it. *fault is the
+   identifier of the parameter refused, left as it was when the body does not split into parameters. */
+static kpnp_result hello_walk(kpnp_hello *h, kpnp_span body, kpnp_reg_from from, uint64_t *fault)
 {
 	kpnp_param_iter it = {.size = (uint32_t)sizeof it};
 	kpnp_param_view p = {.size = (uint32_t)sizeof p};
@@ -270,17 +271,21 @@ static kpnp_result hello_walk(kpnp_hello *h, kpnp_span body, kpnp_reg_from from)
 		if (r == KPNP_OK) {
 			r = hello_apply(h, from, &p);
 		}
+		if (r != KPNP_OK) {
+			*fault = p.id.v;
+		}
 		count++;
 	}
 	return r == KPNP_EMPTY ? KPNP_OK : r;
 }
 
 /* 4.5, REQ-HELLO-002 to -007, -009, -018, REQ-EXT-007, REQ-EXT-009 */
-kpnp_result kpnp_hello_read(kpnp_span body, kpnp_reg_from from, kpnp_hello *h)
+kpnp_result kpnp_hello_read_fault(kpnp_span body, kpnp_reg_from from, kpnp_hello *h, uint64_t *fault)
 {
 	kpnp_hello got;
 	kpnp_result r;
 
+	*fault = 0u;
 	if (h == NULL || !kpnp_span_valid(body) || !kpnp_control_side_ok(from)) {
 		return KPNP_E_INVALID;
 	}
@@ -293,15 +298,23 @@ kpnp_result kpnp_hello_read(kpnp_span body, kpnp_reg_from from, kpnp_hello *h)
 	}
 	hello_defaults(&got, h->size);
 	got.body = body;
-	r = hello_walk(&got, body, from);
+	r = hello_walk(&got, body, from, fault);
 	if (r == KPNP_OK &&
 	    ((got.present & kpnp_pid_bit(KPNP_PID_OFFERED)) == 0u || !offered_count_ok(got.offered_count, from))) {
+		*fault = KPNP_PID_OFFERED;
 		r = KPNP_E_RANGE;
 	}
 	if (r == KPNP_OK) {
 		*h = got;
 	}
 	return r;
+}
+
+kpnp_result kpnp_hello_read(kpnp_span body, kpnp_reg_from from, kpnp_hello *h)
+{
+	uint64_t fault = 0u;
+
+	return kpnp_hello_read_fault(body, from, h, &fault);
 }
 
 /* 4.5: extension i of a HELLO that was read, found again in its body. */
@@ -514,27 +527,89 @@ void kpnp_hello_put(kpnp_writer *w, const kpnp_hello *h)
 	}
 }
 
+/* The bytes kpnp_hello_put writes for h: what each put_ function above writes, counted. Counted rather than
+   written into a scratch body, so that judging a HELLO takes no 4 KiB buffer on the stack. */
+static size_t exts_size(const kpnp_hello *h)
+{
+	size_t n = 0u;
+	size_t i;
+
+	for (i = 0u; i < h->ext_count; i++) {
+		const kpnp_ext_view *e = (const kpnp_ext_view *)kpnp_strided_at(h->ext, i);
+		size_t len = kpnp_varint_size(e->base) + kpnp_varint_size(e->name.n) + e->name.n + e->bytes.n;
+
+		n += kpnp_varint_size(KPNP_PID_EXT) + kpnp_varint_size(len) + len;
+	}
+	return n;
+}
+
+static size_t param_size(const kpnp_hello *h, uint32_t id)
+{
+	const varint_slot *slot = slot_find(id);
+	bool present = (h->present & kpnp_pid_bit(id)) != 0u;
+	size_t len = 0u;
+	uint32_t i;
+
+	if (id == KPNP_PID_OFFERED) {
+		for (i = 0u; i < h->offered_count; i++) {
+			len += kpnp_varint_size(h->offered[i].v);
+		}
+		return kpnp_varint_size(id) + kpnp_varint_size(len) + len;
+	}
+	if (id == KPNP_PID_EXT) {
+		return exts_size(h);
+	}
+	if (id == KPNP_PID_SOFTWARE && present) {
+		return kpnp_varint_size(id) + kpnp_varint_size(h->software.n) + h->software.n;
+	}
+	if (slot != NULL && present) {
+		len = kpnp_varint_size(slot_get(h, slot));
+		return kpnp_varint_size(id) + kpnp_varint_size(len) + len;
+	}
+	return 0u;
+}
+
+kpnp_result kpnp_hello_check(const kpnp_hello *h, kpnp_reg_from from, size_t *len)
+{
+	size_t n = 0u;
+	size_t i;
+	kpnp_result r;
+
+	*len = 0u;
+	r = check_hello_out(h, from);
+	if (r != KPNP_OK) {
+		return r;
+	}
+	for (i = 0u; i < kpnp_reg_param_count(); i++) {
+		n += param_size(h, (uint32_t)kpnp_reg_param_at(i)->id.v);
+	}
+	if (h->reserved_id != 0u) {
+		n += kpnp_varint_size(h->reserved_id) + kpnp_varint_size(0u);
+	}
+	if (n > KPNP_HELLO_BODY_MAX) {
+		return KPNP_E_INVALID;
+	}
+	*len = n;
+	return KPNP_OK;
+}
+
 /* 4.5, REQ-HELLO-006, REQ-HELLO-014, REQ-HELLO-018. The body is refused (KPNP_E_INVALID) when it would pass 4096
    bytes. */
 kpnp_result kpnp_hello_write(const kpnp_hello *h, kpnp_reg_from from, kpnp_mspan out, size_t *len)
 {
 	kpnp_writer w;
+	size_t need = 0u;
 	kpnp_result r;
 
 	if (h == NULL || len == NULL || !kpnp_mspan_valid(out) || !kpnp_control_side_ok(from)) {
 		return KPNP_E_INVALID;
 	}
 	*len = 0u;
-	r = check_hello_out(h, from);
+	r = kpnp_hello_check(h, from, &need);
 	if (r != KPNP_OK) {
 		return r;
 	}
 	kpnp_writer_init(&w, out);
 	kpnp_hello_put(&w, h);
-	r = kpnp_writer_finish(&w, len);
-	if (r == KPNP_OK && *len > KPNP_HELLO_BODY_MAX) {
-		*len = 0u;
-		r = KPNP_E_INVALID;
-	}
-	return r;
+	return kpnp_writer_finish(&w, len);
 }

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.delivery_bridge: delivery helpers used by the session and endpoints (protocol_error, note_survived,
-   diag_counts, rx_was_newest) and the shared kpnp_cmd_is_p32_signon helper. */
+   diag_counts, rx_was_newest, stream_room, finished, out_need) and the shared kpnp_cmd_is_p32_signon helper. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -247,6 +247,83 @@ static void p32_signon_helper(void)
 	}
 }
 
+/* A queue of 16384 bytes per stream: a message takes its type, its length and its body; the room comes back when
+   the bytes are acknowledged, and is zero once the connection closes. */
+static void stream_room_counts_whole_messages(void)
+{
+	ds_dg g;
+
+	ds_open_as(KPNP_FROM_SERVER);
+	TEST_CHECK(kpnp_delivery_stream_room(NULL, kpnp_stream_id_of(0u)) == 0u);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, kpnp_stream_id_of(2u)) == 0u);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, kpnp_stream_id_of(0u)) == 16384u);
+	TEST_CHECK(ds_send_hello(0u) == KPNP_OK); /* type, length and 3 bytes */
+	TEST_CHECK(kpnp_delivery_stream_room(dl, kpnp_stream_id_of(0u)) == 16384u - 5u);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, kpnp_stream_id_of(1u)) == 16384u);
+	TEST_CHECK(ds_stream(0u, KPNP_MSG_PARAM, 1000u, 0x11u) == KPNP_OK); /* 1 + 2 + 1000 */
+	TEST_CHECK(kpnp_delivery_stream_room(dl, kpnp_stream_id_of(0u)) == 16384u - 5u - 1003u);
+	TEST_CHECK(ds_poll(0u, &g) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_close(dl, kpnp_close_reason_of(0u), NO_BYTES, AT(10u)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, kpnp_stream_id_of(0u)) == 0u);
+}
+
+/* 5.6: finished once the third CLOSE has been polled, never before; at once for a CLOSE received. */
+static void finished_after_close_copies(void)
+{
+	ds_dg g;
+
+	ds_open_as(KPNP_FROM_SERVER);
+	TEST_CHECK(!kpnp_delivery_finished(NULL));
+	TEST_CHECK(!kpnp_delivery_finished(dl));
+	TEST_CHECK(kpnp_delivery_close(dl, kpnp_close_reason_of(0u), NO_BYTES, AT(100u)) == KPNP_OK);
+	TEST_CHECK(!kpnp_delivery_finished(dl));
+	TEST_CHECK(ds_poll(100u, &g) == KPNP_OK && !kpnp_delivery_finished(dl));
+	TEST_CHECK(ds_poll(60100u, &g) == KPNP_OK && !kpnp_delivery_finished(dl));
+	TEST_CHECK(ds_poll(120100u, &g) == KPNP_OK && kpnp_delivery_finished(dl));
+
+	ds_open_as(KPNP_FROM_SERVER);
+	{
+		kpnp_dg d;
+
+		kpnp_dg_start(&d, DS_CONN, 0u);
+		kpnp_dg_close(&d, 0u, NULL, 0u);
+		TEST_CHECK(kpnp_delivery_datagram(dl, kpnp_dg_span(&d), AT(5u)) == KPNP_OK);
+	}
+	TEST_CHECK(kpnp_delivery_finished(dl));
+}
+
+/* 5.5, 4.5: the room poll needs is 576 bytes before the peer's HELLO and its mtu after. */
+static void out_need_follows_peer_mtu(void)
+{
+	uint8_t short_buf[600];
+	size_t len = 0u;
+
+	ds_open_as(KPNP_FROM_SERVER);
+	TEST_CHECK(kpnp_delivery_out_need(NULL) == 0u);
+	TEST_CHECK(kpnp_delivery_out_need(dl) == 576u);
+	ds_hello(0u, 1200u, 100000u, 65536u, 65536u);
+	TEST_CHECK(kpnp_delivery_out_need(dl) == 1200u);
+	TEST_CHECK(kpnp_delivery_poll(dl, AT(0u), kpnp_mspan_of(short_buf, sizeof short_buf), &len) == KPNP_E_BUFFER);
+}
+
+/* Messages of the datagram received last wait until kpnp_delivery_next has given KPNP_EMPTY. */
+static void has_untaken_until_empty(void)
+{
+	kpnp_delivery_msg m;
+	kpnp_dg d;
+	uint8_t framed[16];
+	size_t n = kpnp_dg_frame(framed, KPNP_MSG_HELLO, "\x01\x01\x01", 3u);
+
+	ds_open_as(KPNP_FROM_SERVER);
+	TEST_CHECK(!kpnp_delivery_has_untaken(NULL) && !kpnp_delivery_has_untaken(dl));
+	kpnp_dg_start(&d, DS_CONN, 0u);
+	kpnp_dg_stream(&d, 0u, 0u, framed, n);
+	TEST_CHECK(kpnp_delivery_datagram(dl, kpnp_dg_span(&d), AT(1u)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_has_untaken(dl));
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_OK && m.type.v == KPNP_MSG_HELLO);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_EMPTY && !kpnp_delivery_has_untaken(dl));
+}
+
 TEST_LIST = {
 	{"protocol_error_closes_and_sends_three", protocol_error_closes_and_sends_three},
 	{"note_survived_and_count_only", note_survived_and_count_only},
@@ -255,5 +332,9 @@ TEST_LIST = {
 	{"rx_was_newest_cleared_by_refusal", rx_was_newest_cleared_by_refusal},
 	{"rx_was_newest_wrap_and_window", rx_was_newest_wrap_and_window},
 	{"p32_signon_helper", p32_signon_helper},
+	{"stream_room_counts_whole_messages", stream_room_counts_whole_messages},
+	{"finished_after_close_copies", finished_after_close_copies},
+	{"out_need_follows_peer_mtu", out_need_follows_peer_mtu},
+	{"has_untaken_until_empty", has_untaken_until_empty},
 	{NULL, NULL}
 };

@@ -54,8 +54,7 @@ kpnp_result kpnp_signon_on_own_hello(kpnp_signon *s);
    first being 1 (KPNP_DIAG_LEVEL_SERIAL, REQ-LEVEL-007); its game directory that of every earlier LEVEL
    (KPNP_DIAG_LEVEL_GAMEDIR, REQ-LEVEL-014). KPNP_E_STATE before the HELLO exchange is done. On KPNP_OK the phase
    is DECLARING and the class counts start again. */
-kpnp_result kpnp_signon_on_level(kpnp_signon *s, kpnp_level_serial serial, const kpnp_gamedir *game,
-	kpnp_dur_us tick_len, uint32_t *diag);
+kpnp_result kpnp_signon_on_level(kpnp_signon *s, kpnp_level_serial serial, const kpnp_gamedir *game, uint32_t *diag);
 
 /* 7.1: kpnp_signon_on_level's judgement of a LEVEL, with its results, and nothing changed. */
 kpnp_result kpnp_signon_level_check(const kpnp_signon *s, kpnp_level_serial serial, const kpnp_gamedir *game,
@@ -67,13 +66,16 @@ void kpnp_signon_note_class(kpnp_signon *s, kpnp_class_kind kind);
 /* 7.2, 11.1: a READY was sent (server) or received (client). Received, it gives KPNP_OK (the phase is READY),
    KPNP_DISCARDED with *diag KPNP_DIAG_STALE_SIGNON when its serial is not the current one, tested first
    (REQ-SIGNON-005), or when it repeats, or KPNP_E_PROTOCOL with *diag KPNP_DIAG_READY_CLASSES when the level has
-   no kind 4 class or no kind 2 class (REQ-CLASS-018). KPNP_E_STATE before the HELLO exchange is done. */
+   no kind 4 class or no kind 2 class (REQ-CLASS-018). No serial is current before the first LEVEL (6.5: no level
+   has the serial zero), so a READY then is discarded, and a server's own is KPNP_E_INVALID. KPNP_E_STATE before
+   the HELLO exchange is done. */
 kpnp_result kpnp_signon_on_ready(kpnp_signon *s, kpnp_level_serial serial, uint32_t *diag);
 
 /* 11.1: an ENTER was sent (client) or received (server). Received, it gives KPNP_OK (the phase is PLAYING),
    KPNP_DISCARDED with *diag KPNP_DIAG_STALE_SIGNON when its serial is not the current one (REQ-SIGNON-006) or
    when it repeats, or KPNP_E_PROTOCOL with *diag KPNP_DIAG_ENTER_EARLY when it comes before READY was sent
-   (REQ-SIGNON-007). KPNP_E_STATE before the HELLO exchange is done. */
+   (REQ-SIGNON-007). No serial is current before the first LEVEL, so an ENTER then is discarded, and a client's own
+   is KPNP_E_INVALID. KPNP_E_STATE before the HELLO exchange is done. */
 kpnp_result kpnp_signon_on_enter(kpnp_signon *s, kpnp_level_serial serial, uint32_t *diag);
 
 /* 11.1, REQ-SIGNON-002: true iff the phase is PLAYING, when level-prefixed datagrams may be sent. */
@@ -96,8 +98,5 @@ kpnp_level_serial kpnp_signon_serial(const kpnp_signon *s);
 
 /* 7.1: number of levels seen on this connection. */
 uint64_t kpnp_signon_levels_count(const kpnp_signon *s);
-
-/* 7.1: the tick length the current level declared. */
-kpnp_dur_us kpnp_signon_tick_len(const kpnp_signon *s);
 
 #endif /* KPNP_SIGNON_H */

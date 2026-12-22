@@ -1,0 +1,54 @@
+# connect-loss-20: the whole life of a connection over links that lose one datagram in five and reorder some:
+# connect (the engine asks again while no answer comes), sign-on, a console command, a change of level and a
+# close. Every message still arrives once; the summaries show the losses and the resending. The server has the
+# least event queue (one connection, one pending), both hosts are slow (one event every 100 ms), and sixteen
+# changes of level in a row bring the client more events than its queue holds: the library holds back what it
+# has not handed up, and no event is lost.
+scenario: connect-loss-20
+seed: 3
+
+server: conns 1 pending 1 take 1 frame 100ms
+link: loss 200 delay 20ms jitter 5ms reorder 50 reorder_delay 30ms
+client a: host 1 port 27901 retry 1s take 1 frame 100ms
+
+at 0 connect a
+at 6s console a say_hi
+at 6s userinfo a \name\z
+at 7000ms newlevel
+at 7010ms newlevel
+at 7020ms newlevel
+at 7030ms newlevel
+at 7040ms newlevel
+at 7050ms newlevel
+at 7060ms newlevel
+at 7070ms newlevel
+at 7080ms newlevel
+at 7090ms newlevel
+at 7100ms newlevel
+at 7110ms newlevel
+at 7120ms newlevel
+at 7130ms newlevel
+at 7140ms newlevel
+at 7150ms newlevel
+at 21s close a reason 0
+
+run until 30s
+
+expect a c.aout = aout_kpnp
+expect a s.connected = 1
+expect a c.connected = 1
+expect a c.level = 17
+expect a c.ready = 17
+expect a c.class = 34
+expect a s.command = 1
+expect a s.userinfo = 1
+expect a s.closed = 1
+expect a c.closed = 1
+expect a c.cause = caller
+expect a s.lost > 0
+expect a c.lost > 0
+expect a s.sum.stream0_resent > 0
+expect a c.sum.stream0_resent > 0
+expect a s.accounted = 1
+
+hash: a002ee3dc8b2a522b5fcdc62eb622a6b9e5ae63f81b0550a440991f04a301e88

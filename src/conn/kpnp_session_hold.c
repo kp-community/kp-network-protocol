@@ -9,6 +9,7 @@
 
 #include <string.h>
 
+#include "base/kpnp_arith.h"
 #include "codec/kpnp_stuffed.h"
 #include "kpnp/codec/control.h"
 
@@ -31,7 +32,7 @@ static kpnp_time_us deadline_of(const kpnp_session_hold *h)
 {
 	kpnp_time_us end;
 
-	return kpnp_time_add(h->arrival, kpnp_dur_of(WAIT_US), &end) ? end : kpnp_time_of(UINT64_MAX);
+	return kpnp_time_add(h->arrival, kpnp_dur_of(WAIT_US), &end) ? end : kpnp_time_never();
 }
 
 /* REQ-INPUT-008: the head may be acted on once its command is applied or its wait is over. */
@@ -65,7 +66,7 @@ void kpnp_session_hold_release(kpnp_session *s)
 kpnp_time_us kpnp_session_hold_wake(const kpnp_session *s)
 {
 	if (s->hold == NULL || s->dead || s->hold_n == 0u) {
-		return kpnp_time_of(UINT64_MAX);
+		return kpnp_time_never();
 	}
 	return deadline_of(&s->hold[s->hold_head]);
 }

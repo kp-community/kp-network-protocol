@@ -4,8 +4,10 @@
    (game_shapes.h), without any engine header. Every field the registry (kpnp/registry.h) gives the four classes is
    bound once, by name, through offset, count, stride and scale; the compile-time proofs of game_shapes.h place each
    member in its row. The calls refuse broken bindings with KPNP_E_INVALID and declarations a binding cannot hold
-   with KPNP_E_CANNOT_HOLD, and answer API_PASSED (api_test.h) to the rest. The conversion of a value between the
-   wire and a row belongs to the decoder and is not tested here. */
+   with KPNP_E_CANNOT_HOLD. The server's declarations go to a real server (api_real_server), each in a level of its
+   own, and the client's bindings to a fresh real client (api_real_client_fresh); the calls not built yet answer
+   API_PASSED (api_test.h). The conversion of a value between the wire and a
+   row belongs to the decoder and is not tested here. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -503,14 +505,78 @@ static void reset(world *w)
 	}
 }
 
+/* The level every declaration of this test starts: a level of its own, so that each class is declared once in it. */
+static const kpnp_level_desc g_level = {sizeof(kpnp_level_desc), 0u, 0u, {100000u}, "main", "m1", "Level", "kp.pmove",
+	{NULL, 0u}};
+
+/* n classes declared by a real server in a level of their own. */
+static kpnp_result declare(const kpnp_class_desc *cd, size_t n)
+{
+	kpnp_server *s = api_real_server();
+	kpnp_result r;
+
+	TEST_ASSERT(s != NULL && kpnp_server_level_begin(s, &g_level) == KPNP_OK);
+	r = kpnp_server_classes(s, cd, n);
+	api_real_server_end();
+	return r;
+}
+
+/* The world as the server declares it. The server declares no table yet (kpnp_server_tables), and a field that
+   names one is refused as a misuse (kpnp_field_bind, Classes), so the index fields (form 0, encoding 4) are left
+   out of its declarations; a description whose count is broken is passed on as it is. */
+static kpnp_class_desc g_cd[SHAPES];
+static kpnp_field_desc g_fd[SHAPES][MAX_BINDS];
+
+static void server_copy(const world *w, size_t k)
+{
+	size_t n = 0u;
+	size_t i;
+
+	g_cd[k] = w->cd[k];
+	if (w->cd[k].field_count > shapes[k].count) {
+		return;
+	}
+	for (i = 0u; i < w->cd[k].field_count; i++) {
+		if (w->fd[k][i].form != GS_FORM_INT || w->fd[k][i].enc != GS_ENC_INDEX) {
+			g_fd[k][n++] = w->fd[k][i];
+		}
+	}
+	g_cd[k].fields = g_fd[k];
+	g_cd[k].field_count = n;
+}
+
 static kpnp_result server(const world *w)
 {
-	return kpnp_server_classes(api_server(), w->cd, COUNT_OF(shapes));
+	size_t k;
+
+	for (k = 0u; k < COUNT_OF(shapes); k++) {
+		server_copy(w, k);
+	}
+	return declare(g_cd, COUNT_OF(shapes));
+}
+
+/* Class k of the world alone, as server() declares it. */
+static kpnp_result server_one(const world *w, size_t k)
+{
+	server_copy(w, k);
+	return declare(&g_cd[k], 1u);
+}
+
+/* n bindings given to a fresh real client: a kind and class name is bound once in a client. */
+static kpnp_result client_bind(const kpnp_class_bind *cb, size_t n)
+{
+	kpnp_client *c = api_real_client_fresh();
+	kpnp_result r;
+
+	TEST_ASSERT(c != NULL);
+	r = kpnp_client_bind(c, cb, n);
+	api_real_client_end();
+	return r;
 }
 
 static kpnp_result client(const world *w)
 {
-	return kpnp_client_bind(api_client(), w->cb, COUNT_OF(shapes));
+	return client_bind(w->cb, COUNT_OF(shapes));
 }
 
 /* The binding of a name in class k of the world (its description is w->fd[k] at the same index). */
@@ -528,12 +594,12 @@ static void the_descriptions_pass_the_checks(void)
 	size_t k;
 
 	reset(&w);
-	PASSES(server(&w));
-	PASSES(client(&w));
+	EXPECT(server(&w), KPNP_OK);
+	EXPECT(client(&w), KPNP_OK);
 	PASSES(kpnp_demo_player_bind(api_demo(), w.cb, COUNT_OF(shapes)));
 	for (k = 0u; k < COUNT_OF(shapes); k++) {
-		PASSES(kpnp_server_classes(api_server(), &w.cd[k], 1u));
-		PASSES(kpnp_client_bind(api_client(), &w.cb[k], 1u));
+		EXPECT(server_one(&w, k), KPNP_OK);
+		EXPECT(client_bind(&w.cb[k], 1u), KPNP_OK);
 	}
 }
 
@@ -575,12 +641,12 @@ static void array_of_structs_stride(void)
 	cb.row_size = sizeof(gs_player_stats);
 	cb.fields = fb;
 	cb.field_count = COUNT_OF(fb);
-	PASSES(kpnp_server_classes(api_server(), &cd, 1u));
-	PASSES(kpnp_client_bind(api_client(), &cb, 1u));
+	EXPECT(declare(&cd, 1u), KPNP_OK);
+	EXPECT(client_bind(&cb, 1u), KPNP_OK);
 	/* the second array one byte lower, over the high byte of each value: refused */
 	fb[COUNT_OF(stats_binds)].offset -= 1u; /* the description points to the same binding */
-	EXPECT(kpnp_server_classes(api_server(), &cd, 1u), KPNP_E_INVALID);
-	EXPECT(kpnp_client_bind(api_client(), &cb, 1u), KPNP_E_INVALID);
+	EXPECT(declare(&cd, 1u), KPNP_E_INVALID);
+	EXPECT(client_bind(&cb, 1u), KPNP_E_INVALID);
 }
 
 /* An array is strided by the size of its first element and every element has that size (kpnp/kpnp.h). Each
@@ -608,8 +674,8 @@ static void arrays_are_strided_by_the_first_size(void)
 	w.fb[PLAYER][5].size -= 4u;
 	EXPECT(client(&w), KPNP_E_STRUCT_SIZE);
 	reset(&w);
-	PASSES(server(&w));
-	PASSES(client(&w));
+	EXPECT(server(&w), KPNP_OK);
+	EXPECT(client(&w), KPNP_OK);
 }
 
 /* A broken binding is refused by the server's declaration (whose descriptions point to the same bindings) and by
@@ -675,8 +741,8 @@ static void broken_bindings_are_refused(void)
 	w.cb[PLAYER].kind = KPNP_KIND_NONE;
 	w.cd[PLAYER].kind = KPNP_KIND_NONE;
 	refused(&w, "kind 0");
-	PASSES(server(&w));
-	PASSES(client(&w));
+	EXPECT(server(&w), KPNP_OK);
+	EXPECT(client(&w), KPNP_OK);
 }
 
 /* kpnp/kpnp.h, kpnp_field_bind: the scale of an integer member against the declaration. Equal: held as it is (the
@@ -693,11 +759,11 @@ static void the_scale_rule(void)
 	w.fb[PLAYER][i].scale = 16u; /* exact, declared at divisor 8 */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 	w.fd[PLAYER][i].flags = 0u; /* the same field, not exact: converted */
-	PASSES(server(&w));
+	EXPECT(server(&w), KPNP_OK);
 	reset(&w);
 	i = at(&w, PLAYER, "pm.origin.x");
 	w.fb[PLAYER][i].scale = 16u; /* a client's binding is judged against the CLASSDEF it reads, not when bound */
-	PASSES(client(&w));
+	EXPECT(client(&w), KPNP_OK);
 	reset(&w);
 	i = at(&w, PLAYER, "pm.origin.x");
 	w.fb[PLAYER][i].scale = 16u; /* a misuse in another class is reported before a binding that cannot hold */
@@ -715,7 +781,7 @@ static void the_scale_rule(void)
 	i = at(&w, ENTITY, "scale");
 	w.fb[ENTITY][i].ctype = KPNP_CT_I32; /* a float of form 1 into an integer member at 1/100: converted */
 	w.fb[ENTITY][i].scale = 100u;
-	PASSES(server(&w));
+	EXPECT(server(&w), KPNP_OK);
 }
 
 /* An angle in an integer member: held at its scale's bits, at most the member's width; with fewer bits than the
@@ -729,11 +795,11 @@ static void angles_in_integer_members(void)
 	i = at(&w, ENTITY, "angles.x"); /* declared with 8 bits, not exact */
 	w.fb[ENTITY][i].ctype = KPNP_CT_I8;
 	w.fb[ENTITY][i].scale = 8u; /* the member's width */
-	PASSES(server(&w));
+	EXPECT(server(&w), KPNP_OK);
 	w.fb[ENTITY][i].ctype = KPNP_CT_I16; /* fewer bits than the width: sign-extended */
-	PASSES(server(&w));
+	EXPECT(server(&w), KPNP_OK);
 	w.fb[ENTITY][i].scale = 16u; /* converted from 8 bits to 16 */
-	PASSES(server(&w));
+	EXPECT(server(&w), KPNP_OK);
 	w.fb[ENTITY][i].ctype = KPNP_CT_I8; /* more bits than the member has */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 	w.fb[ENTITY][i].ctype = KPNP_CT_I16;
@@ -750,7 +816,7 @@ static void angles_in_float_members(void)
 
 	reset(&w);
 	i = at(&w, ENTITY, "angles.y"); /* declared with 8 bits, bound in degrees */
-	PASSES(server(&w));
+	EXPECT(server(&w), KPNP_OK);
 	w.fb[ENTITY][i].ctype = KPNP_CT_F32; /* a plain float cannot hold an angle of encoding 3 */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 	reset(&w);
@@ -758,13 +824,13 @@ static void angles_in_float_members(void)
 	w.fd[ENTITY][i].form = GS_FORM_F32; /* the same angle sent as a real (7.4: in degrees) */
 	w.fd[ENTITY][i].enc = GS_ENC_F32;
 	w.fd[ENTITY][i].param = 0u;
-	PASSES(server(&w));
+	EXPECT(server(&w), KPNP_OK);
 	w.fb[ENTITY][i].ctype = KPNP_CT_F32;
-	PASSES(server(&w));
+	EXPECT(server(&w), KPNP_OK);
 	reset(&w);
 	i = at(&w, ENTITY, "origin.z"); /* a real field of form 0 in a member that holds degrees */
 	w.fb[ENTITY][i].ctype = KPNP_CT_F32_DEG;
-	PASSES(server(&w));
+	EXPECT(server(&w), KPNP_OK);
 }
 
 /* What a member cannot hold is judged when the class is declared (7.2, 7.4), never on a later value. */
@@ -781,19 +847,17 @@ static void narrow_members(void)
 	i = at(&w, SOUND, "volume"); /* registered from 0 to 1; declared at divisor 255 */
 	w.fb[SOUND][i].ctype = KPNP_CT_U8;
 	w.fb[SOUND][i].scale = 255u; /* 0 to 255 fits a byte */
-	PASSES(server(&w));
+	EXPECT(server(&w), KPNP_OK);
 	w.fb[SOUND][i].scale = 1000u; /* 0 to 1000 does not */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 	reset(&w);
 	i = at(&w, SOUND, "channel"); /* registered from 0 to 7 */
 	w.fb[SOUND][i].ctype = KPNP_CT_I8;
-	PASSES(server(&w));
+	EXPECT(server(&w), KPNP_OK);
 	w.fb[SOUND][i].scale = 32u; /* 0 to 224 is beyond a signed byte */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 	reset(&w);
-	i = at(&w, ENTITY, "modelindex");
-	w.fb[ENTITY][i].scale = 1u; /* an index has no scale */
-	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
+	EXPECT(declare(w.cd, COUNT_OF(shapes)), KPNP_E_INVALID); /* index fields, and no table declared */
 }
 
 /* ---- rows, a view, events and a snapshot read through the same shapes ---- */

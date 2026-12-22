@@ -13,6 +13,7 @@
 #include "acutest.h"
 #include "base/kpnp_count.h"
 #include "base/kpnp_names.h"
+#include "conn/kpnp_session_impl.h"
 #include "kpnp/diag.h"
 #include "kpnp_alloc_source.h"
 #include "kpnp_test_arena.h"
@@ -492,13 +493,14 @@ static void bind_kind1(uint32_t ctype, size_t capacity)
 	TEST_ASSERT(kpnp_session_set_binds(cli()->s, g_binds, 1u) == KPNP_OK);
 }
 
-/* kpnp/kpnp.h "Cannot hold, on a client": a class the binding cannot hold is kept unbound, with a DIAG, and the
-   session goes on. */
+/* kpnp/kpnp.h "Cannot hold, on a client": a class the binding cannot hold is kept unbound, with a DIAG, the level
+   arena holding no more than for an unbound class, and the session goes on. */
 static void classdef_cannot_hold_diag(void)
 {
 	static const char *const names[] = {"xa"};
 	const kpnp_session_event *ev;
 	const kpnp_session_action *a;
+	size_t used;
 
 	connect_pair();
 	bind_kind1(KPNP_CT_BYTES, 10u); /* form 2 of up to 64 bytes in 10 */
@@ -514,7 +516,13 @@ static void classdef_cannot_hold_diag(void)
 	TEST_CHECK(ev->bound == 0u && ev->cls != NULL && cli()->rx_result == KPNP_OK);
 	/* bindings are fixed once a LEVEL is read */
 	TEST_CHECK(kpnp_session_set_binds(cli()->s, g_binds, 1u) == KPNP_E_STATE);
-	/* a binding the compiler refuses for the host's fault (two members on one byte): unbound too, with its code */
+	/* what the compiler took before it refused is given back: the class takes what it takes with no binding */
+	used = kpnp_arena_used(&cli()->level);
+	connect_pair();
+	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_LEVEL, level_body(1u, "main", 100000u)) == KPNP_OK);
+	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_CLASSDEF, thing_body(names, 1u, true)) == KPNP_OK);
+	TEST_CHECK(kpnp_arena_used(&cli()->level) == used);
+	/* a binding the compiler refuses for the host's fault (two members on one byte): unbound too, the same code */
 	connect_pair();
 	bind_kind1(KPNP_CT_U8, 0u);
 	g_elems[1] = elem("xb", KPNP_CT_U8, 0u, 0u);
@@ -523,7 +531,7 @@ static void classdef_cannot_hold_diag(void)
 	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_CLASSDEF, thing_body(names, 1u, false)) == KPNP_OK);
 	a = action_of(cli(), KPNP_SACT_DIAG);
 	TEST_ASSERT(a != NULL);
-	TEST_CHECK(a->diag == KPNP_DIAG_CANNOT_HOLD_CLASS && a->code == KPNP_E_INVALID && cli()->rx_result == KPNP_OK);
+	TEST_CHECK(a->diag == KPNP_DIAG_CANNOT_HOLD_CLASS && a->code == KPNP_E_CANNOT_HOLD && cli()->rx_result == KPNP_OK);
 	ev = kpnp_test_pair_last_event(cli(), KPNP_SESEV_CLASS);
 	TEST_ASSERT(ev != NULL);
 	TEST_CHECK(ev->bound == 0u);
@@ -634,13 +642,15 @@ static void enter_stale_ignored(void)
 	TEST_CHECK(kpnp_test_pair_diags(srv(), KPNP_DIAG_STALE_SIGNON) == 2u && srv()->rx_result == KPNP_OK);
 }
 
-/* 11.1, REQ-SIGNON-007: an ENTER of the current serial before READY was sent; and a client's ENTER gate. */
-static void proto_enter_early(void)
+/* 6.5, 11.1, REQ-SIGNON-006: before the first LEVEL no serial is current, so the server ignores ENTER 0 and a
+   client may not send it; a serial that is not a varint is a protocol error. A server's own READY is sent with the
+   whole level, so an ENTER before it is the sign-on state's case alone. */
+static void enter_zero_ignored(void)
 {
 	connect_pair();
 	TEST_CHECK(kpnp_session_send_enter(cli()->s, kpnp_level_serial_of(0u), step(1u)) == KPNP_E_STATE);
-	TEST_CHECK(to_server(KPNP_PLACE_S0, KPNP_MSG_ENTER, serial_body(0u)) == KPNP_E_PROTOCOL);
-	check_proto(srv(), KPNP_DIAG_ENTER_EARLY);
+	TEST_CHECK(to_server(KPNP_PLACE_S0, KPNP_MSG_ENTER, serial_body(0u)) == KPNP_OK);
+	TEST_CHECK(kpnp_test_pair_diags(srv(), KPNP_DIAG_STALE_SIGNON) == 1u && srv()->ev_n == 0u);
 	connect_pair();
 	TEST_CHECK(to_server(KPNP_PLACE_S0, KPNP_MSG_ENTER, kpnp_span_of("\x80", 1u)) == KPNP_E_PROTOCOL);
 	check_proto(srv(), KPNP_DIAG_STREAM_MALFORMED);
@@ -1007,7 +1017,9 @@ static void dead_after_proto_error(void)
 	TEST_CHECK(kpnp_session_params(srv()->s) != NULL && kpnp_session_signon(srv()->s) != NULL);
 }
 
-/* 7.1, 7.2, 7.6, REQ-CLASS-017, REQ-LEVEL-004: what a server's level may not be, refused before anything is sent. */
+/* 7.1, 7.2, 7.6, REQ-CLASS-017, REQ-LEVEL-004: what a server's level may not be, refused before anything is sent.
+   A refusal that leaves the connection as it was (a kind twice, a serial or game directory off) comes before the
+   client's limits (KPNP_E_LIMIT, which the endpoint turns into a close). */
 static void send_level_refusals(void)
 {
 	kpnp_params_config c = kpnp_test_pair_config(KPNP_FROM_CLIENT);
@@ -1020,15 +1032,31 @@ static void send_level_refusals(void)
 	TEST_CHECK(kpnp_session_send_level(srv()->s, &g_level.set, UINT64_MAX, step(1u), NULL) == KPNP_E_STATE);
 	TEST_ASSERT(kpnp_test_pair_level_class(&g_level, 3u, KPNP_KIND_INPUT, "my.input") == KPNP_OK);
 	TEST_ASSERT(kpnp_test_pair_level_class(&g_level, 1u, KPNP_KIND_PLAYER, "kp.player") == KPNP_OK);
-	TEST_CHECK(kpnp_session_send_level(srv()->s, &g_level.set, UINT64_MAX, step(1u), NULL) == KPNP_E_LIMIT);
+	/* three classes over max_classes 2, two of them of kind 4: the kinds are judged first */
+	TEST_CHECK(kpnp_session_send_level(srv()->s, &g_level.set, UINT64_MAX, step(1u), NULL) == KPNP_E_INVALID);
 	g_level.set.class_count = 2u;
 	TEST_CHECK(kpnp_session_send_level(srv()->s, &g_level.set, UINT64_MAX, step(1u), NULL) == KPNP_E_INVALID);
 	TEST_ASSERT(kpnp_test_pair_level_min(&g_level, 2u, "main") == KPNP_OK);
 	TEST_CHECK(kpnp_session_send_level(srv()->s, &g_level.set, UINT64_MAX, step(1u), NULL) == KPNP_E_INVALID);
+	TEST_ASSERT(kpnp_test_pair_level_class(&g_level, 3u, KPNP_KIND_ENTITY, "my.thing") == KPNP_OK);
+	TEST_CHECK(kpnp_session_send_level(srv()->s, &g_level.set, UINT64_MAX, step(1u), NULL) == KPNP_E_INVALID);
+	TEST_ASSERT(kpnp_test_pair_level_min(&g_level, 1u, "main") == KPNP_OK);
+	TEST_ASSERT(kpnp_test_pair_level_class(&g_level, 3u, KPNP_KIND_ENTITY, "my.thing") == KPNP_OK);
+	TEST_CHECK(kpnp_session_send_level(srv()->s, &g_level.set, UINT64_MAX, step(1u), NULL) == KPNP_E_LIMIT);
 	TEST_ASSERT(kpnp_test_pair_level_min(&g_level, 1u, "main") == KPNP_OK);
 	g_level.level.player.v = 2048u;
 	TEST_CHECK(kpnp_session_send_level(srv()->s, &g_level.set, UINT64_MAX, step(1u), NULL) == KPNP_E_LIMIT);
 	TEST_CHECK(kpnp_session_send_level(cli()->s, &g_level.set, UINT64_MAX, step(1u), NULL) == KPNP_E_INVALID);
+	/* a set the declaration writer refuses is refused before anything reads through it */
+	TEST_ASSERT(kpnp_test_pair_level_min(&g_level, 1u, "main") == KPNP_OK);
+	g_level.set.level = NULL;
+	TEST_CHECK(kpnp_session_send_level(srv()->s, &g_level.set, UINT64_MAX, step(1u), NULL) == KPNP_E_INVALID);
+	g_level.set.level = &g_level.level;
+	g_level.set.class_at = NULL;
+	TEST_CHECK(kpnp_session_send_level(srv()->s, &g_level.set, UINT64_MAX, step(1u), NULL) == KPNP_E_INVALID);
+	TEST_ASSERT(kpnp_test_pair_level_min(&g_level, 1u, "main") == KPNP_OK);
+	g_level.set.size++;
+	TEST_CHECK(kpnp_session_send_level(srv()->s, &g_level.set, UINT64_MAX, step(1u), NULL) == KPNP_E_INVALID);
 	TEST_CHECK(srv()->act_n == 0u && kpnp_signon_levels_count(kpnp_session_signon(srv()->s)) == 0u);
 	server_sends_level(1u);
 	TEST_ASSERT(kpnp_test_pair_level_min(&g_level, 2u, "other") == KPNP_OK);
@@ -1242,8 +1270,8 @@ static void send_level_need_and_room(void)
 	TEST_CHECK(again == need);
 }
 
-/* A set changed after send_level so that a body can no longer be written: next_action gives the writer's result,
-   the batch ends, and the session takes calls again. */
+/* A set changed after send_level so that a body can no longer be written: next_action gives KPNP_E_CLOSED, the
+   batch ends, and the session is dead, since the level is READY on this side. */
 static void batch_set_changed(void)
 {
 	kpnp_param_update u;
@@ -1259,9 +1287,125 @@ static void batch_set_changed(void)
 	TEST_CHECK(kpnp_session_send_param(srv()->s, &u, step(2u)) == KPNP_E_STATE);
 	g_level.level.tick_usec = 5u;
 	r = kpnp_session_next_action(srv()->s, &a);
-	TEST_CHECK(r != KPNP_OK && r != KPNP_E_STATE);
+	TEST_CHECK(r == KPNP_E_CLOSED);
 	TEST_CHECK(kpnp_session_next_action(srv()->s, &a) == KPNP_E_STATE);
-	TEST_CHECK(kpnp_session_send_param(srv()->s, &u, step(3u)) == KPNP_OK);
+	TEST_CHECK(kpnp_session_send_param(srv()->s, &u, step(3u)) == KPNP_E_CLOSED);
+	TEST_CHECK(kpnp_session_tick(srv()->s, step(3u)) == KPNP_E_CLOSED);
+}
+
+/* A class_at that answers with the class of kind 4 until its switch_at-th call, and then with another class in
+   its place: a set that changes while send_level reads it. */
+typedef struct turning_set {
+	const kpnp_test_pair_level *l;
+	size_t calls;
+	size_t switch_at;
+} turning_set;
+
+static turning_set g_turn;
+
+static kpnp_result turning_class_at(void *user, size_t i, const kpnp_class **out)
+{
+	turning_set *t = user;
+
+	*out = t->l->classes[i == 1u && t->calls >= t->switch_at ? 2u : i];
+	t->calls++;
+	return KPNP_OK;
+}
+
+/* The minimal level 1, with a class of kind 1 kept back (classes[2]) and the set read through turning_class_at. */
+static void level_turning(size_t switch_at)
+{
+	TEST_ASSERT(kpnp_test_pair_level_min(&g_level, 1u, "main") == KPNP_OK);
+	TEST_ASSERT(kpnp_test_pair_level_class(&g_level, 3u, KPNP_KIND_ENTITY, "kp.thing") == KPNP_OK);
+	g_level.set.class_count = 2u;
+	g_turn.l = &g_level;
+	g_turn.calls = 0u;
+	g_turn.switch_at = switch_at;
+	g_level.set.user = &g_turn;
+	g_level.set.class_at = turning_class_at;
+}
+
+/* 7.2, 11.1: the class of kind 4 gone between send_level's checks and its commit: the sign-on state refuses READY
+   once the LEVEL is taken, so the session is dead and says so (KPNP_E_CLOSED), and nothing is sent. The calls the
+   checks make are counted on a first run that does not turn. */
+static void send_level_dead_on_refused_ready(void)
+{
+	kpnp_session_action a;
+	size_t checks;
+
+	connect_pair();
+	level_turning(SIZE_MAX);
+	TEST_ASSERT(level_out(UINT64_MAX, NULL) == KPNP_OK);
+	checks = g_turn.calls - 2u; /* the commit reads each class once more */
+	connect_pair();
+	level_turning(checks);
+	TEST_CHECK(level_out(UINT64_MAX, NULL) == KPNP_E_CLOSED);
+	TEST_CHECK(kpnp_session_next_action(srv()->s, &a) == KPNP_E_STATE);
+	TEST_CHECK(kpnp_session_tick(srv()->s, step(2u)) == KPNP_E_CLOSED);
+}
+
+/* A CLASSDEF the level arena cannot hold: KPNP_E_NOMEM, the message not taken and no time taken, so a later call
+   may give an earlier now than the refused one. */
+static void recv_nomem_takes_no_time(void)
+{
+	kpnp_arena_config c = kpnp_test_arena_config(0u, 0u, kpnp_mspan_of(cli()->level_mem, 16u), NULL);
+
+	connect_pair();
+	kpnp_test_arena_start(&cli()->level);
+	TEST_ASSERT(kpnp_arena_init(&cli()->level, &c) == KPNP_OK);
+	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_LEVEL, level_body(1u, "main", 100000u)) == KPNP_OK);
+	TEST_CHECK(kpnp_session_recv(cli()->s, KPNP_PLACE_S0, ty(KPNP_MSG_CLASSDEF), class_body(1u, 2u, "kp.player"),
+		step(5u)) == KPNP_E_NOMEM);
+	TEST_CHECK(kpnp_session_tick(cli()->s, step(3u)) == KPNP_OK);
+	TEST_CHECK(kpnp_test_pair_events(cli(), KPNP_SESEV_CLASS) == 0u);
+}
+
+/* 10, REQ-INPUT-008: a message of a type the frame rule skips still lets the held messages whose wait is over go. */
+static void skipped_type_releases_held(void)
+{
+	connect_pair();
+	(void)step(100u);
+	TEST_CHECK(to_server(KPNP_PLACE_S0, KPNP_MSG_COMMAND, command_body(9u, "wait")) == KPNP_OK);
+	(void)step(100u + SECOND);
+	TEST_CHECK(to_server(KPNP_PLACE_D, 64u, kpnp_span_of(NULL, 0u)) == KPNP_OK);
+	TEST_CHECK(kpnp_test_pair_events(srv(), KPNP_SESEV_COMMAND) == 1u);
+}
+
+/* The draining rule keeps every ring from filling; were one full, the session would be dead and nothing queued
+   overwritten. */
+static void full_ring_overwrites_nothing(void)
+{
+	kpnp_session_action a;
+	uint32_t i;
+
+	connect_pair();
+	for (i = 0u; i <= KPNP_SESSION_ACTIONS; i++) {
+		(void)kpnp_session_note(srv()->s, i == 0u ? KPNP_DIAG_STALE_LEVEL : KPNP_DIAG_STALE_SIGNON, ty(KPNP_MSG_SNAP));
+	}
+	TEST_CHECK(kpnp_session_tick(srv()->s, step(1u)) == KPNP_E_CLOSED);
+	TEST_CHECK(kpnp_session_next_action(srv()->s, &a) == KPNP_OK && a.diag == KPNP_DIAG_STALE_LEVEL);
+	for (i = 1u; i < KPNP_SESSION_ACTIONS; i++) {
+		TEST_CHECK(kpnp_session_next_action(srv()->s, &a) == KPNP_OK && a.diag == KPNP_DIAG_STALE_SIGNON);
+	}
+	TEST_CHECK(kpnp_session_next_action(srv()->s, &a) == KPNP_E_STATE);
+}
+
+/* The same for the event ring: one event past it goes nowhere, the session is dead, and every event queued
+   before comes out as it was. */
+static void full_event_ring_overwrites_nothing(void)
+{
+	kpnp_session_event e;
+	uint32_t i;
+
+	connect_pair();
+	for (i = 0u; i <= KPNP_SESSION_EVENTS; i++) {
+		kpnp_session_event_push(srv()->s, KPNP_SESEV_ENTER)->serial = kpnp_level_serial_of(i + 1u);
+	}
+	TEST_CHECK(kpnp_session_tick(srv()->s, step(1u)) == KPNP_E_CLOSED);
+	for (i = 0u; i < KPNP_SESSION_EVENTS; i++) {
+		TEST_CHECK(kpnp_session_next_event(srv()->s, &e) == KPNP_OK && e.serial.v == i + 1u);
+	}
+	TEST_CHECK(kpnp_session_next_event(srv()->s, &e) == KPNP_E_STATE);
 }
 
 /* ---- the hold queue by time ---- */
@@ -1502,7 +1646,7 @@ TEST_LIST = {
 	{"ready_stale_ignored", ready_stale_ignored},
 	{"proto_ready_without_classes", proto_ready_without_classes},
 	{"enter_stale_ignored", enter_stale_ignored},
-	{"proto_enter_early", proto_enter_early},
+	{"enter_zero_ignored", enter_zero_ignored},
 	{"stale_before_first_level", stale_before_first_level},
 	{"server_discards_stale_input_cevent", server_discards_stale_input_cevent},
 	{"proto_wrong_side_place_unknown", proto_wrong_side_place_unknown},
@@ -1527,6 +1671,11 @@ TEST_LIST = {
 	{"send_level_dry_run_limits", send_level_dry_run_limits},
 	{"send_level_need_and_room", send_level_need_and_room},
 	{"batch_set_changed", batch_set_changed},
+	{"send_level_dead_on_refused_ready", send_level_dead_on_refused_ready},
+	{"full_event_ring_overwrites_nothing", full_event_ring_overwrites_nothing},
+	{"recv_nomem_takes_no_time", recv_nomem_takes_no_time},
+	{"skipped_type_releases_held", skipped_type_releases_held},
+	{"full_ring_overwrites_nothing", full_ring_overwrites_nothing},
 	{"command_fifo_mixed_deadlines", command_fifo_mixed_deadlines},
 	{"command_rate_window", command_rate_window},
 	{NULL, NULL}

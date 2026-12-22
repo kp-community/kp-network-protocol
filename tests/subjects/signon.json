@@ -11,6 +11,11 @@
   {"test": "unit.signon", "case": "enter_before_ready_refused", "level": "L2", "covers": ["REQ-SIGNON-007"], "presets": "all", "reference": null},
   {"test": "unit.signon", "case": "client_enter_gate", "level": "L2", "covers": ["REQ-SIGNON-003"], "presets": "all", "reference": null},
   {"test": "unit.signon", "case": "level_dgram_gate", "level": "L2", "covers": ["REQ-SIGNON-002"], "presets": "all", "reference": null},
-  {"test": "unit.signon", "case": "counters", "level": "L2", "covers": ["REQ-LCHANGE-001"], "presets": "all", "reference": null},
+  {"test": "unit.signon", "case": "serial_zero_before_any_level", "level": "L2", "covers": ["REQ-SIGNON-005", "REQ-SIGNON-006"], "presets": "all", "reference": null},
+  {"test": "unit.signon", "case": "counters", "level": "L2", "covers": ["REQ-SIGNON-005", "REQ-SIGNON-006", "msg:READY", "msg:ENTER"], "presets": "all", "reference": null},
+  {"test": "unit.signon", "case": "level_check_changes_nothing", "level": "L2", "covers": ["REQ-LEVEL-007", "REQ-LEVEL-014"], "presets": "all", "reference": null},
+  {"test": "unit.signon", "case": "need_holds_the_state", "level": "L2", "covers": ["type:kpnp_arena"], "presets": "all", "reference": null},
+  {"test": "unit.signon", "case": "null_arguments", "level": "L2", "covers": ["type:kpnp_level_serial", "type:kpnp_gamedir"], "presets": "all", "reference": null},
+  {"test": "unit.signon", "case": "nothing_before_hello", "level": "L2", "covers": ["msg:LEVEL", "msg:READY", "msg:ENTER"], "presets": "all", "reference": null},
   {"test": "unit.signon", "case": "create_nomem", "level": "L2", "covers": ["type:kpnp_arena"], "presets": "all", "reference": null}
  ]}

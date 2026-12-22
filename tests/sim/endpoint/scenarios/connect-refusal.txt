@@ -1,0 +1,62 @@
+# connect-refusal: a server on a closed level (4.3). A protocol 32 request and one whose word lists no version
+# the server implements are refused with the text and the refusal-end; a request too short for the whole text
+# gets it cut at a character, never inside one; a request of exactly the refusal's length gets the whole text; a
+# request of 20 bytes gets the refusal-end alone, one of 19 bytes no answer. A KPNP client is served; one that
+# left its word out for the 544-byte limit is refused and stops.
+scenario: connect-refusal
+seed: 7
+
+server: level closed refusal Closed level: update your client — ¡ñandú!
+link: delay 20ms
+p32 full: host 1 port 27901 qport 2000 line connect 32 2000 5678 "\name\p\skin\male/grunt\rate\25000\msg\1\hand\2\fov\90\spectator\0"
+p32 badver: host 2 port 27901 qport 2001 line connect 32 2001 5678 "\name\v\skin\male/grunt\rate\25000\msg\1\hand\2" kpnp=9
+p32 short: host 3 port 27901 qport 2002 line connect 32 2002 5678 "\name\s\skin\xxxxxxxxxxxxx"
+p32 tiny: host 4 port 27901 qport 2003 line connect 32 1 2
+p32 edge: host 7 port 27901 qport 2004 line connect 32 1 23
+p32 equal: host 8 port 27901 qport 2006 line connect 32 2006 5678 "\name\e\skin\xxxxxxxxxxxxxxxxxxxxxxxxxx"
+client k: host 5 port 27901
+client w: host 6 port 27901 request 540
+
+at 0 connect full
+at 0 connect badver
+at 0 connect short
+at 0 connect tiny
+at 0 connect edge
+at 0 connect equal
+at 0 connect k
+at 0 connect w
+at 5s close k reason 0
+
+run until 12s
+
+expect full s.refusals = 1
+expect full p.prints = 1
+expect full p.answers = 0
+expect full p.print_len = 67
+expect badver s.refusals = 1
+expect badver p.prints = 1
+expect badver p.answers = 0
+expect short s.refusals = 1
+expect short p.request_len = 54
+expect short p.print_len = 53
+expect tiny p.request_len = 19
+expect tiny s.silent = 1
+expect tiny p.prints = 0
+expect tiny p.answers = 0
+expect edge p.request_len = 20
+expect edge s.refusals = 1
+expect edge p.print_len = 20
+expect equal p.request_len = 67
+expect equal s.refusals = 1
+expect equal p.print_len = 67
+expect k c.aout = aout_kpnp
+expect k s.connected = 1
+expect k c.connected = 1
+expect k s.closed = 1
+expect w s.refusals = 1
+expect w c.aout = aout_stop
+expect w s.connected = 0
+expect k s.accounted = 1
+expect w s.accounted = 0
+
+hash: 8c4274d2a88ec27b13168abf1ab73289a22948ed486b59cbd99eae415d115a24

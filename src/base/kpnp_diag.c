@@ -102,10 +102,15 @@ static const kpnp_diag_info table[] = {
 	ROW(KPNP_DIAG_PORT_MOVED, "5.2", "REQ-DEMUX-003", KPNP_OK, KPNP_DIAGK_SURVIVED,
 	    "a connection's peer moved to a different port"),
 	ROW(KPNP_DIAG_CONNECT_TIMEOUT, "4.4", "REQ-XLOSS-003", KPNP_E_CLOSED, KPNP_DIAGK_ENDED,
-	    "a pending connection received no datagram before timing out"),
+	    "no datagram was received in the five seconds after the accepting answer"),
 	ROW(KPNP_DIAG_COMMAND_RATE, "10", "REQ-INPUT-007", KPNP_OK, KPNP_DIAGK_SURVIVED,
 	    "a COMMAND over the server's per-second limit was ignored"),
+	ROW(KPNP_DIAG_PENDING_TIMEOUT, "4.4", "REQ-XLOSS-002", KPNP_E_CLOSED, KPNP_DIAGK_ENDED,
+	    "a pending connection received no datagram in the five seconds after its last answer"),
+	ROW(KPNP_DIAG_OWN_FAULT, "5.6", "", KPNP_E_CLOSED, KPNP_DIAGK_ENDED,
+	    "this side could not go on for a failure of its own"),
 };
+_Static_assert(COUNT_OF(table) == KPNP_DIAG_LAST, "a row for every code, the last one KPNP_DIAG_LAST");
 
 uint32_t kpnp_diag_count(void)
 {

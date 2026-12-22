@@ -6,7 +6,8 @@
 
 DIR (vectors) holds core/<area>.txt, the source, and json/core/<area>.json, the mirror generated from it; and, for the
 exchange vectors of the delivery layer, delivery/<area>.txt with json/delivery/<area>.json and the pair scripts of
-delivery/pairs/<name>.txt (vectors/README.md, "Exchange vectors"). --check
+delivery/pairs/<name>.txt (vectors/README.md, "Exchange vectors"); and, for the session vectors of the endpoints,
+session/<area>.txt with json/session/<area>.json (vectors/README.md, "Session vectors"). --check
 parses every source file, applies the rules of the format (the grammar of one line, the fields each kind needs, the
 names, setups, bases and layouts that must agree, the requirement ids that must be active in the requirements file,
 tests/data/rfc-requirements.json by default) and then compares each mirror with what the source gives, byte for byte.
@@ -1530,6 +1531,303 @@ def check_pair(pair):
             yield entry[4], "a close at or after the end of the run"
 
 
+# ---- session vectors (vectors/session) ----------------------------------------------------------------------------
+
+# The events a session vector may expect, each with the values it may name (vectors/README.md, "Session vectors"):
+# what one side hands to its game once it has read a message.
+SESSION_EVENTS = {
+    "hello": (),
+    "level": ("serial", "flags", "tick_usec", "player", "game", "map"),
+    "class": ("class", "class_kind"),
+    "ready": ("serial",),
+    "enter": ("serial",),
+    "param": ("rate", "snap_usec"),
+}
+SESSION_TEXT_VALUES = ("game", "map")  # the event values that are texts; every other value is a number
+
+
+def parse_session_setup(text, line):
+    """{"side", "conn", "own": {name: n}} of a session vector's setup line."""
+    toks = Tokens(text, line)
+    out = {"own": {}}
+    while True:
+        path = toks.word()
+        if path in ("side", "conn"):
+            toks.punct("=")
+            if path in out:
+                toks.fault(f"{path} twice")
+            if path == "side":
+                out["side"] = toks.word("client", "server")
+            else:
+                kind, value = toks.take()
+                if kind != "num" or not CONN_HEX.fullmatch(value):
+                    toks.fault("conn is given once, as 0x and eight upper-case hex digits")
+                out["conn"] = int(value, 16)
+        elif path.startswith("own/") and path[4:] in HELLO_RANGES:
+            parse_hello_values(toks, ("own", path[4:]), out["own"])
+        else:
+            toks.fault(f"a session setup holds side, conn and own/<name>, not {path!r}")
+        if toks.done():
+            break
+        toks.punct(",")
+    for key in ("side", "conn"):
+        if key not in out:
+            toks.fault(f"the setup has no {key}")
+    return out
+
+
+def parse_event_values(toks, kind):
+    """The `<name> = <value>, ...` after `expect event <kind>:`; a value is a number, or a quoted text for a text."""
+    values = {}
+    while True:
+        name = toks.word()
+        if name not in SESSION_EVENTS[kind]:
+            allowed = ", ".join(SESSION_EVENTS[kind]) or "none"
+            toks.fault(f"an event {kind} has the values {allowed}, not {name!r}")
+        if name in values:
+            toks.fault(f"{name} twice")
+        toks.punct("=")
+        values[name] = toks.string() if name in SESSION_TEXT_VALUES else toks.uint()
+        if not toks.accept_punct(","):
+            return values
+
+
+def parse_session_expect(toks, step):
+    """The expect forms of a session vector: those of an exchange vector except delivered and message, and event, no
+    event, sent and not sent."""
+    what = toks.peek()[1]
+    if what == "no" and toks.items[toks.pos + 1 : toks.pos + 2] == [("word", "event")]:
+        toks.take()
+        what = "no_event"
+    if what in ("event", "no_event"):
+        toks.word("event")
+        step["op"] = "expect_" + what
+        step["kind"] = toks.word(*SESSION_EVENTS)
+        step["values"] = parse_event_values(toks, step["kind"]) if toks.accept_punct(":") else {}
+        return
+    if what in ("sent", "not"):
+        toks.take()
+        if what == "not":
+            toks.word("sent")
+        step["op"] = "expect_sent" if what == "sent" else "expect_not_sent"
+        step["type"] = toks.uint()
+        step["prefix"] = None if toks.done() else toks.hexbytes()
+        return
+    if what in ("delivered", "message"):
+        toks.fault(f"expect {what} belongs to the exchange vectors of vectors/delivery")
+    parse_expect(toks, step)
+
+
+def parse_session_step(text, line):
+    toks = Tokens(text, line)
+    toks.word("at")
+    first = toks.time()
+    step = {"line": line, "at": first, "to": first, "repeat": None}
+    if toks.peek()[0] == "dots":
+        toks.take()
+        step["to"] = toks.time()
+        if step["to"] < first:
+            toks.fault("a window ends before it begins")
+    if toks.accept_word("repeat"):
+        step["repeat"] = parse_repeat(toks, step)
+    op = toks.word("recv", "level", "enter", "close", "expect")
+    step["op"] = op
+    if op != "expect" and step["to"] != step["at"]:
+        toks.fault(f"{op} happens at one time, not in a window")
+    if step["repeat"] and op != "recv":
+        toks.fault("only a recv step repeats in a session vector")
+    if op == "recv":
+        parse_recv(toks, step)
+    elif op == "enter":
+        step["serial"] = toks.uint()
+    elif op == "close":
+        step["reason"] = toks.uint()
+        step["text"] = toks.string()
+        if len(step["text"]) > 255:
+            toks.fault("a CLOSE text is at most 255 bytes")
+    elif op == "expect":
+        parse_session_expect(toks, step)
+    toks.end()
+    return step
+
+
+def parse_session_file(data, path=""):
+    """The session vectors of one file's bytes, in order; FormatError on the first fault. A session file is laid out
+    as an exchange file; its setup and steps are read by the session grammar."""
+    check_bytes(data)
+    vectors = []
+    item = None
+    field = None
+    for lineno, text in enumerate(data.decode("ascii").split("\n")[:-1], 1):
+        if re.fullmatch(r"[ \t]*", text) or text.startswith("#"):
+            item = field = None
+            continue
+        header = HEADER_LINE.fullmatch(text)
+        if header and header.group(1) == "vector":
+            if not NAME.fullmatch(header.group(2)):
+                raise FormatError(
+                    lineno, f"a name is lower case letters, digits and -, starting with a letter: {text!r}"
+                )
+            item = XVector(header.group(2), lineno)
+            item.file = path
+            vectors.append(item)
+            field = None
+            continue
+        if item is None:
+            raise FormatError(lineno, "a line outside a vector")
+        if text.startswith("  "):
+            if field != "why":
+                raise FormatError(lineno, "an indented line that continues no why field")
+            item.fields["why"] += " " + text[2:].strip()
+            continue
+        match = XFIELD_LINE.fullmatch(text)
+        if not match:
+            raise FormatError(lineno, f"not a field line: {text!r}")
+        key, value = match.groups()
+        read_session_field(item, key, value.rstrip(), lineno)
+        field = key
+    return vectors
+
+
+def read_session_field(item, key, value, lineno):
+    if key == "step":
+        item.steps.append(parse_session_step(value, lineno))
+        return
+    if key == "setup":
+        if item.setup is not None:
+            raise FormatError(lineno, "the field setup twice")
+        if item.steps:
+            raise FormatError(lineno, "the setup comes before the steps")
+        item.setup = parse_session_setup(value, lineno)
+        item.field_lines["setup"] = lineno
+        return
+    read_xfield(item, key, value, lineno)
+
+
+def check_session_vector(item, requirements):
+    """The rules of vectors/README.md for one session vector; yields (line, message)."""
+    for line, message in check_xvector(item, requirements):
+        if message != "kind is exchange in a file of vectors/delivery":
+            yield line, message
+    if item.fields.get("kind", "session") != "session":
+        yield item.field_lines.get("kind", item.line), "kind is session in a file of vectors/session"
+    side = item.setup["side"] if item.setup else None
+    for step in item.steps:
+        if step["op"] == "level" and side == "client":
+            yield step["line"], "a level step is the server's: a client does not start a level"
+        if step["op"] == "enter" and side == "server":
+            yield step["line"], "an enter step is the client's: a server does not send ENTER"
+
+
+def check_session_items(vectors, requirements=None):
+    """Every finding for the session vectors of all files, as (file, line, message)."""
+    found = []
+    by_name = {}
+    for item in vectors:
+        if item.name in by_name:
+            found.append((item.file, item.line, f"the name {item.name} is also used at {by_name[item.name]}"))
+        else:
+            by_name[item.name] = f"{item.file}:{item.line}"
+        found += [(item.file, line, message) for line, message in check_session_vector(item, requirements)]
+    return found
+
+
+def session_step_json(step):
+    op = step["op"]
+    if op not in ("level", "enter", "expect_event", "expect_no_event", "expect_sent", "expect_not_sent"):
+        return step_json(step)
+    out = {"at": step["at"]}
+    if step["to"] != step["at"]:
+        out["to"] = step["to"]
+    out["op"] = op
+    if op == "enter":
+        out["serial"] = step["serial"]
+    elif op in ("expect_event", "expect_no_event"):
+        out["kind"] = step["kind"]
+        out["values"] = {k: {"str": v.hex().upper()} if isinstance(v, bytes) else v for k, v in step["values"].items()}
+    elif op in ("expect_sent", "expect_not_sent"):
+        out["type"] = step["type"]
+        if step["prefix"] is not None:
+            out["prefix"] = {"hex": step["prefix"].hex().upper()}
+    return out
+
+
+def session_vector_json(item):
+    f = item.fields
+    out = {
+        "name": item.name,
+        "rfc": listing(f.get("rfc", "")),
+        "req": words(f.get("req", "")),
+        "kind": "session",
+        "origin": f.get("origin"),
+    }
+    if "policy" in f:
+        out["policy"] = listing(f["policy"])
+    out["why"] = f.get("why")
+    out["setup"] = {"side": item.setup["side"], "conn": item.setup["conn"], "own": dict(item.setup["own"])}
+    out["steps"] = [session_step_json(s) for s in item.steps]
+    out["end"] = item.end
+    return out
+
+
+def session_file_json(rel, vectors):
+    return {"schema": 1, "file": rel, "vectors": [session_vector_json(v) for v in vectors]}
+
+
+def session_dir(root):
+    return os.path.join(root, "session")
+
+
+def load_session(root, requirements):
+    """(areas, findings): the session vectors of root/session/<area>.txt by area, and the findings as (file, line,
+    message)."""
+    areas, found = {}, []
+    folder = session_dir(root)
+    names = sorted(n for n in os.listdir(folder) if n.endswith(".txt")) if os.path.isdir(folder) else []
+    for name in names:
+        rel = f"session/{name}"
+        with open(os.path.join(folder, name), "rb") as handle:
+            data = handle.read()
+        try:
+            areas[name[:-4]] = parse_session_file(data, rel)
+        except FormatError as err:
+            found.append((rel, err.line, err.message))
+    found += check_session_items([v for vectors in areas.values() for v in vectors], requirements)
+    return areas, found
+
+
+def check_session_mirrors(root, areas):
+    found = []
+    folder = os.path.join(root, "json", "session")
+    for area, vectors in areas.items():
+        rel = f"json/session/{area}.json"
+        want = dumps(session_file_json(f"session/{area}.txt", vectors))
+        try:
+            with open(os.path.join(folder, f"{area}.json"), "rb") as handle:
+                have = handle.read().decode("utf-8")
+        except OSError:
+            found.append((rel, 0, "the mirror is missing; run kpnp_vecfmt.py --write"))
+            continue
+        if have != want:
+            found.append((rel, 0, "the mirror differs from its source; run kpnp_vecfmt.py --write"))
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if name.endswith(".json") and name[:-5] not in areas:
+            found.append((f"json/session/{name}", 0, "a mirror with no source file"))
+    return found
+
+
+def write_session_mirrors(root, areas):
+    folder = os.path.join(root, "json", "session")
+    if areas:
+        os.makedirs(folder, exist_ok=True)
+    for name in os.listdir(folder) if os.path.isdir(folder) else []:
+        if name.endswith(".json") and name[:-5] not in areas:
+            os.remove(os.path.join(folder, name))
+    for area, vectors in areas.items():
+        with open(os.path.join(folder, f"{area}.json"), "wb") as handle:
+            handle.write(dumps(session_file_json(f"session/{area}.txt", vectors)).encode("ascii"))
+
+
 # ---- the directory of exchange vectors ----------------------------------------------------------------------------
 
 
@@ -1629,12 +1927,16 @@ def main(argv=None):
         return 1
     areas, found = load(root, requirements)
     delivery, pairs, more = load_delivery(root, requirements)
-    found += more + name_clashes(areas, delivery)
+    session, more_session = load_session(root, requirements)
+    found += more + more_session + name_clashes(areas, delivery) + name_clashes(areas, session)
+    found += name_clashes(delivery, session)
     if not found and args.write:
         write_mirrors(root, areas)
         write_delivery_mirrors(root, delivery)
+        write_session_mirrors(root, session)
     elif not found:
         found = check_mirrors(root, areas) + check_delivery_mirrors(root, delivery)
+        found += check_session_mirrors(root, session)
     for rel, line, message in found:
         print(f"{rel}:{line}: {message}" if line else f"{rel}: {message}", file=sys.stderr)
     if found:
@@ -1644,6 +1946,9 @@ def main(argv=None):
     if delivery or pairs:
         xcount = sum(len(v) for v in delivery.values())
         extra = f", {xcount} exchange vectors in {len(delivery)} files and {len(pairs)} pair scripts"
+    if session:
+        scount = sum(len(v) for v in session.values())
+        extra += f", {scount} session vectors in {len(session)} files"
     print(f"vectors: {count} vectors in {len(areas)} files{extra}, {'written' if args.write else 'ok'}")
     return 0
 

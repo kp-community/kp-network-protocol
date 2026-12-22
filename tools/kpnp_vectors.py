@@ -5,7 +5,7 @@
                                        [--timeout S] PATHS
     python tools/kpnp_vectors.py fill  --testee CMD [ARG...] --testee CMD [ARG...] PATHS
     python tools/kpnp_vectors.py list  [--policy B.34] [--area AREA] [--kind KIND] [--origin ORIGIN] PATHS
-    python tools/kpnp_vectors.py xcheck --testee CMD [ARG...] [--require AREA|delivery|all] [--expect-fail FILE]
+    python tools/kpnp_vectors.py xcheck --testee CMD [ARG...] [--require AREA|delivery|session|all] [--expect-fail FILE]
                                         [--junit FILE] [--draft DRAFT] PATHS
     python tools/kpnp_vectors.py xpair  --a CMD [ARG...] --b CMD [ARG...] [--draft DRAFT] PATHS
 
@@ -25,6 +25,8 @@ the testees do not all agree). `list` prints the vectors
 selected. The JSON mirror is kpnp_vecfmt's (--check and --write).
 
 `xcheck` runs the exchange vectors of vectors/delivery (PATHS: the vectors folder, its delivery/ folder or a file in it)
+and the session vectors of vectors/session (PATHS: the session/ folder or a file in it; vectors/README.md, "Session
+vectors": the same schedule, with the events a testee gives and the messages it sends judged as well)
 against a testee of the delivery pipe (vectors/README.md, "The delivery pipe"): it feeds each vector's steps, polls the
 testee at every step's time and at every wake it reports, records every datagram with the time it was polled, and then
 evaluates the `expect` steps over that record and the always-on rules over every datagram (tools/kpnp_xvec.py). A vector
@@ -1076,50 +1078,68 @@ def command_words(words):
     return words
 
 
+FAMILIES = ("delivery", "session")  # the folders of vectors a driver runs with xcheck
+
+
 def xroots(paths):
-    """[(root, areas or None)]: the vectors directory that holds delivery/ for each path, and the areas chosen."""
+    """[(root, family, areas or None)]: for each path, the vectors folder that holds it, the family of its vectors
+    (delivery or session) and the areas chosen. A vectors folder itself stands for its delivery/ folder."""
     chosen = {}
     for path in paths:
         full = os.path.abspath(path)
-        if os.path.isfile(full) and full.endswith(".txt") and os.path.basename(os.path.dirname(full)) == "delivery":
-            root = os.path.dirname(os.path.dirname(full))
-            if chosen.get(root, ()) is not None:
-                chosen.setdefault(root, set()).add(os.path.basename(full)[:-4])
-        elif os.path.isdir(full) and os.path.basename(full) == "delivery":
-            chosen[os.path.dirname(full)] = None
+        parent = os.path.basename(os.path.dirname(full))
+        if os.path.isfile(full) and full.endswith(".txt") and parent in FAMILIES:
+            key = (os.path.dirname(os.path.dirname(full)), parent)
+            if chosen.get(key, ()) is not None:
+                chosen.setdefault(key, set()).add(os.path.basename(full)[:-4])
+        elif os.path.isdir(full) and os.path.basename(full) in FAMILIES:
+            chosen[(os.path.dirname(full), os.path.basename(full))] = None
         elif os.path.isdir(os.path.join(full, "delivery")):
-            chosen[full] = None
+            chosen[(full, "delivery")] = None
         else:
-            usage(f"{path} is neither a vectors folder with delivery/ in it, nor delivery/ itself, nor a file in it")
-    return list(chosen.items())
+            usage(
+                f"{path} is neither a vectors folder with delivery/ in it, nor delivery/ or session/ itself, "
+                "nor a file in one"
+            )
+    return [(root, family, areas) for (root, family), areas in chosen.items()]
 
 
 def load_xroots(paths, requirements):
-    """[(root, [(area, vector)])] and the findings of the format check as lines."""
-    worlds, lines = [], []
-    for root, files in xroots(paths):
-        areas, _, found = vf.load_delivery(root, requirements)
+    """[(root, [(area, vector)])], the areas of each family, and the findings of the format check as lines."""
+    worlds, lines, families = [], [], {f: set() for f in FAMILIES}
+    for root, family, files in xroots(paths):
+        if family == "session":
+            areas, found = vf.load_session(root, requirements)
+        else:
+            areas, _, found = vf.load_delivery(root, requirements)
         lines += [f"{rel}:{line}: {msg}" if line else f"{rel}: {msg}" for rel, line, msg in found]
         selected = [(a, v) for a, vectors in areas.items() if files is None or a in files for v in vectors]
+        families[family] |= {a for a, _ in selected}
         worlds.append((root, selected))
-    return worlds, lines
+    return worlds, lines, families
 
 
-def x_required(args, areas):
-    """The areas that must have no vector pending: those named, or all of them for `all` and `delivery`."""
+def x_required(args, families):
+    """The areas that must have no vector pending: those named, all of them for `all`, and all of a family for its
+    name (`delivery`, `session`)."""
     wanted = {a for chunk in args.require for a in chunk.split(",") if a}
-    required = set(areas) if wanted & {"all", "delivery"} else wanted
-    unknown = required - set(areas)
+    every = set().union(*families.values())
+    required = set(every) if "all" in wanted else set()
+    for family in FAMILIES:
+        if family in wanted:
+            required |= families[family]
+    required |= wanted - {"all", *FAMILIES}
+    unknown = required - every
     if unknown:
         usage(f"--require names no area: {', '.join(sorted(unknown))}")
     return required
 
 
 def cmd_xcheck(args):
-    worlds, lines = load_xroots(args.paths, requirements_of(args.requirements))
+    worlds, lines, families = load_xroots(args.paths, requirements_of(args.requirements))
     for line in lines:
         print(line, file=sys.stderr)
-    required = x_required(args, {a for _, selected in worlds for a, _ in selected})
+    required = x_required(args, families)
     if lines:
         return 1
     expected = expected_failures(args.expect_fail) if args.expect_fail else {}
@@ -1144,6 +1164,8 @@ def cmd_xcheck(args):
 
 def run_guarded(session, testee, area, vec, draft):
     try:
+        if vec.fields.get("kind") == "session":
+            return run_session(testee, area, vec)
         return run_exchange(testee, area, vec)
     except TesteeError as err:
         try:
@@ -1151,6 +1173,100 @@ def run_guarded(session, testee, area, vec, draft):
         except TesteeError as again:
             err = TesteeError(f"{err}; and it did not restart: {again}")
         return Result(area, vec.name, "fail", str(err))
+
+
+# ---- session vectors: xcheck of vectors/session ----------------------------------------------------------------------
+
+EVENT_PATH = re.compile(r"event/(\d+)/([a-z_]+)")
+
+
+def session_open_params(setup):
+    params = [("side", vf.Lit("sym", setup["side"])), ("conn", vf.Lit("x32", setup["conn"]))]
+    return params + [(f"own/{name}", num(value)) for name, value in setup["own"].items()]
+
+
+def events_answer(answer):
+    """[(kind, {name: value})] of an answer to `events`, in order; a value is an int or bytes."""
+    found = {}
+    for path, lit in answer.params.items():
+        match = EVENT_PATH.fullmatch(path)
+        if not match:
+            raise Failed(f"events: {path} is not event/<i>/<name>")
+        found.setdefault(int(match.group(1)), {})[match.group(2)] = lit
+    out = []
+    for i in sorted(found):
+        kind = lit_text(found[i].pop("kind", None))
+        if kind is None:
+            raise Failed(f"events: event/{i} has no kind")
+        out.append((kind, {name: lit.val for name, lit in found[i].items() if lit.tag in ("u", "str", "sym")}))
+    return out
+
+
+def session_recv(testee, step, t, check):
+    answer = ask_x(testee, "recv", t, [("bytes", hexlit(step["bytes"]))])
+    outcome = recv_answer(answer)[0]
+    if step["outcome"] != "any" and outcome != step["outcome"]:
+        raise Failed(f"recv: expected {step['outcome']}, got {outcome}")
+    check.received(t, outcome, step["bytes"])
+
+
+def session_step(testee, step, t, check):
+    """One action step of a session vector at time t. A refused enter (`error`) is an accepted outcome: a side does
+    not send ENTER for a level whose READY it has not read (11.1), and what it sent is judged by the expect steps."""
+    op = step["op"]
+    try:
+        if op == "recv":
+            session_recv(testee, step, t, check)
+        elif op == "level":
+            ask_x(testee, "level", t)
+        elif op == "enter":
+            with contextlib.suppress(Failed):
+                ask_x(testee, "enter", t, [("serial", num(step["serial"]))])
+        elif op == "close":
+            ask_x(testee, "close", t, [("reason", num(step["reason"])), ("text", vf.Lit("str", step["text"]))])
+    except Failed as err:
+        raise Failed(f"line {step['line']}: {err}") from None
+
+
+def execute_session(testee, vec):
+    """Feeds one session vector to the testee as execute does an exchange vector, and takes the events the testee
+    gave at each time; returns the Run."""
+    ask_x(testee, "open", 0, session_open_params(vec.setup))
+    run = xvec.Run()
+    check = xvec.SessionCheck(vec.setup["side"])
+    todo = {0, vec.end}
+    actions = {}
+    for step in xvec.expand(vec.steps):
+        todo |= {step["at"], step["to"]}
+        if not step["op"].startswith("expect"):
+            actions.setdefault(step["at"], []).append(step)
+    done = set()
+    while todo - done:
+        t = min(todo - done)
+        done.add(t)
+        for step in actions.get(t, ()):
+            session_step(testee, step, t, check)
+        poll_side(testee, t, run, check, todo.add, vec.end)
+        run.events += [(t, kind, values) for kind, values in events_answer(ask_x(testee, "events", t))]
+        run.ends.append((t, ended_answer(ask_x(testee, "ended", t))))
+    run.sent = list(check.own_stream.messages)
+    run.faults = check.found
+    return run
+
+
+def run_session(testee, area, vec):
+    """One session vector against the testee: a Result."""
+    alike = bool({"alike", "should"} & set(vf.listing(vec.fields.get("policy", ""))))
+    try:
+        run = execute_session(testee, vec)
+    except Pending as err:
+        return Result(area, vec.name, "pending", str(err), alike)
+    except Failed as err:
+        return Result(area, vec.name, "fail", str(err), alike)
+    problems = xvec.evaluate_session(vec.steps, run) + run.faults
+    if problems:
+        return Result(area, vec.name, "fail", "; ".join(problems[:4]), alike)
+    return Result(area, vec.name, "pass", "", alike)
 
 
 # ---- xpair: two testees over a virtual link ------------------------------------------------------------------------
@@ -1482,7 +1598,7 @@ def parser():
         p.add_argument("--draft", help="the draft the testee must name (default: the vectors' README; any: none)")
         if name == "xcheck":
             p.add_argument("--testee", action="append", nargs="+", metavar="CMD", help="the testee's command line")
-            p.add_argument("--require", action="append", default=[], metavar="AREA", help="an area, delivery or all")
+            p.add_argument("--require", action="append", default=[], metavar="AREA", help="an area, a family or all")
             p.add_argument("--junit", metavar="FILE", help="write a junit file, one case for each vector")
             p.add_argument("--expect-fail", metavar="FILE", help="vectors known to fail, with a reason each")
             p.add_argument("--verbose", "-v", action="store_true", help="say why each vector is pending")

@@ -10,10 +10,8 @@
 #include "conn/kpnp_session.h"
 
 #define KPNP_SESSION_ACTIONS 8u
-#define KPNP_SESSION_HOLD 16u                        /* a server's held COMMAND and USERINFO messages */
 #define KPNP_SESSION_HOLD_SLOTS (KPNP_SESSION_HOLD + 1u) /* the slot a release frees is reused only by a later call */
 #define KPNP_SESSION_HOLD_TEXT 1024u                 /* > KPNP_COMMAND_TEXT_MAX and KPNP_USERINFO_MAX */
-#define KPNP_SESSION_EVENTS (KPNP_SESSION_HOLD + 4u) /* one call can release every held message and one more */
 #define KPNP_SESSION_BODY_CLIENT KPNP_HELLO_BODY_MAX
 #define KPNP_SESSION_BODY_SERVER 32768u              /* >= the largest CLASSDEF (255 x 104 + 102 = 26622) */
 #define KPNP_SESSION_MAP_BYTES (KPNP_MAP_MAX + 1u)
@@ -69,6 +67,8 @@ struct kpnp_session {
 	kpnp_session_event ev[KPNP_SESSION_EVENTS];
 	uint32_t ev_head;
 	uint32_t ev_n;
+	kpnp_session_action act_lost;     /* where an action goes when its ring is full; never read */
+	kpnp_session_event ev_lost;       /* the same for an event */
 	kpnp_session_batch batch;
 	kpnp_level level;                 /* the client's current level; its spans point at the three arrays below */
 	uint8_t map[KPNP_SESSION_MAP_BYTES];
@@ -96,10 +96,11 @@ struct kpnp_session {
    the call sets the session's now once it has passed its own refusals. */
 kpnp_result kpnp_session_gate(kpnp_session *s, kpnp_time_us now);
 
-/* Queues an action of kind with the type t (has_msg_type 1); the ring always has room (see Draining). */
+/* Queues an action of kind with the type t (has_msg_type 1). The ring always has room (see Draining); were it
+   full, the action would be lost and the session dead, nothing queued overwritten. */
 kpnp_session_action *kpnp_session_act(kpnp_session *s, kpnp_session_action_kind kind, kpnp_msg_type t);
 
-/* Queues an event of kind; the ring always has room (see Draining). */
+/* Queues an event of kind, as kpnp_session_act queues an action. */
 kpnp_session_event *kpnp_session_event_push(kpnp_session *s, kpnp_session_ev_kind kind);
 
 /* REQ-TERM-001: the message of type t broke the protocol (diag): a PROTO_ERROR action, the session dead. */
@@ -125,7 +126,8 @@ kpnp_result kpnp_session_rx_level(kpnp_session *s, kpnp_msg_type t, kpnp_span bo
 kpnp_result kpnp_session_rx_classdef(kpnp_session *s, kpnp_msg_type t, kpnp_span body);
 kpnp_result kpnp_session_rx_manifest(kpnp_session *s, kpnp_msg_type t, kpnp_span body);
 
-/* The next body of a server's level batch as an action in *out: KPNP_OK, or KPNP_E_STATE when no batch is on. */
+/* The next body of a server's level batch as an action in *out: KPNP_OK, or KPNP_E_STATE when no batch is on. A
+   body the writer refuses ends the batch and leaves the session dead: KPNP_E_CLOSED. */
 kpnp_result kpnp_session_batch_next(kpnp_session *s, kpnp_session_action *out);
 
 /* ---- kpnp_session_hold.c ---- */
@@ -139,7 +141,7 @@ kpnp_result kpnp_session_rx_userinfo(kpnp_session *s, kpnp_msg_type t, kpnp_span
 /* 10, REQ-INPUT-008: releases, in order, the held messages whose wait is over at the session's now. */
 void kpnp_session_hold_release(kpnp_session *s);
 
-/* When the first held message's wait ends, or kpnp_time_of(UINT64_MAX). */
+/* When the first held message's wait ends, or kpnp_time_never(). */
 kpnp_time_us kpnp_session_hold_wake(const kpnp_session *s);
 
 #endif /* KPNP_SESSION_IMPL_H */

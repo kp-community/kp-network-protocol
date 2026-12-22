@@ -9,6 +9,7 @@
 
 #include "acutest.h"
 #include "base/kpnp_count.h"
+#include "codec/kpnp_control.h"
 #include "kpnp/codec/control.h"
 #include "kpnp_test_body.h"
 #include "kpnp_test_rand.h"
@@ -1791,6 +1792,62 @@ static void text_zero_byte(void)
 	TEST_CHECK(kpnp_userinfo_write(kpnp_span_of(text, 10u), kpnp_mspan_of(out, sizeof out), &len) == KPNP_E_INVALID);
 }
 
+/* A HELLO with everything its side sends: every parameter at the top of its range, the software text, three
+   extensions and the reserved identifier. */
+static void full_hello(kpnp_hello *h, kpnp_reg_from side, kpnp_ext_view *ext, kpnp_span big)
+{
+	static const char *const names[] = {"KP_DRAFT_BEE_1", "KP_DRAFT_SEA_1", "MYMOD_DRAFT_AYE_1"};
+	size_t i;
+
+	*h = fresh_hello();
+	for (i = 0u; i < COUNT_OF(g_rows); i++) {
+		if ((g_rows[i].from & (uint32_t)side) != 0u) {
+			member_set(h, &g_rows[i], g_rows[i].max);
+			h->present |= UINT64_C(1) << g_rows[i].id;
+		}
+	}
+	if (side == KPNP_FROM_CLIENT) {
+		h->offered_count = 3u;
+		h->offered[1] = kpnp_proto_ver_of(999u);
+		h->offered[2] = kpnp_proto_ver_of(2u);
+	}
+	h->present |= UINT64_C(1) << 13;
+	h->software = kpnp_span_of("0123456789012345678901234567890123456789012345678901234567890123", 64u);
+	h->reserved_id = 27u + 31u * 1000u;
+	for (i = 0u; i < 3u; i++) {
+		ext[i] = ext_in(side == KPNP_FROM_SERVER && i < 2u ? 64u + 32u * i : 0u, names[i], i == 2u ? big :
+			kpnp_span_of("abc", 3u));
+	}
+	h->ext = ext;
+	h->ext_count = 3u;
+}
+
+/* 4.5: the HELLO check measures what the writer writes, to the byte, and both refuse a body past 4096 bytes. */
+static void hello_check_matches_write(void)
+{
+	static uint8_t big[4096];
+	static uint8_t out[8192];
+	static const kpnp_reg_from sides[] = {KPNP_FROM_CLIENT, KPNP_FROM_SERVER};
+	size_t i;
+
+	memset(big, 'x', sizeof big);
+	for (i = 0u; i < COUNT_OF(sides); i++) {
+		kpnp_ext_view ext[3];
+		kpnp_hello h;
+		size_t need = 0u;
+		size_t len = 0u;
+
+		full_hello(&h, sides[i], ext, kpnp_span_of(big, 100u));
+		TEST_CHECK(kpnp_hello_check(&h, sides[i], &need) == KPNP_OK);
+		TEST_CHECK(kpnp_hello_write(&h, sides[i], kpnp_mspan_of(out, sizeof out), &len) == KPNP_OK);
+		TEST_CHECK(need == len && len > 200u);
+		TEST_MSG("side %d: check %u, write %u", (int)sides[i], (unsigned)need, (unsigned)len);
+		full_hello(&h, sides[i], ext, kpnp_span_of(big, sizeof big));
+		TEST_CHECK(kpnp_hello_check(&h, sides[i], &need) == KPNP_E_INVALID && need == 0u);
+		TEST_CHECK(kpnp_hello_write(&h, sides[i], kpnp_mspan_of(out, sizeof out), &len) == KPNP_E_INVALID);
+	}
+}
+
 TEST_LIST = {
 	{"a2_hello_client", a2_hello_client},
 	{"a2_hello_server", a2_hello_server},
@@ -1798,6 +1855,7 @@ TEST_LIST = {
 	{"a2_close_both_ways", a2_close_both_ways},
 	{"hello_param_ranges", hello_param_ranges},
 	{"hello_limit_bounds", hello_limit_bounds},
+	{"hello_check_matches_write", hello_check_matches_write},
 	{"hello_rate_raw", hello_rate_raw},
 	{"ignored_param_unchecked", ignored_param_unchecked},
 	{"hello_varint_values", hello_varint_values},

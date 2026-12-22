@@ -14,10 +14,8 @@
 
 #include "base/kpnp_argcheck.h"
 #include "base/kpnp_ctype.h"
-#include "base/kpnp_wide.h"
 #include "codec/kpnp_control.h"
 #include "kpnp/kpnp.h"
-#include "kpnp/registry.h"
 
 /* Who states a kpnp_limits (kpnp/kpnp.h, kpnp_limits). */
 typedef enum kpnp_args_side { KPNP_ARGS_SERVER, KPNP_ARGS_CLIENT, KPNP_ARGS_PLAYER } kpnp_args_side;
@@ -86,12 +84,15 @@ static inline kpnp_result kpnp_args_limits(const kpnp_limits *l, kpnp_args_side 
 	return ok ? KPNP_OK : KPNP_E_INVALID;
 }
 
-/* The level arena holds at least the table bytes and the manifest the limits allow: one capacity, two views. The
-   limits have passed kpnp_args_limits. */
+/* The level arena holds at least the table bytes and the manifest the limits allow: one capacity, two views. 0
+   selects the library default (kpnp_endpump_level_budget). The limits have passed kpnp_args_limits. */
 static inline kpnp_result kpnp_args_arena(const kpnp_limits *l, size_t level_arena_budget)
 {
 	uint64_t need = l->max_table_bytes;
 
+	if (level_arena_budget == 0u) {
+		return KPNP_OK;
+	}
 	if (l->max_manifest > UINT64_MAX - need) {
 		return KPNP_E_INVALID;
 	}
@@ -316,87 +317,6 @@ static inline kpnp_result kpnp_args_class_fields(const kpnp_args_binds *s, size_
 		}
 	}
 	return KPNP_OK;
-}
-
-/* ---- whether a binding can hold a declaration (kpnp/kpnp.h, kpnp_field_bind: Scale and Narrow members) ---- */
-
-/* 7.4, 16: every element whose name has a registered range in the class's kind holds it (kpnp_range_holds). */
-static inline bool kpnp_args_range_holds(const kpnp_class_desc *c, const kpnp_field_bind *f)
-{
-	size_t e;
-
-	for (e = 0u; e < f->count; e++) {
-		char name[KPNP_NAME_MAX + 1u];
-		const kpnp_reg_name *r;
-
-		kpnp_args_elem_name(f, e, name);
-		r = kpnp_reg_name_find(KPNP_NAME_FIELD, (kpnp_class_kind)c->kind, c->name, name);
-		if (r != NULL && !kpnp_range_holds(r, f->scale, f->ctype)) {
-			return false;
-		}
-	}
-	return true;
-}
-
-/* 7.4: every field of an input class is exact, and every field of a player class declared with KPNP_FIELD_EXACT. */
-static inline bool kpnp_args_exact(const kpnp_class_desc *c, const kpnp_field_desc *d)
-{
-	return c->kind == KPNP_KIND_INPUT || (c->kind == KPNP_KIND_PLAYER && (d->flags & KPNP_FIELD_EXACT) != 0u);
-}
-
-/* Form 0, encodings 0 to 3, in an integer member b: an exact field only at the declared scale; an angle at 1 to the
-   member's width in bits; a field with a registered range only where the member holds all of it. */
-static inline bool kpnp_args_int_holds(const kpnp_class_desc *c, const kpnp_field_desc *d, const kpnp_field_bind *b)
-{
-	bool exact = kpnp_args_exact(c, d);
-	uint64_t declared = d->param == 0u ? 1u : d->param;
-	uint64_t scale = b->scale == 0u ? 1u : b->scale;
-
-	if (d->enc == 3u) {
-		return b->scale != 0u && b->scale <= kpnp_ct_bits(b->ctype) && (!exact || b->scale == d->param);
-	}
-	return (!exact || scale == declared) && kpnp_args_range_holds(c, b);
-}
-
-/* Form 0 in a member b of any C type. A float member holds encodings 0 to 3 of a field that is not exact, and an
-   angle of encoding 3 only in degrees (KPNP_CT_F32_DEG). Encodings 4 and 5 need an integer member at scale 0; an
-   encoding this document does not define is not judged here. */
-static inline bool kpnp_args_form0_holds(const kpnp_class_desc *c, const kpnp_field_desc *d, const kpnp_field_bind *b)
-{
-	bool exact = kpnp_args_exact(c, d);
-
-	if (d->enc > 5u) {
-		return true;
-	}
-	if (b->ctype == KPNP_CT_BYTES) {
-		return false;
-	}
-	if (!kpnp_ct_is_int(b->ctype)) {
-		/* 7.4: no float on the way of an exact value */
-		return d->enc <= 3u && !exact && (d->enc != 3u || b->ctype == KPNP_CT_F32_DEG);
-	}
-	if (d->enc >= 4u) {
-		return b->scale == 0u;
-	}
-	return kpnp_args_int_holds(c, d, b);
-}
-
-/* kpnp/kpnp.h, kpnp_field_bind: whether the binding b of one field can hold it as the class declares it. What needs
-   the level (the entries of a table an index field refers to) or the client's limits (max_entities) is checked
-   where they are known. */
-static inline kpnp_result kpnp_args_holds(const kpnp_class_desc *c, const kpnp_field_desc *d,
-                                          const kpnp_field_bind *b)
-{
-	bool ok = true;
-
-	if (d->form == 0u) {
-		ok = kpnp_args_form0_holds(c, d, b);
-	} else if (d->form == 1u && d->enc == 0u) {
-		ok = b->ctype != KPNP_CT_BYTES && (!kpnp_ct_is_int(b->ctype) || !kpnp_args_exact(c, d));
-	} else if (d->form == 2u && d->enc <= 1u) {
-		ok = b->ctype == KPNP_CT_BYTES && d->param <= b->capacity;
-	}
-	return ok ? KPNP_OK : KPNP_E_CANNOT_HOLD;
 }
 
 /* 7.2: a class kind. */

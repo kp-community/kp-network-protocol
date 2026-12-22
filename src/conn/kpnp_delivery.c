@@ -233,6 +233,24 @@ kpnp_stream_off kpnp_delivery_unacked(const kpnp_delivery *d, kpnp_stream_id s)
 	return kpnp_stream_tx_unacked(d->tx[s.v]);
 }
 
+size_t kpnp_delivery_stream_room(const kpnp_delivery *d, kpnp_stream_id s)
+{
+	if (d == NULL || s.v > 1u || d->tx[s.v] == NULL || d->state != KPNP_DSTATE_OPEN) {
+		return 0u;
+	}
+	return kpnp_stream_tx_room(d->tx[s.v]);
+}
+
+bool kpnp_delivery_finished(const kpnp_delivery *d)
+{
+	return d != NULL && d->state == KPNP_DSTATE_ENDED;
+}
+
+size_t kpnp_delivery_out_need(const kpnp_delivery *d)
+{
+	return d == NULL ? 0u : (size_t)kpnp_pacing_mtu(d->pacing);
+}
+
 kpnp_stream_off kpnp_delivery_delivered(const kpnp_delivery *d, kpnp_stream_id s)
 {
 	if (d == NULL || s.v > 1u || d->rx[s.v] == NULL) {

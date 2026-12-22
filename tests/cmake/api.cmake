@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-kpnp_add_test(NAME unit.api SOURCES api/test_api.c LABELS "unit;api")
+kpnp_add_test(NAME unit.api SOURCES api/test_api.c api/api_real.c LABELS "unit;api" LINK kpnp_test_support)
 foreach(header IN ITEMS kpnp.h ports.h codec.h codec/prim.h codec/header.h codec/frame.h codec/gamebytes.h
 		codec/negotiate.h codec/control.h codec/class.h codec/record.h codec/decl.h codec/payload.h codec/demofmt.h)
 	kpnp_add_header_check(HEADER kpnp/${header})

@@ -99,6 +99,9 @@ struct kpnp_delivery {
 	uint64_t rx_extra[2];          /* messages of each stream made whole after rx_steps was full */
 	uint64_t rx_received;          /* received datagrams: drives ack header and wake even under KPNP_STATS_OFF */
 	uint32_t rx_was_newest;        /* 1 when the last received datagram had a strictly newer sequence (5.2, 5.3) */
+	uint32_t rx_peer_close;        /* 1 when the peer's CLOSE ended the connection: a protocol error the session
+	                                  finds in a message before it, which the endpoint hands up after, still wins
+	                                  (REQ-CLOSE-016) */
 
 	/* ---- the send path (kpnp_delivery_tx.c, kpnp_delivery_policy.c) ---- */
 	uint32_t tx_close_left;        /* CLOSE copies still to send */

@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "acutest.h"
@@ -275,7 +276,8 @@ static bool span_is(kpnp_span s, const char *text)
 typedef enum bad_cfg {
 	BAD_SIDE, BAD_NO_VERSION, BAD_NINE_VERSIONS, BAD_VERSION_0, BAD_VERSION_1000, BAD_CHOSEN, BAD_SERVER_REPEAT,
 	BAD_ACK_DELAY, BAD_SOFTWARE_LONG, BAD_SOFTWARE_ZERO, BAD_RESERVED, BAD_EXT_COUNT, BAD_HASHFETCH_BLOCK,
-	BAD_URLS_0, BAD_URLS_5, BAD_URL_FORM, BAD_NAME_TWICE, BAD_MTU, BAD_RATE, BAD_HISTORY
+	BAD_URLS_0, BAD_URLS_5, BAD_URL_FORM, BAD_URLS_NONE, BAD_NAME_TWICE, BAD_NAME_SYNTAX, BAD_NAME_EMPTY,
+	BAD_NAME_LEN, BAD_MTU, BAD_RATE, BAD_HISTORY
 } bad_cfg;
 
 static const struct {
@@ -299,7 +301,12 @@ static const struct {
 	{"hashfetch 0 urls", BAD_URLS_0, KPNP_FROM_SERVER},
 	{"hashfetch 5 urls", BAD_URLS_5, KPNP_FROM_SERVER},
 	{"hashfetch bad url", BAD_URL_FORM, KPNP_FROM_SERVER},
+	{"hashfetch no bytes", BAD_URLS_NONE, KPNP_FROM_SERVER},
 	{"name twice", BAD_NAME_TWICE, KPNP_FROM_SERVER},
+	{"client name off the syntax", BAD_NAME_SYNTAX, KPNP_FROM_CLIENT},
+	{"server name off the syntax", BAD_NAME_SYNTAX, KPNP_FROM_SERVER},
+	{"client name empty", BAD_NAME_EMPTY, KPNP_FROM_CLIENT},
+	{"name longer than its array", BAD_NAME_LEN, KPNP_FROM_CLIENT},
 	{"mtu 575", BAD_MTU, KPNP_FROM_SERVER},
 	{"rate over 2^32-1", BAD_RATE, KPNP_FROM_CLIENT},
 	{"history 15", BAD_HISTORY, KPNP_FROM_CLIENT},
@@ -356,9 +363,22 @@ static void spoil_ext(kpnp_params_config *c, bad_cfg bad)
 	case BAD_URLS_0: set_exts(c, 1u, HASHFETCH, false, url_list(&g_urls, 0u, NULL, 0u)); break;
 	case BAD_URLS_5: set_exts(c, 1u, HASHFETCH, false, url_list(&g_urls, 5u, five, 5u)); break;
 	case BAD_URL_FORM: set_exts(c, 1u, HASHFETCH, false, one_url("ftp://h/")); break;
+	case BAD_URLS_NONE: set_exts(c, 1u, HASHFETCH, false, kpnp_span_of(NULL, 0u)); break;
 	case BAD_NAME_TWICE:
 		set_exts(c, 2u, EXT_B, true, kpnp_span_of(NULL, 0u));
 		g_ext[1] = g_ext[0];
+		break;
+	case BAD_NAME_SYNTAX:
+		set_exts(c, 1u, EXT_B, false, kpnp_span_of(NULL, 0u));
+		g_ext[0].name.text[0] = 'k';
+		break;
+	case BAD_NAME_EMPTY:
+		set_exts(c, 1u, EXT_B, false, kpnp_span_of(NULL, 0u));
+		g_ext[0].name.len = 0u;
+		break;
+	case BAD_NAME_LEN:
+		set_exts(c, 1u, EXT_B, false, kpnp_span_of(NULL, 0u));
+		g_ext[0].name.len = KPNP_EXT_NAME_MAX + 1u;
 		break;
 	default: spoil_value(c, bad); break;
 	}
@@ -378,6 +398,7 @@ static void create_refuses_bad_config(void)
 		arena_fresh();
 		spoil_ext(&c, g_bad_cfg[i].bad);
 		used = kpnp_arena_used(&g_arena);
+		TEST_CHECK(kpnp_params_config_check(&c) == KPNP_E_INVALID);
 		TEST_CHECK(kpnp_params_create(&g_arena, &c, &p) == KPNP_E_INVALID);
 		TEST_CHECK(p == NULL);
 		TEST_CHECK(kpnp_arena_used(&g_arena) == used);
@@ -394,10 +415,32 @@ static void create_accepts_good_config(void)
 	versions(&c, list, 3u);
 	c.software = lit("ck 1.23");
 	c.reserved_id = 27u + 31u;
+	TEST_CHECK(kpnp_params_config_check(&c) == KPNP_OK);
 	(void)make(&c);
 	(void)client_bdh();
 	(void)server_bch();
 	TEST_CHECK(kpnp_arena_used(&g_arena) > 0u);
+}
+
+/* 4.5: the check judges what the HELLO would be as a whole, without writing it: extensions whose bytes take the
+   body past 4096 bytes are refused together, and each one alone is accepted. */
+static void config_check_whole_hello(void)
+{
+	static uint8_t big[2100];
+	kpnp_params_config c = config(KPNP_FROM_SERVER, 1u);
+	kpnp_params *p = NULL;
+
+	memset(big, 'x', sizeof big);
+	g_ext[0] = ext_of(EXT_B, true, kpnp_span_of(big, sizeof big));
+	g_ext[1] = ext_of(EXT_C, false, kpnp_span_of(big, sizeof big));
+	c.ext = g_ext;
+	c.ext_count = 1u;
+	TEST_CHECK(kpnp_params_config_check(&c) == KPNP_OK);
+	c.ext_count = 2u;
+	TEST_CHECK(kpnp_params_config_check(&c) == KPNP_E_INVALID);
+	arena_fresh();
+	TEST_CHECK(kpnp_params_create(&g_arena, &c, &p) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_params_config_check(NULL) == KPNP_E_INVALID);
 }
 
 /* An arena too small for the state: KPNP_E_NOMEM, nothing kept. */
@@ -409,6 +452,69 @@ static void create_out_of_memory(void)
 	(void)arena_of(&g_arena, g_storage, 256u);
 	TEST_CHECK(kpnp_params_create(&g_arena, &c, &p) == KPNP_E_NOMEM);
 	TEST_CHECK(p == NULL && kpnp_arena_used(&g_arena) == 0u);
+}
+
+/* 4.7: KPNP_PARAMS_MAX_EXT extensions, each named once, are accepted on either side (33 are refused above). */
+static void create_32_extensions(void)
+{
+	static const kpnp_reg_from sides[] = {KPNP_FROM_CLIENT, KPNP_FROM_SERVER};
+	char name[32];
+	size_t i;
+	size_t k;
+
+	for (i = 0u; i < KPNP_PARAMS_MAX_EXT; i++) {
+		(void)snprintf(name, sizeof name, "KP_DRAFT_X%02u_1", (unsigned)i);
+		g_ext[i] = ext_of(name, i % 2u == 0u, kpnp_span_of(NULL, 0u));
+	}
+	for (k = 0u; k < COUNT_OF(sides); k++) {
+		kpnp_params_config c = config(sides[k], 1u);
+
+		TEST_CASE_("side %u", (unsigned)sides[k]);
+		arena_fresh();
+		c.ext = g_ext;
+		c.ext_count = KPNP_PARAMS_MAX_EXT;
+		TEST_CHECK(kpnp_params_config_check(&c) == KPNP_OK);
+		(void)make(&c);
+	}
+}
+
+/* 4.5: kpnp_params_need bounds what create and the peer's HELLO take: here a server with a software text and
+   extension bytes, given a client's HELLO near 4096 bytes whose software and extension bytes it keeps; and SIZE_MAX
+   for what it cannot read. */
+static void params_need_bounds(void)
+{
+	static uint8_t mine[300];
+	static uint8_t theirs[3900];
+	kpnp_params_config c = config(KPNP_FROM_SERVER, 1u);
+	kpnp_params *p;
+	body o;
+	uint32_t diag = 99u;
+	size_t need;
+
+	memset(mine, 'm', sizeof mine);
+	memset(theirs, 't', sizeof theirs);
+	c.software = lit("srv 1");
+	g_ext[0] = ext_of(EXT_B, true, kpnp_span_of(mine, sizeof mine));
+	c.ext = g_ext;
+	c.ext_count = 1u;
+	need = kpnp_params_need(&c);
+	arena_fresh();
+	p = make(&c);
+	memset(&o, 0, sizeof o);
+	offered_one(&o, 1u);
+	put_varint(&o, 13u);
+	put_text(&o, "0123456789012345678901234567890123456789012345678901234567890123");
+	ext(&o, 0u, EXT_B, kpnp_span_of(theirs, sizeof theirs));
+	TEST_ASSERT(o.n <= KPNP_HELLO_BODY_MAX);
+	TEST_ASSERT(hello_in(p, &o, &diag) == KPNP_OK);
+	TEST_CHECK_(kpnp_arena_used(&g_arena) <= need, "used %u, need %u", (unsigned)kpnp_arena_used(&g_arena),
+		(unsigned)need);
+	TEST_CHECK(kpnp_params_need(NULL) == SIZE_MAX);
+	c.ext = NULL;
+	TEST_CHECK(kpnp_params_need(&c) == SIZE_MAX);
+	c.ext = g_ext;
+	c.ext_count = KPNP_PARAMS_MAX_EXT + 1u;
+	TEST_CHECK(kpnp_params_need(&c) == SIZE_MAX);
 }
 
 /* ---- this side's HELLO (4.5) ---- */
@@ -444,7 +550,7 @@ static void client_hello_lists_its_offer(void)
 	TEST_CHECK(h.mtu == 1392u && h.history == 64u && span_is(h.software, "ck 1.23"));
 	TEST_CHECK(h.ext_count == 2u);
 	TEST_CHECK(ext_back(&h, 0u).base == 0u && span_is(ext_back(&h, 0u).name, EXT_B));
-	TEST_CHECK(span_is(ext_back(&h, 1u).name, HASHFETCH));
+	TEST_CHECK(span_is(ext_back(&h, 1u).name, HASHFETCH) && ext_back(&h, 1u).bytes.n == 0u);
 	TEST_ASSERT(kpnp_params_begin(&it, kpnp_span_of(buf, len)) == KPNP_OK);
 	while (kpnp_params_next(&it, &v) == KPNP_OK) {
 		last = v.id.v;
@@ -496,13 +602,13 @@ static const struct {
 	{"server: repeat at once", KPNP_FROM_SERVER, 1u, {1u, 1u, 2u}, 3u, KPNP_OK, NO_DIAG},
 	{"server: one missing", KPNP_FROM_SERVER, 1u, {1u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_OFFERED},
 	{"server: one more", KPNP_FROM_SERVER, 1u, {1u, 2u, 3u}, 3u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_OFFERED},
-	{"server: absent", KPNP_FROM_SERVER, 1u, {0u}, 0u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_BAD},
-	{"server: version 0", KPNP_FROM_SERVER, 1u, {0u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_BAD},
-	{"server: version 1000", KPNP_FROM_SERVER, 1u, {1000u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_BAD},
+	{"server: absent", KPNP_FROM_SERVER, 1u, {0u}, 0u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_OFFERED},
+	{"server: version 0", KPNP_FROM_SERVER, 1u, {0u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_OFFERED},
+	{"server: version 1000", KPNP_FROM_SERVER, 1u, {1000u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_OFFERED},
 	{"client: the chosen version", KPNP_FROM_CLIENT, 2u, {2u}, 1u, KPNP_OK, NO_DIAG},
 	{"client: another listed version", KPNP_FROM_CLIENT, 2u, {1u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_OFFERED},
-	{"client: two versions", KPNP_FROM_CLIENT, 2u, {1u, 2u}, 2u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_BAD},
-	{"client: absent", KPNP_FROM_CLIENT, 2u, {0u}, 0u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_BAD},
+	{"client: two versions", KPNP_FROM_CLIENT, 2u, {1u, 2u}, 2u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_OFFERED},
+	{"client: absent", KPNP_FROM_CLIENT, 2u, {0u}, 0u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_OFFERED},
 };
 
 /* 4.5, REQ-HELLO-007, REQ-HELLO-023: the peer's "offered" is this side's list (a repeat counted once) or the chosen
@@ -644,6 +750,67 @@ static void hello_values_in_range(void)
 	TEST_CHECK(hello_in(p, &o, &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_HELLO_SIZE);
 }
 
+typedef enum fault_case {
+	FC_OFFERED_TWICE, FC_EXT_CUT, FC_SOFTWARE_ZERO, FC_MTU, FC_BODY_CUT, FC_OVER_4096
+} fault_case;
+
+static const struct {
+	const char *what;
+	fault_case fc;
+	uint32_t diag;
+} g_fault[] = {
+	{"offered twice", FC_OFFERED_TWICE, KPNP_DIAG_HELLO_OFFERED},
+	{"an ext value cut short", FC_EXT_CUT, KPNP_DIAG_EXT_BAD},
+	{"software with a zero byte", FC_SOFTWARE_ZERO, KPNP_DIAG_HELLO_BAD},
+	{"mtu out of range", FC_MTU, KPNP_DIAG_HELLO_BAD},
+	{"a body that ends inside a parameter", FC_BODY_CUT, KPNP_DIAG_HELLO_BAD},
+	{"a body over 4096 bytes", FC_OVER_4096, KPNP_DIAG_HELLO_SIZE},
+};
+
+static void fault_body(body *o, fault_case fc)
+{
+	static const uint8_t zero_text[] = {13u, 3u, 'a', 0u, 'b'};
+	static const uint8_t ext_cut[] = {10u, 2u, 0u, 5u};
+	static const uint8_t cut[] = {2u, 3u, 0x90u};
+
+	memset(o, 0, sizeof *o);
+	offered_one(o, 1u);
+	switch (fc) {
+	case FC_OFFERED_TWICE: offered_one(o, 1u); break;
+	case FC_EXT_CUT: put_bytes(o, ext_cut, sizeof ext_cut); break;
+	case FC_SOFTWARE_ZERO: put_bytes(o, zero_text, sizeof zero_text); break;
+	case FC_MTU: num(o, 2u, 575u); break;
+	case FC_BODY_CUT: put_bytes(o, cut, sizeof cut); break;
+	case FC_OVER_4096:
+		put_varint(o, 99u);
+		put_varint(o, 4100u);
+		o->n += 4100u;
+		break;
+	}
+}
+
+/* 4.5, 4.7: a HELLO the reader refuses is reported by the parameter at fault: "offered" as KPNP_DIAG_HELLO_OFFERED,
+   "ext" as KPNP_DIAG_EXT_BAD, any other, or a body that does not split into parameters, as KPNP_DIAG_HELLO_BAD; a
+   body over 4096 bytes as KPNP_DIAG_HELLO_SIZE. Every one is a protocol error. */
+static void hello_refusal_names_the_parameter(void)
+{
+	size_t i;
+
+	for (i = 0u; i < COUNT_OF(g_fault); i++) {
+		kpnp_params *p;
+		body o;
+		uint32_t diag = 99u;
+
+		TEST_CASE(g_fault[i].what);
+		arena_fresh();
+		p = plain(KPNP_FROM_SERVER);
+		fault_body(&o, g_fault[i].fc);
+		TEST_CHECK(hello_in(p, &o, &diag) == KPNP_E_PROTOCOL);
+		TEST_CHECK_(diag == g_fault[i].diag, "diag %u", (unsigned)diag);
+		TEST_CHECK(kpnp_params_peer_limits(p) == NULL);
+	}
+}
+
 /* 4.5: the peer's values as read, the milliseconds of "ack_delay" as microseconds, the software text copied, a
    value the peer's side does not send and every absent one at its default. */
 static void peer_limits_as_read(void)
@@ -709,7 +876,7 @@ static void hello_out_of_memory(void)
 	put_text(&o, "a software text that does not fit");
 	TEST_CHECK(kpnp_params_on_hello(p, arena_of(&tiny_arena, tiny, sizeof tiny), span_of_body(&o), &diag) ==
 	           KPNP_E_NOMEM);
-	TEST_CHECK(kpnp_params_peer_limits(p) == NULL);
+	TEST_CHECK(kpnp_params_peer_limits(p) == NULL && kpnp_arena_used(&tiny_arena) == 0u);
 	TEST_CHECK(hello_in(p, &o, &diag) == KPNP_OK);
 }
 
@@ -732,7 +899,7 @@ static bool active_is(const kpnp_params *p, size_t i, const char *name, uint64_t
 
 /* 4.5, 4.7, REQ-HELLO-008, REQ-EXT-005, REQ-EXT-008: the server keeps the extensions both have, in its own order,
    ignoring a client's name off the syntax and every client base; each that needs a block gets 64, 96, ..., and its
-   HELLO lists exactly those. */
+   HELLO lists those with its own bytes, while each active extension holds a copy of the client's bytes. */
 static void server_intersects_extensions(void)
 {
 	kpnp_params *p;
@@ -747,20 +914,23 @@ static void server_intersects_extensions(void)
 	memset(&o, 0, sizeof o);
 	offered_one(&o, 1u);
 	ext(&o, 0u, EXT_A, kpnp_span_of(NULL, 0u));
-	ext(&o, 4242u, EXT_B, kpnp_span_of(NULL, 0u));
+	ext(&o, 4242u, EXT_B, lit("client bytes"));
 	ext(&o, 0u, "kp_bad", kpnp_span_of(NULL, 0u));
 	ext(&o, 0u, HASHFETCH, kpnp_span_of(NULL, 0u));
 	TEST_ASSERT(hello_in(p, &o, &diag) == KPNP_OK);
+	memset(o.b, 'x', o.n);
 	TEST_CHECK(kpnp_params_active_ext_count(p) == 2u);
 	TEST_CHECK(active_is(p, 0u, EXT_B, 64u) && active(p, 0u)->needs_block);
-	TEST_CHECK(active_is(p, 1u, HASHFETCH, 0u) && !active(p, 1u)->needs_block);
+	TEST_CHECK(span_is(active(p, 0u)->bytes, "client bytes"));
+	TEST_CHECK(active_is(p, 1u, HASHFETCH, 0u) && !active(p, 1u)->needs_block && active(p, 1u)->bytes.n == 0u);
 	TEST_CHECK(kpnp_params_active_ext_at(p, 2u) == NULL);
 	TEST_ASSERT(kpnp_params_write_hello(p, kpnp_mspan_of(buf, sizeof buf), &len) == KPNP_OK);
 	h = hello_back(kpnp_span_of(buf, len), KPNP_FROM_SERVER);
 	TEST_ASSERT(h.ext_count == 2u);
 	TEST_CHECK(span_is(ext_back(&h, 0u).name, EXT_B) && ext_back(&h, 0u).base == 64u);
+	TEST_CHECK(ext_back(&h, 0u).bytes.n == 0u);
 	TEST_CHECK(span_is(ext_back(&h, 1u).name, HASHFETCH) && ext_back(&h, 1u).base == 0u);
-	TEST_CHECK(kpnp_span_eq(ext_back(&h, 1u).bytes, active(p, 1u)->bytes));
+	TEST_CHECK(kpnp_span_eq(ext_back(&h, 1u).bytes, g_ext[2].bytes));
 
 	TEST_CASE("two blocks, the server's order");
 	arena_fresh();
@@ -776,7 +946,7 @@ static void server_intersects_extensions(void)
 	arena_fresh();
 	p = server_bch();
 	ext(&o, 0u, EXT_B, kpnp_span_of(NULL, 0u));
-	TEST_CHECK(hello_in(p, &o, &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_HELLO_BAD);
+	TEST_CHECK(hello_in(p, &o, &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_EXT_BAD);
 	TEST_CHECK(kpnp_params_active_ext_count(p) == 0u);
 }
 
@@ -792,13 +962,13 @@ static const struct {
 	{"offered, with a block", {EXT_B}, 0u, {64u}, 1u, KPNP_OK, NO_DIAG},
 	{"two blocks", {EXT_B, EXT_D}, 0u, {96u, 64u}, 2u, KPNP_OK, NO_DIAG},
 	{"not offered", {EXT_A}, 0u, {64u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_EXT_BAD},
-	{"name off the syntax", {"kp_bad"}, 0u, {64u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_BAD},
-	{"zero byte in the name", {"KP_DRAFT_B\0E_1"}, 14u, {64u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_BAD},
+	{"name off the syntax", {"kp_bad"}, 0u, {64u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_EXT_BAD},
+	{"zero byte in the name", {"KP_DRAFT_B\0E_1"}, 14u, {64u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_EXT_BAD},
 	{"base 0 for a block", {EXT_B}, 0u, {0u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_EXT_BAD},
-	{"same name twice", {EXT_B, EXT_B}, 0u, {64u, 96u}, 2u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_BAD},
-	{"same base twice", {EXT_B, EXT_D}, 0u, {64u, 64u}, 2u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_BAD},
-	{"base 48", {EXT_B}, 0u, {48u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_BAD},
-	{"base 32", {EXT_B}, 0u, {32u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_HELLO_BAD},
+	{"same name twice", {EXT_B, EXT_B}, 0u, {64u, 96u}, 2u, KPNP_E_PROTOCOL, KPNP_DIAG_EXT_BAD},
+	{"same base twice", {EXT_B, EXT_D}, 0u, {64u, 64u}, 2u, KPNP_E_PROTOCOL, KPNP_DIAG_EXT_BAD},
+	{"base 48", {EXT_B}, 0u, {48u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_EXT_BAD},
+	{"base 32", {EXT_B}, 0u, {32u}, 1u, KPNP_E_PROTOCOL, KPNP_DIAG_EXT_BAD},
 	{"no block: a valid base ignored", {HASHFETCH}, 0u, {64u}, 1u, KPNP_OK, NO_DIAG},
 };
 
@@ -812,6 +982,7 @@ static void client_checks_server_extensions(void)
 		kpnp_params *p;
 		body o;
 		uint32_t diag = 99u;
+		size_t used;
 		kpnp_result r;
 
 		TEST_CASE(g_server_ext[i].what);
@@ -826,11 +997,12 @@ static void client_checks_server_extensions(void)
 
 			ext_n(&o, g_server_ext[i].base[k], name, n, bytes);
 		}
+		used = kpnp_arena_used(&g_arena);
 		r = hello_in(p, &o, &diag);
 		TEST_CHECK(r == g_server_ext[i].want);
 		TEST_CHECK(diag == g_server_ext[i].diag);
 		if (r != KPNP_OK) {
-			TEST_CHECK(kpnp_params_active_ext_count(p) == 0u);
+			TEST_CHECK(kpnp_params_active_ext_count(p) == 0u && kpnp_arena_used(&g_arena) == used);
 			continue;
 		}
 		TEST_CHECK(kpnp_params_active_ext_count(p) == g_server_ext[i].n);
@@ -842,21 +1014,25 @@ static void client_checks_server_extensions(void)
 	}
 }
 
-/* 4.7: a protocol error after an extension was accepted leaves none active, no URL and no peer limits. */
+/* 4.7: a protocol error after an extension was accepted leaves none active, no URL, no peer limits and the arena as
+   it was. */
 static void failed_hello_keeps_nothing(void)
 {
 	kpnp_params *p;
 	body o;
 	uint32_t diag = 99u;
+	size_t used;
 
 	arena_fresh();
 	p = client_bdh();
 	memset(&o, 0, sizeof o);
 	offered_one(&o, 1u);
-	ext(&o, 64u, EXT_B, kpnp_span_of(NULL, 0u));
+	ext(&o, 64u, EXT_B, lit("some bytes"));
 	ext(&o, 0u, HASHFETCH, one_url("http://h/"));
 	ext(&o, 96u, EXT_A, kpnp_span_of(NULL, 0u));
+	used = kpnp_arena_used(&g_arena);
 	TEST_CHECK(hello_in(p, &o, &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_EXT_BAD);
+	TEST_CHECK(kpnp_arena_used(&g_arena) == used);
 	TEST_CHECK(kpnp_params_active_ext_count(p) == 0u && kpnp_params_http_url_count(p) == 0u);
 	TEST_CHECK(kpnp_params_peer_limits(p) == NULL && !kpnp_params_ext_owns(p, 64u));
 }
@@ -887,6 +1063,31 @@ static void ext_owns_its_block(void)
 	}
 }
 
+/* 4.7, REQ-EXT-002: on a server with two extensions active, each owns its own block of 32 from the bases it gave. */
+static void ext_owns_two_blocks_on_a_server(void)
+{
+	static const struct {
+		uint64_t number;
+		bool owned;
+	} rows[] = {{63u, false}, {64u, true}, {95u, true}, {96u, true}, {127u, true}, {128u, false}};
+	kpnp_params *p;
+	body o;
+	uint32_t diag = 99u;
+	size_t i;
+
+	arena_fresh();
+	p = server_bch();
+	memset(&o, 0, sizeof o);
+	offered_one(&o, 1u);
+	ext(&o, 0u, EXT_B, kpnp_span_of(NULL, 0u));
+	ext(&o, 0u, EXT_C, kpnp_span_of(NULL, 0u));
+	TEST_ASSERT(hello_in(p, &o, &diag) == KPNP_OK);
+	for (i = 0u; i < COUNT_OF(rows); i++) {
+		TEST_CHECK_(kpnp_params_ext_owns(p, rows[i].number) == rows[i].owned, "number %u",
+			(unsigned)rows[i].number);
+	}
+}
+
 /* ---- KP_DRAFT_HASHFETCH_1 (12.4) ---- */
 
 static kpnp_result hashfetch_in(kpnp_params *p, kpnp_span bytes, uint32_t *diag)
@@ -899,7 +1100,7 @@ static kpnp_result hashfetch_in(kpnp_params *p, kpnp_span bytes, uint32_t *diag)
 	return hello_in(p, &o, diag);
 }
 
-typedef enum url_spoil { US_NONE, US_TRAILING, US_LONG, US_EMPTY } url_spoil;
+typedef enum url_spoil { US_NONE, US_TRAILING, US_LONG, US_255, US_ZERO, US_EMPTY } url_spoil;
 
 static const struct {
 	const char *what;
@@ -916,6 +1117,8 @@ static const struct {
 	{"count 2, one given", 2u, 1u, US_NONE, KPNP_E_PROTOCOL, 0u},
 	{"a byte after the list", 1u, 1u, US_TRAILING, KPNP_E_PROTOCOL, 0u},
 	{"a url of 256 bytes", 1u, 0u, US_LONG, KPNP_E_PROTOCOL, 0u},
+	{"a url of 255 bytes", 1u, 0u, US_255, KPNP_OK, 1u},
+	{"a url with a zero byte", 1u, 0u, US_ZERO, KPNP_E_PROTOCOL, 0u},
 	{"no bytes", 0u, 0u, US_EMPTY, KPNP_E_PROTOCOL, 0u},
 };
 
@@ -928,6 +1131,18 @@ static void url_spoil_apply(body *o, url_spoil s)
 		put_varint(o, 256u);
 		memset(o->b + o->n, 'h', 256u);
 		o->n += 256u;
+		break;
+	case US_255:
+		put_varint(o, 255u);
+		put_bytes(o, "http://h/", 9u);
+		memset(o->b + o->n, 'a', 245u);
+		o->n += 245u;
+		put_byte(o, '/');
+		break;
+	case US_ZERO:
+		put_varint(o, 10u);
+		put_bytes(o, "http://h/", 9u);
+		put_byte(o, 0u);
 		break;
 	case US_EMPTY: o->n = 0u; break;
 	}
@@ -952,6 +1167,7 @@ static void http_url_count(void)
 		TEST_CHECK(hashfetch_in(p, span_of_body(&g_urls), &diag) == g_url_count[i].want);
 		TEST_CHECK(diag == (g_url_count[i].want == KPNP_OK ? NO_DIAG : (uint32_t)KPNP_DIAG_HTTP_URLS));
 		TEST_CHECK(kpnp_params_http_url_count(p) == g_url_count[i].urls);
+		TEST_CHECK(g_url_count[i].want == KPNP_OK || kpnp_params_active_ext_count(p) == 0u);
 	}
 }
 
@@ -994,9 +1210,9 @@ static void http_url_forms(void)
 
 /* ---- PARAM (4.6) ---- */
 
-static kpnp_result param_in(kpnp_params *p, const body *o, uint64_t tick, kpnp_param_update *u, uint32_t *diag)
+static kpnp_result param_in(kpnp_params *p, const body *o, kpnp_param_update *u, uint32_t *diag)
 {
-	return kpnp_params_on_param(p, span_of_body(o), kpnp_dur_of(tick), u, diag);
+	return kpnp_params_on_param(p, span_of_body(o), u, diag);
 }
 
 static const struct {
@@ -1033,9 +1249,10 @@ static void client_reads_server_interval(void)
 		arena_fresh();
 		p = plain(KPNP_FROM_CLIENT);
 		hello_plain(p);
+		kpnp_params_on_level(p, kpnp_dur_of(g_client_snap[i].tick));
 		memset(&o, 0, sizeof o);
 		num(&o, 12u, g_client_snap[i].sent);
-		r = param_in(p, &o, g_client_snap[i].tick, &u, &diag);
+		r = param_in(p, &o, &u, &diag);
 		TEST_CHECK(r == g_client_snap[i].want);
 		if (r != KPNP_OK) {
 			TEST_CHECK(diag == KPNP_DIAG_PARAM_BAD && !u.has_snap_interval);
@@ -1060,7 +1277,7 @@ static void client_rounds_at_level(void)
 	hello_plain(p);
 	memset(&o, 0, sizeof o);
 	num(&o, 12u, 50000u);
-	TEST_ASSERT(param_in(p, &o, 0u, &u, &diag) == KPNP_OK);
+	TEST_ASSERT(param_in(p, &o, &u, &diag) == KPNP_OK);
 	TEST_CHECK(kpnp_params_peer_limits(p)->snap_interval.v == 50000u);
 	kpnp_params_on_level(p, kpnp_dur_of(TICK));
 	TEST_CHECK(kpnp_params_peer_limits(p)->snap_interval.v == TICK);
@@ -1102,7 +1319,7 @@ static void param_rate_replaces(void)
 		hello_plain(p);
 		memset(&o, 0, sizeof o);
 		num(&o, 3u, g_param_rate[i].sent);
-		r = param_in(p, &o, TICK, &u, &diag);
+		r = param_in(p, &o, &u, &diag);
 		TEST_CHECK(r == g_param_rate[i].want);
 		if (r == KPNP_OK) {
 			TEST_CHECK(u.has_rate && u.rate.v == g_param_rate[i].read);
@@ -1179,7 +1396,7 @@ static void param_body_rules(void)
 		p = plain(KPNP_FROM_SERVER);
 		hello_plain(p);
 		param_body(&o, g_param_body[i].pc);
-		TEST_CHECK(param_in(p, &o, TICK, &u, &diag) == g_param_body[i].want);
+		TEST_CHECK(param_in(p, &o, &u, &diag) == g_param_body[i].want);
 		TEST_CHECK(diag == (g_param_body[i].want == KPNP_OK ? NO_DIAG : (uint32_t)KPNP_DIAG_PARAM_BAD));
 		TEST_CHECK(!u.has_rate);
 		TEST_CHECK(u.has_snap_interval == (g_param_body[i].pc == PC_SNAP_MAX));
@@ -1188,7 +1405,7 @@ static void param_body_rules(void)
 	arena_fresh();
 	p = plain(KPNP_FROM_SERVER);
 	param_body(&o, PC_SNAP_MAX);
-	TEST_CHECK(param_in(p, &o, TICK, &u, &diag) == KPNP_E_STATE && diag == NO_DIAG);
+	TEST_CHECK(param_in(p, &o, &u, &diag) == KPNP_E_STATE && diag == NO_DIAG);
 }
 
 /* A PARAM written by p: rate when rate_v is not NO_VALUE, snap_usec when snap_v is not. */
@@ -1199,7 +1416,7 @@ typedef struct param_buf {
 	size_t len;
 } param_buf;
 
-static kpnp_result param_out(kpnp_params *p, uint64_t rate_v, uint64_t snap_v, uint64_t tick, param_buf *out)
+static kpnp_result param_out(kpnp_params *p, uint64_t rate_v, uint64_t snap_v, param_buf *out)
 {
 	kpnp_param_update u;
 
@@ -1209,7 +1426,7 @@ static kpnp_result param_out(kpnp_params *p, uint64_t rate_v, uint64_t snap_v, u
 	u.has_snap_interval = snap_v != NO_VALUE;
 	u.snap_interval = kpnp_dur_of(snap_v);
 	out->len = 7u;
-	return kpnp_params_write_param(p, &u, kpnp_dur_of(tick), kpnp_mspan_of(out->b, sizeof out->b), &out->len);
+	return kpnp_params_write_param(p, &u, kpnp_mspan_of(out->b, sizeof out->b), &out->len);
 }
 
 static const struct {
@@ -1241,7 +1458,8 @@ static void server_interval_whole_ticks(void)
 		TEST_CASE_("tick %u, value %llu", (unsigned)g_server_snap[i].tick, (unsigned long long)g_server_snap[i].value);
 		arena_fresh();
 		p = plain(KPNP_FROM_SERVER);
-		r = param_out(p, NO_VALUE, g_server_snap[i].value, g_server_snap[i].tick, &buf);
+		kpnp_params_on_level(p, kpnp_dur_of(g_server_snap[i].tick));
+		r = param_out(p, NO_VALUE, g_server_snap[i].value, &buf);
 		TEST_CHECK(r == g_server_snap[i].want);
 		if (r != KPNP_OK) {
 			TEST_CHECK(buf.len == 0u);
@@ -1252,6 +1470,23 @@ static void server_interval_whole_ticks(void)
 		TEST_CHECK(kpnp_param_read(kpnp_span_of(buf.b, buf.len), KPNP_FROM_SERVER, &m) == KPNP_OK);
 		TEST_CHECK(m.present == (UINT64_C(1) << 12) && m.snap_usec == g_server_snap[i].value);
 	}
+}
+
+/* 4.6, REQ-PARAM-001: the tick length is the one the latest level gave: after a level of 50 ms, 75 ms is refused and
+   100 ms taken; after one of 100 ms, 50 ms is refused. */
+static void server_interval_follows_the_level(void)
+{
+	kpnp_params *p;
+	param_buf buf;
+
+	arena_fresh();
+	p = plain(KPNP_FROM_SERVER);
+	kpnp_params_on_level(p, kpnp_dur_of(50000u));
+	TEST_CHECK(param_out(p, NO_VALUE, 75000u, &buf) == KPNP_E_INVALID);
+	TEST_CHECK(param_out(p, NO_VALUE, TICK, &buf) == KPNP_OK);
+	kpnp_params_on_level(p, kpnp_dur_of(TICK));
+	TEST_CHECK(param_out(p, NO_VALUE, 50000u, &buf) == KPNP_E_INVALID && buf.len == 0u);
+	TEST_CHECK(param_out(p, NO_VALUE, 2u * TICK, &buf) == KPNP_OK);
 }
 
 /* 4.6, REQ-PARAM-004: the server's interval is due at its first level and when the tick length changes, and no
@@ -1268,15 +1503,15 @@ static void snap_due_tracking(void)
 	TEST_CHECK(!kpnp_params_snap_usec_due(p));
 	kpnp_params_on_level(p, kpnp_dur_of(TICK));
 	TEST_CHECK(kpnp_params_snap_usec_due(p));
-	TEST_ASSERT(param_out(p, NO_VALUE, TICK, TICK, &buf) == KPNP_OK);
+	TEST_ASSERT(param_out(p, NO_VALUE, TICK, &buf) == KPNP_OK);
 	TEST_CHECK(!kpnp_params_snap_usec_due(p));
 	kpnp_params_on_level(p, kpnp_dur_of(TICK));
 	TEST_CHECK(!kpnp_params_snap_usec_due(p));
 	kpnp_params_on_level(p, kpnp_dur_of(50000u));
 	TEST_CHECK(kpnp_params_snap_usec_due(p));
-	TEST_ASSERT(param_out(p, 50000u, NO_VALUE, 50000u, &buf) == KPNP_OK);
+	TEST_ASSERT(param_out(p, 50000u, NO_VALUE, &buf) == KPNP_OK);
 	TEST_CHECK(kpnp_params_snap_usec_due(p));
-	TEST_ASSERT(param_out(p, NO_VALUE, TICK, 50000u, &buf) == KPNP_OK);
+	TEST_ASSERT(param_out(p, NO_VALUE, TICK, &buf) == KPNP_OK);
 	TEST_CHECK(!kpnp_params_snap_usec_due(p));
 
 	p = plain(KPNP_FROM_CLIENT);
@@ -1294,11 +1529,11 @@ static void client_param_out(void)
 
 	arena_fresh();
 	p = plain(KPNP_FROM_CLIENT);
-	TEST_ASSERT(param_out(p, 50000u, 50000u, 0u, &buf) == KPNP_OK);
+	TEST_ASSERT(param_out(p, 50000u, 50000u, &buf) == KPNP_OK);
 	TEST_CHECK(buf.len == sizeof a2_param && memcmp(buf.b, a2_param, buf.len) == 0);
-	TEST_CHECK(param_out(p, NO_VALUE, NO_VALUE, 0u, &buf) == KPNP_E_INVALID && buf.len == 0u);
-	TEST_CHECK(param_out(p, NO_VALUE, 1000001u, 0u, &buf) == KPNP_E_INVALID);
-	TEST_CHECK(param_out(p, U32_MAX + 1u, NO_VALUE, 0u, &buf) == KPNP_E_INVALID);
+	TEST_CHECK(param_out(p, NO_VALUE, NO_VALUE, &buf) == KPNP_E_INVALID && buf.len == 0u);
+	TEST_CHECK(param_out(p, NO_VALUE, 1000001u, &buf) == KPNP_E_INVALID);
+	TEST_CHECK(param_out(p, U32_MAX + 1u, NO_VALUE, &buf) == KPNP_E_INVALID);
 }
 
 /* ---- arguments ---- */
@@ -1320,17 +1555,15 @@ static void null_arguments(void)
 	TEST_CHECK(kpnp_params_create(&g_arena, &c, NULL) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_params_write_hello(NULL, kpnp_mspan_of(buf, sizeof buf), &len) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_params_on_hello(NULL, &g_arena, kpnp_span_of(buf, 1u), &diag) == KPNP_E_INVALID);
-	TEST_CHECK(kpnp_params_on_param(NULL, kpnp_span_of(buf, 1u), kpnp_dur_of(0u), &u, &diag) == KPNP_E_INVALID);
-	TEST_CHECK(kpnp_params_write_param(NULL, &u, kpnp_dur_of(0u), kpnp_mspan_of(buf, sizeof buf), &len) ==
-	           KPNP_E_INVALID);
+	TEST_CHECK(kpnp_params_on_param(NULL, kpnp_span_of(buf, 1u), &u, &diag) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_params_write_param(NULL, &u, kpnp_mspan_of(buf, sizeof buf), &len) == KPNP_E_INVALID);
 	p = plain(KPNP_FROM_CLIENT);
 	TEST_CHECK(kpnp_params_write_hello(p, kpnp_mspan_of(buf, sizeof buf), NULL) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_params_on_hello(p, NULL, kpnp_span_of(buf, 1u), &diag) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_params_on_hello(p, &g_arena, kpnp_span_of(NULL, 1u), &diag) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_params_on_hello(p, &g_arena, kpnp_span_of(buf, 1u), NULL) == KPNP_E_INVALID);
-	TEST_CHECK(kpnp_params_on_param(p, kpnp_span_of(buf, 1u), kpnp_dur_of(0u), NULL, &diag) == KPNP_E_INVALID);
-	TEST_CHECK(kpnp_params_write_param(p, NULL, kpnp_dur_of(0u), kpnp_mspan_of(buf, sizeof buf), &len) ==
-	           KPNP_E_INVALID);
+	TEST_CHECK(kpnp_params_on_param(p, kpnp_span_of(buf, 1u), NULL, &diag) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_params_write_param(p, NULL, kpnp_mspan_of(buf, sizeof buf), &len) == KPNP_E_INVALID);
 	kpnp_params_on_level(NULL, kpnp_dur_of(TICK));
 	TEST_CHECK(kpnp_params_peer_limits(NULL) == NULL && kpnp_params_peer_software(NULL).n == 0u);
 	TEST_CHECK(kpnp_params_active_ext_count(NULL) == 0u && kpnp_params_active_ext_at(NULL, 0u) == NULL);
@@ -1342,11 +1575,15 @@ TEST_LIST = {
 	{"create_refuses_bad_config", create_refuses_bad_config},
 	{"create_accepts_good_config", create_accepts_good_config},
 	{"create_out_of_memory", create_out_of_memory},
+	{"create_32_extensions", create_32_extensions},
+	{"params_need_bounds", params_need_bounds},
+	{"config_check_whole_hello", config_check_whole_hello},
 	{"client_hello_lists_its_offer", client_hello_lists_its_offer},
 	{"server_hello_follows_the_client", server_hello_follows_the_client},
 	{"offered_must_match", offered_must_match},
 	{"hello_rate_floor", hello_rate_floor},
 	{"hello_values_in_range", hello_values_in_range},
+	{"hello_refusal_names_the_parameter", hello_refusal_names_the_parameter},
 	{"peer_limits_as_read", peer_limits_as_read},
 	{"second_hello_refused", second_hello_refused},
 	{"hello_out_of_memory", hello_out_of_memory},
@@ -1354,6 +1591,7 @@ TEST_LIST = {
 	{"client_checks_server_extensions", client_checks_server_extensions},
 	{"failed_hello_keeps_nothing", failed_hello_keeps_nothing},
 	{"ext_owns_its_block", ext_owns_its_block},
+	{"ext_owns_two_blocks_on_a_server", ext_owns_two_blocks_on_a_server},
 	{"http_url_count", http_url_count},
 	{"http_url_forms", http_url_forms},
 	{"client_reads_server_interval", client_reads_server_interval},
@@ -1361,6 +1599,7 @@ TEST_LIST = {
 	{"param_rate_replaces", param_rate_replaces},
 	{"param_body_rules", param_body_rules},
 	{"server_interval_whole_ticks", server_interval_whole_ticks},
+	{"server_interval_follows_the_level", server_interval_follows_the_level},
 	{"snap_due_tracking", snap_due_tracking},
 	{"client_param_out", client_param_out},
 	{"null_arguments", null_arguments},

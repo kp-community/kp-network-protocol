@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* unit.bind_args: the judgement of a binding is one rule, kept in two places: kpnp_bind_compile (src/codec/
-   kpnp_bind.h) and the endpoint's argument check kpnp_args_holds (src/endpoint/kpnp_endargs.h). Over every field of
-   the classes of game_shapes.h, bound to each C type at several scales (and to a BYTES member of two rooms), with
-   the field exact and not, the two give the same verdict: held, or KPNP_E_CANNOT_HOLD. What needs a level's tables
-   or a client's limit is not judged by the endpoint, so the tables have entries every member can count to and the
-   client's limit is not given. */
+/* unit.bind_args: the judgement of a binding is one rule, kpnp_bind_compile's (src/codec/kpnp_bind.h), and the
+   server's declaration of a class (kpnp_server_classes) gives its verdict through the endpoint's expansion of the
+   public binding structs. Over every field of the classes of game_shapes.h, bound to each C type at several scales
+   (and to a BYTES member of two rooms), with the field exact and not, the server declaring the class alone and
+   kpnp_bind_compile on the same class give the same verdict: held, invalid, or KPNP_E_CANNOT_HOLD. The server
+   declares no table yet, so the index fields (encoding 4) are left out, and a server judges no client's limit. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -15,10 +15,12 @@
 #include "base/kpnp_ctype.h"
 #include "base/kpnp_names.h"
 #include "codec/kpnp_bind.h"
-#include "endpoint/kpnp_endargs.h"
 #include "game_shapes.h"
+#include "kpnp/kpnp.h"
+#include "kpnp_malloc_alloc.h"
 #include "kpnp_test_a2.h"
 #include "kpnp_test_arena.h"
+#include "kpnp_test_random.h"
 
 #define ROW_BYTES 256u
 #define ARENA_BYTES 65536u
@@ -55,6 +57,64 @@ static const size_t rooms[] = {GS_BYTES_CAP, 8u};
 static uint8_t g_block[ARENA_BYTES];
 static kpnp_arena g_arena;
 static kpnp_a2 g_a2;
+static kpnp_server *g_server;
+
+static const kpnp_level_desc g_level = {sizeof(kpnp_level_desc), 0u, 0u, {100000u}, "main", "m1", "Level", "kp.pmove",
+	{NULL, 0u}};
+
+/* A server of one connection over the malloc adapter. */
+static void server_up(void)
+{
+	static kpnp_allocator alloc;
+	static kpnp_test_random rnd;
+	static kpnp_limits lim;
+	kpnp_server_config c;
+
+	kpnp_malloc_alloc_init(&alloc);
+	kpnp_test_random_init(&rnd, 1u, 0u);
+	memset(&lim, 0, sizeof lim);
+	lim.size = (uint32_t)sizeof lim;
+	lim.mtu = 1200u;
+	lim.rate = kpnp_rate_of(25000u);
+	lim.window = 65536u;
+	lim.max_message = 65536u;
+	lim.max_table_bytes = 65536u;
+	lim.max_manifest = 4096u;
+	lim.ack_delay = kpnp_dur_of_ms(25u);
+	memset(&c, 0, sizeof c);
+	c.size = (uint32_t)sizeof c;
+	c.limits = &lim;
+	c.alloc = &alloc;
+	c.random = &rnd.port;
+	c.max_connections = 1u;
+	c.level_arena_budget = 262144u;
+	TEST_ASSERT(kpnp_server_create(&c, &g_server) == KPNP_OK);
+}
+
+/* The server's verdict: the class of the one field d, bound to m at offset 0, declared alone in a new level. */
+static kpnp_result server_verdict(const shape *s, const kpnp_field_desc *d, const kpnp_field_bind *m)
+{
+	kpnp_field_bind b = *m;
+	kpnp_field_desc f = *d;
+	kpnp_class_desc c;
+
+	b.size = (uint32_t)sizeof b;
+	b.offset = 0u;
+	b.count = 1u;
+	b.stride = 0u;
+	f.size = (uint32_t)sizeof f;
+	f.bind = &b;
+	memset(&c, 0, sizeof c);
+	c.size = (uint32_t)sizeof c;
+	c.id = kpnp_class_id_of(1u);
+	c.kind = s->kind;
+	c.name = s->name;
+	c.row_size = ROW_BYTES;
+	c.fields = &f;
+	c.field_count = 1u;
+	TEST_ASSERT(kpnp_server_level_begin(g_server, &g_level) == KPNP_OK);
+	return kpnp_server_classes(g_server, &c, 1u);
+}
 
 /* The class of one field, declared as d says with the flags given; false when it does not compile. */
 static bool compile_one(const shape *s, const kpnp_field_desc *d, const kpnp_field_bind *b, uint64_t flags,
@@ -86,17 +146,13 @@ static bool compile_one(const shape *s, const kpnp_field_desc *d, const kpnp_fie
 /* The two judgements of one field in one member. */
 static void agree(const shape *s, const kpnp_field_desc *d, const kpnp_class *cls, const kpnp_field_bind *m)
 {
-	kpnp_class_desc cd;
 	kpnp_bind_elem e;
 	kpnp_bind_src src;
 	const kpnp_binding *bound = NULL;
-	kpnp_result args;
+	kpnp_result server;
 	kpnp_result bind;
 
-	memset(&cd, 0, sizeof cd);
-	cd.kind = s->kind;
-	cd.name = s->name;
-	args = kpnp_args_holds(&cd, d, m);
+	server = server_verdict(s, d, m);
 	memset(&e, 0, sizeof e);
 	e.ctype = m->ctype;
 	e.scale = m->scale;
@@ -106,11 +162,12 @@ static void agree(const shape *s, const kpnp_field_desc *d, const kpnp_class *cl
 	src.elems = &e;
 	src.count = 1u;
 	src.row_size = ROW_BYTES;
-	src.client = true;
+	src.client = false;
 	bind = kpnp_bind_compile(cls, &src, &g_arena, &bound);
-	TEST_CHECK_(args == bind, "%s %s: form %u enc %u param %u flags %u, member %u scale %u room %u: args %s, bind %s",
-	            s->name, m->name, (unsigned)d->form, (unsigned)d->enc, (unsigned)d->param, (unsigned)d->flags,
-	            (unsigned)m->ctype, (unsigned)m->scale, (unsigned)m->capacity, kpnp_result_name(args),
+	TEST_CHECK_(server == bind,
+	            "%s %s: form %u enc %u param %u flags %u, member %u scale %u room %u: server %s, bind %s", s->name,
+	            m->name, (unsigned)d->form, (unsigned)d->enc, (unsigned)d->param, (unsigned)d->flags,
+	            (unsigned)m->ctype, (unsigned)m->scale, (unsigned)m->capacity, kpnp_result_name(server),
 	            kpnp_result_name(bind));
 }
 
@@ -142,13 +199,14 @@ static void judgements_agree(void)
 	size_t compiled = 0u;
 
 	kpnp_a2_init(&g_a2);
+	server_up();
 	for (i = 0u; i < COUNT_OF(shapes); i++) {
 		for (j = 0u; j < shapes[i].count; j++) {
 			const kpnp_field_bind *b = &shapes[i].binds[j];
 			kpnp_field_desc d = shapes[i].descs[j];
 			uint64_t flags;
 
-			if (b->count != 1u) {
+			if (b->count != 1u || (d.form == GS_FORM_INT && d.enc == GS_ENC_INDEX)) {
 				continue;
 			}
 			for (flags = 0u; flags <= KPNP_FIELD_EXACT; flags++) {
@@ -164,6 +222,8 @@ static void judgements_agree(void)
 		}
 	}
 	TEST_CHECK_(compiled > 100u, "%u fields compiled", (unsigned)compiled);
+	kpnp_server_destroy(g_server);
+	g_server = NULL;
 }
 
 TEST_LIST = {

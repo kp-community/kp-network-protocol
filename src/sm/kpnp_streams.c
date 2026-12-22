@@ -282,12 +282,6 @@ kpnp_result kpnp_stream_tx_init(kpnp_stream_tx *s, kpnp_stream_id id, size_t que
 	return KPNP_OK;
 }
 
-/* The bytes of a message that the queue takes: type, length, body. */
-static size_t message_bytes(kpnp_msg_type t, size_t body_len)
-{
-	return kpnp_size_add(kpnp_size_add(kpnp_varint_size(t.v), kpnp_varint_size(body_len)), body_len);
-}
-
 /* Whether the queue has room for total more bytes, and the stream's offsets stay below 2^64 - 1 and, for stream 1,
    below limit (REQ-STREAM-007). */
 static bool queue_has_room(const kpnp_stream_tx *s, size_t total, kpnp_stream_off limit)
@@ -314,7 +308,7 @@ kpnp_result kpnp_stream_tx_message(kpnp_stream_tx *s, kpnp_msg_type t, kpnp_span
 	if (body.n > peer_max_message) {
 		return KPNP_E_LIMIT;
 	}
-	total = message_bytes(t, body.n);
+	total = kpnp_framed_size(t, body.n); /* what the queue takes: type, length, body */
 	if (!queue_has_room(s, total, limit)) {
 		return KPNP_E_BUFFER;
 	}
@@ -527,6 +521,17 @@ void kpnp_stream_tx_lost(kpnp_stream_tx *s, const kpnp_ack_range *r, kpnp_dur_us
 kpnp_stream_off kpnp_stream_tx_unacked(const kpnp_stream_tx *s)
 {
 	return kpnp_stream_off_of(s == NULL ? 0u : s->unacked);
+}
+
+size_t kpnp_stream_tx_room(const kpnp_stream_tx *s)
+{
+	uint64_t held;
+
+	if (s == NULL) {
+		return 0u;
+	}
+	held = s->queued_end - s->unacked;
+	return s->queue_bytes - (size_t)held;
 }
 
 const kpnp_stream_counts *kpnp_stream_tx_counts(const kpnp_stream_tx *s)

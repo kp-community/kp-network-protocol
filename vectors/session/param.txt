@@ -1,0 +1,151 @@
+# Session vectors: PARAM: its parameters, its size and how a side reads them (Section 4.6). The connection identifier
+# is 5e01c2a7 (bytes A7 C2 01 5E).
+
+vector: param-client-rate-100-read-as-2500
+kind: session
+rfc: 4.6
+req: REQ-PARAM-010
+origin: hand
+why: a "rate" of 100 in the server's PARAM is read as 2500
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 150000 recv x"40A7C2015E0100" stream 0 5 x"25 03 03 01 64" -> accept
+step: at 150000 expect event param: rate = 2500
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: param-server-rate-5000
+kind: session
+rfc: 4.6
+origin: hand
+why: the client's PARAM replaces its "rate": the server reads 5000
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 100000 recv x"40A7C2015E0100" stream 0 5 x"25 04 03 02 88 27" -> accept
+step: at 100000 expect event param: rate = 5000
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: param-server-rate-over-32-bits
+kind: session
+rfc: 4.6
+req: REQ-PARAM-010
+origin: hand
+why: a "rate" of 4294967296 in a PARAM is above 4294967295: a protocol error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 100000 recv x"40A7C2015E0100" stream 0 5 x"25 07 03 05 80*4 10" -> close 1
+step: at 100000..600000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+end: 1000000
+
+vector: param-server-rate-twice
+kind: session
+rfc: 4.6
+req: REQ-PARAM-003
+origin: hand
+why: a PARAM with "rate" twice is a protocol error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 100000 recv x"40A7C2015E0100" stream 0 5 x"25 08 03 02 88 27 03 02 88 27" -> close 1
+step: at 100000..600000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+end: 1000000
+
+vector: param-server-other-parameter-ignored
+kind: session
+rfc: 4.6
+req: REQ-PARAM-002
+origin: hand
+why: a PARAM that carries "mtu", a parameter PARAM does not change, is ignored, not refused
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 100000 recv x"40A7C2015E0100" stream 0 5 x"25 04 02 02 B0 09" -> accept
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: param-server-body-4096
+kind: session
+rfc: 4.6,6.4
+req: REQ-PARAM-008
+origin: hand
+why: a PARAM body of 4096 bytes (rate 5000, and the reserved parameter 27 filled with zero bytes) is within the bound;
+  its stream bytes arrive out of order, so it is whole only with the last datagram
+setup: side = server, conn = 0x5E01C2A7, own/window = 65536, own/max_message = 65536
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 100000 recv x"40A7C2015E0100" stream 0 555 x"00*550" -> accept
+step: at 100000 recv x"40A7C2015E0200" stream 0 1105 x"00*550" -> accept
+step: at 100000 recv x"40A7C2015E0300" stream 0 1655 x"00*550" -> accept
+step: at 100000 recv x"40A7C2015E0400" stream 0 2205 x"00*550" -> accept
+step: at 100000 recv x"40A7C2015E0500" stream 0 2755 x"00*550" -> accept
+step: at 100000 recv x"40A7C2015E0600" stream 0 3305 x"00*550" -> accept
+step: at 100000 recv x"40A7C2015E0700" stream 0 3855 x"00*249" -> accept
+step: at 100000 recv x"40A7C2015E0800" stream 0 5 x"25 80 20 03 02 88 27 1B F9 1F 00*540" -> accept
+step: at 100000 expect event param: rate = 5000
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: param-server-body-4097
+kind: session
+rfc: 4.6,6.4
+req: REQ-PARAM-008
+origin: hand
+why: a PARAM body of 4097 bytes (rate 5000, and the reserved parameter 27 filled with zero bytes) is a protocol error,
+  as a HELLO body of that size is; its stream bytes arrive out of order, so it is whole only with the last datagram
+setup: side = server, conn = 0x5E01C2A7, own/window = 65536, own/max_message = 65536
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 100000 recv x"40A7C2015E0100" stream 0 555 x"00*550" -> accept
+step: at 100000 recv x"40A7C2015E0200" stream 0 1105 x"00*550" -> accept
+step: at 100000 recv x"40A7C2015E0300" stream 0 1655 x"00*550" -> accept
+step: at 100000 recv x"40A7C2015E0400" stream 0 2205 x"00*550" -> accept
+step: at 100000 recv x"40A7C2015E0500" stream 0 2755 x"00*550" -> accept
+step: at 100000 recv x"40A7C2015E0600" stream 0 3305 x"00*550" -> accept
+step: at 100000 recv x"40A7C2015E0700" stream 0 3855 x"00*250" -> accept
+step: at 100000 recv x"40A7C2015E0800" stream 0 5 x"25 81 20 03 02 88 27 1B FA 1F 00*540" -> close 1
+step: at 100000..600000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+step: at 1000000 expect no event param
+end: 1000000
+
+vector: param-client-snap-zero-read-as-one-tick
+kind: session
+rfc: 4.6,7.1
+req: REQ-PARAM-006
+origin: hand
+why: the server's "snap_usec" of 0 is read as the next whole number of ticks above it: one tick of the level, 100000
+  microseconds; 150000 is read as two ticks
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 150000 recv x"40A7C2015E0100" stream 0 37 x"25 03 0C 01 00" -> accept
+step: at 150000 expect event param: snap_usec = 100000
+step: at 250000 recv x"40A7C2015E0200" stream 0 42 x"25 05 0C 03 F0 93 09" -> accept
+step: at 250000 expect event param: snap_usec = 200000
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: param-client-snap-over-32-bits
+kind: session
+rfc: 4.6
+req: REQ-PARAM-009
+origin: hand
+why: a "snap_usec" from the server of 4294967296 is above 4294967295: a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> accept
+step: at 150000 recv x"40A7C2015E0100" stream 0 37 x"25 07 0C 05 80*4 10" -> close 1
+step: at 150000..650000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: param-server-snap-over-one-second
+kind: session
+rfc: 4.5,4.6
+req: REQ-HELLO-005
+origin: hand
+why: a client's "snap_usec" of 1000001 is outside the range 0 to 1000000 that 4.5 gives it, which 4.6 makes the range of
+  the client's value in a PARAM: a protocol error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 100000 recv x"40A7C2015E0100" stream 0 5 x"25 05 0C 03 C1 84 3D" -> close 1
+step: at 100000..600000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+end: 1000000

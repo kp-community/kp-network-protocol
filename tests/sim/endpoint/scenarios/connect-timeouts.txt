@@ -1,0 +1,56 @@
+# connect-timeouts: the five seconds of 4.4 on both sides. Nothing of client a's connection reaches the server,
+# and the server's first answer to it is lost: the engine asks again and gets the same answer a second later. The
+# pending connection ends five seconds after that last answer, and the client, which hears nothing, gives up
+# five seconds after the answer it read. Nothing of the server reaches client b: b gives up after five seconds with no
+# datagram, and the server, whose connection was active, gives it up no sooner than 30 seconds after the last
+# datagram it received (5.6).
+scenario: connect-timeouts
+seed: 4
+
+link: delay 20ms
+client a: host 1 port 27901 retry 1s
+client b: host 2 port 27901
+
+drop a answer 0
+drop a c>s all
+drop b s>c all
+
+at 0 connect a
+at 0 connect b
+
+run until 40s
+
+expect a c.aout = aout_kpnp
+expect a s.answers = 2
+expect a s.cids = 1
+expect a s.end_after_answer >= 5s
+expect a s.end_after_answer <= 5100ms
+expect a c.end_after_answer >= 5s
+expect a c.end_after_answer <= 5100ms
+expect a s.accounted = 0
+expect a s.connected = 0
+expect a s.closed = 1
+expect a s.cause = timeout
+expect a s.reason = 0
+expect a s.close_diag = pending_timeout
+expect a c.connected = 0
+expect a c.closed = 1
+expect a c.cause = timeout
+expect a c.close_diag = connect_timeout
+expect a c.datagrams = 0
+expect b c.connected = 0
+expect b c.closed = 1
+expect b c.cause = timeout
+expect b c.close_diag = connect_timeout
+expect b c.datagrams = 0
+expect b s.connected = 1
+expect b s.closed = 1
+expect b s.cause = timeout
+expect b s.close_diag = given_up_silence
+expect b c.end_after_answer >= 5s
+expect b c.end_after_answer <= 5100ms
+expect b s.end_after_rx >= 30s
+expect b s.end_after_rx <= 31s
+expect b s.accounted = 0
+
+hash: d7f9bf961971381642615a9c9bd6e7cc50341f777ee2ab6a4dd909a4561ae454

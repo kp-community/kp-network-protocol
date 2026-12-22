@@ -120,6 +120,10 @@ kpnp_result kpnp_delivery_cut(kpnp_delivery *d, kpnp_time_us now);
    found by kpnp_delivery_datagram, not here. */
 kpnp_result kpnp_delivery_next(kpnp_delivery *d, kpnp_delivery_msg *m);
 
+/* Whether kpnp_delivery_next may still give a message of the datagram received last: false once every message
+   it reached has been taken (true can still end in KPNP_EMPTY, for messages the rules skip). Changes nothing. */
+bool kpnp_delivery_has_untaken(const kpnp_delivery *d);
+
 /* ---- the send path ---- */
 
 /* 6.1, 6.4: one whole message on stream 0 or 1 (KPNP_E_LIMIT or KPNP_E_BUFFER as sm/kpnp_streams.h). For this and
@@ -165,11 +169,28 @@ kpnp_stream_off kpnp_delivery_unacked(const kpnp_delivery *d, kpnp_stream_id s);
 /* D of stream s this side receives (Section 2, "delivered"); zero for a stream it does not receive. */
 kpnp_stream_off kpnp_delivery_delivered(const kpnp_delivery *d, kpnp_stream_id s);
 
+/* The bytes of whole messages (type, length and body) stream s this side sends can still queue
+   (kpnp_stream_tx_room); zero for a stream it does not send, and once the connection is closing or has ended. A
+   message that fits is still refused for its length past the peer's max_message (KPNP_E_LIMIT), and on stream 1 for
+   the window. */
+size_t kpnp_delivery_stream_room(const kpnp_delivery *d, kpnp_stream_id s);
+
+/* 5.6: the connection has ended and has nothing more to send: the peer's CLOSE was received, it was given up, or
+   this side's CLOSE datagrams have all been given by kpnp_delivery_poll (or their five seconds have passed). False
+   while it is open or still sending CLOSE. */
+bool kpnp_delivery_finished(const kpnp_delivery *d);
+
+/* 5.5: the room kpnp_delivery_poll needs in out (it refuses less with KPNP_E_BUFFER): the peer's mtu as it holds
+   now, 576 before the peer's HELLO (4.5). Zero for NULL. */
+size_t kpnp_delivery_out_need(const kpnp_delivery *d);
+
 /* ---- diagnostics and statistics ---- */
 
 /* 5.6, REQ-TERM-001: closes an open connection with reason 1 for a protocol error found above delivery (session
    or endpoint). KPNP_E_INVALID for NULL, invalid span, unknown diag or backwards now; KPNP_E_CLOSED if already
-   closing or ended (state, end and counts untouched). */
+   closing or ended (state, end and counts untouched), but for an end by the peer's CLOSE: the messages handed up
+   after it stood before it in its datagram, so a fault in one of them ends the reading there and wins
+   (REQ-CLOSE-016), once. */
 kpnp_result kpnp_delivery_protocol_error(kpnp_delivery *d, uint32_t diag, const kpnp_msg_type *type, kpnp_span text,
 	kpnp_time_us now);
 

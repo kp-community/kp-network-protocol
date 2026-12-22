@@ -20,7 +20,7 @@
   {"test": "unit.session", "case": "ready_stale_ignored", "level": "L2", "covers": ["REQ-SIGNON-005"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "proto_ready_without_classes", "level": "L2", "covers": ["REQ-CLASS-018"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "enter_stale_ignored", "level": "L2", "covers": ["REQ-SIGNON-006"], "presets": "all", "reference": null},
-  {"test": "unit.session", "case": "proto_enter_early", "level": "L2", "covers": ["REQ-SIGNON-007"], "presets": "all", "reference": null},
+  {"test": "unit.session", "case": "enter_zero_ignored", "level": "L2", "covers": ["REQ-SIGNON-006"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "stale_before_first_level", "level": "L2", "covers": ["REQ-MSG-006", "REQ-MSG-002"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "server_discards_stale_input_cevent", "level": "L2", "covers": ["REQ-INPUT-004", "REQ-CEVENT-002"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "proto_wrong_side_place_unknown", "level": "L2", "covers": ["REQ-MSG-004", "REQ-MSG-005", "REQ-UNKNOWN-001", "REQ-UNKNOWN-002"], "presets": "all", "reference": null},
@@ -46,7 +46,12 @@
   {"test": "unit.session", "case": "set_binds_refusals", "level": "L2", "covers": ["msg:CLASSDEF"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "send_level_dry_run_limits", "level": "L2", "covers": ["REQ-FRAME-003", "REQ-MANIFEST-006"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "send_level_need_and_room", "level": "L2", "covers": ["msg:LEVEL", "msg:READY"], "presets": "all", "reference": null},
+  {"test": "unit.session", "case": "recv_nomem_takes_no_time", "level": "L2", "covers": ["type:kpnp_arena", "type:kpnp_time_us"], "presets": "all", "reference": null},
+  {"test": "unit.session", "case": "skipped_type_releases_held", "level": "L2", "covers": ["REQ-INPUT-008"], "presets": "all", "reference": null},
+  {"test": "unit.session", "case": "full_ring_overwrites_nothing", "level": "L2", "covers": ["tb:TB7"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "batch_set_changed", "level": "L2", "covers": ["msg:LEVEL"], "presets": "all", "reference": null},
+  {"test": "unit.session", "case": "send_level_dead_on_refused_ready", "level": "L2", "covers": ["msg:READY", "tb:TB7"], "presets": "all", "reference": null},
+  {"test": "unit.session", "case": "full_event_ring_overwrites_nothing", "level": "L2", "covers": ["tb:TB7"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "command_fifo_mixed_deadlines", "level": "L2", "covers": ["REQ-INPUT-008"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "command_rate_window", "level": "L2", "covers": ["REQ-INPUT-007"], "presets": "all", "reference": null}
  ]}

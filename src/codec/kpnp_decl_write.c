@@ -7,6 +7,7 @@
 #include "base/kpnp_argcheck.h"
 #include "base/kpnp_bytes.h"
 #include "codec/kpnp_decl_private.h"
+#include "codec/kpnp_decl_set.h"
 #include "kpnp/codec/decl.h"
 
 /* 11.1: an accessor is required when there is anything to hand out. */
@@ -15,9 +16,7 @@ static bool accessor_ok(size_t count, bool given)
 	return count == 0u || given;
 }
 
-/* 11.1: the set the caller gives: its size and pad, the level it describes, and an accessor for every list that
-   is not empty. */
-static kpnp_result check_set(const kpnp_decl_set *s)
+kpnp_result kpnp_decl_set_check(const kpnp_decl_set *s)
 {
 	kpnp_result r = kpnp_arg_in(s->size, sizeof *s, s->pad);
 
@@ -340,7 +339,7 @@ kpnp_result kpnp_decl_write_next(const kpnp_decl_set *s, kpnp_decl_cursor *c, kp
 	if (s == NULL || c == NULL || type == NULL || !kpnp_mspan_valid(out)) {
 		return KPNP_E_INVALID;
 	}
-	r = check_set(s);
+	r = kpnp_decl_set_check(s);
 	if (r == KPNP_OK) {
 		r = check_cursor(c, s);
 	}

@@ -10,7 +10,9 @@ trusts the testee to describe its own datagrams. The checker has three parts:
     evaluate(steps, run)        the `expect` steps of a vector over what a run recorded, by meaning and within windows
 
 A run is what the driver (kpnp_vectors.py xcheck) recorded while it fed the vector's steps and polled the testee:
-Run.datagrams (time, bytes), Run.recvs and Run.ends. Standard library only.
+Run.datagrams (time, bytes), Run.recvs and Run.ends. For a session vector (vectors/README.md, "Session vectors")
+SessionCheck adds the rules of the messages an endpoint sends, read from its stream 0 and its datagrams, and
+evaluate_session the expect steps of events and sent messages. Standard library only.
 """
 
 from typing import NamedTuple
@@ -293,6 +295,8 @@ class Run:
         self.recvs = []
         self.ends = []  # (time, None while open, else (cause, reason))
         self.faults = []  # the always-on rules broken, and anything else the driver found
+        self.events = []  # session vectors: (time, kind, {name: value}) of every event the testee gave
+        self.sent = []  # session vectors: (time, type, body) of every message of the testee's stream 0
 
     def delivered(self, stream, by):
         return b"".join(r.delivered.get(stream, b"") for r in self.recvs if r.time <= by)
@@ -389,6 +393,251 @@ def evaluate(steps, run):
     out = []
     for step in steps:
         check = EXPECTS.get(step["op"])
+        problem = check(step, run) if check else None
+        if problem:
+            out.append(f"line {step['line']}: {problem}")
+    return out
+
+
+# ---- session vectors: the endpoint's messages, read from its datagrams ----------------------------------------------
+
+# 6.5: each core type's sender and the places it may travel in (D: directly in a datagram, S0 and S1: in a stream).
+CORE_TYPES = {
+    0: ("either", ("D",)),
+    1: ("either", ("D",)),
+    2: ("server", ("D", "S0")),
+    3: ("server", ("D",)),
+    5: ("client", ("D",)),
+    7: ("either", ("D",)),
+    9: ("either", ("S0",)),
+    11: ("server", ("S0",)),
+    13: ("server", ("S0",)),
+    15: ("server", ("S0",)),
+    17: ("server", ("S0",)),
+    19: ("server", ("S0",)),
+    21: ("server", ("S0",)),
+    23: ("server", ("S0",)),
+    25: ("client", ("S0",)),
+    27: ("server", ("D", "S0")),
+    29: ("client", ("S0",)),
+    31: ("client", ("S0",)),
+    33: ("client", ("S0",)),
+    35: ("server", ("S1",)),
+    37: ("either", ("S0",)),
+    39: ("server", ("D", "S0")),
+    41: ("client", ("D", "S0")),
+}
+HELLO_TYPE = 9
+HELLO_LIMIT_IDS = {2: "mtu", 3: "rate", 4: "window", 5: "max_message", 18: "ack_delay"}  # 4.5, what AlwaysOn uses
+STREAM_HELD_MAX = 1 << 24  # the most stream bytes a session check keeps of one side
+HEAD_MAX = 2 * MAX_VARINT_BYTES  # the most bytes of a message's type and length
+
+
+def read_hello_limits(body):
+    """The values of a HELLO body that bound what the reader of the HELLO sends (mtu, rate, window, max_message,
+    ack_delay), by name; None when the body is not a list of whole parameters with one varint each for those."""
+    out = {}
+    pos = 0
+    try:
+        while pos < len(body):
+            ident, pos = read_varint(body, pos)
+            length, pos = read_varint(body, pos)
+            if pos + length > len(body):
+                return None
+            if ident in HELLO_LIMIT_IDS:
+                value, end = read_varint(body, pos)
+                if end != pos + length:
+                    return None
+                out[HELLO_LIMIT_IDS[ident]] = value
+            pos += length
+    except Malformed:
+        return None
+    return out
+
+
+class StreamBytes:
+    """One side's stream 0 as its datagrams carried it: the first copy of each byte kept (6.4), and the messages read
+    off the front as their bytes become whole, each with the time it became whole."""
+
+    def __init__(self):
+        self.held = {}  # offset -> byte
+        self.whole = 0  # the bytes from offset 0 on that are all held
+        self.read_to = 0  # the offset of the next message to read
+        self.messages = []  # (time, type, body)
+        self.broken = False  # a type or length that is no varint, or bytes past what a check keeps
+
+    def take(self, offset, data, when):
+        """Holds the bytes of one STREAM message; returns the messages they made whole, as (type, body)."""
+        if self.broken or offset + len(data) > STREAM_HELD_MAX:
+            self.broken = True
+            return []
+        for i, byte in enumerate(data):
+            self.held.setdefault(offset + i, byte)
+        while self.whole in self.held:
+            self.whole += 1
+        return self.read(when)
+
+    def read(self, when):
+        new = []
+        while not self.broken and self.read_to < self.whole:
+            head = bytes(self.held[i] for i in range(self.read_to, min(self.whole, self.read_to + HEAD_MAX)))
+            try:
+                mtype, pos = read_varint(head, 0)
+                length, pos = read_varint(head, pos)
+            except Malformed:
+                self.broken = len(head) == HEAD_MAX
+                return new
+            end = self.read_to + pos + length
+            if end > self.whole:
+                return new
+            body = bytes(self.held[i] for i in range(self.read_to + pos, end))
+            self.messages.append((when, mtype, body))
+            new.append((mtype, body))
+            self.read_to = end
+        return new
+
+
+class SessionCheck:
+    """The rules every datagram of an endpoint under a session vector must keep: the always-on rules of the delivery
+    layer (AlwaysOn), with the peer's values taken from the HELLO the vector feeds, and the rules of the messages it
+    sends: its first message on stream 0 is HELLO and it sends no second one (4.5), and every core message it sends is
+    one its side sends, in a place 6.5 allows. A client's first datagram carries stream 0 from offset 0 unless it
+    carries a CLOSE (4.5)."""
+
+    def __init__(self, side):
+        self.side = side
+        self.always = AlwaysOn(None)
+        self.found = self.always.found
+        self.peer_stream = StreamBytes()
+        self.own_stream = StreamBytes()
+        self.first = True
+        self.read = 0  # the messages of the testee's stream 0 judged so far
+        self.broken_told = False
+
+    def received(self, when, outcome, data):
+        """A datagram fed to the side, with the outcome the testee gave; the peer's HELLO, once whole in an accepted
+        datagram, gives the peer's values."""
+        self.always.received(when, outcome, data)
+        if outcome != "accept":
+            return
+        try:
+            dg = read_datagram(data)
+        except Malformed:
+            return
+        for stream, offset, payload in dg.streams:
+            if stream != 0:
+                continue
+            for mtype, body in self.peer_stream.take(offset, payload, when):
+                if mtype == HELLO_TYPE and self.always.peer is None:
+                    limits = read_hello_limits(body)
+                    if limits is not None:
+                        self.always.set_peer(limits)
+
+    def sent(self, when, data):
+        """Checks one datagram the testee sent; returns its Datagram (None when it does not parse)."""
+        dg = self.always.sent(when, data)
+        if dg is None:
+            return None
+        carries_start = any(stream == 0 and offset == 0 and payload for stream, offset, payload in dg.streams)
+        if self.first and self.side == "client" and not dg.closes and not carries_start:
+            self.always.fault(when, "the client's first datagram does not carry stream 0 from offset 0")
+        self.first = False
+        for m in dg.messages:
+            self.judge(when, m.type, "D")
+        for stream, offset, payload in dg.streams:
+            if stream != 0:
+                continue
+            for mtype, _ in self.own_stream.take(offset, payload, when):
+                self.judge(when, mtype, "S0")
+                self.order(when, mtype)
+            if self.own_stream.broken and not self.broken_told:
+                self.broken_told = True
+                self.always.fault(
+                    when,
+                    "stream 0 cannot be read back: a type or length that is no varint, or more "
+                    f"than {STREAM_HELD_MAX} bytes",
+                )
+        return dg
+
+    def judge(self, when, mtype, place):
+        row = CORE_TYPES.get(mtype)
+        if row is None:
+            return
+        sender, places = row
+        if sender not in ("either", self.side):
+            self.always.fault(when, f"the {self.side} sent message type {mtype}, which only the {sender} sends")
+        elif place not in places:
+            self.always.fault(when, f"message type {mtype} sent in {place}, where Section 6.5 does not allow it")
+
+    def order(self, when, mtype):
+        """One message of stream 0, in stream order: the first is HELLO, and no later one is."""
+        first = self.read == 0
+        self.read += 1
+        if first and mtype != HELLO_TYPE:
+            self.always.fault(when, f"the first message on stream 0 is type {mtype}, not HELLO")
+        elif not first and mtype == HELLO_TYPE:
+            self.always.fault(when, "a second HELLO on stream 0")
+
+
+def in_window(step, when):
+    """A session expect at one time holds "by that time"; one with a window holds "within the window"."""
+    if step["to"] == step["at"]:
+        return when <= step["at"]
+    return step["at"] <= when <= step["to"]
+
+
+def window_text(step):
+    return f"by {step['at']}" if step["to"] == step["at"] else f"from {step['at']} to {step['to']}"
+
+
+def expect_event(step, run):
+    def hit(event):
+        when, kind, values = event
+        same = all(values.get(k) == v for k, v in step["values"].items())
+        return in_window(step, when) and kind == step["kind"] and same
+
+    found = [e for e in run.events if hit(e)]
+    shown = ", ".join(f"{k} = {v!r}" for k, v in step["values"].items())
+    what = f"event {step['kind']}" + (f" with {shown}" if shown else "")
+    if step["op"] == "expect_event" and not found:
+        seen = ", ".join(sorted({e[1] for e in run.events if in_window(step, e[0])})) or "none"
+        return f"no {what} {window_text(step)} (events: {seen})"
+    if step["op"] == "expect_no_event" and found:
+        return f"an {what} {window_text(step)}, which must not be there"
+    return None
+
+
+def expect_sent(step, run):
+    prefix = step["prefix"] or b""
+
+    def hit(message):
+        when, mtype, body = message
+        return in_window(step, when) and mtype == step["type"] and body.startswith(prefix)
+
+    found = [m for m in run.sent if hit(m)]
+    what = f"message type {step['type']}" + (f" beginning {prefix.hex().upper()}" if prefix else "")
+    if step["op"] == "expect_sent" and not found:
+        return f"no {what} sent on stream 0 {window_text(step)}"
+    if step["op"] == "expect_not_sent" and found:
+        return f"a {what} sent on stream 0 {window_text(step)}, which must not be"
+    return None
+
+
+SESSION_EXPECTS = {
+    **EXPECTS,
+    "expect_event": expect_event,
+    "expect_no_event": expect_event,
+    "expect_sent": expect_sent,
+    "expect_not_sent": expect_sent,
+}
+
+
+def evaluate_session(steps, run):
+    """The faults of the expect steps of a session vector over a run: run.events holds (time, kind, values) and
+    run.sent the testee's stream 0 messages as (time, type, body)."""
+    out = []
+    for step in steps:
+        check = SESSION_EXPECTS.get(step["op"])
         problem = check(step, run) if check else None
         if problem:
             out.append(f"line {step['line']}: {problem}")

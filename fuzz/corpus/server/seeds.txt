@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Hand-written seeds for fuzz_server (cfg seed | operations; fuzz_server.c gives the operations).
+30 07 | 00 00 00 02 00 0B 26 00 00 19 36 00 32 03 00 01 02 05 41 03 00 02 03 66 6F 6F 19 0B 16 00 00 19 0B 1C 19 0B  # connect, HELLO, level, PARAM, COMMAND, USERINFO, close
+31 05 | 00 00 00 02 00 0B 00 00 00 00 00 03 0B 02 01 0B 00 01 00 04 00 00 08 01 02 03 04 05 06 07 08 14 00 00 08 01 02 03 04 05 06 07 08 CA 04 00 00 08 01 02 03 04 05 06 07 08 DA 0C  # replaced twice, quarantine of address and identifier, its end
+24 09 | 48 00 01 03 00 02 03 20 03 03 00 00 00 06 00 00 06 00 00 0B 00 04 00 05 00 0B  # closed level: refusals, cancel, a dead id
+00 11 | 00 00 00 00 05 00 0C 1C 0B 1C 0B 0C 04 0C 03 09 40 00 00 00 00 00 00 00 00  # pending connections that time out, a stranger's datagram
+13 03 | 0D 00 00 00 02 00 0B 1D 00 01 00 00 01 00 0B 0D 02 01 0B 0E 00 0E 01 19 1C  # the allocator and the random port fail once
+33 21 | 00 00 00 00 05 00 00 0A 00 00 0F 00 02 00 02 01 02 02 02 03 12 00 0B 26 00 00 26 01 00 26 02 00 19 58 26 00 00 26 01 00 19 0B 16 01 80 36 02 FF 1C 0B  # four connections, a port move, a level change
+30 01 | 00 00 00 02 00 24 00 00 04 FF FF FF FF 04 0C 00 07 01 02 03 04 05 06 07 14 0C 00 08 00 00 00 00 00 00 00 00 0B 1C  # protocol 32 packets, a stranger, a spoofed identifier
+30 02 | 00 00 00 02 00 03 00 06 01 01 03 00 07 00 0B 19 0B 1C 0B  # a LEVEL and a second HELLO from the client

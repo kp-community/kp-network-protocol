@@ -13,7 +13,6 @@ struct kpnp_signon {
 	kpnp_reg_from side;
 	kpnp_signon_phase phase;
 	kpnp_level_serial serial; /* 0 before any LEVEL */
-	kpnp_dur_us tick_len;
 	kpnp_gamedir game; /* valid when levels > 0 */
 	uint64_t levels;
 	uint32_t kind2; /* kind 2 classes declared for the current level */
@@ -162,8 +161,7 @@ kpnp_result kpnp_signon_level_check(const kpnp_signon *s, kpnp_level_serial seri
 	return level_check(s, serial, game, diag);
 }
 
-kpnp_result kpnp_signon_on_level(kpnp_signon *s, kpnp_level_serial serial, const kpnp_gamedir *game,
-	kpnp_dur_us tick_len, uint32_t *diag)
+kpnp_result kpnp_signon_on_level(kpnp_signon *s, kpnp_level_serial serial, const kpnp_gamedir *game, uint32_t *diag)
 {
 	kpnp_result r = kpnp_signon_level_check(s, serial, game, diag);
 
@@ -172,7 +170,6 @@ kpnp_result kpnp_signon_on_level(kpnp_signon *s, kpnp_level_serial serial, const
 	}
 	s->serial = serial;
 	s->game = *game;
-	s->tick_len = tick_len;
 	s->levels++;
 	s->kind2 = 0u;
 	s->kind4 = false;
@@ -192,6 +189,13 @@ void kpnp_signon_note_class(kpnp_signon *s, kpnp_class_kind kind)
 	}
 }
 
+/* 6.5, 11.1: whether serial is that of the current level. No level has the serial zero, so before the first LEVEL
+   none is. */
+static bool serial_current(const kpnp_signon *s, kpnp_level_serial serial)
+{
+	return !kpnp_level_serial_is_none(s->serial) && kpnp_level_serial_eq(serial, s->serial);
+}
+
 /* 11.1, REQ-SIGNON-005: the serial is tested before the classes. */
 kpnp_result kpnp_signon_on_ready(kpnp_signon *s, kpnp_level_serial serial, uint32_t *diag)
 {
@@ -206,7 +210,7 @@ kpnp_result kpnp_signon_on_ready(kpnp_signon *s, kpnp_level_serial serial, uint3
 		return KPNP_E_STATE;
 	}
 	own = own_sends_level(s);
-	current = kpnp_level_serial_eq(serial, s->serial);
+	current = serial_current(s, serial);
 	if (own && !current) {
 		return KPNP_E_INVALID;
 	}
@@ -234,7 +238,7 @@ kpnp_result kpnp_signon_on_enter(kpnp_signon *s, kpnp_level_serial serial, uint3
 		return KPNP_E_STATE;
 	}
 	own = !own_sends_level(s);
-	current = kpnp_level_serial_eq(serial, s->serial);
+	current = serial_current(s, serial);
 	if (own && !current) {
 		return KPNP_E_INVALID;
 	}
@@ -281,9 +285,4 @@ kpnp_level_serial kpnp_signon_serial(const kpnp_signon *s)
 uint64_t kpnp_signon_levels_count(const kpnp_signon *s)
 {
 	return s != NULL ? s->levels : 0u;
-}
-
-kpnp_dur_us kpnp_signon_tick_len(const kpnp_signon *s)
-{
-	return s != NULL ? s->tick_len : kpnp_dur_of(0u);
 }

@@ -26,7 +26,7 @@
   {"test": "unit.wide", "case": "range_ends", "level": "L2", "covers": ["type:kpnp_field_bind"], "presets": "all", "reference": null},
   {"test": "unit.bind", "case": "no_fields", "level": "L2", "covers": ["type:kpnp_field_bind"], "presets": "all", "reference": null},
   {"test": "unit.bind", "case": "bytes_beyond_param", "level": "L2", "covers": ["type:kpnp_field_bind", "enc:2/0"], "presets": "all", "reference": null},
-  {"test": "unit.bind_args", "case": "judgements_agree", "level": "L2x", "covers": ["REQ-FNAME-010", "type:kpnp_field_bind"], "presets": "all", "reference": null},
+  {"test": "unit.bind_args", "case": "judgements_agree", "level": "L2", "covers": ["REQ-FNAME-010", "type:kpnp_field_bind", "api:kpnp_server_classes"], "presets": "all", "reference": null},
   {"test": "py.bind_cross", "case": null, "level": "L2x", "covers": ["REQ-FNAME-010", "type:kpnp_field_bind", "enc:0/0", "enc:0/1", "enc:0/2", "enc:0/3", "enc:0/4", "enc:0/5", "enc:1/0"], "presets": "all", "reference": null},
   {"test": "fuzz.bind.smoke", "case": null, "level": "L1", "covers": ["type:kpnp_field_bind", "REQ-FNAME-010"], "presets": "all", "reference": null},
   {"test": "fuzz.bind_rec.smoke", "case": null, "level": "L1", "covers": ["type:kpnp_field_bind", "REQ-FNAME-010"], "presets": "all", "reference": null}

@@ -1,0 +1,38 @@
+# connect-replaced: a player's process dies with its connection active, and its next process connects from the
+# same address and port. The server ends the old connection with REPLACED and its summary, the new one gets
+# another identifier, and the old identifier is quarantined for five seconds (5.2 test 4, 5.6): still at 4.9
+# seconds after the end, protocol 32's at 5.1 seconds.
+scenario: connect-replaced
+seed: 5
+
+link: delay 20ms
+client a: host 1 port 27901
+client a2: host 1 port 27901
+
+at 0 connect a
+at 3s crash a
+at 3s connect a2
+at 4s forge a port 27950 expect discarded
+at 4s forge a expect discarded
+at 7920ms forge a port 27950 expect discarded
+at 8120ms forge a port 27950 expect not_mine
+at 12s close a2 reason 0
+
+run until 20s
+
+expect a s.connected = 1
+expect a s.replaced = 1
+expect a s.closed = 0
+expect a s.sum.levels = 1
+expect a s.version = 1
+expect a2 s.cids = 1
+expect a2 s.connected = 1
+expect a2 c.connected = 1
+expect a2 c.ready = 1
+expect a2 s.closed = 1
+expect a2 s.cause = peer
+expect a2 c.cause = caller
+expect a s.accounted = 0
+expect a2 s.accounted = 1
+
+hash: 03735b9fba8a706f6ae3272d5a3198c89a173bad7f1e723a7101134164375ffe

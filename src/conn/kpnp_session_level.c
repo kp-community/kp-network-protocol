@@ -7,7 +7,9 @@
 
 #include <string.h>
 
+#include "base/kpnp_arith.h"
 #include "base/kpnp_bytes.h"
+#include "codec/kpnp_decl_set.h"
 #include "kpnp/codec/payload.h"
 
 /* ---- a client's LEVEL ---- */
@@ -49,7 +51,7 @@ kpnp_result kpnp_session_rx_level(kpnp_session *s, kpnp_msg_type t, kpnp_span bo
 	if (kpnp_level_read(body, s->own.max_entities, &lv) != KPNP_OK) {
 		return kpnp_session_fail(s, KPNP_DIAG_LEVEL_BAD, t);
 	}
-	r = kpnp_signon_on_level(s->signon, lv.serial, &lv.game, kpnp_dur_of(lv.tick_usec), &diag);
+	r = kpnp_signon_on_level(s->signon, lv.serial, &lv.game, &diag);
 	if (r == KPNP_E_PROTOCOL) {
 		return kpnp_session_fail(s, diag, t);
 	}
@@ -117,12 +119,13 @@ static const kpnp_session_class_bind *bind_of(const kpnp_session *s, const kpnp_
 }
 
 /* 7.2, kpnp/kpnp.h "Cannot hold, on a client": a class the binding cannot hold is kept unbound, with
-   KPNP_DIAG_CANNOT_HOLD_CLASS and the compiler's result as its code; it is not a protocol error. So is a class
+   KPNP_DIAG_CANNOT_HOLD_CLASS and the code KPNP_E_CANNOT_HOLD; it is not a protocol error. So is a class
    whose binding the compiler refuses for another reason (the host's binding, not the server, is at fault). Only
    KPNP_E_NOMEM is passed on. */
 static kpnp_result class_bind(kpnp_session *s, kpnp_session_class *c, kpnp_msg_type t)
 {
 	const kpnp_session_class_bind *b = bind_of(s, c);
+	kpnp_arena_mark mark = kpnp_arena_mark_now(s->level_arena);
 	kpnp_bind_src src;
 	kpnp_result r;
 
@@ -138,8 +141,9 @@ static kpnp_result class_bind(kpnp_session *s, kpnp_session_class *c, kpnp_msg_t
 	if (r == KPNP_OK || r == KPNP_E_NOMEM) {
 		return r;
 	}
+	(void)kpnp_arena_rewind(s->level_arena, mark); /* what the compiler took before it refused */
 	c->binding = NULL;
-	kpnp_session_note(s, KPNP_DIAG_CANNOT_HOLD_CLASS, t)->code = r;
+	kpnp_session_note(s, KPNP_DIAG_CANNOT_HOLD_CLASS, t)->code = KPNP_E_CANNOT_HOLD;
 	return KPNP_OK;
 }
 
@@ -237,12 +241,6 @@ kpnp_result kpnp_session_rx_manifest(kpnp_session *s, kpnp_msg_type t, kpnp_span
 
 /* ---- a server's level ---- */
 
-/* 6.2: the bytes a body of len takes in a stream, framed: type, length, body. */
-static uint64_t framed(kpnp_msg_type t, size_t len)
-{
-	return (uint64_t)kpnp_varint_size(t.v) + kpnp_varint_size(len) + len;
-}
-
 /* Whether the body the dry run stopped at is one the peer could take but the scratch cannot: written again from the
    same cursor at the peer's own max_message, it does not fit the scratch. */
 static bool over_scratch(kpnp_session *s, const kpnp_decl_set *set, const kpnp_decl_cursor *cur)
@@ -278,7 +276,7 @@ static kpnp_result level_dry_run(kpnp_session *s, const kpnp_decl_set *set, kpnp
 	r = kpnp_decl_cursor_init(&cur);
 	while (r == KPNP_OK) {
 		r = kpnp_decl_write_next(out, &cur, &type, kpnp_session_scratch(s), &len);
-		sum += r == KPNP_OK ? framed(type, len) : 0u;
+		sum += r == KPNP_OK ? kpnp_framed_size(type, len) : 0u;
 	}
 	if (r == KPNP_E_LIMIT && over_scratch(s, out, &cur)) {
 		return KPNP_E_NOMEM;
@@ -287,7 +285,7 @@ static kpnp_result level_dry_run(kpnp_session *s, const kpnp_decl_set *set, kpnp
 		return r;
 	}
 	if (need != NULL) {
-		*need = sum + framed(kpnp_msg_type_of(KPNP_MSG_READY), kpnp_varint_size(set->level->serial.v));
+		*need = sum + kpnp_framed_size(kpnp_msg_type_of(KPNP_MSG_READY), kpnp_varint_size(set->level->serial.v));
 	}
 	return set->level->player.v >= peer->max_entities ? KPNP_E_LIMIT : KPNP_OK;
 }
@@ -320,18 +318,14 @@ static kpnp_result class_repeats(const kpnp_decl_set *set, size_t i, const kpnp_
 	return KPNP_OK;
 }
 
-/* 7.2, 7.6, REQ-CLASS-009, REQ-CLASS-017: the classes the client can hold, each once, one of kind 4 and at least
-   one of kind 2. */
-static kpnp_result level_check_classes(const kpnp_session *s, const kpnp_decl_set *set)
+/* 7.2, REQ-CLASS-009, REQ-CLASS-017: the classes, each once, one of kind 4 and at least one of kind 2. */
+static kpnp_result level_check_classes(const kpnp_decl_set *set)
 {
 	size_t kind2 = 0u;
 	size_t kind4 = 0u;
 	kpnp_classdef d;
 	size_t i;
 
-	if (set->class_count > kpnp_params_peer_limits(s->params)->max_classes) {
-		return KPNP_E_LIMIT;
-	}
 	for (i = 0u; i < set->class_count; i++) {
 		kpnp_result r = class_at(set, i, &d);
 
@@ -350,14 +344,16 @@ static kpnp_result level_check_classes(const kpnp_session *s, const kpnp_decl_se
 	return kind4 == 1u && kind2 >= 1u ? KPNP_OK : KPNP_E_STATE;
 }
 
-/* 7.1, 11.1: the level is the server's current one, its classes counted, READY due at the end of the batch. */
+/* 7.1, 11.1: the level is the server's current one, its classes counted, READY due at the end of the batch. The
+   checks before it hold the sign-on state's rules; should the state still refuse READY once the LEVEL is taken (a
+   set whose classes changed between the checks and now), the session is dead: KPNP_E_CLOSED. */
 static kpnp_result level_commit(kpnp_session *s, const kpnp_decl_set *set)
 {
 	const kpnp_level *lv = set->level;
 	uint32_t diag = 0u;
 	kpnp_classdef d;
 	size_t i;
-	kpnp_result r = kpnp_signon_on_level(s->signon, lv->serial, &lv->game, kpnp_dur_of(lv->tick_usec), &diag);
+	kpnp_result r = kpnp_signon_on_level(s->signon, lv->serial, &lv->game, &diag);
 
 	if (r != KPNP_OK) {
 		return r;
@@ -367,7 +363,11 @@ static kpnp_result level_commit(kpnp_session *s, const kpnp_decl_set *set)
 			kpnp_signon_note_class(s->signon, (kpnp_class_kind)d.kind);
 		}
 	}
-	(void)kpnp_signon_on_ready(s->signon, lv->serial, &diag);
+	r = kpnp_signon_on_ready(s->signon, lv->serial, &diag);
+	if (r != KPNP_OK) {
+		s->dead = true;
+		return KPNP_E_CLOSED;
+	}
 	kpnp_params_on_level(s->params, kpnp_dur_of(lv->tick_usec));
 	s->batch.set = *set;
 	s->batch.cur.size = (uint32_t)sizeof s->batch.cur;
@@ -401,15 +401,24 @@ kpnp_result kpnp_session_send_level(kpnp_session *s, const kpnp_decl_set *set, u
 	if (kpnp_signon_phase_of(s->signon) == KPNP_PHASE_INIT) {
 		return KPNP_E_STATE;
 	}
-	r = level_dry_run(s, set, &peer_set, &bytes);
-	if (need != NULL && (r == KPNP_OK || bytes != 0u)) {
-		*need = bytes;
+	memset(&peer_set, 0, sizeof peer_set);
+	/* 7.1, 7.6: what leaves the connection as it was (the set, its classes, the serial and the game directory) is
+	   judged before the client's limits (7.6: max_classes, then the dry run at its other limits) */
+	r = set->size == (uint32_t)sizeof *set ? kpnp_decl_set_check(set) : KPNP_E_INVALID;
+	if (r == KPNP_OK) {
+		r = level_check_classes(set);
 	}
 	if (r == KPNP_OK) {
-		r = level_check_classes(s, &peer_set);
+		r = level_check_serial(s, set->level);
+	}
+	if (r == KPNP_OK && set->class_count > kpnp_params_peer_limits(s->params)->max_classes) {
+		r = KPNP_E_LIMIT;
 	}
 	if (r == KPNP_OK) {
-		r = level_check_serial(s, peer_set.level);
+		r = level_dry_run(s, set, &peer_set, &bytes);
+		if (need != NULL && (r == KPNP_OK || bytes != 0u)) {
+			*need = bytes;
+		}
 	}
 	if (r == KPNP_OK && bytes > room) {
 		r = KPNP_E_BUFFER;
@@ -448,14 +457,15 @@ kpnp_result kpnp_session_batch_next(kpnp_session *s, kpnp_session_action *out)
 		s->batch.on = false;
 	}
 	if (r != KPNP_OK) {
-		return r;
+		s->dead = true; /* the sign-on state has the level READY already: the peer cannot have it now */
+		return KPNP_E_CLOSED;
 	}
 	memset(out, 0, sizeof *out);
 	out->kind = KPNP_SACT_SEND_S0;
 	out->msg_type = type;
 	out->has_msg_type = 1u;
 	out->body = kpnp_span_of(s->scratch, len);
-	out->expires = kpnp_time_of(UINT64_MAX);
+	out->expires = kpnp_time_never();
 	return KPNP_OK;
 }
 

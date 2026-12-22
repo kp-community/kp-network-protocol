@@ -1,0 +1,211 @@
+# Session vectors: HELLO: its order on stream 0, its size, "offered" and its ranges (Section 4.5). The connection
+# identifier is 5e01c2a7 (bytes A7 C2 01 5E).
+
+vector: hello-server-reads-hello
+kind: session
+rfc: 4.5
+req: REQ-HELLO-016
+origin: hand
+why: a server that reads the client's HELLO sends its own HELLO as the first message of its stream 0 and hands the
+  peer's HELLO to its game
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 expect event hello
+step: at 500000 expect sent 9
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: hello-client-sends-hello
+kind: session
+rfc: 4.5
+req: REQ-HELLO-001 REQ-HELLO-016
+origin: hand
+why: a client sends its HELLO at once after the accepting answer, from offset 0 of stream 0, and reads the server's
+  HELLO
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 50000 expect event hello
+step: at 550000 expect sent 9
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: hello-server-first-message-enter
+kind: session
+rfc: 4.5
+req: REQ-HELLO-017
+origin: hand
+why: a first message on stream 0 of a type other than HELLO (here ENTER, serial 1) is a protocol error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"19 01 01" -> close 1
+step: at 0..500000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+step: at 1000000 expect not sent 9
+end: 1000000
+
+vector: hello-client-first-message-level
+kind: session
+rfc: 4.5,7.1
+req: REQ-HELLO-017
+origin: hand
+why: a server's first message on stream 0 that is a LEVEL, not a HELLO, is a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00" -> close 1
+step: at 50000..550000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: hello-server-second-hello
+kind: session
+rfc: 4.5
+req: REQ-HELLO-019
+origin: hand
+why: a second HELLO from the client, in the same stream right after the first, is a protocol error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 09 03 01 01 01" -> close 1
+step: at 0..500000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+end: 1000000
+
+vector: hello-client-second-hello
+kind: session
+rfc: 4.5
+req: REQ-HELLO-019
+origin: hand
+why: a second HELLO from the server, in a later datagram, is a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 150000 recv x"40A7C2015E0100" stream 0 5 x"09 03 01 01 01" -> close 1
+step: at 150000..650000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: hello-server-body-4096
+kind: session
+rfc: 4.5,6.4
+req: REQ-HELLO-018
+origin: hand
+why: a HELLO body of 4096 bytes (offered, and the reserved parameter 27 of 4090 zero bytes) is within the bound; its
+  stream bytes arrive out of order, so it is whole only with the last datagram. The played client sends stream bytes at
+  offset 4096 and beyond before it has read the server's HELLO, which 4.5 does not let a sender do; the server still
+  accepts and holds them, as 6.4 requires of every byte below its delivered bytes plus its window
+setup: side = server, conn = 0x5E01C2A7, own/window = 65536, own/max_message = 65536
+step: at 0 recv x"40A7C2015E0000" stream 0 550 x"00*550" -> accept
+step: at 0 recv x"40A7C2015E0100" stream 0 1100 x"00*550" -> accept
+step: at 0 recv x"40A7C2015E0200" stream 0 1650 x"00*550" -> accept
+step: at 0 recv x"40A7C2015E0300" stream 0 2200 x"00*550" -> accept
+step: at 0 recv x"40A7C2015E0400" stream 0 2750 x"00*550" -> accept
+step: at 0 recv x"40A7C2015E0500" stream 0 3300 x"00*550" -> accept
+step: at 0 recv x"40A7C2015E0600" stream 0 3850 x"00*249" -> accept
+step: at 0 recv x"40A7C2015E0700" stream 0 0 x"09 80 20 01 01 01 1B FA 1F 00*541" -> accept
+step: at 0 expect event hello
+step: at 500000 expect sent 9
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: hello-server-body-4097
+kind: session
+rfc: 4.5,6.4
+req: REQ-HELLO-018
+origin: hand
+why: a HELLO body of 4097 bytes is a protocol error; its stream bytes arrive out of order, so its length can be read
+  only from the last datagram. The played client sends stream bytes at offset 4096 and beyond before it has read the
+  server's HELLO, which 4.5 does not let a sender do; the server still accepts and holds them, as 6.4 requires of every
+  byte below its delivered bytes plus its window
+setup: side = server, conn = 0x5E01C2A7, own/window = 65536, own/max_message = 65536
+step: at 0 recv x"40A7C2015E0000" stream 0 550 x"00*550" -> accept
+step: at 0 recv x"40A7C2015E0100" stream 0 1100 x"00*550" -> accept
+step: at 0 recv x"40A7C2015E0200" stream 0 1650 x"00*550" -> accept
+step: at 0 recv x"40A7C2015E0300" stream 0 2200 x"00*550" -> accept
+step: at 0 recv x"40A7C2015E0400" stream 0 2750 x"00*550" -> accept
+step: at 0 recv x"40A7C2015E0500" stream 0 3300 x"00*550" -> accept
+step: at 0 recv x"40A7C2015E0600" stream 0 3850 x"00*250" -> accept
+step: at 0 recv x"40A7C2015E0700" stream 0 0 x"09 81 20 01 01 01 1B FB 1F 00*541" -> close 1
+step: at 0..500000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+step: at 1000000 expect no event hello
+end: 1000000
+
+vector: hello-server-offered-other-version
+kind: session
+rfc: 4.5
+req: REQ-HELLO-007
+origin: hand
+why: the client's HELLO offers version 2 where its connect word listed version 1: a protocol error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 02" -> close 1
+step: at 0..500000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+end: 1000000
+
+vector: hello-server-offered-absent
+kind: session
+rfc: 4.5
+req: REQ-HELLO-007
+origin: hand
+why: a client HELLO without "offered" (here only mtu 1200) is a protocol error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 04 02 02 B0 09" -> close 1
+step: at 0..500000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+end: 1000000
+
+vector: hello-client-offered-other-version
+kind: session
+rfc: 4.5
+req: REQ-HELLO-007
+origin: hand
+why: the server's HELLO names version 2 where its answer named version 1: a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 02" -> close 1
+step: at 50000..550000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: hello-server-mtu-575
+kind: session
+rfc: 4.5
+req: REQ-HELLO-005
+origin: hand
+why: an mtu of 575, below the range 576 to 1392, is a protocol error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 07 01 01 01 02 02 BF 04" -> close 1
+step: at 0..500000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+end: 1000000
+
+vector: hello-client-ack-delay-101
+kind: session
+rfc: 4.5
+req: REQ-HELLO-005
+origin: hand
+why: an ack_delay of 101, above the range 0 to 100, is a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 06 01 01 01 12 01 65" -> close 1
+step: at 50000..550000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: hello-server-rate-100-read-as-2500
+kind: session
+rfc: 4.5
+req: REQ-HELLO-005
+origin: hand
+why: a rate of 100 is below 2500 and is read as 2500, not refused: the HELLO is read and answered
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 06 01 01 01 03 01 64" -> accept
+step: at 0 expect event hello
+step: at 500000 expect sent 9
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: hello-server-param-twice
+kind: session
+rfc: 4.5
+req: REQ-HELLO-003
+origin: hand
+why: a HELLO with mtu twice is a protocol error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 0B 01 01 01 02 02 B0 09 02 02 B0 09" -> close 1
+step: at 0..500000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+end: 1000000

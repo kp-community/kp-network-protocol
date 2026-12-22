@@ -160,6 +160,10 @@ void kpnp_write_run_from(kpnp_writer *w, const kpnp_writer *sub);
 /* 6.1: the number of bytes of the shortest varint of v, 1 to KPNP_VARINT_MAX_BYTES. */
 size_t kpnp_varint_size(uint64_t v);
 
+/* 6.2: the bytes a message of type t takes framed: its type and its length as varints, then the body of len bytes;
+   SIZE_MAX when that passes it. */
+size_t kpnp_framed_size(kpnp_msg_type t, size_t len);
+
 /* 6.1: the number of bytes of the shortest zigzag varint of v, 1 to KPNP_VARINT_MAX_BYTES. */
 size_t kpnp_zigzag_size(int64_t v);
 

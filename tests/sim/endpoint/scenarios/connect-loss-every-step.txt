@@ -1,0 +1,43 @@
+# connect-loss-every-step: one loss at each step of the exchange. The first connect request is lost and the
+# answer to the second; the third request is answered with the same identifier (4.4). The client's first
+# datagram (its HELLO) and the server's first two (its HELLO, then the level) are lost and sent again; the
+# client's third datagram (its ENTER) is lost; the first two copies of the client's CLOSE are lost and the third
+# ends the server's connection.
+scenario: connect-loss-every-step
+seed: 2
+
+link: delay 20ms
+client a: host 1 port 27901 retry 1s
+
+drop a connect 0
+drop a answer 0
+drop a c>s seq 0
+drop a s>c seq 0
+drop a s>c seq 1
+drop a c>s seq 2
+drop a c>s close 2
+
+at 0 connect a
+at 8s console a say_hi
+at 14s close a reason 0
+
+run until 22s
+
+expect a s.requests = 2
+expect a s.answers = 2
+expect a s.cids = 1
+expect a c.aout = aout_kpnp
+expect a s.connected = 1
+expect a c.connected = 1
+expect a c.ready = 1
+expect a s.enter = 1
+expect a s.command = 1
+expect a s.closed = 1
+expect a s.cause = peer
+expect a c.closed = 1
+expect a c.cause = caller
+expect a c.sum.stream0_resent >= 1
+expect a s.sum.stream0_resent >= 1
+expect a s.accounted = 1
+
+hash: a7280b1e4f9a285a5d0483d6ef95c43058c645e571376bad3924962aba2e1fd8

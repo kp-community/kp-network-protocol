@@ -1,0 +1,30 @@
+# connect-server-close: the server closes a client's connection (5.6). The server sends its CLOSE three times and
+# nothing else after the first; the client reads the reason the server gave, its event says the peer closed, and
+# it sends nothing more.
+scenario: connect-server-close
+seed: 10
+
+link: delay 20ms
+client a: host 1 port 27901
+
+at 0 connect a
+at 2s console a say_hi
+at 7s sclose a reason 4
+
+run until 14s
+
+expect a s.connected = 1
+expect a c.connected = 1
+expect a s.command = 1
+expect a s.closed = 1
+expect a s.cause = caller
+expect a s.reason = 4
+expect a s.close_diag = 0
+expect a s.close_dgs = 3
+expect a c.closed = 1
+expect a c.cause = peer
+expect a c.reason = 4
+expect a c.close_diag = 0
+expect a s.accounted = 1
+
+hash: 3774104b3c9e562c150ff588c717a04b03539b8023658a55f04a93716a8e3cc9

@@ -1,0 +1,302 @@
+{
+ "schema": 1,
+ "file": "session/stale.txt",
+ "vectors": [
+  {
+   "name": "stale-client-snap-before-level",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-006"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a SNAP with serial 1 before the first LEVEL is discarded by its serial, without error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100030101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "stale-client-snap-serial-0-before-level",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-006"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a SNAP with serial 0 before the first LEVEL is discarded, without error: no level has the serial 0",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100030100"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "stale-client-event-next-serial",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-002"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an EVENT directly in a datagram with serial 2, at level 1, is discarded without error, and the rest of its body (a byte FF, no whole varint) is not read",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000127000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F766500"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100020202FF"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "stale-client-legacy-level-before",
+   "rfc": [
+    "6.5",
+    "11.2"
+   ],
+   "req": [
+    "REQ-MSG-002"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a LEGACY directly in a datagram with serial 1, arriving after LEVEL 2, belongs to the level before and is discarded without error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000147000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000B1E0202A08D0601046D61696E026D31054C6576656C086B702E706D6F766500"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E01001B0201FF"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "stale-server-input-before-level",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-006"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an INPUT with serial 1 before the server has sent any LEVEL is discarded by its serial, without error",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100050201FF"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "stale-server-input-next-serial",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-002"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an INPUT with serial 2, at level 1, is discarded by its serial, without error",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "level"
+    },
+    {
+     "at": 100000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100050202FF"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "stale-server-cevent-serial-0",
+   "rfc": [
+    "6.5"
+   ],
+   "req": [
+    "REQ-MSG-002"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a CEVENT directly in a datagram with serial 0, at level 1, is discarded by its serial, without error",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "level"
+    },
+    {
+     "at": 100000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100290200FF"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  }
+ ]
+}

@@ -10,8 +10,10 @@
    before its next call; any other non-const call while one waits returns KPNP_E_STATE and changes nothing. So
    every ring has a fixed size. On a server, kpnp_session_send_level arms a batch that kpnp_session_next_action
    writes one body at a time; it waits like an action.
-   Dead. After a KPNP_SACT_PROTO_ERROR action every call but the next_* and const ones returns KPNP_E_CLOSED (a now
-   earlier than the latest is still KPNP_E_INVALID first).
+   Dead. After a KPNP_SACT_PROTO_ERROR action, a server's HELLO answer it could not write (kpnp_session_recv), or a
+   level whose READY the sign-on state refused (kpnp_session_send_level) or whose batch could not be written to its
+   end (kpnp_session_next_action), the last two returning KPNP_E_CLOSED themselves, every call but the next_* and
+   const ones returns KPNP_E_CLOSED (a now earlier than the latest is still KPNP_E_INVALID first).
    Time. A now earlier than the latest one a call took is KPNP_E_INVALID. A call that refuses takes no time.
    Spans in actions and events stay valid until the next non-const call on the session, except where a member
    says longer. */
@@ -36,6 +38,12 @@
 /* 10, REQ-INPUT-007: the most COMMAND messages a server takes from a client in one second; more are ignored with
    KPNP_DIAG_COMMAND_RATE. */
 #define KPNP_SESSION_CMD_PER_SEC 32u
+
+/* 10: the COMMAND and USERINFO messages a server holds at once. */
+#define KPNP_SESSION_HOLD 16u
+/* The most events one call queues (it can release every held message and one more): the room an endpoint keeps
+   for the events of one call. */
+#define KPNP_SESSION_EVENTS (KPNP_SESSION_HOLD + 4u)
 
 typedef struct kpnp_session kpnp_session;
 
@@ -106,8 +114,9 @@ typedef struct kpnp_session_field_info {
 } kpnp_session_field_info;
 
 /* The most bytes kpnp_session_create and every later call take from conn_arena for cfg, alignment included
-   (scratch, hold queue, params, what the peer's HELLO lists at its largest); SIZE_MAX for NULL or overflow. With
-   that many bytes free in conn_arena, neither create nor recv returns KPNP_E_NOMEM for it. */
+   (scratch, hold queue, params, what the peer's HELLO lists at its largest); SIZE_MAX for NULL or overflow. It
+   bounds them in one fixed block: with that many bytes free in a fixed conn_arena, neither create nor recv returns
+   KPNP_E_NOMEM for it. An arena over chunks adds what its chunks lose, which this does not count. */
 size_t kpnp_session_need(const kpnp_params_config *cfg);
 
 /* 4.5: creates a session inside conn_arena; level state goes to level_arena. KPNP_E_INVALID for a NULL argument or
@@ -122,19 +131,21 @@ kpnp_result kpnp_session_start(kpnp_session *s, kpnp_time_us now);
 /* 6.5: one incoming message from delivery: place KPNP_PLACE_D, _S0 or _S1, and a type other than STREAM and CLOSE
    (delivery's own), else KPNP_E_INVALID. KPNP_OK when it was taken, skipped, ignored or discarded; KPNP_E_PROTOCOL
    when it broke the protocol (a PROTO_ERROR action names why); KPNP_E_NOMEM when level_arena could not hold what it
-   declares, with the message not taken (conn_arena: see kpnp_session_need). A server that cannot write its HELLO
-   answer to the client's HELLO keeps nothing of it but is dead, and returns that writer's result. */
+   declares, with the message not taken and the call taking no time (conn_arena: see kpnp_session_need). Every
+   other result releases the held messages whose wait is over at now, a skipped type's too. A server that cannot
+   write its HELLO answer to the client's HELLO keeps nothing of it but is dead, and returns that writer's result. */
 kpnp_result kpnp_session_recv(kpnp_session *s, kpnp_reg_place place, kpnp_msg_type type, kpnp_span body,
 	kpnp_time_us now);
 
 /* 10: timer work at now: releases the held COMMAND and USERINFO messages whose wait is over. */
 kpnp_result kpnp_session_tick(kpnp_session *s, kpnp_time_us now);
 
-/* The time the wait of the first held message ends, or kpnp_time_of(UINT64_MAX) when none is held. */
+/* The time the wait of the first held message ends, or kpnp_time_never() when none is held. */
 kpnp_time_us kpnp_session_wake(const kpnp_session *s);
 
 /* Takes the next action; KPNP_E_STATE (not an error) when none is waiting. A batch body that can no longer be
-   written (its set changed) ends the batch with the writer's result. */
+   written (its set changed) ends the batch with KPNP_E_CLOSED, and the session is dead: the level is READY on this
+   side, and the peer can no longer have all of it. */
 kpnp_result kpnp_session_next_action(kpnp_session *s, kpnp_session_action *out);
 
 /* Takes the next event; KPNP_E_STATE (not an error) when none is waiting. */
@@ -144,15 +155,17 @@ kpnp_result kpnp_session_next_event(kpnp_session *s, kpnp_session_event *out);
    bodies in kpnp_decl_write_next's order and then READY, as a batch. The set's storage must outlive the batch. The
    set is first written to its end without being sent, at the peer's "max_message" and "max_manifest": over them,
    or a "player" at or above the peer's "max_entities", or more classes than its "max_classes", is KPNP_E_LIMIT
-   (the level needs more than the client's limits). A body longer than the session's scratch
-   (KPNP_SESSION_BODY_SERVER bytes) is KPNP_E_NOMEM, the session's own capacity, whatever the peer's "max_message".
+   (the level needs more than the client's limits). A body over the session's scratch (KPNP_SESSION_BODY_SERVER
+   bytes) that the peer's "max_message", being larger, would take is KPNP_E_NOMEM (the session's own capacity);
+   one over both is KPNP_E_LIMIT.
    A class number or name twice, two classes of kind 4, a serial that is not the next one and a changed game
    directory (REQ-LEVEL-004) are KPNP_E_INVALID; no class of kind 4 or none of kind 2 is KPNP_E_STATE
    (REQ-CLASS-017). KPNP_E_STATE before the HELLO exchange is done, KPNP_E_INVALID from a client or for a set of
    another size. need, which may be NULL, is set once the set is written to its end, to the bytes of every body
    of the batch, READY included, each framed as 6.2 frames it (type, length, body): what queueing the batch on
    stream 0 takes. After the refusals above, a need above room is KPNP_E_BUFFER. The batch then writes the bytes
-   counted. Nothing changes on a refusal. */
+   counted. Nothing changes on a refusal. KPNP_E_CLOSED: the set changed while the call read it, so that the
+   sign-on state refused READY once the LEVEL was taken; the session is dead and nothing is sent. */
 kpnp_result kpnp_session_send_level(kpnp_session *s, const kpnp_decl_set *set, uint64_t room, kpnp_time_us now,
 	uint64_t *need);
 
@@ -178,8 +191,9 @@ kpnp_result kpnp_session_note_applied(kpnp_session *s, kpnp_cmd_num applied, kpn
 /* 7.2: client: the bindings each CLASSDEF is judged against: the one naming its kind and name, else the one of its
    kind with any_name. Legal from creation (before start too) until the first LEVEL is read, then KPNP_E_STATE.
    A class that a binding fails to compile for, for any reason but KPNP_E_NOMEM, stays unbound with
-   KPNP_DIAG_CANNOT_HOLD_CLASS and the compiler's result as its code. KPNP_E_INVALID: a server, a NULL list of n > 0, a binding of more than KPNP_CLASS_MAX_FIELDS elements or of a count with no elements, and two
-   bindings of one kind and name, or of one kind with any_name. */
+   KPNP_DIAG_CANNOT_HOLD_CLASS and the compiler's result as its code. KPNP_E_INVALID: a server, a NULL list of
+   n > 0, a binding of more than KPNP_CLASS_MAX_FIELDS elements or of a count with no elements, and two bindings of
+   one kind and name, or of one kind with any_name. */
 kpnp_result kpnp_session_set_binds(kpnp_session *s, const kpnp_session_class_bind *binds, size_t n);
 
 /* 7.2: client: field index of class cls of the current level, as its CLASSDEF declared it. KPNP_EMPTY at or beyond

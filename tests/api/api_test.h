@@ -39,7 +39,8 @@
 	} while (0)
 #define PAD_IGNORED(obj, call) PAD_IGNORED_CHECK(obj, call, API_PASSED)
 
-/* The objects the endpoint functions are given: a byte each, never read through. */
+/* The objects the endpoint functions are given: a byte each, never read through, for the calls that refuse their
+   arguments before they look at the object and for the calls of the later stages. */
 static inline kpnp_server *api_server(void)
 {
 	static char obj;
@@ -60,5 +61,18 @@ static inline kpnp_demo_player *api_demo(void)
 
 	return (kpnp_demo_player *)&obj;
 }
+
+/* A real server, for the server's calls that look at the object: created at the first call (over the malloc
+   adapter and the seeded test generator, one connection, no level begun), the same one until api_real_server_end
+   destroys it; NULL if it cannot be created. Defined in api_real.c, which a test that calls these builds with. */
+kpnp_server *api_real_server(void);
+void api_real_server_end(void);
+
+/* A real client, for the client's calls that look at the object, over the same adapters: a new one at every call
+   (the one before destroyed), as created (api_real_client_fresh) or with its connect word given, waiting for the
+   server's answer (api_real_client); NULL if it cannot be created. api_real_client_end destroys it. */
+kpnp_client *api_real_client_fresh(void);
+kpnp_client *api_real_client(void);
+void api_real_client_end(void);
 
 #endif /* KPNP_TESTS_API_TEST_H */
