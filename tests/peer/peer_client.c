@@ -239,7 +239,8 @@ static void snapshot(peer_cli *c, const kpnp_client_event *ev)
 {
 	c->snaps++;
 	if (!c->o->connection_only) {
-		peer_judge_snapshot(c->judge, c->c, ev->u.snapshot.number, ev->u.snapshot.tick);
+		peer_judge_snapshot(c->judge, c->c, ev->u.snapshot.number, ev->u.snapshot.base,
+			ev->u.snapshot.tick);
 	}
 }
 
@@ -419,12 +420,12 @@ static void resend(peer_cli *c)
 
 /* ---- the object ---- */
 
-static void limits_init(kpnp_limits *l)
+static void limits_init(kpnp_limits *l, uint32_t rate)
 {
 	memset(l, 0, sizeof *l);
 	l->size = (uint32_t)sizeof *l;
 	l->mtu = 1200u;
-	l->rate = kpnp_rate_of(1000000u);
+	l->rate = kpnp_rate_of(rate != 0u ? rate : 1000000u);
 	l->window = 65536u;
 	l->max_message = 65536u;
 	l->max_table_bytes = 65536u;
@@ -501,9 +502,9 @@ peer_cli *peer_cli_open(const peer_opts *o, peer_log *l, uint32_t index, uint16_
 	c->server.port = port;
 	kpnp_malloc_alloc_init(&c->alloc);
 	kpnp_os_random_init(&c->rnd);
-	limits_init(&c->lim);
+	limits_init(&c->lim, o->rate);
 	c->ver = kpnp_proto_ver_of(1u);
-	c->judge = peer_judge_create(o->judge_seed);
+	c->judge = peer_judge_create(o->judge_seed, o->judge_shift);
 	if (c->judge == NULL || !peer_udp_open(&c->udp, 0u) || !client_new(c)) {
 		peer_cli_close(c);
 		return NULL;
@@ -655,6 +656,15 @@ void peer_cli_close(peer_cli *c)
 			(unsigned long long)peer_udp_cut(c->udp));
 		note(c, "cut", detail);
 	}
+	if (!c->o->connection_only) {
+		uint64_t held = 0u;
+		uint64_t wait = 0u;
+
+		peer_judge_stats(c->judge, &held, &wait);
+		(void)snprintf(detail, sizeof detail, "held %llu rows, longest wait %llu snapshots", (unsigned long long)held,
+			(unsigned long long)wait);
+		note(c, "judge", detail);
+	}
 	if (c->demo != NULL) {
 		(void)fclose(c->demo);
 	}
@@ -680,7 +690,8 @@ static kpnp_result replay_event(kpnp_demo_player *p, peer_judge *j, bool *ended,
 		return r;
 	}
 	if (ev.kind == KPNP_CEV_SNAPSHOT) {
-		peer_judge_snapshot(j, kpnp_demo_player_client(p), ev.u.snapshot.number, ev.u.snapshot.tick);
+		peer_judge_snapshot(j, kpnp_demo_player_client(p), ev.u.snapshot.number, ev.u.snapshot.base,
+			ev.u.snapshot.tick);
 	} else if (ev.kind == KPNP_CEV_CLOSED) {
 		*ended = true;
 		if (ev.u.closed.cause != KPNP_CAUSE_DEMO || ev.u.closed.by_peer != 0u || ev.u.closed.summary == NULL ||
@@ -763,7 +774,7 @@ static bool replay_file(peer_judge *j, FILE *f, const char **why)
 	bool ok = false;
 
 	kpnp_malloc_alloc_init(&alloc);
-	limits_init(&lim);
+	limits_init(&lim, 0u);
 	/* a player sends nothing: the members both sides send stay zero */
 	lim.mtu = 0u;
 	lim.rate = kpnp_rate_of(0u);
@@ -791,7 +802,7 @@ static bool replay_file(peer_judge *j, FILE *f, const char **why)
 
 bool peer_cli_replay(const peer_opts *o, const char **why)
 {
-	peer_judge *j = peer_judge_create(o->judge_seed);
+	peer_judge *j = peer_judge_create(o->judge_seed, o->judge_shift);
 	FILE *f = fopen(o->demo, "rb");
 	bool ok = false;
 

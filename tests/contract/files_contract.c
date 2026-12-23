@@ -381,9 +381,23 @@ static void ev_end(kpnp_client_event *ev, uint32_t kind, uint32_t entry)
 	ev->u.file_done.entry = kpnp_entry_ix_of(entry);
 }
 
+/* The rounds the suite gives an adapter's steps to finish what an event left: a GET of the cases is a request and a
+   few reads. An adapter that is not done by then has its work judged as it stands. */
+#define STEP_ROUNDS 256u
+
+/* The adapter's steps, one a round, until it reports nothing pending (none for an adapter with no step). */
+static void settle(const kpnp_fileport *port)
+{
+	size_t k;
+
+	for (k = 0u; port->step != NULL && k < STEP_ROUNDS && !port->step(port->ctx); k++) {
+	}
+}
+
 static void give(const kpnp_fileport *port, const kpnp_client_event *ev)
 {
 	port->event(port->ctx, ev);
+	settle(port);
 }
 
 /* An entry of the level r->serial asked about: its want event given to the port; the answer it gave (0 when
@@ -999,6 +1013,9 @@ static void pair_pump(pair *p, const kpnp_fileport *port, size_t rounds)
 			p->failed += p->c.ev.kind == KPNP_CEV_FILE_FAILED ? 1u : 0u;
 			port->event(port->ctx, &p->c.ev);
 		}
+		if (port->step != NULL) {
+			(void)port->step(port->ctx);
+		}
 		ch_at(&p->c, STEP_US);
 		sh_at(&p->s, STEP_US);
 	}
@@ -1048,6 +1065,7 @@ void kpnp_fc_with_client(const kpnp_fileport *port, kpnp_test_check *c)
 	pair_pump(p, port, 10u); /* the HELLOs exchanged */
 	SETUP_CHECK(c, pair_level(p) == KPNP_OK);
 	pair_pump(p, port, 400u);
+	settle(port); /* what the last round's events left */
 	/* the library refused the first URL's bytes (their hash), took the second's, and the file is in the store */
 	KPNP_TEST_CHECK(c, p->done == 1u && p->failed == 0u && r->web.requests == 2u);
 	f = stored_of(r, 0u, ENTRY_SIZE);

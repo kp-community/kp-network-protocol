@@ -63,11 +63,13 @@ void kpnp_session_snap_rx_set_budget(kpnp_session *s, size_t level_budget);
 size_t kpnp_session_snap_rx_budget(size_t level_budget, size_t held);
 
 /* What a KPNP_SESEV_SNAPSHOT event gives beyond kpnp_session_event (8.1): the tick of the snapshot, its "input" (the
-   newest command the server applied) and the class of the player's row. Its visible entities ("vis") are the
+   newest command the server applied), the number of its base (0: none) and the class of the player's row. Its
+   visible entities ("vis") are the
    event's record span. */
 typedef struct kpnp_session_snap_info {
 	kpnp_tick tick;
 	kpnp_cmd_num input;
+	kpnp_snap_num base;
 	kpnp_class_id player_class;
 } kpnp_session_snap_info;
 

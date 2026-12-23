@@ -4,12 +4,17 @@
    world's rows. The world's values lie on the steps their fields are sent at, so a row is equal to the world's or
    wrong; the one-tick "event" field is left out, since a snapshot that holds a record back drops it. No hash is
    kept.
-   8.4: a server may hold entities back when room or credit is short. An entity held back is absent from the
-   snapshot or shown with an older row (its base's, or the one from before it was sent), and an entity that has
-   just come into view may wait for its turn. The judge accepts both while the entity is fresh within HOLD_SNAPS:
-   every entity the world shows the client must be shown with its row of the snapshot's tick at least once in any
-   HOLD_SNAPS snapshots in a row, and an older row must be one the world showed the client at a tick it still
-   remembers (RING_TICKS). The player record is never held back and must be the tick's. */
+   8.4: a server may hold entities back when room or credit is short. An entity held back is shown as the
+   snapshot's base has it (the client's event gives the base's number): with the row the base showed, or absent
+   when the base held none. The judge keeps what each snapshot showed of each entity, and holds a held entity
+   to that of the snapshot's base; with no base nothing can be shown older, so a held entity is absent. It also
+   holds an entity to its turn: one that is visible and not shown fresh waits at most hold_limit snapshots,
+   which is one turn for every entity that waits, each as long as the base is behind (a server sends an entity
+   again until the client has acknowledged it, and the snapshot's distance from its base is the snapshots that
+   takes). That bound is this judge's own liveness check for the library's server, not 8.4's: 8.4 gives no number,
+   and the library does not promise that a snapshot sends an entity at all. A snapshot with no base does not count
+   towards a wait (the same entities are left out each time). An entity that has just come into view may wait for
+   its turn too. The player record is never held back and must be the tick's. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,11 +26,7 @@
 #define NO_SLOT PEER_SLOTS
 /* A row is held to the stride the library is given: the greatest row of the classes, the player's. */
 #define ROW_STRIDE (sizeof(gs_player) > sizeof(gs_entity) ? sizeof(gs_player) : sizeof(gs_entity))
-/* kpnp/kpnp.h: an entity held back shows its base's row, and the base is a round trip old; it waits its turn by the
-   snapshots it has waited. On every link of peer_links.c a round trip and the acknowledgement's delay are a few of
-   the peer's 50 ms ticks, and a lost acknowledgement adds a few more; 40 snapshots (two seconds) is well beyond
-   that, and short enough that an entity a server stops sending is found. */
-#define HOLD_SNAPS 40u
+#define SNAP_RING 256u /* the snapshots whose view of each entity the judge keeps, for the base's */
 #define RING_TICKS 128u /* the ticks of the world's rows the judge keeps, for the older rows a held entity shows */
 #define NO_TICK UINT64_MAX
 
@@ -43,9 +44,18 @@ struct peer_judge {
 	gs_entity *past;                /* RING_TICKS x edicts: the world's entity rows at those ticks */
 	kpnp_class_id *past_cls;        /* the same: their classes */
 	uint8_t *past_vis;              /* RING_TICKS x PEER_SLOTS x edicts: 1 when the world showed the slot's client */
+	uint64_t snap_no[SNAP_RING];    /* the snapshot number each place of the snapshot ring holds, 0 for none */
+	uint64_t *shown;                /* SNAP_RING x edicts: the tick of the row each snapshot showed, NO_TICK for none */
+	size_t ring;                    /* the place of the snapshot being judged in the snapshot ring */
+	uint32_t shift;                 /* snapshots each base is read too old: a run that must fail (peer.h) */
+	uint64_t base;                  /* the base of the snapshot judged: 0 for none */
+	uint64_t held;                  /* the entities held to a base, over the snapshots judged */
+	uint64_t wait_most;             /* the longest wait of a visible entity, in snapshots */
+	uint64_t dist_most;             /* the greatest distance seen */
 	uint64_t *since;                /* edicts: the snapshot (by judged) from which an entity waits to be fresh */
 	bool *was_visible;              /* edicts: shown to the client at the snapshot judged last */
 	bool *seen;                     /* edicts: in the snapshot being judged */
+	bool *fresh;                    /* edicts: in it with the tick's row */
 	bool ok;
 	char why[160];
 };
@@ -132,6 +142,8 @@ static void past_clear(peer_judge *j)
 	for (k = 0u; k < RING_TICKS; k++) {
 		j->past_tick[k] = NO_TICK;
 	}
+	memset(j->snap_no, 0, sizeof j->snap_no);
+	j->dist_most = 0u;
 	memset(j->since, 0, j->edicts * sizeof j->since[0]);
 	memset(j->was_visible, 0, j->edicts * sizeof j->was_visible[0]);
 }
@@ -236,11 +248,62 @@ static uint64_t row_age(const peer_judge *j, uint32_t e, uint64_t tick, kpnp_cla
 
 /* ---- the entities ---- */
 
-/* An entity the world shows the client whose row of the tick the snapshot does not hold: held back (8.4), which
-   passes while it has waited at most HOLD_SNAPS snapshots. */
-static void held(peer_judge *j, uint32_t e, const char *what)
+/* The snapshots an entity waits at most when `waiting` entities, itself among them, are visible and not shown
+   fresh: a turn each (the judge's figure: it takes a snapshot to send one), and a turn lasts the snapshots the base
+   is behind. No more than the ticks the judge remembers, past which a held row is no longer found. */
+static uint64_t hold_limit(const peer_judge *j, uint32_t waiting)
 {
-	if (j->judged - j->since[e] > HOLD_SNAPS) {
+	uint64_t limit = ((uint64_t)waiting + 1u) * (j->dist_most + 1u);
+
+	return limit < RING_TICKS - 1u ? limit : RING_TICKS - 1u;
+}
+
+/* The tick of the row the snapshot the judge holds as number n showed of entity e: NO_TICK for none; *known is
+   false when the judge does not hold that snapshot. */
+static uint64_t shown_of(const peer_judge *j, uint64_t n, uint32_t e, bool *known)
+{
+	size_t at = (size_t)(n % SNAP_RING);
+
+	*known = n != 0u && j->snap_no[at] == n;
+	return *known ? j->shown[at * j->edicts + e] : NO_TICK;
+}
+
+/* An entity held back and shown with an older row (8.4): the row is the base's. */
+static void held_shown(peer_judge *j, uint32_t e, kpnp_class_id cls, const void *row)
+{
+	bool known;
+	uint64_t t;
+
+	if (j->base == 0u) {
+		fail(j, "an older row in a snapshot with no base", e, 0u);
+		return;
+	}
+	t = shown_of(j, j->base, e, &known);
+	if (known && (t == NO_TICK || !shown_at(j, e, t, cls, row))) {
+		fail(j, "an older row that is not the base's", e, j->base);
+	}
+}
+
+/* An entity held back and left out: the base holds none of it. */
+static void held_absent(peer_judge *j, uint32_t e)
+{
+	bool known;
+
+	if (j->base != 0u && shown_of(j, j->base, e, &known) != NO_TICK) {
+		fail(j, "an entity of the base left out", e, j->base);
+	}
+}
+
+/* An entity the world shows the client that has waited too many snapshots for its turn. */
+static void held_wait(peer_judge *j, uint32_t e, uint32_t waiting, const char *what)
+{
+	if (j->base == 0u) {
+		j->since[e]++; /* a snapshot with no base does not count */
+		return;
+	}
+	j->held++;
+	j->wait_most = j->judged - j->since[e] > j->wait_most ? j->judged - j->since[e] : j->wait_most;
+	if (j->judged - j->since[e] > hold_limit(j, waiting)) {
 		fail(j, what, e, j->judged - j->since[e]);
 	}
 }
@@ -281,10 +344,12 @@ static void judge_seen(peer_judge *j, const kpnp_rows_out *out)
 			return;
 		}
 		j->seen[e] = true;
+		j->fresh[e] = age == 0u;
+		j->shown[j->ring * j->edicts + e] = j->world->tick - age;
 		if (age == 0u) {
 			j->since[e] = j->judged;
 		} else {
-			held(j, e, "an entity shown with an older row past the bound");
+			held_shown(j, e, j->cls[i], row);
 		}
 	}
 }
@@ -294,16 +359,23 @@ static void judge_seen(peer_judge *j, const kpnp_rows_out *out)
 static void judge_visible(peer_judge *j)
 {
 	const kc_world *w = j->world;
+	uint32_t waiting = 0u;
 	uint32_t e;
 
+	for (e = 1u; e < j->edicts; e++) {
+		waiting += j->past_vis[vis_at(j, w->tick, j->slot, e)] != 0u && !j->fresh[e] ? 1u : 0u;
+	}
 	for (e = 1u; e < j->edicts && j->ok; e++) {
 		bool now = j->past_vis[vis_at(j, w->tick, j->slot, e)] != 0u;
 
-		if (now && !j->was_visible[e] && !j->seen[e]) {
+		if (now && !j->was_visible[e] && !j->fresh[e]) {
 			j->since[e] = j->judged;
 		}
 		if (now && !j->seen[e]) {
-			held(j, e, "an entity left out past the bound");
+			held_absent(j, e);
+		}
+		if (now && !j->fresh[e]) {
+			held_wait(j, e, waiting, "an entity held back past its turn");
 		}
 		j->was_visible[e] = now;
 	}
@@ -311,6 +383,8 @@ static void judge_visible(peer_judge *j)
 
 static void judge_rows(peer_judge *j, const kpnp_rows_out *out, uint64_t tick)
 {
+	uint32_t e;
+
 	if (!world_to(j, tick)) {
 		fail(j, "a tick the world cannot reach", tick, 0u);
 		return;
@@ -321,6 +395,10 @@ static void judge_rows(peer_judge *j, const kpnp_rows_out *out, uint64_t tick)
 		return;
 	}
 	memset(j->seen, 0, j->edicts * sizeof j->seen[0]);
+	memset(j->fresh, 0, j->edicts * sizeof j->fresh[0]);
+	for (e = 0u; e < j->edicts; e++) {
+		j->shown[j->ring * j->edicts + e] = NO_TICK;
+	}
 	judge_seen(j, out);
 	if (j->ok) {
 		judge_visible(j);
@@ -339,7 +417,7 @@ static uint32_t judge_edicts(uint64_t seed)
 	return cfg.edicts;
 }
 
-peer_judge *peer_judge_create(uint64_t seed)
+peer_judge *peer_judge_create(uint64_t seed, uint32_t shift)
 {
 	peer_judge *j = calloc(1u, sizeof *j);
 
@@ -347,6 +425,7 @@ peer_judge *peer_judge_create(uint64_t seed)
 		return NULL;
 	}
 	j->seed = seed;
+	j->shift = shift;
 	j->ok = true;
 	j->slot = NO_SLOT;
 	j->edicts = judge_edicts(seed);
@@ -356,18 +435,22 @@ peer_judge *peer_judge_create(uint64_t seed)
 	j->past = calloc((size_t)RING_TICKS * j->edicts, sizeof *j->past);
 	j->past_cls = calloc((size_t)RING_TICKS * j->edicts, sizeof *j->past_cls);
 	j->past_vis = calloc((size_t)RING_TICKS * PEER_SLOTS, j->edicts);
+	j->shown = calloc((size_t)SNAP_RING * j->edicts, sizeof *j->shown);
 	j->since = calloc(j->edicts, sizeof *j->since);
 	j->was_visible = calloc(j->edicts, sizeof *j->was_visible);
 	j->seen = calloc(j->edicts, sizeof *j->seen);
+	j->fresh = calloc(j->edicts, sizeof *j->fresh);
 	if (j->ents == NULL || j->cls == NULL || j->rows == NULL || j->past == NULL || j->past_cls == NULL ||
-	    j->past_vis == NULL || j->since == NULL || j->was_visible == NULL || j->seen == NULL) {
+	    j->past_vis == NULL || j->shown == NULL || j->since == NULL || j->was_visible == NULL || j->seen == NULL ||
+	    j->fresh == NULL) {
 		peer_judge_destroy(j);
 		return NULL;
 	}
 	return j;
 }
 
-void peer_judge_snapshot(peer_judge *j, const kpnp_client *c, kpnp_snap_num n, kpnp_tick tick)
+void peer_judge_snapshot(peer_judge *j, const kpnp_client *c, kpnp_snap_num n, kpnp_snap_num base,
+	kpnp_tick tick)
 {
 	kpnp_rows_out out;
 	kpnp_result r;
@@ -388,7 +471,13 @@ void peer_judge_snapshot(peer_judge *j, const kpnp_client *c, kpnp_snap_num n, k
 		fail(j, "a snapshot the client cannot read", n.v, (uint64_t)(int64_t)r);
 		return;
 	}
+	j->base = base.v > j->shift ? base.v - j->shift : base.v; /* a shifted view reads an older snapshot's rows */
+	if (base.v != 0u && n.v > base.v && n.v - base.v > j->dist_most) {
+		j->dist_most = n.v - base.v;
+	}
+	j->ring = (size_t)(n.v % SNAP_RING);
 	judge_rows(j, &out, tick.v);
+	j->snap_no[j->ring] = n.v;
 	j->judged++;
 }
 
@@ -406,6 +495,12 @@ bool peer_judge_ok(const peer_judge *j, const char **why)
 	return j->ok;
 }
 
+void peer_judge_stats(const peer_judge *j, uint64_t *held, uint64_t *wait_most)
+{
+	*held = j != NULL ? j->held : 0u;
+	*wait_most = j != NULL ? j->wait_most : 0u;
+}
+
 void peer_judge_destroy(peer_judge *j)
 {
 	if (j == NULL) {
@@ -418,8 +513,10 @@ void peer_judge_destroy(peer_judge *j)
 	free(j->past);
 	free(j->past_cls);
 	free(j->past_vis);
+	free(j->shown);
 	free(j->since);
 	free(j->was_visible);
 	free(j->seen);
+	free(j->fresh);
 	free(j);
 }

@@ -7,6 +7,10 @@
    and a fault can be chosen that breaks one of them, so that the suite is shown to find it. The engine's own
    adapter passes the same suite (the port it implements is kpnp_fileport).
 
+   An adapter either does what an event asks within the call of kpnp_fileport.event, or, when it fetches over
+   several frames as an engine's does, takes the event and does the work in calls of kpnp_fileport.step, one frame
+   each; the suite calls step until the adapter reports that nothing is pending (the memory adapter does both).
+
    The calls an adapter makes on the client go through kpnp_fp_calls: a sink the suite records, or the real client
    (kpnp_fp_calls_of). A test that uses this file is built INTERNAL (the hash is the library's own). Not part of the
    library. */
@@ -148,6 +152,11 @@ typedef struct kpnp_fileport {
 	/* An event of the client, as the engine gets it: KPNP_CEV_FILE_WANT, _HTTP, _DATA, _DONE and _FAILED; the
 	   adapter makes the calls on the client that the event asks for. */
 	void (*event)(void *ctx, const kpnp_client_event *ev);
+	/* NULL for an adapter that does all it has to do within event(). Otherwise one frame of the work the events
+	   left, which may make calls on the client (the answer, the bytes, done and fail): the suite calls it each
+	   round, after the events of the round, until it returns true (nothing is pending). An event that is given
+	   to an adapter with a step may be gone when event() returns: the adapter keeps what it needs of it. */
+	bool (*step)(void *ctx);
 	/* Whether the file type of a name (its last part, after the last ".") is on the list. */
 	bool (*type_listed)(void *ctx, const char *name);
 	/* The file types (without the ".") the adapter opens as archives, *n of them; none (*n 0) when it opens
@@ -198,15 +207,41 @@ typedef struct kpnp_fp_want {
 	char path[KPNP_PATH_MAX + 1u];
 } kpnp_fp_want;
 
+#define KPNP_FP_QUEUE 8u
+
+/* An event the staged adapter holds until its step: the event, and the bytes its spans point at. */
+typedef struct kpnp_fp_pending {
+	kpnp_client_event ev;
+	uint8_t bytes[KPNP_FP_DATA];
+} kpnp_fp_pending;
+
+/* The GET the staged adapter is making: the one at the head of the queue, from its first request to its end. */
+typedef struct kpnp_fp_job {
+	bool active;
+	bool open;                       /* the response has a body: the next steps read it */
+	uint64_t total;                  /* the bytes of the body taken so far */
+	kpnp_result res;
+	char temp[KPNP_FP_NAME];
+} kpnp_fp_job;
+
 typedef struct kpnp_fp_ref {
 	kpnp_fileport port;              /* what the suite is given */
 	kpnp_fp_fault fault;
 	kpnp_fp_env env;
 	kpnp_fp_want want[KPNP_FP_WANT_MAX];
 	uint64_t fetched;                /* the sizes of the entries it chose to fetch, for this server */
+	kpnp_fp_pending queue[KPNP_FP_QUEUE]; /* staged: the events not yet worked on, the oldest first */
+	size_t queued;
+	kpnp_fp_job job;
+	uint64_t steps;                  /* staged: the calls of step that did work (a test reads it) */
+	uint64_t lost;                   /* staged: events dropped for a full queue and spans cut (a test requires 0) */
 } kpnp_fp_ref;
 
 /* The reference adapter with that fault (KPNP_FP_FAULT_NONE: none), its port in r->port. */
 void kpnp_fp_ref_init(kpnp_fp_ref *r, kpnp_fp_fault fault);
+/* The same adapter in the mode of an engine that fetches over several frames: its port has a step; an event is
+   queued (at most KPNP_FP_QUEUE) and worked on one event to a step, a GET one request or one read of the body to
+   a step. */
+void kpnp_fp_ref_init_staged(kpnp_fp_ref *r, kpnp_fp_fault fault);
 
 #endif /* KPNP_TEST_FILEPORT_H */

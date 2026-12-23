@@ -52,6 +52,8 @@ struct peer_srv {
 	uint32_t entered;
 	uint32_t bad;
 	char why[160];
+	kpnp_entity cut[KC_MAX_EDICTS]; /* a view with the starved entity left out */
+	uint32_t starved[PEER_SLOTS];   /* --starve: each slot's entity that is never sent, 0 for none yet */
 	uint8_t dg[DG_BYTES];
 	uint8_t file[PEER_FILE_CHUNK];
 	uint8_t oob[OOB_OUT_BYTES];
@@ -383,6 +385,28 @@ static void receive(peer_srv *s, uint64_t wait_us)
 
 /* ---- the world ---- */
 
+/* --starve: the first entity that is not a player's in a client's view is left out of that client's views for good, so
+   that no snapshot shows it (a run that must fail: the judge finds it held back past its turn). */
+static void starve_view(peer_srv *s, uint32_t slot, kpnp_view *v)
+{
+	size_t k;
+	size_t n = 0u;
+
+	if (!s->o->starve) {
+		return;
+	}
+	for (k = 0u; s->starved[slot] == 0u && k < v->visible_count; k++) {
+		s->starved[slot] = v->visible[k].v > PEER_SLOTS ? v->visible[k].v : 0u;
+	}
+	for (k = 0u; k < v->visible_count; k++) {
+		if (v->visible[k].v != s->starved[slot]) {
+			s->cut[n++] = v->visible[k];
+		}
+	}
+	v->visible = s->cut;
+	v->visible_count = n;
+}
+
 static void snapshots(peer_srv *s)
 {
 	uint32_t i;
@@ -398,6 +422,7 @@ static void snapshots(peer_srv *s)
 			continue;
 		}
 		kc_world_view(s->world, i, &v);
+		starve_view(s, i, &v);
 		r = kpnp_server_snapshot(s->s, c->cid, &v);
 		if (r != KPNP_OK && r != KPNP_E_BUFFER && r != KPNP_E_CLOSED) {
 			fault(s, c->cid.v, "kpnp_server_snapshot", (int64_t)r);

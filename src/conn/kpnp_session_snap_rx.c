@@ -242,6 +242,7 @@ bool kpnp_session_snap_rx_info(const kpnp_session *s, kpnp_session_snap_info *ou
 	}
 	out->tick = snap.tick;
 	out->input = snap.input;
+	out->base = snap.base;
 	out->player_class = player.cls;
 	return true;
 }

@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* kpnp-peer's command line (peer.h):
      kpnp-peer serve   [--port N] [--seconds N] [--files N] [--seed N] [--log FILE] [--level-change] [--restart]
+                       [--starve]
      kpnp-peer connect [--port N] [--seconds N] [--files N] [--seed N] [--judge world|connection] [--judge-seed N]
-                       [--log FILE] [--demo FILE] [--level-change] [--restart]
-     kpnp-peer pair    [--clients N] [--seconds N] [--files N] [--seed N] [--judge-seed N] [--link NAME] [--log FILE]
+                       [--judge-shift N] [--rate N] [--log FILE]
                        [--demo FILE] [--level-change] [--restart]
+     kpnp-peer pair    [--clients N] [--seconds N] [--files N] [--seed N] [--judge-seed N] [--judge-shift N] [--rate N]
+                       [--link NAME] [--log FILE] [--demo FILE] [--level-change] [--restart] [--starve]
    Exit status: 0 pass, 1 fail, 2 a command line refused, 3 a run that could not start (a socket, the log
    file or memory). The log is JSON lines, on standard
    output unless --log names a file. */
@@ -33,7 +35,10 @@ enum {
 	OPT_LEVEL_CHANGE = 1u << 8,
 	OPT_RESTART = 1u << 9,
 	OPT_JUDGE = 1u << 10,
-	OPT_JUDGE_SEED = 1u << 11
+	OPT_JUDGE_SEED = 1u << 11,
+	OPT_JUDGE_SHIFT = 1u << 12,
+	OPT_RATE = 1u << 13,
+	OPT_STARVE = 1u << 14
 };
 
 static const struct opt_def {
@@ -52,7 +57,10 @@ static const struct opt_def {
 	{ "--level-change", OPT_LEVEL_CHANGE, false },
 	{ "--restart", OPT_RESTART, false },
 	{ "--judge", OPT_JUDGE, true },
-	{ "--judge-seed", OPT_JUDGE_SEED, true }
+	{ "--judge-seed", OPT_JUDGE_SEED, true },
+	{ "--judge-shift", OPT_JUDGE_SHIFT, true },
+	{ "--rate", OPT_RATE, true },
+	{ "--starve", OPT_STARVE, false }
 };
 
 static const struct role_def {
@@ -60,13 +68,14 @@ static const struct role_def {
 	peer_role role;
 	uint32_t allowed;
 } role_defs[] = {
-	{ "serve", PEER_SERVE, OPT_PORT | OPT_SECONDS | OPT_FILES | OPT_SEED | OPT_LOG | OPT_LEVEL_CHANGE | OPT_RESTART },
+	{ "serve", PEER_SERVE,
+		OPT_PORT | OPT_SECONDS | OPT_FILES | OPT_SEED | OPT_LOG | OPT_LEVEL_CHANGE | OPT_RESTART | OPT_STARVE },
 	{ "connect", PEER_CONNECT,
 		OPT_PORT | OPT_SECONDS | OPT_FILES | OPT_SEED | OPT_LOG | OPT_DEMO | OPT_LEVEL_CHANGE | OPT_RESTART |
-			OPT_JUDGE | OPT_JUDGE_SEED },
+			OPT_JUDGE | OPT_JUDGE_SEED | OPT_JUDGE_SHIFT | OPT_RATE },
 	{ "pair", PEER_PAIR,
 		OPT_CLIENTS | OPT_SECONDS | OPT_FILES | OPT_SEED | OPT_LINK | OPT_LOG | OPT_DEMO | OPT_LEVEL_CHANGE |
-			OPT_RESTART | OPT_JUDGE_SEED }
+			OPT_RESTART | OPT_JUDGE_SEED | OPT_JUDGE_SHIFT | OPT_RATE | OPT_STARVE }
 };
 
 /* text as a whole decimal number in [lo, hi]. */
@@ -118,6 +127,14 @@ static bool apply_number(peer_opts *o, uint32_t bit, const char *value, bool *ok
 	case OPT_JUDGE_SEED:
 		*ok = number(value, 0u, UINT64_MAX, &o->judge_seed);
 		return true;
+	case OPT_RATE:
+		*ok = number(value, 1u, UINT32_MAX, &v);
+		o->rate = (uint32_t)v;
+		return true;
+	case OPT_JUDGE_SHIFT:
+		*ok = number(value, 0u, 255u, &v);
+		o->judge_shift = (uint32_t)v;
+		return true;
 	default:
 		return false;
 	}
@@ -155,6 +172,9 @@ static bool apply(peer_opts *o, const struct opt_def *d, const char *value, cons
 		return true;
 	case OPT_RESTART:
 		o->restart = true;
+		return true;
+	case OPT_STARVE:
+		o->starve = true;
 		return true;
 	default:
 		return false;

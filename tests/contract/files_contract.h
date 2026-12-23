@@ -7,6 +7,10 @@
    calls it made on the client, the requests it sent and the address each went to, the files it wrote. No socket,
    no disk. A file the user installed for the path P is the file named "game/P" in the given file system.
 
+   An adapter that fetches over several frames has a step (kpnp_fileport.step): after each event the suite calls it,
+   a round at a time, until the adapter reports that nothing is pending (with a client, one step each round after
+   the round's events), and then looks at what it did. The cases pass on the memory adapter in both modes.
+
    Each case names the requirement it shows. The cases run on the reference adapter here, and on one that is
    broken in the way the case looks for, where a check of the rule must fail (kpnp_fc_found). The engine's own adapter passes the
    same cases: until it exists (the engine's integration) the ids are shown on the reference adapter only, so the

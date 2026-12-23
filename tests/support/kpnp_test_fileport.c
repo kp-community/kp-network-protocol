@@ -549,29 +549,27 @@ static kpnp_result take_piece(kpnp_fp_ref *r, const kpnp_client_event *ev, uint6
 	return r->env.calls.bytes(r->env.calls.ctx, &ck);
 }
 
-/* 12.4: the body is read up to the entry's size; a response that is longer is not read on. KPNP_OK: the whole
-   file; KPNP_DISCARDED: the client took no more and the fetch is over (no done or fail follows); otherwise failed. */
-static kpnp_result read_body(kpnp_fp_ref *r, const kpnp_client_event *ev)
+/* 12.4: one read of the body, up to the entry's size; a response that is longer is not read on. True when the
+   body is over, with job->res KPNP_OK: the whole file; KPNP_DISCARDED: the client took no more and the fetch is
+   over (no done or fail follows); otherwise failed. */
+static bool read_step(kpnp_fp_ref *r, const kpnp_client_event *ev, kpnp_fp_job *job)
 {
 	uint8_t buf[READ_CHUNK];
-	uint64_t total = 0u;
-	size_t n;
+	size_t n = r->env.net.read(r->env.net.ctx, buf, sizeof buf);
 
-	while ((n = r->env.net.read(r->env.net.ctx, buf, sizeof buf)) != 0u) {
-		kpnp_result res;
-
-		if (n > ev->u.file_http.file_size - total) {
-			while (r->fault == KPNP_FP_FAULT_READ_ALL && r->env.net.read(r->env.net.ctx, buf, sizeof buf) != 0u) {
-			}
-			return KPNP_E_RANGE;
-		}
-		res = take_piece(r, ev, total, kpnp_span_of(buf, n));
-		if (res != KPNP_OK) {
-			return res;
-		}
-		total += n;
+	if (n == 0u) {
+		job->res = job->total == ev->u.file_http.file_size ? KPNP_OK : KPNP_E_SHORT;
+		return true;
 	}
-	return total == ev->u.file_http.file_size ? KPNP_OK : KPNP_E_SHORT;
+	if (n > ev->u.file_http.file_size - job->total) {
+		while (r->fault == KPNP_FP_FAULT_READ_ALL && r->env.net.read(r->env.net.ctx, buf, sizeof buf) != 0u) {
+		}
+		job->res = KPNP_E_RANGE;
+		return true;
+	}
+	job->res = take_piece(r, ev, job->total, kpnp_span_of(buf, n));
+	job->total += n;
+	return job->res != KPNP_OK;
 }
 
 static void end_call(kpnp_fp_ref *r, const kpnp_client_event *ev, bool done)
@@ -604,26 +602,44 @@ static bool url_make(const kpnp_fp_ref *r, const kpnp_client_event *ev, get *g)
 	return true;
 }
 
-static void on_http(kpnp_fp_ref *r, const kpnp_client_event *ev)
+/* The GET of the event up to its response: the temporary file cleared, the requests made. job->open when a
+   response with a body is there to read. */
+static void http_begin(kpnp_fp_ref *r, const kpnp_client_event *ev, kpnp_fp_job *job)
 {
 	get g;
-	char temp[KPNP_FP_NAME];
-	kpnp_result res = KPNP_E_STATE;
 	bool asked = find_want(r, ev->u.file_http.serial, ev->u.file_http.entry) != NULL;
 
 	g.r = r;
-	kpnp_fp_temp_name(&ev->u.file_http.hash, temp);
-	kpnp_fp_fs_remove(r->env.fs, temp); /* a GET gives the whole file: what was held of it is dropped */
+	job->active = true;
+	job->total = 0u;
+	job->res = KPNP_E_STATE;
+	kpnp_fp_temp_name(&ev->u.file_http.hash, job->temp);
+	kpnp_fp_fs_remove(r->env.fs, job->temp); /* a GET gives the whole file: what was held of it is dropped */
 	/* 12.5: an entry nobody asked about is not fetched */
-	if ((asked || r->fault == KPNP_FP_FAULT_STORE_UNLISTED) && url_make(r, ev, &g) && reach(&g)) {
-		res = read_body(r, ev);
+	job->open = (asked || r->fault == KPNP_FP_FAULT_STORE_UNLISTED) && url_make(r, ev, &g) && reach(&g);
+}
+
+/* The end of a GET: what is held of a failed one dropped, and its done or fail given to the client. */
+static void http_end(kpnp_fp_ref *r, const kpnp_client_event *ev, kpnp_fp_job *job)
+{
+	if (job->res != KPNP_OK) {
+		kpnp_fp_fs_remove(r->env.fs, job->temp);
 	}
-	if (res != KPNP_OK) {
-		kpnp_fp_fs_remove(r->env.fs, temp);
+	if (job->res != KPNP_DISCARDED) {
+		end_call(r, ev, job->res == KPNP_OK);
 	}
-	if (res != KPNP_DISCARDED) {
-		end_call(r, ev, res == KPNP_OK);
+	job->active = false;
+}
+
+static void on_http(kpnp_fp_ref *r, const kpnp_client_event *ev)
+{
+	kpnp_fp_job job;
+
+	memset(&job, 0, sizeof job);
+	http_begin(r, ev, &job);
+	while (job.open && !read_step(r, ev, &job)) {
 	}
+	http_end(r, ev, &job);
 }
 
 /* ---- the bytes, and the store (12.5) ---- */
@@ -714,12 +730,12 @@ static void port_start(void *ctx, const kpnp_fp_env *env)
 	r->env = *env;
 	memset(r->want, 0, sizeof r->want);
 	r->fetched = 0u;
+	r->queued = 0u;
+	memset(&r->job, 0, sizeof r->job);
 }
 
-static void port_event(void *ctx, const kpnp_client_event *ev)
+static void handle(kpnp_fp_ref *r, const kpnp_client_event *ev)
 {
-	kpnp_fp_ref *r = ctx;
-
 	switch (ev->kind) {
 	case KPNP_CEV_FILE_WANT:
 		on_want(r, ev);
@@ -739,6 +755,86 @@ static void port_event(void *ctx, const kpnp_client_event *ev)
 	default:
 		break;
 	}
+}
+
+static void port_event(void *ctx, const kpnp_client_event *ev)
+{
+	handle(ctx, ev);
+}
+
+/* ---- the staged adapter: events queued, the work done a frame at a time ---- */
+
+/* The bytes an event's spans point at, copied into p and the spans moved to the copy. A span longer than the room
+   is cut (no case gives one). */
+static void pending_keep(kpnp_fp_ref *r, kpnp_fp_pending *p, const kpnp_client_event *ev)
+{
+	kpnp_span *s = NULL;
+
+	p->ev = *ev;
+	if (ev->kind == KPNP_CEV_FILE_HTTP) {
+		s = &p->ev.u.file_http.base_url;
+	} else if (ev->kind == KPNP_CEV_FILE_DATA) {
+		s = &p->ev.u.file_data.data;
+	}
+	if (s != NULL) {
+		size_t n = s->n < sizeof p->bytes ? s->n : sizeof p->bytes;
+
+		r->lost += n < s->n ? 1u : 0u;
+		memcpy(p->bytes, s->p, n);
+		*s = kpnp_span_of(p->bytes, n);
+	}
+}
+
+static void staged_event(void *ctx, const kpnp_client_event *ev)
+{
+	kpnp_fp_ref *r = ctx;
+
+	if (r->queued < KPNP_FP_QUEUE) {
+		pending_keep(r, &r->queue[r->queued++], ev);
+	} else {
+		r->lost++;
+	}
+}
+
+static void queue_pop(kpnp_fp_ref *r)
+{
+	size_t i;
+
+	for (i = 1u; i < r->queued; i++) {
+		r->queue[i - 1u] = r->queue[i];
+	}
+	r->queued--;
+}
+
+/* One frame: the event at the head of the queue, or one request or one read of the GET it is. True when nothing is
+   pending after it. */
+static bool staged_step(void *ctx)
+{
+	kpnp_fp_ref *r = ctx;
+	const kpnp_client_event *ev;
+
+	if (r->queued == 0u) {
+		return true;
+	}
+	ev = &r->queue[0].ev;
+	r->steps++;
+	if (ev->kind != KPNP_CEV_FILE_HTTP) {
+		handle(r, ev);
+		queue_pop(r);
+	} else if (!r->job.active) {
+		http_begin(r, ev, &r->job);
+	} else if (!r->job.open || read_step(r, ev, &r->job)) {
+		http_end(r, ev, &r->job);
+		queue_pop(r);
+	}
+	return r->queued == 0u;
+}
+
+void kpnp_fp_ref_init_staged(kpnp_fp_ref *r, kpnp_fp_fault fault)
+{
+	kpnp_fp_ref_init(r, fault);
+	r->port.event = staged_event;
+	r->port.step = staged_step;
 }
 
 void kpnp_fp_ref_init(kpnp_fp_ref *r, kpnp_fp_fault fault)

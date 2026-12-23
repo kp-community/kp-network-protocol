@@ -137,6 +137,7 @@ static void snapshot_event(kpnp_client *c, const kpnp_session_event *v)
 	if (kpnp_session_snap_rx_info(c->conn.sess, &info)) {
 		e->ev.u.snapshot.tick = info.tick;
 		e->ev.u.snapshot.input_applied = info.input;
+		e->ev.u.snapshot.base = info.base;
 		e->ev.u.snapshot.player_class = info.player_class;
 	}
 }

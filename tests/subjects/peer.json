@@ -8,6 +8,9 @@
   {"test": "peer.pair.loss20", "case": null, "level": "L2", "covers": ["api:kpnp_server_datagram", "api:kpnp_client_datagram"], "presets": "all", "reference": null},
   {"test": "peer.pair.demo", "case": null, "level": "L2", "covers": ["api:kpnp_client_demo_start", "api:kpnp_client_demo_take", "api:kpnp_client_demo_stop", "api:kpnp_demo_player_feed", "api:kpnp_demo_player_finish"], "presets": "all", "reference": null},
   {"test": "peer.pair.wrong_seed", "case": null, "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "peer.pair.held", "case": null, "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "peer.pair.wrong_base", "case": null, "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "peer.pair.starved", "case": null, "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
   {"test": "peer.pair.wrong_files", "case": null, "level": "L2", "covers": ["port:files"], "presets": "all", "reference": null},
   {"test": "peer.connect", "case": null, "level": "L2", "covers": ["port:K2", "port:K3", "port:files", "api:kpnp_client_connect_word", "api:kpnp_client_answer"], "presets": "all", "reference": null}
  ]}

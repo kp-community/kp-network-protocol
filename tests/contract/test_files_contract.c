@@ -11,23 +11,40 @@
 #include "base/kpnp_count.h"
 #include "files_contract.h"
 
-/* One case: it passes on the memory adapter, and finds each fault listed (kpnp_fc_found). */
+/* The memory adapter that answers within each call, or the staged one that works a frame at a time. */
+static void ref_init(kpnp_fp_ref *ref, kpnp_fp_fault fault, bool staged)
+{
+	if (staged) {
+		kpnp_fp_ref_init_staged(ref, fault);
+	} else {
+		kpnp_fp_ref_init(ref, fault);
+	}
+}
+
+/* One case: it passes on the memory adapter, and finds each fault listed (kpnp_fc_found), in both modes. */
 static void shows(kpnp_fc_case fn, const kpnp_fp_fault *faults, size_t n)
 {
 	static kpnp_fp_ref ref;
 	kpnp_test_check c;
 	size_t i;
+	int staged;
 
-	kpnp_fp_ref_init(&ref, KPNP_FP_FAULT_NONE);
-	kpnp_test_check_init(&c);
-	fn(&ref.port, &c);
-	TEST_CHECK(c.checks > 0u);
-	TEST_CHECK_(c.failed == 0u, "failed %d of %d checks, the first: %s", (int)c.failed, (int)c.checks, c.first);
-	for (i = 0u; i < n; i++) {
-		kpnp_fp_ref_init(&ref, faults[i]);
+	for (staged = 0; staged < 2; staged++) {
+		ref_init(&ref, KPNP_FP_FAULT_NONE, staged != 0);
 		kpnp_test_check_init(&c);
 		fn(&ref.port, &c);
-		TEST_CHECK_(kpnp_fc_found(&c), "fault %d is not found (%s)", (int)faults[i], c.first);
+		TEST_CHECK(c.checks > 0u);
+		TEST_CHECK_(c.failed == 0u, "staged %d: failed %d of %d checks, the first: %s", staged, (int)c.failed,
+		            (int)c.checks, c.first);
+		TEST_CHECK(ref.lost == 0u);
+		for (i = 0u; i < n; i++) {
+			ref_init(&ref, faults[i], staged != 0);
+			kpnp_test_check_init(&c);
+			fn(&ref.port, &c);
+			TEST_CHECK_(kpnp_fc_found(&c), "staged %d: fault %d is not found (%s)", staged, (int)faults[i],
+			            c.first);
+			TEST_CHECK(ref.lost == 0u);
+		}
 	}
 }
 
@@ -128,6 +145,29 @@ static void with_client(void)
 	SHOWS(kpnp_fc_with_client, KPNP_FP_FAULT_URL_ZERO);
 }
 
+/* Fault on every case, in one mode: found by the cases of the bits in found, and no other case fails. */
+static void fault_on_cases(const kpnp_fc_case *cases, size_t n, int fault, bool staged, uint32_t found)
+{
+	static kpnp_fp_ref ref;
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		kpnp_test_check c;
+
+		ref_init(&ref, (kpnp_fp_fault)fault, staged);
+		kpnp_test_check_init(&c);
+		cases[i](&ref.port, &c);
+		TEST_CHECK(ref.lost == 0u);
+		if ((found & (1u << i)) != 0u) {
+			TEST_CHECK_(kpnp_fc_found(&c), "staged %d: fault %d is not found by case %d (%s)", (int)staged, fault,
+			            (int)i, c.first);
+		} else {
+			TEST_CHECK_(c.failed == 0u, "staged %d: fault %d fails case %d (%s)", (int)staged, fault, (int)i,
+			            c.first);
+		}
+	}
+}
+
 /* Every fault on every case: each is found by the cases the table names, and every other case passes whole on it,
    so that no fault breaks more than its rule and no case fails for a reason beside its own. */
 static void suite_finds_faults(void)
@@ -170,26 +210,29 @@ static void suite_finds_faults(void)
 		CLASS,                   /* DENY_LIST */
 		CLASS,                   /* RESOLVE_TWICE */
 	};
-	static kpnp_fp_ref ref;
 	int fault;
+	int staged;
 
-	for (fault = (int)KPNP_FP_FAULT_NONE + 1; fault < (int)KPNP_FP_FAULT_LAST; fault++) {
-		size_t i;
-
-		for (i = 0u; i < COUNT_OF(cases); i++) {
-			bool expected = (found_by[fault] & (1u << i)) != 0u;
-			kpnp_test_check c;
-
-			kpnp_fp_ref_init(&ref, (kpnp_fp_fault)fault);
-			kpnp_test_check_init(&c);
-			cases[i](&ref.port, &c);
-			if (expected) {
-				TEST_CHECK_(kpnp_fc_found(&c), "fault %d is not found by case %d (%s)", fault, (int)i, c.first);
-			} else {
-				TEST_CHECK_(c.failed == 0u, "fault %d fails case %d (%s)", fault, (int)i, c.first);
-			}
+	for (staged = 0; staged < 2; staged++) {
+		for (fault = (int)KPNP_FP_FAULT_NONE + 1; fault < (int)KPNP_FP_FAULT_LAST; fault++) {
+			fault_on_cases(cases, COUNT_OF(cases), fault, staged != 0, found_by[fault]);
 		}
 	}
+}
+
+/* The staged adapter does its work over several steps: a GET is a request and a read each of its pieces, so a
+   fetch of a file takes more steps than events, and the suite's cases passed above with those steps given. */
+static void staged_takes_steps(void)
+{
+	static kpnp_fp_ref ref;
+	kpnp_test_check c;
+
+	kpnp_fp_ref_init_staged(&ref, KPNP_FP_FAULT_NONE);
+	kpnp_test_check_init(&c);
+	kpnp_fc_http_url_form(&ref.port, &c);
+	TEST_CHECK(c.failed == 0u);
+	TEST_CHECK(ref.steps > 2u);
+	TEST_CHECK(ref.port.step != NULL && ref.port.step(ref.port.ctx));
 }
 
 TEST_LIST = {
@@ -209,5 +252,6 @@ TEST_LIST = {
 	{"url_given_back", url_given_back},
 	{"with_client", with_client},
 	{"suite_finds_faults", suite_finds_faults},
+	{"staged_takes_steps", staged_takes_steps},
 	{NULL, NULL}
 };

@@ -5,6 +5,8 @@
 #                      seeded world; one process, so none is left behind. Each runs alone (RUN_SERIAL), labelled
 #                      peer;slow, so that a quick tier never runs it beside a build.
 #   peer.pair.demo     the client records the run and the demo plays back to its end, every snapshot judged.
+#   peer.pair.held, .wrong_base, .starved  entities held back, judged by their base (held must have held some);
+#                                         a shifted base and a server that starves entities must be found
 #   peer.pair.wrong_seed, peer.pair.wrong_files  the judge given another seed than the server's must fail, for the
 #                      reason the summary names (not merely fail: a socket error would not pass).
 #   peer.connect       a server and a client as two processes (check_connect.py): the client judges the world, then
@@ -31,6 +33,16 @@ kpnp_add_peer_pair(wrong_seed --clients 1 --seconds 2 --seed 8 --judge-seed 9)
 set_tests_properties(peer.pair.wrong_seed PROPERTIES PASS_REGULAR_EXPRESSION "a player row that no slot")
 kpnp_add_peer_pair(wrong_files --clients 1 --seconds 2 --seed 10 --judge-seed 12 --files 2 --link lan)
 set_tests_properties(peer.pair.wrong_files PROPERTIES PASS_REGULAR_EXPRESSION "file bytes differ")
+
+# a low rate makes the server hold entities back (8.4): the judge holds each to its base's row and to its turn; a judge
+# that reads every base one snapshot too old must find the rows differ from the base's
+kpnp_add_peer_pair(held --clients 2 --seconds 4 --seed 2 --link lan --rate 4000)
+set_tests_properties(peer.pair.held PROPERTIES PASS_REGULAR_EXPRESSION "held [1-9][0-9]* rows.*\"ok\":true")
+kpnp_add_peer_pair(wrong_base --clients 2 --seconds 4 --seed 2 --link lan --rate 4000 --judge-shift 1)
+set_tests_properties(peer.pair.wrong_base PROPERTIES PASS_REGULAR_EXPRESSION "not the base's|of the base left out")
+# a server that never sends one entity of each client's view: only the turn bound finds it
+kpnp_add_peer_pair(starved --clients 2 --seconds 6 --seed 2 --link lan --starve)
+set_tests_properties(peer.pair.starved PROPERTIES PASS_REGULAR_EXPRESSION "past its turn")
 
 kpnp_add_py_test(NAME peer.connect SCRIPT peer/check_connect.py ARGS "$<TARGET_FILE:kpnp-peer>" LABELS "peer;slow")
 set_tests_properties(peer.connect PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)

@@ -354,6 +354,7 @@ static void check_snap1(void)
 	TEST_CHECK(g.ev.u.snapshot.number.v == 1u && g.ev.u.snapshot.tick.v == 41u);
 	TEST_CHECK(g.ev.u.snapshot.input_applied.v == 3u && g.ev.u.snapshot.entities == 2u);
 	TEST_CHECK(g.ev.u.snapshot.player_class.v == 1u && g.ev.u.snapshot.vis.n == 0u);
+	TEST_CHECK(g.ev.u.snapshot.base.v == 0u); /* snapshot 1 has no base */
 	CHECK_R(read_snap(1u, &o), KPNP_OK);
 	TEST_CHECK(o.out.count == 2u && o.out.player_class.v == 1u && o.player.count == 7u);
 	TEST_CHECK(o.ents[0].v == 3u && o.cls[0].v == 3u && o.rows[0].count == 10u && o.rows[0].event == 5);
@@ -380,6 +381,7 @@ static void snapshot_event_and_read(void)
 	CHECK_R(send_snap(2u, 1u, r2, 1u), KPNP_OK);
 	TEST_ASSERT(next_is(KPNP_CEV_SNAPSHOT));
 	TEST_CHECK(g.ev.u.snapshot.number.v == 2u && g.ev.u.snapshot.entities == 2u);
+	TEST_CHECK(g.ev.u.snapshot.base.v == 1u); /* built on snapshot 1 */
 	CHECK_R(read_snap(2u, &o), KPNP_OK);
 	TEST_CHECK(o.out.count == 2u && o.player.count == 9u);
 	TEST_CHECK(o.ents[0].v == 3u && o.rows[0].count == 10u && o.rows[0].event == 0); /* no record of it in 2 */

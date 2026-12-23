@@ -1080,6 +1080,9 @@ typedef struct kpnp_client_event {
 			kpnp_snap_num number;
 			kpnp_tick tick;
 			kpnp_cmd_num input_applied;
+			kpnp_snap_num base;         /* 8.3: the number of the snapshot it was built on, 0 for none: an entity
+			                               with no record in it is as that snapshot has it (8.4). That snapshot can
+			                               be read while the client still holds it */
 			kpnp_span vis;
 			size_t entities;            /* the entities it holds: the capacity kpnp_client_snapshot_read needs */
 			size_t pad;
@@ -1239,8 +1242,8 @@ KPNP_API kpnp_result kpnp_server_tick(kpnp_server *s, kpnp_tick t, const kpnp_ro
    parts. What does not fit waits, in this order: an entity whose "event" is due goes first; then one whose turn came
    while its base already held its newest row; then an entity first sent in a snapshot the client has not yet
    acknowledged, which is sent again until it has; then the one that has waited the most snapshots, ties to the lower
-   entity number. An entity held back is shown as the snapshot's base has it. The base is a round trip old, so the
-   client can see such an entity go back: by one snapshot fewer than the snapshot is from its base, or, when it was
+   entity number. An entity held back is shown as the snapshot's base has it; the base member of its
+   KPNP_CEV_SNAPSHOT event names that snapshot (0 for none). The base is a round trip old, so the client can see such an entity go back: by one snapshot fewer than the snapshot is from its base, or, when it was
    dropped before the client acknowledged it, to its row from before it was sent. An entity that has stopped changing
    shows its last row from its next turn on. A record that is held back loses its "event" (16). The player record is
    never held back. With no base the same entities, those of the highest numbers, are left out each time. When

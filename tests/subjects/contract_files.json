@@ -15,5 +15,6 @@
   {"test": "contract.files", "case": "unlisted_not_stored", "level": "L2", "covers": ["REQ-CHECK-008", "port:files"], "presets": "all", "reference": null},
   {"test": "contract.files", "case": "url_given_back", "level": "L2", "covers": ["port:http", "api:kpnp_client_file_bytes", "api:kpnp_client_file_done", "api:kpnp_client_file_fail"], "presets": "all", "reference": null},
   {"test": "contract.files", "case": "with_client", "level": "L2", "covers": ["REQ-HTTP-007", "REQ-CHECK-006", "port:http", "port:files", "api:kpnp_client_file_bytes", "api:kpnp_client_file_done"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "staged_takes_steps", "level": "L2", "covers": ["port:files", "port:http"], "presets": "all", "reference": null},
   {"test": "contract.files", "case": "suite_finds_faults", "level": "L2", "covers": ["port:files", "port:http"], "presets": "all", "reference": null}
  ]}

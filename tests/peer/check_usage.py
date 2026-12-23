@@ -24,6 +24,10 @@ REFUSED = [
     ["connect", "--judge", "rows"],
     ["pair", "--link", "nosuch"],
     ["pair", "--clients", "9"],
+    ["pair", "--rate", "0"],
+    ["connect", "--starve"],
+    ["pair", "--judge-shift", "256"],
+    ["serve", "--rate", "5000"],
     ["pair", "--judge", "connection"],
 ]
 
