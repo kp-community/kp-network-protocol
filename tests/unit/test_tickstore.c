@@ -525,6 +525,53 @@ static void same_rows(void)
 	store_close();
 }
 
+/* kpnp_tickstore_same_rows agrees with kpnp_tickstore_same on rows as row_get gave them, and counts the same
+   bytes: equal rows, different rows, one row twice, and a row not kept. */
+static void same_rows_agree(void)
+{
+	kpnp_tickstore_config c = config(BIG_BUDGET, 1u, ENTITIES, 0u);
+	kpnp_tickstore_ref a;
+	kpnp_tickstore_ref b;
+	kpnp_tickstore_ref other;
+	kpnp_tickstore_row ra;
+	kpnp_tickstore_row rb;
+	kpnp_tickstore_row ro;
+	kpnp_tickstore_row none = {{0u}, {0u}, {NULL, 0u}};
+	bool held[ENTITIES];
+	uint64_t before;
+
+	store_open(&c, 0u);
+	CHECK_R(kpnp_tickstore_client_reset(g_ts, 0u, 8u), KPNP_OK);
+	CHECK_R(tick_put(1u, 4u, 10u, true), KPNP_OK);
+	CHECK_R(snap_put(0u, 1u, 4u, 0u, NULL), KPNP_OK);
+	CHECK_R(tick_put(2u, 4u, 10u, true), KPNP_OK);
+	memset(held, 0, sizeof held);
+	held[2] = true;
+	CHECK_R(snap_put(0u, 2u, 4u, 1u, held), KPNP_OK);
+	CHECK_R(kpnp_tickstore_row_of(g_ts, kpnp_entity_of(1u), &b), KPNP_OK);
+	{
+		kpnp_tickstore_snap s;
+
+		CHECK_R(kpnp_tickstore_get(g_ts, 0u, kpnp_snap_num_of(1u), &s), KPNP_OK);
+		a = s.entries[1].ref;
+		other = s.entries[2].ref;
+	}
+	CHECK_R(kpnp_tickstore_row_get(g_ts, a, &ra), KPNP_OK);
+	CHECK_R(kpnp_tickstore_row_get(g_ts, b, &rb), KPNP_OK);
+	CHECK_R(kpnp_tickstore_row_get(g_ts, other, &ro), KPNP_OK);
+
+	before = stats().bytes_compared;
+	TEST_CHECK(kpnp_tickstore_same_rows(g_ts, &rb, &rb) && stats().bytes_compared == before); /* the same storage */
+	TEST_CHECK(kpnp_tickstore_same_rows(g_ts, &ra, &rb) == kpnp_tickstore_same(g_ts, a, b));
+	TEST_CHECK(stats().bytes_compared == before + 2u * rb.packed.n); /* each call compared the packed bytes once */
+	TEST_CHECK(kpnp_tickstore_same_rows(g_ts, &ro, &rb) == kpnp_tickstore_same(g_ts, other, b));
+	TEST_CHECK(!kpnp_tickstore_same_rows(g_ts, &ro, &rb));
+	TEST_CHECK(!kpnp_tickstore_same_rows(g_ts, &none, &none));
+	TEST_CHECK(!kpnp_tickstore_same_rows(g_ts, &none, &rb) && !kpnp_tickstore_same_rows(g_ts, &rb, &none));
+	TEST_CHECK(!kpnp_tickstore_same(g_ts, (kpnp_tickstore_ref){0u}, b));
+	store_close();
+}
+
 /* ---- the model of reference counts ---- */
 
 typedef struct model_snap {
@@ -888,6 +935,7 @@ TEST_LIST = {
 	{"world_rows_match_the_reference", world_rows_match_the_reference},
 	{"history_put_get_drop", history_put_get_drop},
 	{"same_rows", same_rows},
+	{"same_rows_agree", same_rows_agree},
 	{"client_block_bytes", client_block_bytes},
 	{"refcounts_against_a_model", refcounts_against_a_model},
 	{"eviction_order_and_mark", eviction_order_and_mark},

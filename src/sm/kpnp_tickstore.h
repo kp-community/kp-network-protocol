@@ -143,8 +143,9 @@ typedef struct kpnp_tickstore_stats {
 	size_t client_peak;       /* the most one client has held: its level block, entry pages and player rows */
 	uint64_t evictions;       /* snapshots dropped at the budget */
 	uint64_t rows_packed;     /* rows packed, player rows included */
+	uint64_t rows_copied;     /* rows copied from another (0 until a copy exists) */
 	uint64_t row_bytes_packed;
-	uint64_t bytes_compared;  /* by kpnp_tickstore_same */
+	uint64_t bytes_compared;  /* by kpnp_tickstore_same and _same_rows */
 	uint64_t entries_written; /* history entries, player rows included */
 } kpnp_tickstore_stats;
 
@@ -203,6 +204,11 @@ kpnp_result kpnp_tickstore_row_get(const kpnp_tickstore *ts, kpnp_tickstore_ref 
 /* Whether two kept rows hold the same values: the same reference, else the same class and packed bytes (counted in
    bytes_compared). A reference that names no kept row is the same as no other. */
 bool kpnp_tickstore_same(kpnp_tickstore *ts, kpnp_tickstore_ref a, kpnp_tickstore_ref b);
+
+/* The same for two rows as kpnp_tickstore_row_get gave them: the same row when their packed bytes are the same
+   storage, else the same class and packed bytes (counted in bytes_compared). A row with no packed bytes (one
+   kpnp_tickstore_row_get did not fill) is the same as no other. */
+bool kpnp_tickstore_same_rows(kpnp_tickstore *ts, const kpnp_tickstore_row *a, const kpnp_tickstore_row *b);
 
 /* 16: entity e's newest non-zero "event" of the level and the tick it was given at; KPNP_EMPTY when it had none. */
 kpnp_result kpnp_tickstore_event(const kpnp_tickstore *ts, kpnp_entity e, uint64_t *value, kpnp_tick *t);

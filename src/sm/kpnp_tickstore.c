@@ -795,6 +795,21 @@ kpnp_result kpnp_tickstore_row_get(const kpnp_tickstore *ts, kpnp_tickstore_ref 
 	return KPNP_OK;
 }
 
+bool kpnp_tickstore_same_rows(kpnp_tickstore *ts, const kpnp_tickstore_row *a, const kpnp_tickstore_row *b)
+{
+	if (ts == NULL || a == NULL || b == NULL || a->packed.p == NULL || b->packed.p == NULL) {
+		return false;
+	}
+	if (a->packed.p == b->packed.p) {
+		return true;
+	}
+	if (a->cls.v != b->cls.v || a->packed.n != b->packed.n) {
+		return false;
+	}
+	ts->st.bytes_compared += a->packed.n;
+	return kpnp_rowpack_equal(a->packed, b->packed);
+}
+
 bool kpnp_tickstore_same(kpnp_tickstore *ts, kpnp_tickstore_ref a, kpnp_tickstore_ref b)
 {
 	kpnp_tickstore_row ra;
@@ -803,14 +818,7 @@ bool kpnp_tickstore_same(kpnp_tickstore *ts, kpnp_tickstore_ref a, kpnp_tickstor
 	if (kpnp_tickstore_row_get(ts, a, &ra) != KPNP_OK || kpnp_tickstore_row_get(ts, b, &rb) != KPNP_OK) {
 		return false;
 	}
-	if (a.h == b.h) {
-		return true;
-	}
-	if (ra.cls.v != rb.cls.v || ra.packed.n != rb.packed.n) {
-		return false;
-	}
-	ts->st.bytes_compared += ra.packed.n;
-	return kpnp_rowpack_equal(ra.packed, rb.packed);
+	return kpnp_tickstore_same_rows(ts, &ra, &rb);
 }
 
 kpnp_result kpnp_tickstore_event(const kpnp_tickstore *ts, kpnp_entity e, uint64_t *value, kpnp_tick *t)
