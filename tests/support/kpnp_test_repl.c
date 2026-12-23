@@ -180,6 +180,7 @@ static kpnp_result pair_create(krepl *r, uint64_t seed)
 	}
 	sh_config(&r->s, 1u);
 	r->s.cfg.alloc = r->alloc != NULL ? r->alloc->port : r->s.cfg.alloc;
+	r->s.cfg.level_arena_budget = r->level_default ? 0u : r->s.cfg.level_arena_budget;
 	res = sh_create(&r->s, KPNP_LEVEL_OPEN);
 	if (res == KPNP_OK) {
 		res = kc_server_level(krepl_profile(), r->s.s);
@@ -242,6 +243,16 @@ kpnp_result krepl_open_mtu(krepl *r, uint64_t seed, uint32_t mtu)
 kpnp_result krepl_open(krepl *r, uint64_t seed)
 {
 	return krepl_open_mtu(r, seed, 0u);
+}
+
+kpnp_result krepl_open_level_default(krepl *r, uint64_t seed)
+{
+	kpnp_result res;
+
+	memset(r, 0, sizeof *r);
+	r->level_default = true;
+	res = pair_create(r, seed);
+	return res == KPNP_OK ? pair_join(r) : res;
 }
 
 kpnp_result krepl_level(krepl *r, uint64_t tick_usec)

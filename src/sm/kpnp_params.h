@@ -145,6 +145,14 @@ bool kpnp_params_snap_usec_due(const kpnp_params *p);
    the first, and on a client. */
 kpnp_dur_us kpnp_params_snap_interval_sent(const kpnp_params *p);
 
+/* 4.6: a client's view of the server's PARAM: true with its "rate" in *out as read (kpnp_params_peer_limits gives the
+   same value), once a PARAM with one was read; false before, and on a server. */
+bool kpnp_params_peer_rate_sent(const kpnp_params *p, kpnp_rate *out);
+
+/* 4.6: a client's view of the server's PARAM: true with its "snap_usec" in *out as the server sent it (before it is
+   rounded to whole ticks), once a PARAM with one was read; false before, and on a server. */
+bool kpnp_params_peer_snap_sent(const kpnp_params *p, kpnp_dur_us *out);
+
 /* 4.6: the interval a server's application set (the last PARAM written with app), zero when it set none: it then
    stands, taken up to whole ticks at a level of another tick length, and a client's "snap_usec" no longer changes
    the interval. */

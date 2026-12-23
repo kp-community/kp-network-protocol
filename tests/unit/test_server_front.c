@@ -505,6 +505,96 @@ static void pending_expiry_found_through_connect(void)
 	TEST_CHECK(sh_destroy(&g));
 }
 
+/* A call with the time, from an address no connection has: how many connections ended at it. */
+static size_t closed_at(uint64_t us, const kpnp_addr *other)
+{
+	sh_at(&g, us);
+	TEST_CHECK(sh_dgram(&g, other, kpnp_span_of("\x01", 1u)) == KPNP_NOT_MINE);
+	return sh_drain(&g, KPNP_SEV_CLOSED);
+}
+
+/* The ends of 4.4 and 5.6 come at their own instants whatever the scans before them (the scan is skipped while
+   nothing is due): b's five seconds from its answer at 0, a's from its close at 1 s, c's from its answer at 2 s. */
+static void expiry_ends_each_slot_when_due(void)
+{
+	kpnp_addr other = sh_addr(9u, 9u);
+	sh_client a;
+	sh_client b;
+	sh_client c;
+
+	sh_config(&g, 3u);
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(sh_connected(&g, &a, 1u, 1000u) == KPNP_OK);
+	TEST_ASSERT(sh_accept(&g, &b, 2u, 1000u) == KPNP_OK); /* due at 5 s */
+	TEST_CHECK(closed_at(0u, &other) == 0u);               /* skipped: nothing before 5 s is due */
+	TEST_CHECK(closed_at(1000000u, &other) == 0u);
+	TEST_CHECK(kpnp_server_close(g.s, a.cid, kpnp_close_reason_of(0u), "") == KPNP_OK); /* due at 6 s */
+	sh_at(&g, 1000000u);
+	TEST_ASSERT(sh_accept(&g, &c, 3u, 1000u) == KPNP_OK); /* due at 7 s */
+	TEST_CHECK(closed_at(2999999u, &other) == 0u);        /* 4.999999 s */
+	TEST_CHECK(closed_at(1u, &other) == 1u);              /* 5 s: b */
+	TEST_CHECK(closed_at(999999u, &other) == 0u);         /* 5.999999 s */
+	TEST_CHECK(closed_at(1u, &other) == 1u);              /* 6 s: a */
+	TEST_CHECK(closed_at(999999u, &other) == 0u);         /* 6.999999 s */
+	TEST_CHECK(closed_at(1u, &other) == 1u);              /* 7 s: c */
+	TEST_CHECK(closed_at(S5, &other) == 0u);
+	TEST_CHECK(sh_destroy(&g));
+}
+
+/* The scan the cases below start from: one client is connected and a call past its five seconds as a pending
+   connection makes a scan that leaves nothing due, so the next due time to look at is never. */
+static void scanned_to_never(sh_client *a, const kpnp_addr *other)
+{
+	sh_config(&g, 2u);
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(sh_connected(&g, a, 1u, 1000u) == KPNP_OK);
+	TEST_CHECK(closed_at(S5 + 1000000u, other) == 0u);
+}
+
+/* What follows must end five seconds after the call that made it, which is 6 s on. */
+static void ends_five_seconds_on(const kpnp_addr *other)
+{
+	TEST_CHECK(closed_at(S5 - 1u, other) == 0u);
+	TEST_CHECK(closed_at(1u, other) == 1u);
+	TEST_CHECK(closed_at(S5, other) == 0u);
+	TEST_CHECK(sh_destroy(&g));
+}
+
+/* 5.6: a close made after a scan that left nothing due ends on time with no poll (the note in check_end). */
+static void expiry_after_scan_close(void)
+{
+	kpnp_addr other = sh_addr(9u, 9u);
+	sh_client a;
+
+	scanned_to_never(&a, &other);
+	TEST_CHECK(kpnp_server_close(g.s, a.cid, kpnp_close_reason_of(0u), "") == KPNP_OK);
+	ends_five_seconds_on(&other);
+}
+
+/* 5.6: a protocol error received after such a scan (a second HELLO) ends on time with no poll. */
+static void expiry_after_scan_protocol_error(void)
+{
+	kpnp_addr other = sh_addr(9u, 9u);
+	sh_client a;
+
+	scanned_to_never(&a, &other);
+	TEST_CHECK(sh_send(&g, &a, KPNP_MSG_HELLO, "", 3u) == KPNP_OK);
+	TEST_CHECK(sh_drain(&g, KPNP_SEV_CLOSED) == 0u);
+	ends_five_seconds_on(&other);
+}
+
+/* 4.4: a connection answered after such a scan ends five seconds after its answer (the note in take_new). */
+static void expiry_after_scan_accept(void)
+{
+	kpnp_addr other = sh_addr(9u, 9u);
+	sh_client a;
+	sh_client b;
+
+	scanned_to_never(&a, &other);
+	TEST_ASSERT(sh_accept(&g, &b, 2u, 1000u) == KPNP_OK);
+	ends_five_seconds_on(&other);
+}
+
 /* A packet of protocol 32 (its sequence's top bit set: not the shape of 5.2 test 3). */
 static const uint8_t p32_packet[] = {0x01u, 0x00u, 0x00u, 0x80u};
 
@@ -602,6 +692,10 @@ TEST_LIST = {
 	{"cancel_active_state", cancel_active_state},
 	{"time_backwards_invalid", time_backwards_invalid},
 	{"pending_expiry_found_through_connect", pending_expiry_found_through_connect},
+	{"expiry_ends_each_slot_when_due", expiry_ends_each_slot_when_due},
+	{"expiry_after_scan_close", expiry_after_scan_close},
+	{"expiry_after_scan_protocol_error", expiry_after_scan_protocol_error},
+	{"expiry_after_scan_accept", expiry_after_scan_accept},
 	{"p32_answer_lifts_addr_port_quarantine", p32_answer_lifts_addr_port_quarantine},
 	{"accept_answer_lifts_addr_port_quarantine", accept_answer_lifts_addr_port_quarantine},
 	{"refusal_lifts_nothing", refusal_lifts_nothing},

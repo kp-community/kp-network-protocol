@@ -16,7 +16,16 @@
    are handed up; nothing after it is. The datagram is read whole before kpnp_delivery_next hands anything up, so a
    fault anywhere in it is known first, and kpnp_delivery_next hands the messages up in the order they were read:
    each direct message where it stands, and the stream messages a STREAM message made whole where it stands (a step,
-   kept in rx_steps). */
+   kept in rx_steps).
+
+   Once no direct message of the datagram is untaken, kpnp_delivery_next reads its bytes no further: the steps left
+   are handed up in their order. A datagram given while stream messages of those before it wait
+   (kpnp_delivery_can_carry: it will be received, no direct message waits, and it brings only stream bytes the
+   streams can hold, PAD, CLOSE and skipped types) is carried: received and read as any other, the waiting steps
+   kept in front of its own. Since it is received, it never leaves the bytes of the datagram before overwritten
+   while they are still read (the endpoint copies each datagram it gives over the one before). 6.4 asks a receiver to accept stream bytes
+   whatever its progress; a session slow to take a burst of declarations then leaves the burst acknowledged rather
+   than discarded and sent again. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -210,6 +219,7 @@ static void add_step(kpnp_delivery *d, size_t at, uint32_t s, uint64_t n)
 		d->rx_steps[d->rx_steps_n].at = at;
 		d->rx_steps[d->rx_steps_n].stream = s;
 		d->rx_steps[d->rx_steps_n].count = n;
+		d->rx_steps[d->rx_steps_n].seq = d->rx_seq;
 		d->rx_steps_n++;
 		return;
 	}
@@ -248,10 +258,11 @@ static kpnp_result judge_stream(kpnp_delivery *d, size_t at, uint32_t s)
 }
 
 /* 6.4, REQ-STREAM-014: the bytes of a STREAM message go to their stream, in the order the messages stand. The stream
-   refuses bytes for want of room (KPNP_E_BUFFER) only past C + W + KPNP_MTU_MAX, and C is D as the datagram found it
-   (kpnp_delivery_datagram takes nothing before the last datagram's messages are taken); every byte the peer has
-   seen acknowledged lies below that D, so U <= D and such a byte is at U + W or beyond: the peer broke 6.4's rule
-   for senders, a protocol error. */
+   refuses bytes for want of room (KPNP_E_BUFFER) only past C + W + KPNP_MTU_MAX. Without messages waiting C is D as
+   the datagram found it; every byte the peer has seen acknowledged lies below that D, so U <= D and such a byte is at
+   U + W or beyond: the peer broke 6.4's rule for senders, a protocol error. A datagram carried beside waiting
+   messages brings no more than kpnp_stream_rx_spare allows, so no byte below D + W is refused for room there
+   either. */
 static kpnp_result stream_message(kpnp_delivery *d, size_t at, kpnp_span body)
 {
 	kpnp_stream sm;
@@ -365,11 +376,109 @@ static kpnp_result read_messages(kpnp_delivery *d, size_t start)
 	return res;
 }
 
-/* Whether messages of the datagram received last are still to be taken. */
+/* Whether messages of the datagrams received are still to be taken. */
 static bool untaken(const kpnp_delivery *d)
 {
 	return d->rx_direct != 0u || d->rx_step < d->rx_steps_n || d->rx_run_left != 0u || d->rx_extra[0] != 0u ||
 		d->rx_extra[1] != 0u;
+}
+
+/* 6.4: one message of a datagram to carry: the bytes its STREAM message brings to each stream added to bytes, and
+   steps counted. False for a message for the session, one the rules refuse and a STREAM message that does not read:
+   the datagram is not carried. */
+static bool carry_one(const kpnp_delivery *d, const kpnp_msg_view *m, uint64_t bytes[2], size_t *steps)
+{
+	uint32_t rule = 0u;
+	kpnp_stream sm;
+
+	if (kpnp_frame_rule(m->type, KPNP_PLACE_D, peer_side(d), &rule) != KPNP_OK || rule == KPNP_MSG_REFUSE) {
+		return false;
+	}
+	if (m->type.v != KPNP_MSG_STREAM) {
+		return rule == KPNP_MSG_SKIP || m->type.v == KPNP_MSG_PAD || m->type.v == KPNP_MSG_CLOSE;
+	}
+	memset(&sm, 0, sizeof sm);
+	sm.size = (uint32_t)sizeof sm;
+	if (kpnp_stream_read(m->body, peer_side(d), &sm) != KPNP_OK || sm.stream.v > 1u || d->rx[sm.stream.v] == NULL) {
+		return false;
+	}
+	bytes[sm.stream.v] += sm.data.n;
+	(*steps)++;
+	return true;
+}
+
+/* The messages msgs of a datagram to carry, framed as 6.2 requires, each judged by carry_one. */
+static bool carry_scan(const kpnp_delivery *d, kpnp_span msgs, uint64_t bytes[2], size_t *steps)
+{
+	kpnp_frame_iter it;
+	kpnp_msg_view m;
+	size_t count = 0u;
+
+	it.size = (uint32_t)sizeof it;
+	it.pad = 0u;
+	m.size = (uint32_t)sizeof m;
+	if (kpnp_frame_check(msgs, &count) != KPNP_OK || kpnp_frame_begin(&it, msgs) != KPNP_OK) {
+		return false;
+	}
+	while (kpnp_frame_next(&it, &m) == KPNP_OK) {
+		if (!carry_one(d, &m, bytes, steps)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* Whether what waits leaves room for a datagram carried beside it: the connection is open, no direct message waits
+   (its bytes are the datagram before's) and no message waits beyond the record of steps. */
+static bool waiting_carries(const kpnp_delivery *d)
+{
+	return d->state == KPNP_DSTATE_OPEN && d->rx_direct == 0u && d->rx_extra[0] == 0u && d->rx_extra[1] == 0u;
+}
+
+/* 5.3: whether a datagram of sequence seq would be received: not one received before, nor one too far below the
+   highest. */
+static bool received_seq(const kpnp_delivery *d, kpnp_seq16 seq)
+{
+	kpnp_rx_class c = kpnp_ackwin_classify(d->ack, seq);
+
+	return c != KPNP_RX_DUPLICATE && c != KPNP_RX_TOO_OLD;
+}
+
+bool kpnp_delivery_can_carry(const kpnp_delivery *d, kpnp_span dg)
+{
+	kpnp_header h;
+	size_t header_len = 0u;
+	uint64_t bytes[2] = {0u, 0u};
+	size_t steps = 0u;
+
+	if (d == NULL || !kpnp_span_valid(dg) || !waiting_carries(d)) {
+		return false;
+	}
+	memset(&h, 0, sizeof h);
+	h.size = (uint32_t)sizeof h;
+	if (kpnp_header_decode(dg, false, &h, &header_len) != KPNP_OK || !kpnp_conn_id_eq(h.conn, d->cfg.conn) ||
+		!received_seq(d, h.seq)) {
+		return false;
+	}
+	if (!carry_scan(d, kpnp_span_of(dg.p + header_len, dg.n - header_len), bytes, &steps)) {
+		return false;
+	}
+	return steps <= KPNP_DELIVERY_STEPS - (d->rx_steps_n - d->rx_step) && bytes[0] <= kpnp_stream_rx_spare(d->rx[0]) &&
+		bytes[1] <= kpnp_stream_rx_spare(d->rx[1]);
+}
+
+/* The steps still to hand up move to the front of the record, before those of the next datagram; none when every
+   message was taken. No direct message waits beside them (kpnp_delivery_can_carry), so kpnp_delivery_next hands
+   them up without reading the datagram they came in. */
+static void keep_waiting_steps(kpnp_delivery *d)
+{
+	size_t n = d->rx_steps_n - d->rx_step;
+
+	if (n != 0u && d->rx_step != 0u) {
+		memmove(d->rx_steps, d->rx_steps + d->rx_step, n * sizeof d->rx_steps[0]);
+	}
+	d->rx_steps_n = n;
+	d->rx_step = 0u;
 }
 
 kpnp_result kpnp_delivery_datagram(kpnp_delivery *d, kpnp_span dg, kpnp_time_us now)
@@ -383,7 +492,7 @@ kpnp_result kpnp_delivery_datagram(kpnp_delivery *d, kpnp_span dg, kpnp_time_us 
 	if (d == NULL || !kpnp_span_valid(dg) || kpnp_time_lt(now, d->now)) {
 		return KPNP_E_INVALID;
 	}
-	if (untaken(d)) {
+	if (untaken(d) && !kpnp_delivery_can_carry(d, dg)) {
 		return KPNP_E_STATE;
 	}
 	d->now = now;
@@ -406,8 +515,7 @@ kpnp_result kpnp_delivery_datagram(kpnp_delivery *d, kpnp_span dg, kpnp_time_us 
 	receive(d, &h, asks_ack, now);
 	d->rx_pos = header_len;
 	d->rx_limit = dg.n;
-	d->rx_steps_n = 0u;
-	d->rx_step = 0u;
+	keep_waiting_steps(d);
 	res = read_messages(d, header_len);
 	return res == KPNP_E_CLOSED ? KPNP_OK : res;
 }
@@ -487,7 +595,7 @@ static kpnp_result next_of_run(kpnp_delivery *d, kpnp_delivery_msg *m)
 			m->place = place;
 			m->stream = kpnp_stream_id_of(s);
 			m->body = v.body;
-			m->seq = d->rx_seq;
+			m->seq = d->rx_run_seq;
 			return KPNP_OK;
 		}
 	}
@@ -503,6 +611,7 @@ static bool next_run(kpnp_delivery *d)
 	if (d->rx_step < d->rx_steps_n && (d->rx_steps[d->rx_step].at <= d->rx_pos || d->rx_pos >= d->rx_limit)) {
 		d->rx_run_stream = d->rx_steps[d->rx_step].stream;
 		d->rx_run_left = d->rx_steps[d->rx_step].count;
+		d->rx_run_seq = d->rx_steps[d->rx_step].seq;
 		d->rx_step++;
 		return true;
 	}
@@ -513,6 +622,7 @@ static bool next_run(kpnp_delivery *d)
 		if (d->rx_extra[s] != 0u) {
 			d->rx_run_stream = s;
 			d->rx_run_left = d->rx_extra[s];
+			d->rx_run_seq = d->rx_seq;
 			d->rx_extra[s] = 0u;
 			return true;
 		}
@@ -528,6 +638,9 @@ kpnp_result kpnp_delivery_next(kpnp_delivery *d, kpnp_delivery_msg *m)
 	while (untaken(d)) {
 		kpnp_result res = KPNP_EMPTY;
 
+		if (d->rx_direct == 0u) {
+			d->rx_pos = d->rx_limit; /* the datagram is read no further: the steps left come in their order */
+		}
 		if (d->rx_run_left != 0u) {
 			res = next_of_run(d, m);
 		} else if (!next_run(d) && d->rx_pos < d->rx_limit) {

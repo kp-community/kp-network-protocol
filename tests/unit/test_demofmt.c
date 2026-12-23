@@ -591,6 +591,57 @@ static void demo_args(void)
 	TEST_CHECK(kpnp_demo_record_write(&r, kpnp_mspan_of(buf, 16u), &len) == KPNP_OK && len == 3u);
 }
 
+/* 13: the header of the record at the start of some bytes: its three varints and their size, whatever follows;
+   KPNP_E_SHORT when the bytes end inside the header (a cut or more to come, at every cut), KPNP_E_MALFORMED at a
+   malformed varint, nothing set on a refusal. A length past the bytes is not the header's to judge. */
+static void head_read_edges(void)
+{
+	static const uint8_t two_byte_length[] = {0x04, 0xC0, 0x84, 0x3D, 0x81, 0x01, 0xAA};
+	static const uint8_t bad_len[] = {0x01, 0x00, 0x80, 0x00};
+	kpnp_demo_head h;
+	size_t used = 99u;
+	size_t n;
+
+	memset(&h, 0, sizeof h);
+	h.size = (uint32_t)sizeof h;
+	TEST_ASSERT(kpnp_demo_head_read(kpnp_span_of(two_byte_length, sizeof two_byte_length), &h, &used) == KPNP_OK);
+	TEST_CHECK(h.kind == 4u && h.time_us == 1000000u && h.length == 129u && used == 6u);
+	h.length = 0u;
+	for (n = 0u; n < 6u; n++) {
+		used = 99u;
+		TEST_CHECK_(kpnp_demo_head_read(kpnp_span_of(two_byte_length, n), &h, &used) == KPNP_E_SHORT && used == 99u &&
+		            h.length == 0u, "cut to %u", (unsigned)n);
+	}
+	TEST_CHECK(kpnp_demo_head_read(kpnp_span_of(bad_len, sizeof bad_len), &h, &used) == KPNP_E_MALFORMED &&
+	           used == 99u);
+	TEST_CHECK(kpnp_demo_head_read(kpnp_span_of(NULL, 0u), &h, &used) == KPNP_E_SHORT);
+	TEST_CHECK(kpnp_demo_head_read(kpnp_span_of(NULL, 1u), &h, &used) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_demo_head_read(kpnp_span_of(two_byte_length, 6u), NULL, &used) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_demo_head_read(kpnp_span_of(two_byte_length, 6u), &h, NULL) == KPNP_E_INVALID);
+	h.size = 0u;
+	TEST_CHECK(kpnp_demo_head_read(kpnp_span_of(two_byte_length, 6u), &h, &used) == KPNP_E_STRUCT_SIZE);
+}
+
+/* 13: an empty body and an empty rest are the empty span, kpnp_span_of(NULL, 0). */
+static void empty_spans_are_null(void)
+{
+	static const uint8_t file[] = {0x4B, 0x50, 0x4E, 0x50, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x00, 0x00, 0x02, 0x00, 0x00,
+	                               0x05, 0x00, 0x00};
+	kpnp_demo_iter it = begin(file, sizeof file);
+	kpnp_demo_record r = record_slot();
+
+	TEST_ASSERT(kpnp_demo_next(&it, &r) == KPNP_OK && r.kind == 1u);
+	TEST_CHECK(r.body.p == NULL && r.body.n == 0u);
+	TEST_CHECK(it.rest.p != NULL && it.rest.n == 6u);
+	TEST_ASSERT(kpnp_demo_next(&it, &r) == KPNP_OK && r.kind == 2u);
+	TEST_ASSERT(kpnp_demo_next(&it, &r) == KPNP_OK && r.kind == 5u);
+	TEST_CHECK(r.body.p == NULL && r.body.n == 0u);
+	/* the last record, not of kind 5, ends the bytes: nothing is left to point at */
+	it = begin(file, sizeof file - 3u);
+	TEST_ASSERT(kpnp_demo_next(&it, &r) == KPNP_OK && kpnp_demo_next(&it, &r) == KPNP_OK);
+	TEST_CHECK(it.rest.p == NULL && it.rest.n == 0u);
+}
+
 TEST_LIST = {
 	{"signature_and_suffix", signature_and_suffix},
 	{"a2_demo_both_ways", a2_demo_both_ways},
@@ -603,5 +654,7 @@ TEST_LIST = {
 	{"unknown_kinds_returned", unknown_kinds_returned},
 	{"record_write_edges", record_write_edges},
 	{"demo_args", demo_args},
+	{"head_read_edges", head_read_edges},
+	{"empty_spans_are_null", empty_spans_are_null},
 	{NULL, NULL}
 };

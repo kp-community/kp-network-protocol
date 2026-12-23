@@ -797,6 +797,21 @@ kpnp_result kpnp_stream_rx_next(kpnp_stream_rx *s, kpnp_msg_view *m, uint32_t *d
 	return KPNP_E_PROTOCOL;
 }
 
+uint64_t kpnp_stream_rx_spare(const kpnp_stream_rx *s)
+{
+	uint64_t room;
+	uint64_t used;
+
+	if (s == NULL) {
+		return 0u;
+	}
+	/* the pump keeps min(msg_cap, D - taken) bytes in the message buffer, so D - C stays within one datagram's
+	   bytes while D - taken stays within msg_cap + KPNP_MTU_MAX; D may also move over every byte held beyond it */
+	room = (uint64_t)s->msg_cap + KPNP_MTU_MAX;
+	used = (s->delivered - rx_taken(s)) + s->held;
+	return used < room ? room - used : 0u;
+}
+
 kpnp_stream_off kpnp_stream_rx_delivered(const kpnp_stream_rx *s)
 {
 	return kpnp_stream_off_of(s == NULL ? 0u : s->delivered);

@@ -76,6 +76,10 @@ bool kpnp_session_files_waiting(const kpnp_session *s);
    server. */
 kpnp_result kpnp_session_files_item(const kpnp_session *s, kpnp_entry_ix e, kpnp_manifest_item *out);
 
+/* 12.1: client: the entries of the current level's manifest taken so far, each read with kpnp_session_files_item;
+   0 with no table and on a server. */
+size_t kpnp_session_files_count(const kpnp_session *s);
+
 /* 12.2-12.5: the caller's answer to entry e of the level serial. In this order: the files gate; KPNP_E_INVALID for
    a server; KPNP_E_STATE for another serial than the current level's; then kpnp_files_have, _skip or _queue (urls:
    kpnp_params_http_url_count) and their results. An entry FAILED by the answer (cause PATH or NO_SOURCE) gives

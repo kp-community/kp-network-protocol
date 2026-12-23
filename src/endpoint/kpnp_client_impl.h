@@ -6,7 +6,9 @@
    five seconds and the end, the fields of a class read), kpnp_client_events.c (the event ring with its bytes,
    next_event and wake), and the calls of the replication areas, each in a file of its own: kpnp_client_input.c
    (commands), kpnp_client_snap.c (snapshots read, and the INPUT that acknowledges one), kpnp_client_send.c
-   (client events) and kpnp_client_files.c (the files the server's manifest names).
+   (client events), kpnp_client_files.c (the files the server's manifest names) and kpnp_client_demo.c (the
+   recording of the connection, 13). kpnp_client_play.h is what a demo player calls, kpnp_client_play.c its
+   functions.
 
    One attempt (kpnp/kpnp.h, Attempts): NEW until the connect word is given, WORD until an accepting answer is
    read, KPNP while the connection lives, ENDED once its CLOSED event is queued, OVER once an answer ended the
@@ -17,12 +19,15 @@
    software text; a second block of
    conn_arena_budget bytes is the connection's fixed arena (delivery, session, receive copy, what CONNECTED points
    to); each kpnp_client_bind takes one block for its bindings; the level arena (level_arena_budget) takes its
-   chunks from the allocator as a level declares what it holds. Nothing is given back before destroy.
+   chunks from the allocator as a level declares what it holds; a recording takes one block of its budget at
+   kpnp_client_demo_start. Nothing is given back before destroy but a recording's block, which the next start gives
+   back too.
 
    Order. Every non-const call checks its arguments, then refuses with KPNP_E_CLOSED once the attempt is over,
    then (a call with now) refuses a now earlier than the client's and finds the first datagram's five seconds or
    the end of a close that are over, then judges the state. Between the CLOSED event's queueing and its taking,
-   only poll (KPNP_EMPTY), next_event and the const calls work. */
+   only poll (KPNP_EMPTY), next_event and the const calls work; kpnp_client_demo_take works until destroy, after the
+   CLOSED event too. */
 
 #ifndef KPNP_CLIENT_IMPL_H
 #define KPNP_CLIENT_IMPL_H
@@ -31,6 +36,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "codec/kpnp_control.h"
 #include "conn/kpnp_delivery.h"
 #include "conn/kpnp_session.h"
 #include "endpoint/kpnp_endmem.h"
@@ -97,6 +103,7 @@ typedef struct kpnp_cli_files {
 	kpnp_entry_ix entry;         /* and its entry */
 	bool given;                  /* that fetch is open; false: none, or ended (KPNP_DISCARDED, done, fail, a level) */
 	bool lost_closed;            /* the close for a lost needed entry is queued */
+	uint32_t url;                /* the open FILE_HTTP's url, 1 to 4; 0: a FILE_RESUME */
 } kpnp_cli_files;
 
 /* What the client states in its HELLO and its connect word (4.1, 4.5, 4.7). */
@@ -107,6 +114,18 @@ typedef struct kpnp_cli_offer {
 	size_t ext_n;
 	kpnp_span software;              /* in the client's block */
 } kpnp_cli_offer;
+
+/* 13: what the client keeps for a recording from its connection's start: its own HELLO body as it went (written at
+   the open, before any PARAM) and the server's as it came (the tap). */
+typedef struct kpnp_cli_hellos {
+	uint8_t own[KPNP_HELLO_BODY_CLIENT_MAX];
+	uint8_t peer[KPNP_HELLO_BODY_MAX];
+	size_t own_n;
+	size_t peer_n;
+} kpnp_cli_hellos;
+
+/* 13: a recording (kpnp_client_demo.c): its block, the records waiting and the SNAP parts held. */
+typedef struct kpnp_cli_demo kpnp_cli_demo;
 
 struct kpnp_client {
 	kpnp_endmem mem;
@@ -142,6 +161,10 @@ struct kpnp_client {
 	kpnp_cli_input input;            /* 10: the binding of the level's input class */
 	kpnp_cli_files files;            /* 12.2-12.4: the files */
 	uint32_t close_cause;            /* the KPNP_CAUSE_* of this side's close when it is not delivery's; 0: delivery's */
+	kpnp_cli_hellos hellos;          /* 13: the two HELLO bodies, kept for a recording */
+	kpnp_cli_demo *demo;             /* 13: NULL: never recorded */
+	kpnp_dur_us play_time;           /* a player's client: the demo time; 0 otherwise */
+	bool player;                     /* inside a demo player: no peer, nothing polled */
 	kpnp_endsum sum;                 /* ENDED: what the CLOSED event points to */
 };
 
@@ -151,6 +174,10 @@ struct kpnp_client {
    session, whose HELLO is carried into stream 0 and which then takes the client's bindings; in the connection's
    arena, which holds them (KPNP_E_NOMEM is not expected). */
 kpnp_result kpnp_cli_open(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver chosen);
+
+/* 4.2, 4.5, 7.2: as kpnp_cli_open, with the limits, extensions and versions of offer (the client's own, or those of
+   a demo's record of kind 1). kpnp_cli_open is this with &c->offer. */
+kpnp_result kpnp_cli_open_with(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver chosen, const kpnp_cli_offer *offer);
 
 /* ---- kpnp_client_bind.c ---- */
 
@@ -186,6 +213,21 @@ kpnp_result kpnp_cli_feed(kpnp_client *c);
    one the newest INPUT queued named (kpnp_session_input_snap_told); at most one a poll. One the direct queue has no
    room for (KPNP_E_BUFFER) waits for a later poll. For a connection in KPNP. */
 void kpnp_cli_snap_poll(kpnp_client *c, kpnp_time_us now);
+
+/* ---- kpnp_client_demo.c ---- */
+
+/* 13: at the open, once the session has started: the client's own HELLO body kept. */
+void kpnp_cli_demo_open(kpnp_client *c);
+
+/* 13: the pump's tap, owner the client: the server's HELLO kept; while a recording runs, its records. Idempotent at
+   the end of a datagram. */
+void kpnp_cli_demo_tap(void *owner, const kpnp_delivery_msg *m, kpnp_result r, kpnp_time_us now);
+
+/* 13: the connection ended (kpnp_cli_push_closed): a running recording ends with its record of kind 5. */
+void kpnp_cli_demo_closed(kpnp_client *c);
+
+/* Gives back a recording's block; for destroy. */
+void kpnp_cli_demo_free(kpnp_client *c);
 
 /* ---- kpnp_client_files.c ---- */
 

@@ -41,6 +41,7 @@ struct kpnp_params {
 	kpnp_dur_us tick_len;    /* the current level's; zero before the first */
 	uint64_t peer_snap_sent; /* client: the server's "snap_usec" as sent */
 	bool peer_snap_known;    /* client: a server's "snap_usec" was read */
+	bool peer_rate_known;    /* client: a server's PARAM carried a "rate" */
 	bool snap_due;           /* server: REQ-PARAM-004 */
 	kpnp_dur_us snap_app;    /* server: the interval the application set, which stands across levels; zero: none */
 	kpnp_dur_us snap_sent;   /* server: the "snap_usec" last sent; zero before the first */
@@ -778,6 +779,7 @@ kpnp_result kpnp_params_on_param(kpnp_params *p, kpnp_span body, kpnp_param_upda
 	}
 	if ((m.present & kpnp_pid_bit(KPNP_PID_RATE)) != 0u) {
 		p->peer.rate = rate_read(m.rate);
+		p->peer_rate_known = true;
 		out->has_rate = true;
 		out->rate = p->peer.rate;
 	}
@@ -910,6 +912,24 @@ bool kpnp_params_snap_usec_due(const kpnp_params *p)
 kpnp_dur_us kpnp_params_snap_interval_sent(const kpnp_params *p)
 {
 	return p != NULL && p->side == KPNP_FROM_SERVER ? p->snap_sent : kpnp_dur_of(0u);
+}
+
+bool kpnp_params_peer_rate_sent(const kpnp_params *p, kpnp_rate *out)
+{
+	if (p == NULL || out == NULL || p->side != KPNP_FROM_CLIENT || !p->peer_rate_known) {
+		return false;
+	}
+	*out = p->peer.rate;
+	return true;
+}
+
+bool kpnp_params_peer_snap_sent(const kpnp_params *p, kpnp_dur_us *out)
+{
+	if (p == NULL || out == NULL || p->side != KPNP_FROM_CLIENT || !p->peer_snap_known) {
+		return false;
+	}
+	*out = kpnp_dur_of(p->peer_snap_sent);
+	return true;
 }
 
 kpnp_dur_us kpnp_params_snap_app(const kpnp_params *p)

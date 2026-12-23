@@ -4,6 +4,7 @@
   {"test": "unit.level_change", "case": "refused_level_drops_nothing", "level": "L2", "covers": ["api:kpnp_server_level", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
   {"test": "unit.level_change", "case": "reliable_event_goes_before_the_level", "level": "L2", "covers": ["api:kpnp_server_level", "api:kpnp_server_send_event", "msg:EVENT"], "presets": "all", "reference": null},
   {"test": "unit.level_change", "case": "sweep_alloc_second_level", "level": "L2", "covers": ["port:K2", "api:kpnp_server_level"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "declaration_burst_within_round_trips", "level": "L2", "covers": ["REQ-STREAM-006", "api:kpnp_client_datagram", "api:kpnp_server_level", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
   {"test": "unit.level_change", "case": "old_level_datagram_discarded", "level": "L2", "covers": ["REQ-LCHANGE-001", "msg:SNAP"], "presets": "all", "reference": null},
   {"test": "unit.level_change", "case": "first_snapshot_no_base_higher_number", "level": "L2", "covers": ["REQ-BASE-001", "api:kpnp_server_snapshot"], "presets": "all", "reference": null},
   {"test": "unit.level_change", "case": "commands_run_on_first_input_acks_nothing", "level": "L2", "covers": ["api:kpnp_client_command", "msg:INPUT"], "presets": "all", "reference": null},

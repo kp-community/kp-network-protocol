@@ -342,7 +342,7 @@ static void send_input(kpnp_session *s, kpnp_mspan out, size_t len, kpnp_time_us
 	kpnp_session_action *a;
 
 	s->now = now;
-	(void)kpnp_session_snap_rx_newest(s, &input_of(s)->told); /* what snap_held gave the body */
+	(void)kpnp_session_snap_rx_ack(s, &input_of(s)->told); /* what snap_held gave the body */
 	a = kpnp_session_act(s, KPNP_SACT_SEND_DIRECT, kpnp_msg_type_of(KPNP_MSG_INPUT));
 	a->body = kpnp_span_of(out.p, len);
 	if (!kpnp_time_add(now, input_life, &a->expires)) {
@@ -355,7 +355,7 @@ static kpnp_snap_num snap_held(const kpnp_session *s)
 {
 	kpnp_snap_num snap = kpnp_snap_num_of(0u);
 
-	(void)kpnp_session_snap_rx_newest(s, &snap);
+	(void)kpnp_session_snap_rx_ack(s, &snap);
 	return snap;
 }
 

@@ -72,6 +72,7 @@ static void http_event(kpnp_client *c, const kpnp_session_event *v)
 	e->ev.u.file_http.file_size = item.file_size;
 	e->ev.u.file_http.base_url = kpnp_params_http_url_at(kpnp_session_params(c->conn.sess), (size_t)v->url);
 	e->ev.u.file_http.entry = v->entry;
+	e->ev.u.file_http.url = v->url + 1u; /* numbered from 1: 0 names no GET */
 	e->ev.u.file_http.hash = item.hash;
 }
 
@@ -141,10 +142,12 @@ void kpnp_cli_files_given(kpnp_client *c, const kpnp_client_event *ev)
 	if (ev->kind == KPNP_CEV_FILE_HTTP) {
 		c->files.serial = ev->u.file_http.serial;
 		c->files.entry = ev->u.file_http.entry;
+		c->files.url = ev->u.file_http.url;
 		c->files.given = true;
 	} else if (ev->kind == KPNP_CEV_FILE_RESUME) {
 		c->files.serial = ev->u.file_resume.serial;
 		c->files.entry = ev->u.file_resume.entry;
+		c->files.url = 0u;
 		c->files.given = true;
 	}
 }

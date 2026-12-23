@@ -30,6 +30,13 @@
 #define ROUNDS 10u
 #define TICK_US UINT64_C(100000) /* the profile's tick */
 #define SWEEP_LIMIT 64u
+/* The table entries of the lab's level scene (a play world) and their mean length: about twelve datagrams of
+   declarations. */
+#define BURST_ENTRIES 440u
+#define BURST_ENTRY_LEN 24u
+/* The rounds of 10 ms a burst of declarations may take to READY on the clean link, and the most a test waits. */
+#define BURST_ROUNDS 3u
+#define BURST_WAIT 500u
 
 static krepl g_r;
 static gs_edict g_rows[KC_MAX_EDICTS];
@@ -132,6 +139,64 @@ static kpnp_result level_sent(void)
 {
 	kpnp_result r = kc_server_level(krepl_profile(), g_r.s.s);
 
+	return r == KPNP_OK ? kpnp_server_level(g_r.s.s, g_r.cid, kpnp_entity_of(kc_player_entity(0u))) : r;
+}
+
+/* The table entries of a play world of BURST_ENTRIES entries given to the server's current level. */
+static kpnp_result burst_entries(void)
+{
+	uint8_t value[KC_ENTRY_MAX];
+	kc_world_config cfg;
+	kc_world *w;
+	kpnp_table_id t;
+	kpnp_table_ix ix;
+	size_t len = 0u;
+	uint32_t k;
+	kpnp_result r = KPNP_OK;
+
+	memset(&cfg, 0, sizeof cfg);
+	cfg.seed = 5u;
+	cfg.clients = 1u;
+	cfg.present = 20u;
+	cfg.visible = 20u;
+	cfg.edicts = 64u;
+	cfg.scene.kind = KC_SCENE_PLAY;
+	cfg.scene.entries = BURST_ENTRIES;
+	cfg.scene.entry_len = BURST_ENTRY_LEN;
+	w = kc_world_create(&cfg);
+	if (w == NULL) {
+		return KPNP_E_NOMEM;
+	}
+	for (k = 0u; r == KPNP_OK && kc_scene_entry(w, k, &t, &ix, value, sizeof value, &len); k++) {
+		r = kpnp_server_table_set(g_r.s.s, t, ix, kpnp_span_of(value, len));
+	}
+	kc_world_destroy(w);
+	return r == KPNP_OK && k == BURST_ENTRIES ? KPNP_OK : KPNP_E_STATE;
+}
+
+/* The server's next level, the profile's with the lab's table entries and a baseline of every entity the world
+   holds, begun and sent to the connection, with nothing carried yet. */
+static kpnp_result burst_level_sent(void)
+{
+	const kc_profile *p = krepl_profile();
+	kpnp_result r = kpnp_server_level_begin(g_r.s.s, &p->level);
+	uint32_t e;
+
+	if (r == KPNP_OK) {
+		r = kpnp_server_tables(g_r.s.s, p->table, KC_TABLES);
+	}
+	if (r == KPNP_OK) {
+		r = burst_entries();
+	}
+	if (r == KPNP_OK) {
+		r = kpnp_server_classes(g_r.s.s, p->cls, KC_CLASSES);
+	}
+	for (e = 1u; r == KPNP_OK && e < g_r.world->cfg.edicts; e++) {
+		if (g_r.world->class_of[e].v != 0u) {
+			r = kpnp_server_baseline(g_r.s.s, kpnp_entity_of(e), kpnp_class_id_of(KC_ENTITY + 1u),
+				&g_r.world->stage[e].s);
+		}
+	}
 	return r == KPNP_OK ? kpnp_server_level(g_r.s.s, g_r.cid, kpnp_entity_of(kc_player_entity(0u))) : r;
 }
 
@@ -416,6 +481,37 @@ static void sweep_alloc_second_level(void)
 }
 
 /* ---- across levels ---- */
+
+/* 6.4, 11.2: a level change whose declarations go in a burst of datagrams (the lab's level scene: 440 table entries
+   and a baseline of every entity held), all given to the client before its engine takes events, reaches READY within
+   a few round trips on a clean link. The first datagram's messages fill the client's event ring; the datagrams
+   after it are carried beside the messages waiting and acknowledged, so the server sends nothing again. */
+static void declaration_burst_within_round_trips(void)
+{
+	kpnp_conn_stats before;
+	kpnp_conn_stats after;
+	size_t ready;
+	size_t sets;
+	size_t k;
+
+	TEST_ASSERT(krepl_open_level_default(&g_r, 29u) == KPNP_OK);
+	tick_carried();
+	before = server_stats();
+	ready = g_r.cev[KPNP_CEV_READY];
+	sets = g_r.cev[KPNP_CEV_TABLE_SET];
+	TEST_ASSERT(burst_level_sent() == KPNP_OK);
+	for (k = 0u; k < BURST_WAIT && g_r.cev[KPNP_CEV_READY] == ready; k++) {
+		krepl_pump(&g_r, 1u);
+	}
+	after = server_stats();
+	TEST_CHECK(g_r.cev[KPNP_CEV_READY] == ready + 1u && g_r.cev[KPNP_CEV_TABLE_SET] == sets + BURST_ENTRIES);
+	TEST_CHECK_(k <= BURST_ROUNDS, "READY after %u rounds of 10 ms", (unsigned)k);
+	/* a burst: more stream bytes than the ring's events take from one datagram, none of them sent again */
+	TEST_CHECK(after.stream0_sent - before.stream0_sent > 8u * (uint64_t)KPNP_MTU_MAX);
+	TEST_CHECK_(after.stream0_resent == before.stream0_resent, "%u stream bytes sent again",
+		(unsigned)(after.stream0_resent - before.stream0_resent));
+	close_pair();
+}
 
 /* 11.2, REQ-LCHANGE-001: a datagram of the level before held on its way and given after the LEVEL is discarded by
    its serial: no snapshot event, one STALE_LEVEL. */
@@ -802,6 +898,7 @@ TEST_LIST = {
 	{"refused_level_drops_nothing", refused_level_drops_nothing},
 	{"reliable_event_goes_before_the_level", reliable_event_goes_before_the_level},
 	{"sweep_alloc_second_level", sweep_alloc_second_level},
+	{"declaration_burst_within_round_trips", declaration_burst_within_round_trips},
 	{"old_level_datagram_discarded", old_level_datagram_discarded},
 	{"first_snapshot_no_base_higher_number", first_snapshot_no_base_higher_number},
 	{"commands_run_on_first_input_acks_nothing", commands_run_on_first_input_acks_nothing},

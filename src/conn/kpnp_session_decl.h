@@ -62,6 +62,10 @@ const kpnp_table_env *kpnp_session_decl_tables(const kpnp_session *s);
    declared, and on a server. */
 const kpnp_binding *kpnp_session_decl_binding(const kpnp_session *s, kpnp_class_id id, size_t *row_size);
 
+/* 7.2, 7.5, 8.5: client: the current level's schema, as its declarations made it; NULL before the level's first
+   declaration and on a server. Valid until the next LEVEL. */
+const kpnp_schema *kpnp_session_decl_schema(const kpnp_session *s);
+
 /* Client: the scratch row in which the record of an EVENT is made into the caller's row (9.1), in level_arena: as
    large as the rows of the largest class of kind 3 of the current level that a binding matches by kind and name,
    taken with that class's CLASSDEF (kpnp_session_decl_rx), so that a record never needs memory when it is given.

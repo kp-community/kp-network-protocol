@@ -121,7 +121,8 @@ static kpnp_result deliver(kpnp_server *s, kpnp_srv_slot *x, const kpnp_addr *fr
 		if (x->conn.backlog) {
 			kpnp_srv_feed(s, x);
 		}
-		r = x->conn.backlog ? KPNP_DISCARDED : kpnp_endpump_receive(&x->conn, d, s->now);
+		r = x->conn.backlog && !kpnp_endpump_can_carry(&x->conn, d) ? KPNP_DISCARDED
+			: kpnp_endpump_receive(&x->conn, d, s->now);
 	}
 	if (r != KPNP_OK && r != KPNP_E_PROTOCOL) {
 		/* 5.1: no effect; KPNP_E_CLOSED: the connection has ended (5.6), and the backlog fed above may have been

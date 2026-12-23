@@ -82,9 +82,10 @@ static void event_in(void *owner, const kpnp_session_event *v)
 void kpnp_srv_drain(kpnp_server *s, kpnp_srv_slot *x)
 {
 	srv_pump q = {s, x};
-	const kpnp_endsink k = {event_in, &q, &s->ring, &s->store};
+	const kpnp_endsink k = {.f = event_in, .owner = &q, .ring = &s->ring, .store = &s->store, .tap = NULL};
 
 	kpnp_endpump_drain(&x->conn, s->now, &k);
+	kpnp_srv_expire_note(s, kpnp_srv_end_due(x)); /* a refused action or a dead session faults the connection */
 	if (x->conn.backlog) {
 		s->catch_up_due = true; /* events wait in the session for room: next_event takes them */
 	}
@@ -93,7 +94,7 @@ void kpnp_srv_drain(kpnp_server *s, kpnp_srv_slot *x)
 void kpnp_srv_feed(kpnp_server *s, kpnp_srv_slot *x)
 {
 	srv_pump q = {s, x};
-	const kpnp_endsink k = {event_in, &q, &s->ring, &s->store};
+	const kpnp_endsink k = {.f = event_in, .owner = &q, .ring = &s->ring, .store = &s->store, .tap = NULL};
 
 	if (x->state != KPNP_SLOT_ACTIVE) {
 		x->conn.backlog = false;
@@ -128,6 +129,7 @@ void kpnp_srv_check_end(kpnp_server *s, kpnp_srv_slot *x)
 	if (x->state != KPNP_SLOT_ACTIVE) {
 		return;
 	}
+	kpnp_srv_expire_note(s, kpnp_srv_end_due(x)); /* a close or protocol error just made may be due */
 	kpnp_endpump_diags(&x->conn, &s->ring, diag_in, &q);
 	if (x->conn.backlog || x->conn.diag_wait) {
 		s->catch_up_due = true; /* next_event hands them up as the caller takes events */
@@ -159,7 +161,7 @@ kpnp_result kpnp_srv_open_conn(kpnp_server *s, kpnp_conn_id c, kpnp_srv_slot **o
 static kpnp_result poll_active(kpnp_server *s, kpnp_srv_slot *x, kpnp_outgoing *out, kpnp_addr *to)
 {
 	srv_pump q = {s, x};
-	const kpnp_endsink k = {event_in, &q, &s->ring, &s->store};
+	const kpnp_endsink k = {.f = event_in, .owner = &q, .ring = &s->ring, .store = &s->store, .tap = NULL};
 	kpnp_result r;
 
 	kpnp_srv_files_poll(s, x);

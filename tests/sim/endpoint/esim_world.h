@@ -91,6 +91,10 @@ typedef struct esim_result {
 	uint64_t p_answers, p_prints, p_print_len, p_request_len, p_sent, p_replies, p_not_mine;
 	uint64_t s_accounted, s_close_dgs, s_answer_at, s_rx_at, s_end_at, s_end_after_answer, s_end_after_rx;
 	uint64_t c_answer_at, c_end_at, c_end_after_answer;
+	uint64_t c_snap_at, c_gap_max; /* the client's latest SNAPSHOT event, and the longest time between two or from
+	                                  the last to the end of the run */
+	uint64_t s_s0_sent, s_s0_resent; /* the server's stream 0 bytes to the client, sent and sent again: its latest
+	                                    statistics of the connection, or its summary once it ended */
 	kpnp_conn_stats s_sum;
 	kpnp_conn_stats c_sum;
 } esim_result;

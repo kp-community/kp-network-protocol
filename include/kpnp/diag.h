@@ -166,7 +166,14 @@ enum {
 	KPNP_DIAG_BASE_EVICTED = 64,       /* 8.3: a delta base given up at the budget; a snapshot with no base follows */
 	KPNP_DIAG_FILEREQ_BAD = 65,        /* 12.3: a malformed FILEREQ, an entry not listed, an offset past its size */
 	KPNP_DIAG_FILEDATA_BAD = 66,       /* 12.3: a malformed FILEDATA, or one with more than 16384 bytes of data */
-	KPNP_DIAG_FILEDATA_STALE = 67      /* 12.3: a FILEDATA the newest request does not lead the client to expect */
+	KPNP_DIAG_FILEDATA_STALE = 67,     /* 12.3: a FILEDATA the newest request does not lead the client to expect */
+	KPNP_DIAG_DEMO_CUT = 68,           /* 13: a demo file cut short */
+	KPNP_DIAG_DEMO_BROKEN = 69,        /* 13: a malformed record header */
+	KPNP_DIAG_DEMO_REFUSED = 70,       /* 13: no signature, the first two whole records not of kind 1 and 2, or a
+	                                      HELLO record past its maximum */
+	KPNP_DIAG_DEMO_EXT = 71,           /* 13: the recording used an extension the library lacks */
+	KPNP_DIAG_DEMO_LIMIT = 72,         /* 13, 4.5: a limit of the record of kind 1 above the player's */
+	KPNP_DIAG_DEMO_DGRAM = 73          /* 13, 5.5: a record of kind 4 longer than a datagram can be */
 };
 
 /* What a diagnostic is (kpnp_diag_info.kind). */
@@ -174,7 +181,8 @@ enum {
 	KPNP_DIAGK_DISCARD = 1,    /* the datagram was discarded: no effect at all but its counter */
 	KPNP_DIAGK_SURVIVED = 2,   /* the library noticed it and carried on */
 	KPNP_DIAGK_PROTOCOL = 3,   /* the peer broke the protocol: the connection closed with reason 1 */
-	KPNP_DIAGK_ENDED = 4,      /* the connection was given up, or closed for a fault of this side's own (5.6) */
+	KPNP_DIAGK_ENDED = 4,      /* the connection was given up, closed for a fault of this side's own (5.6), or a
+	                              demo's play ended (13) */
 	KPNP_DIAGK_COUNT_ONLY = 5  /* the network's or the sender's normal life: counted, never an event */
 };
 
@@ -187,7 +195,7 @@ typedef struct kpnp_diag_info {
 	kpnp_span req;        /* "REQ-STREAM-008", or empty */
 	kpnp_span text;       /* a line for a person */
 	kpnp_result code;     /* the result behind it: KPNP_DISCARDED, KPNP_OK, KPNP_E_PROTOCOL, KPNP_E_CLOSED,
-	                         KPNP_E_CANNOT_HOLD, or KPNP_E_INVALID for a call refused that counts the code */
+	                         KPNP_E_CANNOT_HOLD, KPNP_E_LIMIT, or KPNP_E_INVALID for a call refused that counts the code */
 	uint32_t kind;        /* a KPNP_DIAGK_* value */
 } kpnp_diag_info;
 

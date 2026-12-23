@@ -77,6 +77,19 @@ KPNP_API kpnp_result kpnp_demo_begin(kpnp_demo_iter *it, kpnp_span file);
    Unknown kinds are returned: the caller skips them, adding the time of each to the next (REQ-DEMO-001,
    REQ-DEMO-003). The caller sets r->size. */
 KPNP_API kpnp_result kpnp_demo_next(kpnp_demo_iter *it, kpnp_demo_record *r);
+/* 13: a record's header, as kpnp_demo_head_read gives it. */
+typedef struct kpnp_demo_head {
+	uint32_t size;
+	uint32_t pad;
+	uint64_t kind;
+	uint64_t time_us;
+	uint64_t length;
+} kpnp_demo_head;
+
+/* 13: the header of the record at the start of bytes, *used its bytes: KPNP_OK; KPNP_E_SHORT when bytes end inside
+   it (a cut, or more bytes to come); KPNP_E_MALFORMED at a malformed varint. The body is not looked at. The caller
+   sets h->size. */
+KPNP_API kpnp_result kpnp_demo_head_read(kpnp_span bytes, kpnp_demo_head *h, size_t *used);
 /* 13: writes the signature at the start of out. */
 KPNP_API kpnp_result kpnp_demo_signature_write(kpnp_mspan out, size_t *len);
 /* 13: writes one record at the start of out. Kind and time are written as given: a recorder gives the first record

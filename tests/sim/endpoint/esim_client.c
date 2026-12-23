@@ -93,9 +93,22 @@ static void client_event_kind(esim_world *w, esim_peer *p, const kpnp_client_eve
 	}
 }
 
+/* The time since the client's SNAPSHOT event before (the longest such gap, c_gap_max). */
+static void client_snap_gap(const esim_world *w, esim_peer *p, const kpnp_client_event *ev)
+{
+	if (ev->kind != KPNP_CEV_SNAPSHOT) {
+		return;
+	}
+	if (p->res.c_snap_at != 0u && w->now - p->res.c_snap_at > p->res.c_gap_max) {
+		p->res.c_gap_max = w->now - p->res.c_snap_at;
+	}
+	p->res.c_snap_at = w->now;
+}
+
 void esim_client_event(esim_world *w, esim_peer *p, const kpnp_client_event *ev)
 {
 	w->events++;
+	client_snap_gap(w, p, ev);
 	esim_lab_client_event(w, p->index, ev);
 	client_event_kind(w, p, ev);
 	esim_repl_client_event(w, p, ev);

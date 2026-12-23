@@ -123,9 +123,9 @@
    Attempts. A kpnp_client serves one connection attempt, from its connect word to the end of that connection. After
    KPNP_AOUT_P32, KPNP_AOUT_ABANDON or KPNP_AOUT_STOP from kpnp_client_answer (no event follows), or once a
    KPNP_CEV_CLOSED event of any reason (reason 6, "connect again", included) has been taken, every function except
-   destroy returns KPNP_E_CLOSED, and a new attempt (4.3, 4.4, 11.3) is made with a new kpnp_client. Between the
-   end of the connection and that event only kpnp_client_poll, kpnp_client_next_event and the const functions
-   work.
+   destroy, and kpnp_client_demo_take, which works until destroy, returns KPNP_E_CLOSED, and a new attempt (4.3,
+   4.4, 11.3) is made with a new kpnp_client. Between the end of the connection and that event only
+   kpnp_client_poll, kpnp_client_next_event, kpnp_client_demo_take and the const functions work.
 
    Polling and waking. Time passes only through the now arguments. A now earlier than the latest the object was
    given is KPNP_E_INVALID; a call without one acts at the latest. A poll (kpnp_server_poll, kpnp_client_poll) can
@@ -524,20 +524,25 @@ typedef struct kpnp_param_change {
 	uint32_t has_snap_interval;
 } kpnp_param_change;
 
-/* 12.1-12.4: a manifest entry of one level. Entries are numbered per level, so the serial goes with the number. */
+/* 12.1-12.4: a manifest entry of one level. Entries are numbered per level, so the serial goes with the number. url:
+   answering KPNP_CEV_FILE_HTTP, that event's url (1 to 4); 0 otherwise, and always 0 in a server's call. */
 typedef struct kpnp_file_ref {
 	uint32_t size;
 	kpnp_entry_ix entry;
 	kpnp_level_serial serial;
+	uint32_t url;
+	uint32_t pad;
 } kpnp_file_ref;
 
-/* 12.3, 12.4: bytes of an entry's file from an offset. */
+/* 12.3, 12.4: bytes of an entry's file from an offset; url as in kpnp_file_ref. */
 typedef struct kpnp_file_chunk {
 	uint32_t size;
 	kpnp_entry_ix entry;
 	kpnp_level_serial serial;
 	kpnp_file_off offset;
 	kpnp_span data;
+	uint32_t url;
+	uint32_t pad;
 } kpnp_file_chunk;
 
 /* 12.2-12.4: the client's answer to KPNP_CEV_FILE_WANT, a KPNP_FILE_* value:
@@ -684,7 +689,8 @@ typedef struct kpnp_server_config {
    connection for a failure of the client's own, as a level it cannot hold does: reason 1, cause KPNP_CAUSE_FAULT,
    and kpnp_client_datagram returns KPNP_E_NOMEM. level_arena_budget also holds one row as large as the largest
    event class (kind 3) the caller's bindings hold, taken when the class is declared; a budget, or the default,
-   that cannot hold it ends the connection as a level it cannot hold does. */
+   that cannot hold it ends the connection as a level it cannot hold does. A recording takes one block of its
+   budget at kpnp_client_demo_start. */
 typedef struct kpnp_client_config {
 	uint32_t size;
 	uint32_t pad;
@@ -701,7 +707,9 @@ typedef struct kpnp_client_config {
 } kpnp_client_config;
 
 /* The demo player's configuration: an allocator and no random port. A non-zero level_arena_budget is at least
-   limits->max_table_bytes + limits->max_manifest; 0 selects the library default. */
+   limits->max_table_bytes + limits->max_manifest; 0 selects the library default. The player refuses a demo whose
+   record of kind 1 states a limit above limits: it could not hold what that demo may carry. A caller can read that
+   record first with kpnp/codec/demofmt.h and kpnp_hello_read. */
 typedef struct kpnp_demo_player_config {
 	uint32_t size;
 	uint32_t pad;
@@ -743,7 +751,10 @@ typedef struct kpnp_demo_player_config {
                   (12.2): reason 5, and the text the library sent, which names the path; by_peer 0.
      FAULT        this side could not go on for a failure of its own: memory within the limits it stated (the
                   allocator, level_arena_budget) or a step the library could not complete. Reason 1 (5.6), the
-                  text the library sent, and close_diag KPNP_DIAG_OWN_FAULT; by_peer 0. The peer broke no rule. */
+                  text the library sent, and close_diag KPNP_DIAG_OWN_FAULT; by_peer 0. The peer broke no rule.
+     DEMO         from a demo player only: play ended without a fault of the file's: a record of kind 5, a file cut
+                  short or a malformed record header (13), an extension the library lacks, or a limit above the
+                  player's; close_diag says which (0 for kind 5); reason 0, by_peer 0. */
 enum {
 	KPNP_CAUSE_PEER = 1,
 	KPNP_CAUSE_CALLER = 2,
@@ -751,7 +762,8 @@ enum {
 	KPNP_CAUSE_TIMEOUT = 4,
 	KPNP_CAUSE_CANNOT_HOLD = 5,
 	KPNP_CAUSE_FILE = 6,
-	KPNP_CAUSE_FAULT = 7
+	KPNP_CAUSE_FAULT = 7,
+	KPNP_CAUSE_DEMO = 8
 };
 
 /* Once per connection, with the event that ends it (closed, or replaced): who the peer was and what the
@@ -771,7 +783,8 @@ typedef struct kpnp_conn_summary {
 	size_t diag_code_count;         /* the entries of diag_counts: kpnp_diag_count() + 1 */
 	kpnp_proto_ver version;
 	uint32_t close_diag;            /* the KPNP_DIAG_* code that ended the connection (a protocol error found here,
-	                                   a giving up, or a fault of this side's own), else 0 */
+	                                   a giving up, a fault of this side's own, or the end of a demo's play, 13),
+	                                   else 0 */
 } kpnp_conn_summary;
 
 /* 5.6: a connection closed: the reason on the wire, the text for the user, the connection's summary, the cause (a
@@ -892,7 +905,8 @@ enum {
 	KPNP_CEV_TABLE = 5,       /* 7.5 */
 	KPNP_CEV_TABLE_SET = 6,   /* 7.5 */
 	KPNP_CEV_BASELINE = 7,    /* 8.5 */
-	KPNP_CEV_FILE_WANT = 8,   /* 12.2: answer with kpnp_client_file_answer */
+	KPNP_CEV_FILE_WANT = 8,   /* 12.2: answer with kpnp_client_file_answer. From a demo player: the recording's
+	                             manifest, for information; no answer is taken */
 	KPNP_CEV_FILE_HTTP = 9,   /* 12.4: answer with file_bytes, file_done or file_fail */
 	KPNP_CEV_FILE_DATA = 10,  /* 12.3: write under a temporary name */
 	KPNP_CEV_FILE_DONE = 11,  /* 12.5: size and hash matched */
@@ -965,15 +979,15 @@ typedef struct kpnp_client_event {
 		/* 12.4: fetch the entry's file with a GET of base_url followed by the 64 lower-case hexadecimal digits of
 		   hash. The fetch is of the whole file and always starts at offset 0, whatever from the answer gave: the
 		   caller drops what it held of the entry, gives the bytes from offset 0 with kpnp_client_file_bytes, and
-		   ends with kpnp_client_file_done or kpnp_client_file_fail. A done or fail names the entry, not the base
-		   URL: once a GET has ended (KPNP_DISCARDED, done or fail), give nothing more of it, since a late done or
-		   fail would be taken for the GET of the next KPNP_CEV_FILE_HTTP of the same entry. */
+		   ends with kpnp_client_file_done or kpnp_client_file_fail. A late bytes, done or fail of an earlier GET
+		   names that GET's url and is KPNP_E_STATE; 0 names no GET. */
 		struct {
 			kpnp_level_serial serial;
 			uint64_t file_size;
 			kpnp_span base_url;
 			kpnp_entry_ix entry;
-			uint32_t pad;
+			uint32_t url; /* which base URL, 1 to 4, in the order the server gave them: give it back in
+			                 kpnp_file_ref and kpnp_file_chunk */
 			kpnp_sha256 hash;
 		} file_http;
 		struct {
@@ -1075,12 +1089,14 @@ KPNP_API kpnp_result kpnp_server_connect(kpnp_server *s, const kpnp_connect_req 
    number is not given to another connection for five seconds (see Connections above). KPNP_E_STATE once the
    connection has received a datagram: use kpnp_server_close. */
 KPNP_API kpnp_result kpnp_server_cancel(kpnp_server *s, kpnp_conn_id c);
-/* 5.1, 5.2: a datagram that arrived at the engine's socket. KPNP_NOT_MINE: protocol 32's; KPNP_DISCARDED: dropped
-   as 5.1 says. A datagram that breaks the protocol on one connection is not reported by the result: that connection
-   is closed (its CLOSE datagrams queued for kpnp_server_poll; KPNP_SEV_CLOSED with reason 1 follows them) and the
-   call returns KPNP_OK, because the other connections are not affected. KPNP_E_NOMEM: the first datagram a pending
-   connection receives gives it its memory (conn_arena_budget bytes, 4.2), and the allocator had none; the
-   connection stays pending, as if the datagram had not arrived, and a later datagram may succeed. */
+/* 5.1, 5.2: a datagram that arrived at the engine's socket. KPNP_NOT_MINE: protocol 32's; KPNP_DISCARDED: dropped as
+   5.1 says, or, while messages of its connection wait for the caller to take events, when it holds a message for the
+   session or more stream bytes than the connection can hold beside them (6.4). A datagram that breaks the protocol
+   on one connection is not reported by the result: that connection is closed (its CLOSE datagrams queued for
+   kpnp_server_poll; KPNP_SEV_CLOSED with reason 1 follows them) and the call returns KPNP_OK, because the other
+   connections are not affected. KPNP_E_NOMEM: the first datagram a pending connection receives gives it its memory
+   (conn_arena_budget bytes, 4.2), and the allocator had none; the connection stays pending, as if the datagram had
+   not arrived, and a later datagram may succeed. */
 KPNP_API kpnp_result kpnp_server_datagram(kpnp_server *s, const kpnp_addr *from, kpnp_span d, kpnp_time_us now);
 /* 7.1: starts a level for every connection (see above). On failure the level before stays current: its
    declarations, tables, baselines, manifest and rows are kept as they were. A game directory or a movement name
@@ -1233,8 +1249,8 @@ KPNP_API kpnp_result kpnp_server_game_bytes(kpnp_server *s, kpnp_conn_id c, cons
 KPNP_API kpnp_result kpnp_server_param(kpnp_server *s, kpnp_conn_id c, const kpnp_param_change *p);
 /* 12.3: bytes of a file the client asked for, answering KPNP_SEV_FILE_NEED. KPNP_E_STATE: not the next bytes of the
    transfer the event asked for (a newer request, a new level, or no need outstanding). KPNP_E_INVALID: no data, or
-   more than is left of the file. KPNP_E_BUFFER: more than max_bytes; nothing is sent. KPNP_E_CLOSED: the connection
-   is not open. */
+   more than is left of the file, or a url other than 0. KPNP_E_BUFFER: more than max_bytes; nothing is sent.
+   KPNP_E_CLOSED: the connection is not open. */
 KPNP_API kpnp_result kpnp_server_file_bytes(kpnp_server *s, kpnp_conn_id c, const kpnp_file_chunk *b);
 /* 12.3: the file cannot be read, answering KPNP_SEV_FILE_NEED. KPNP_E_STATE as kpnp_server_file_bytes. KPNP_E_BUFFER:
    no room now; call it again after kpnp_server_poll. */
@@ -1255,9 +1271,6 @@ KPNP_API kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *e
 KPNP_API kpnp_time_us kpnp_server_wake(const kpnp_server *s);
 
 /* ---- client ----
-   Until the library implements them, the demo calls (13) whose arguments pass the checks return
-   KPNP_E_NOT_IMPLEMENTED; what this header says of them is the contract they are built to.
-
    Sending. kpnp_client_enter, kpnp_client_console, kpnp_client_userinfo and kpnp_client_param return KPNP_E_STATE
    before KPNP_CEV_CONNECTED. KPNP_E_BUFFER: stream 0 has no room for the message now; nothing is queued, call
    again after polling.
@@ -1296,11 +1309,13 @@ KPNP_API kpnp_result kpnp_client_connect_word(kpnp_client *c, size_t request_len
 KPNP_API kpnp_result kpnp_client_answer(kpnp_client *c, const kpnp_answer_in *in, kpnp_time_us now,
                                         kpnp_answer_out *out);
 /* 5.1: a datagram from the server. The engine gives only datagrams from the server's address and port (5.2).
-   KPNP_NOT_MINE: the first four bytes are all ones, a connectionless packet of protocol 32. KPNP_DISCARDED:
-   dropped as 5.1 says. KPNP_E_STATE before the accepting answer. KPNP_E_PROTOCOL: the server broke the protocol
-   and the connection is closed (see Failure above). KPNP_E_NOMEM: the allocator or level_arena_budget could not
-   hold what the level declares; the connection is closed with reason 1 as for KPNP_E_PROTOCOL, cause
-   KPNP_CAUSE_FAULT. A protocol error found later, from a backlog, is reported by the CLOSED event only. */
+   KPNP_NOT_MINE: the first four bytes are all ones, a connectionless packet of protocol 32. KPNP_DISCARDED: dropped
+   as 5.1 says, or, while messages wait for the caller to take events, when it holds a message for the session or
+   more stream bytes than the connection can hold beside them (6.4). KPNP_E_STATE before the accepting answer.
+   KPNP_E_PROTOCOL: the server broke the protocol and the connection is closed (see Failure above). KPNP_E_NOMEM: the
+   allocator or level_arena_budget could not hold what the level declares; the connection is closed with reason 1 as
+   for KPNP_E_PROTOCOL, cause KPNP_CAUSE_FAULT. A protocol error found later, from a backlog, is reported by the
+   CLOSED event only. */
 KPNP_API kpnp_result kpnp_client_datagram(kpnp_client *c, kpnp_span d, kpnp_time_us now);
 /* 7.2: field index of a class of the current level, as the CLASSDEF declared it, in field order. KPNP_EMPTY when
    index is at or beyond the class's field count; KPNP_E_STATE for a class the current level has not declared. The
@@ -1351,7 +1366,8 @@ KPNP_API kpnp_result kpnp_client_file_answer(kpnp_client *c, const kpnp_file_ans
    is taken and that fetch is over: stop the GET, and call neither kpnp_client_file_done nor kpnp_client_file_fail
    for it; the library goes on to the next source. KPNP_E_STATE: no such fetch is in progress: a late call, one
    after the level changed, or one after KPNP_DISCARDED, done or fail before the next KPNP_CEV_FILE_HTTP or
-   KPNP_CEV_FILE_RESUME is taken. KPNP_E_INVALID: an offset that is not the next byte, or held bytes past from. */
+   KPNP_CEV_FILE_RESUME is taken, or one whose url is not the open fetch's (0 for KPNP_CEV_FILE_RESUME).
+   KPNP_E_INVALID: an offset that is not the next byte, or held bytes past from. */
 KPNP_API kpnp_result kpnp_client_file_bytes(kpnp_client *c, const kpnp_file_chunk *b);
 /* 12.4: the HTTP fetch of an entry is complete. KPNP_E_STATE as kpnp_client_file_bytes. */
 KPNP_API kpnp_result kpnp_client_file_done(kpnp_client *c, const kpnp_file_ref *f);
@@ -1388,13 +1404,25 @@ KPNP_API kpnp_result kpnp_client_poll(kpnp_client *c, kpnp_time_us now, kpnp_out
 KPNP_API kpnp_result kpnp_client_next_event(kpnp_client *c, kpnp_client_event *ev);
 /* The time from which a poll has work to do, a time-out included; KPNP_TIME_NEVER when there is none. */
 KPNP_API kpnp_time_us kpnp_client_wake(const kpnp_client *c);
-/* 13: starts recording the session. */
-KPNP_API kpnp_result kpnp_client_demo_start(kpnp_client *c);
-/* 13: takes the bytes recorded so far into buf, as many whole records as fit; *len is how many bytes. KPNP_E_BUFFER:
-   not even the first waiting record fits; *len is set to the room it needs, and the bytes are kept for the next
-   call. */
+/* 13: starts recording the connection into a buffer of the client's own of budget bytes (0: the library default,
+   which holds what the recording starts with, the client's window, max_parts datagrams of its mtu and one
+   datagram more), taken from the allocator now and given back at the next start or at destroy. The file starts
+   with the two HELLO bodies; during a level, the level's declarations as the client holds them now follow, READY
+   when it was read, and the server's PARAM values, and the client asks the server for a snapshot with no base (8.3),
+   which is the first the recording holds. now is the time of these records; each later record's time counts from
+   it. KPNP_E_STATE before KPNP_CEV_CONNECTED, while a recording runs, or while bytes of an earlier one wait to be
+   taken. KPNP_E_NOMEM: the allocator, or budget, cannot hold what the recording starts with; nothing changes. */
+KPNP_API kpnp_result kpnp_client_demo_start(kpnp_client *c, size_t budget, kpnp_time_us now);
+/* 13: takes the bytes recorded so far into buf, as many whole records as fit (the file's signature with the first);
+   *len is how many bytes. KPNP_EMPTY: none waits, *len 0. KPNP_E_BUFFER: not even the first waiting record fits;
+   *len is set to the room it needs, and the bytes are kept for the next call. KPNP_E_NOMEM, once, after the last
+   bytes: a record did not fit in the budget, and the recording ended there without its record of kind 5 (a reader
+   plays such a file to its last whole record). KPNP_E_STATE: no recording was started. kpnp_client_demo_take works
+   until destroy, after KPNP_CEV_CLOSED too, so that the end of a recording that ended with its connection can be
+   taken. */
 KPNP_API kpnp_result kpnp_client_demo_take(kpnp_client *c, kpnp_mspan buf, size_t *len);
-/* 13: stops recording. */
+/* 13: stops recording: the record of kind 5 ends the file, and its bytes wait for kpnp_client_demo_take. A
+   recording also ends so when the connection ends. KPNP_E_STATE when no recording runs. */
 KPNP_API kpnp_result kpnp_client_demo_stop(kpnp_client *c);
 
 /* ---- demo player ----
@@ -1410,15 +1438,27 @@ KPNP_API kpnp_result kpnp_demo_player_create(const kpnp_demo_player_config *cfg,
 KPNP_API void kpnp_demo_player_destroy(kpnp_demo_player *p);
 /* 7.2, 8.2: as kpnp_client_bind; legal until the first kpnp_demo_player_feed. */
 KPNP_API kpnp_result kpnp_demo_player_bind(kpnp_demo_player *p, const kpnp_class_bind *b, size_t n);
-/* 13: the next bytes of the file. */
-KPNP_API kpnp_result kpnp_demo_player_feed(kpnp_demo_player *p, kpnp_span bytes);
-/* 13: the end of the file: plays to the last whole record. */
+/* 13: the next bytes of the file. The player copies what it takes and plays whole records while their events have
+   room. *taken, set on every return, is the bytes taken: fewer than given when it holds all it can; then take
+   events with kpnp_demo_player_next_event, which plays on, and feed the rest. It never takes none while no event
+   waits and play has not ended. KPNP_E_PROTOCOL: the file is refused, or a record breaks a rule a client applies
+   to the same messages (13); play ends there, after the events before it, with a KPNP_CEV_DIAGNOSTIC and
+   KPNP_CEV_CLOSED. KPNP_E_LIMIT: the record of kind 1 states a limit above the player's; play ends. An extension
+   the library lacks ends play too: KPNP_OK, then KPNP_E_CLOSED. KPNP_E_STATE: after kpnp_demo_player_finish.
+   KPNP_E_CLOSED: play has ended. */
+KPNP_API kpnp_result kpnp_demo_player_feed(kpnp_demo_player *p, kpnp_span bytes, size_t *taken);
+/* 13: the end of the file. What the player holds plays to its last whole record as events are taken; play then
+   ends with KPNP_CEV_CLOSED. KPNP_E_CLOSED: play has ended. */
 KPNP_API kpnp_result kpnp_demo_player_finish(kpnp_demo_player *p);
-/* The next event, with the time of its record in demo_time, or KPNP_EMPTY. */
+/* The next event, with the time of its record in demo_time, or KPNP_EMPTY. Play ends with one KPNP_CEV_CLOSED
+   event: cause KPNP_CAUSE_DEMO, reason 0 and by_peer 0, with close_diag 0 at a record of kind 5,
+   KPNP_DIAG_DEMO_CUT at the end of a file cut short, KPNP_DIAG_DEMO_BROKEN at a malformed record header,
+   KPNP_DIAG_DEMO_EXT for an extension the library lacks, KPNP_DIAG_DEMO_LIMIT for a limit above the player's;
+   cause KPNP_CAUSE_PEER at a CLOSE the recording holds, with its reason and text, as a peer's close gives them;
+   cause KPNP_CAUSE_PROTOCOL at a refused file or record. */
 KPNP_API kpnp_result kpnp_demo_player_next_event(kpnp_demo_player *p, kpnp_client_event *ev);
 /* The client inside the player, for the const client functions; it lives as long as the player, and what it
-   gives follows the rule of Pointers above. NULL for a NULL player. Until the library implements the demo player,
-   it is NULL for every player. */
+   gives follows the rule of Pointers above. NULL for a NULL player. */
 KPNP_API const kpnp_client *kpnp_demo_player_client(const kpnp_demo_player *p);
 
 #ifdef __cplusplus

@@ -1,0 +1,2 @@
+{"component": "demo",
+ "files": ["src/endpoint/kpnp_demo_impl.h", "src/endpoint/kpnp_demo_read.c"]}

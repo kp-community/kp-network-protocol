@@ -78,11 +78,9 @@ static size_t param_body(uint64_t r, uint8_t *out, size_t cap)
 	return len;
 }
 
-/* The server's next datagram: n PARAM messages on stream 0. */
-static kpnp_span params_dg(size_t n)
+/* n framed PARAM messages into out (room for 60 at least); their bytes. */
+static size_t params_framed(uint8_t *out, size_t n)
 {
-	static kpnp_dg d;
-	uint8_t framed[1200];
 	uint8_t body[32];
 	size_t at = 0u;
 	size_t i;
@@ -90,11 +88,28 @@ static kpnp_span params_dg(size_t n)
 	for (i = 0u; i < n; i++) {
 		size_t len = param_body(30000u + i, body, sizeof body);
 
-		at += kpnp_dg_frame(framed + at, KPNP_MSG_PARAM, body, len);
+		at += kpnp_dg_frame(out + at, KPNP_MSG_PARAM, body, len);
 	}
-	kpnp_dg_start(&d, g.cid, g.seq++);
-	kpnp_dg_stream(&d, 0u, g.off, framed, at);
+	return at;
+}
+
+/* n PARAM messages on stream 0 at the next offset, in a STREAM message of d. */
+static void params_stream(kpnp_dg *d, size_t n)
+{
+	uint8_t framed[1200];
+	size_t at = params_framed(framed, n);
+
+	kpnp_dg_stream(d, 0u, g.off, framed, at);
 	g.off += at;
+}
+
+/* The server's next datagram: n PARAM messages on stream 0. */
+static kpnp_span params_dg(size_t n)
+{
+	static kpnp_dg d;
+
+	kpnp_dg_start(&d, g.cid, g.seq++);
+	params_stream(&d, n);
 	return kpnp_dg_span(&d);
 }
 
@@ -469,24 +484,123 @@ static void poll_short_buffer_need(void)
 	TEST_CHECK(ch_destroy(&g));
 }
 
-/* The event ring's back-pressure: messages wait in delivery while the ring has no room for a step, a datagram
-   then is discarded, and every message becomes an event as the caller takes them. */
+/* The event ring's back-pressure: messages wait in delivery while the ring has no room for a step; a datagram of
+   stream messages alone then is carried beside them (6.4), one with a message for the session is discarded (5.1:
+   no effect), and every message becomes an event as the caller takes them. */
 static void event_backpressure_no_loss(void)
 {
+	kpnp_dg d;
 	size_t params;
-	uint64_t off;
-	uint16_t seq;
 
 	ch_config(&g);
 	TEST_ASSERT(ch_create(&g) == KPNP_OK);
 	TEST_ASSERT(ch_connected(&g) == KPNP_OK);
 	TEST_CHECK(ch_dgram(&g, params_dg(60u)) == KPNP_OK);
 	TEST_CHECK(g.c->conn.backlog && g.c->ring.n <= g.c->ring.cap);
+	TEST_CHECK(ch_dgram(&g, params_dg(1u)) == KPNP_OK);
+	TEST_CHECK(g.c->conn.backlog);
+	kpnp_dg_start(&d, g.cid, g.seq);
+	kpnp_dg_msg(&d, KPNP_MSG_SNAP, "x", 1u);
+	TEST_CHECK(ch_dgram(&g, kpnp_dg_span(&d)) == KPNP_DISCARDED);
+	params = ch_drain(&g, KPNP_CEV_PARAM);
+	TEST_CHECK(params == 61u && !g.c->conn.backlog);
+	g.seq++;
+	TEST_CHECK(ch_dgram(&g, params_dg(1u)) == KPNP_OK && ch_drain(&g, KPNP_CEV_PARAM) == 1u);
+	TEST_CHECK(ch_destroy(&g));
+}
+
+/* The events the caller takes: how many PARAM, and how many of any other kind, diagnostics included. */
+static void take_counted(size_t *params, size_t *others)
+{
+	*params = 0u;
+	*others = 0u;
+	g.diags = true;
+	while (ch_next(&g) == KPNP_OK) {
+		*params += g.ev.kind == KPNP_CEV_PARAM ? 1u : 0u;
+		*others += g.ev.kind != KPNP_CEV_PARAM ? 1u : 0u;
+	}
+	g.diags = false;
+}
+
+/* A datagram of stream bytes alone (one PARAM, at the next offset) from conn with sequence seq, whose
+   acknowledgement fields, read as messages from byte 7, frame a SNAP with a body of five bytes. */
+static kpnp_span forged_dg(uint32_t conn, uint16_t seq)
+{
+	static kpnp_dg d;
+	uint8_t framed[64];
+	size_t n = params_framed(framed, 1u);
+
+	kpnp_dg_start(&d, conn, seq);
+	kpnp_dg_acking(&d, (uint16_t)(KPNP_MSG_SNAP | 5u << 8), 0u, 0u);
+	kpnp_dg_stream(&d, 0u, g.off, framed, n);
+	return kpnp_dg_span(&d);
+}
+
+/* 5.1, 5.3, REQ-HDR-010: while the messages of a datagram of two STREAM messages wait (the ring full inside the
+   first), a stream-only datagram with another identifier, and one with a sequence received before, is discarded
+   with no effect at all: it counts nothing and overwrites none of the waiting bytes, so the SNAP its header's bytes
+   would frame at the waiting datagram's first message is never read. Every PARAM comes, nothing else. */
+static void forged_datagram_during_backlog_no_effect(void)
+{
+	kpnp_conn_stats before;
+	kpnp_conn_stats after;
+	kpnp_dg d;
+	size_t params;
+	size_t others;
+	uint16_t seq;
+
+	ch_config(&g);
+	TEST_ASSERT(ch_create(&g) == KPNP_OK);
+	TEST_ASSERT(ch_connected(&g) == KPNP_OK);
+	seq = g.seq;
+	kpnp_dg_start(&d, g.cid, g.seq++);
+	params_stream(&d, 60u);
+	params_stream(&d, 1u);
+	TEST_CHECK(ch_dgram(&g, kpnp_dg_span(&d)) == KPNP_OK);
+	TEST_ASSERT(g.c->conn.backlog);
+	memset(&before, 0, sizeof before);
+	before.size = (uint32_t)sizeof before;
+	after = before;
+	TEST_ASSERT(kpnp_client_conn_stats(g.c, &before) == KPNP_OK);
+	TEST_CHECK(ch_dgram(&g, forged_dg(g.cid ^ 1u, g.seq)) == KPNP_DISCARDED);
+	TEST_CHECK(ch_dgram(&g, forged_dg(g.cid, seq)) == KPNP_DISCARDED);
+	take_counted(&params, &others);
+	TEST_CHECK_(params == 61u && others == 0u, "params %u others %u", (unsigned)params, (unsigned)others);
+	TEST_CHECK(kpnp_client_conn_stats(g.c, &after) == KPNP_OK);
+	TEST_CHECK(after.datagrams_discarded == before.datagrams_discarded && after.diagnostics == before.diagnostics);
+	TEST_CHECK(after.datagrams_received == before.datagrams_received);
+	TEST_CHECK(!g.c->conn.backlog && !kpnp_endpump_closing(&g.c->conn));
+	TEST_CHECK(ch_destroy(&g));
+}
+
+/* The event store's back-pressure: while an event waits in the session for room in the store (its bytes point into
+   the message delivery handed up), a datagram of stream messages alone is discarded, not carried, and taken once the
+   caller has taken events. */
+static void datagram_discarded_while_an_event_waits(void)
+{
+	static uint8_t unit[60000];
+	kpnp_session_event v;
+	size_t params;
+	size_t others;
+	uint64_t off;
+	uint16_t seq;
+
+	ch_config(&g);
+	TEST_ASSERT(ch_create(&g) == KPNP_OK);
+	TEST_ASSERT(ch_connected(&g) == KPNP_OK);
+	memset(&v, 0, sizeof v);
+	v.kind = KPNP_SESEV_GAME_BYTES;
+	v.type = kpnp_msg_type_of(KPNP_MSG_LEGACY);
+	v.record = kpnp_span_of(unit, sizeof unit);
+	kpnp_cli_sink(g.c, &v);
+	kpnp_cli_sink(g.c, &v); /* the store now has no room for an event of the largest size */
+	TEST_CHECK(ch_dgram(&g, params_dg(1u)) == KPNP_OK);
+	TEST_ASSERT(g.c->conn.backlog && g.c->conn.events_wait);
 	seq = g.seq;
 	off = g.off;
 	TEST_CHECK(ch_dgram(&g, params_dg(1u)) == KPNP_DISCARDED);
-	params = ch_drain(&g, KPNP_CEV_PARAM);
-	TEST_CHECK(params == 60u && !g.c->conn.backlog);
+	take_counted(&params, &others);
+	TEST_CHECK(params == 1u && others == 2u && !g.c->conn.backlog);
 	g.seq = seq; /* the discarded datagram again */
 	g.off = off;
 	TEST_CHECK(ch_dgram(&g, params_dg(1u)) == KPNP_OK && ch_drain(&g, KPNP_CEV_PARAM) == 1u);
@@ -647,6 +761,8 @@ TEST_LIST = {
 	{"sends_stream0_full_buffer", sends_stream0_full_buffer},
 	{"poll_short_buffer_need", poll_short_buffer_need},
 	{"event_backpressure_no_loss", event_backpressure_no_loss},
+	{"forged_datagram_during_backlog_no_effect", forged_datagram_during_backlog_no_effect},
+	{"datagram_discarded_while_an_event_waits", datagram_discarded_while_an_event_waits},
 	{"time_backwards_invalid", time_backwards_invalid},
 	{"library_never_sends_reason7", library_never_sends_reason7},
 	{"sweep_alloc_create_bind_connect_signon_close", sweep_alloc_create_bind_connect_signon_close},

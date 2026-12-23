@@ -12,9 +12,16 @@
 
 /* ---- the drive ---- */
 
+/* Where the pump hands this client's events and, for a recording, its messages. */
+static kpnp_endsink sink_of(kpnp_client *c)
+{
+	return (kpnp_endsink){.f = kpnp_cli_sink, .owner = c, .ring = &c->ring, .store = &c->store,
+	                      .tap = kpnp_cli_demo_tap};
+}
+
 void kpnp_cli_drain(kpnp_client *c)
 {
-	const kpnp_endsink k = {kpnp_cli_sink, c, &c->ring, &c->store};
+	const kpnp_endsink k = sink_of(c);
 
 	kpnp_endpump_drain(&c->conn, c->now, &k);
 	kpnp_cli_files_after(c);
@@ -22,7 +29,7 @@ void kpnp_cli_drain(kpnp_client *c)
 
 kpnp_result kpnp_cli_feed(kpnp_client *c)
 {
-	const kpnp_endsink k = {kpnp_cli_sink, c, &c->ring, &c->store};
+	const kpnp_endsink k = sink_of(c);
 	kpnp_result r = kpnp_endpump_feed(&c->conn, c->now, &k);
 
 	kpnp_cli_files_after(c);
@@ -111,9 +118,9 @@ static kpnp_result receive(kpnp_client *c, kpnp_span d)
 	if (c->conn.backlog) {
 		(void)kpnp_cli_feed(c); /* a fault found here is reported by the CLOSED event */
 	}
-	if (c->conn.backlog) {
+	if (c->conn.backlog && !kpnp_endpump_can_carry(&c->conn, d)) {
 		kpnp_cli_check_end(c);
-		return KPNP_DISCARDED; /* the messages before it still wait for room */
+		return KPNP_DISCARDED; /* the messages before it still wait for room, and it cannot wait beside them */
 	}
 	r = kpnp_endpump_receive(&c->conn, d, c->now);
 	if (r != KPNP_OK && r != KPNP_E_PROTOCOL) {
@@ -160,7 +167,7 @@ kpnp_result kpnp_client_poll(kpnp_client *c, kpnp_time_us now, kpnp_outgoing *ou
 	if (c == NULL || out == NULL) {
 		return KPNP_E_INVALID;
 	}
-	k = (kpnp_endsink){kpnp_cli_sink, c, &c->ring, &c->store};
+	k = sink_of(c);
 	r = kpnp_args_outgoing(out);
 	if (r == KPNP_OK) {
 		r = kpnp_cli_call_ok(c, now);

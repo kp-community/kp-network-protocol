@@ -214,7 +214,8 @@ static const struct {
 	FACT(c_datagrams), FACT(c_lost),
 	FACT(p_answers), FACT(p_prints), FACT(p_print_len), FACT(p_request_len), FACT(p_sent), FACT(p_replies),
 	FACT(p_not_mine), FACT(s_accounted), FACT(s_close_dgs), FACT(s_answer_at), FACT(s_rx_at), FACT(s_end_at),
-	FACT(s_end_after_answer), FACT(s_end_after_rx), FACT(c_answer_at), FACT(c_end_at), FACT(c_end_after_answer)
+	FACT(s_end_after_answer), FACT(s_end_after_rx), FACT(c_answer_at), FACT(c_end_at), FACT(c_end_after_answer),
+	FACT(c_gap_max), FACT(s_s0_sent), FACT(s_s0_resent)
 };
 
 /* end less start, or 0 when either is missing. */
@@ -256,6 +257,22 @@ static int fact_value(const esim_result *r, const char *fact, uint64_t *out)
 	return 0;
 }
 
+/* The figures of a peer that its end gives: for a client still live, the gap from its last snapshot to the time
+   the engines stop (the end of the run without a world), and the server's stream 0 bytes from its latest statistics
+   of the connection or from its summary. */
+static void end_figures(const esim_world *w, esim_peer *p)
+{
+	esim_result *r = &p->res;
+	const kpnp_conn_stats *st = p->has_s_pull ? &p->s_pull : &r->s_sum;
+	uint64_t stop = w->repl != NULL && w->repl->stop_at < w->now ? w->repl->stop_at : w->now;
+
+	if (r->c_snap_at != 0u && !p->over && stop > r->c_snap_at && stop - r->c_snap_at > r->c_gap_max) {
+		r->c_gap_max = stop - r->c_snap_at;
+	}
+	r->s_s0_sent = st->stream0_sent;
+	r->s_s0_resent = st->stream0_resent;
+}
+
 void esim_check_expects(esim_world *w)
 {
 	uint32_t i;
@@ -269,6 +286,7 @@ void esim_check_expects(esim_world *w)
 		r->s_end_after_answer = after(r->s_end_at, r->s_answer_at);
 		r->s_end_after_rx = after(r->s_end_at, r->s_rx_at);
 		r->c_end_after_answer = after(r->c_end_at, r->c_answer_at);
+		end_figures(w, &w->peer[i]);
 	}
 	for (i = 0u; i < w->sc->nexpects; i++) {
 		const esim_expect *e = &w->sc->expect[i];

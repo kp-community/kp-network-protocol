@@ -35,11 +35,12 @@
 #define KPNP_DELIVERY_STEPS ((KPNP_MTU_MAX - KPNP_HEADER_MIN) / 5u)
 
 /* A STREAM message of the datagram being handed up that made count messages of stream whole: they are read where it
-   stands, at byte at (6.4). */
+   stands, at byte at (6.4), and came in the datagram seq. */
 typedef struct kpnp_delivery_step {
 	size_t at;
 	uint32_t stream;
 	uint64_t count;
+	kpnp_seq seq;
 } kpnp_delivery_step;
 
 typedef enum kpnp_delivery_state {
@@ -89,7 +90,8 @@ struct kpnp_delivery {
 	size_t direct_cap;
 
 	/* ---- the receive path (kpnp_delivery_rx.c) ---- */
-	kpnp_span rx_datagram;         /* the datagram received last; its direct messages are handed up from here */
+	kpnp_span rx_datagram;         /* the datagram received last; its direct messages are handed up from here, and
+	                                  the stream messages of those before it that wait come first */
 	size_t rx_pos;                 /* how far kpnp_delivery_next has read in it */
 	size_t rx_limit;               /* where the reading of it stopped: a fault, a CLOSE or its end */
 	size_t rx_direct;              /* its direct messages for the session not yet taken */
@@ -98,6 +100,7 @@ struct kpnp_delivery {
 	size_t rx_step;                /* the next step to hand up */
 	uint32_t rx_run_stream;        /* the stream of the run being handed up */
 	uint64_t rx_run_left;          /* its messages not yet taken */
+	kpnp_seq rx_run_seq;           /* the datagram they came in */
 	uint64_t rx_extra[2];          /* messages of each stream made whole after rx_steps was full */
 	uint64_t rx_received;          /* received datagrams: drives ack header and wake even under KPNP_STATS_OFF */
 	uint32_t rx_was_newest;        /* 1 when the last received datagram had a strictly newer sequence (5.2, 5.3) */

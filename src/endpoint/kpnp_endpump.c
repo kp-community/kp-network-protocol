@@ -244,6 +244,35 @@ void kpnp_endpump_drain(kpnp_endconn *c, kpnp_time_us now, const kpnp_endsink *k
 	drain_as(c, now, k, KPNP_E_CLOSED);
 }
 
+kpnp_result kpnp_endpump_give(kpnp_endconn *c, const kpnp_delivery_msg *m, kpnp_time_us now, const kpnp_endsink *k)
+{
+	kpnp_result r;
+	bool own;
+
+	(void)kpnp_session_note_datagram(c->sess, m->seq); /* 8.3, 10: the datagram it came in */
+	r = kpnp_session_recv(c->sess, m->place, m->type, m->body, now);
+	if (k->tap != NULL) {
+		k->tap(k->owner, m, r, now); /* m->body is valid until the drain */
+	}
+	/* KPNP_E_PROTOCOL and KPNP_E_CLOSED: the session is dead, the connection closing, and the rest is taken and
+	   dropped; any other refusal cannot come from the peer: a fault named by r, the session found dead by the
+	   drain too */
+	own = r != KPNP_OK && r != KPNP_E_PROTOCOL && r != KPNP_E_CLOSED;
+	drain_as(c, now, k, own ? r : KPNP_E_CLOSED);
+	if (own) {
+		kpnp_endpump_fault(c, r, now);
+	}
+	return r;
+}
+
+/* The end of a datagram's messages, for the tap. */
+static void datagram_end(const kpnp_endsink *k, kpnp_time_us now)
+{
+	if (k->tap != NULL) {
+		k->tap(k->owner, NULL, KPNP_OK, now);
+	}
+}
+
 kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endsink *k)
 {
 	kpnp_result out = KPNP_OK;
@@ -251,7 +280,6 @@ kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_ends
 
 	for (;;) {
 		kpnp_result r;
-		bool own;
 
 		if (c->events_wait) {
 			drain_as(c, now, k, KPNP_E_CLOSED); /* the events of the message handed up last come first */
@@ -261,6 +289,7 @@ kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_ends
 		}
 		if (!kpnp_delivery_has_untaken(c->d)) {
 			c->backlog = false;
+			datagram_end(k, now);
 			return out;
 		}
 		if (kpnp_endring_room(k->ring) < KPNP_ENDPUMP_STEP) {
@@ -269,22 +298,19 @@ kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_ends
 		}
 		if (kpnp_delivery_next(c->d, &m) != KPNP_OK) {
 			c->backlog = false;
+			datagram_end(k, now);
 			return out;
 		}
-		(void)kpnp_session_note_datagram(c->sess, m.seq); /* 8.3, 10: the datagram it came in */
-		r = kpnp_session_recv(c->sess, m.place, m.type, m.body, now);
-		/* KPNP_E_PROTOCOL and KPNP_E_CLOSED: the session is dead, the connection closing, and the rest is taken and
-		   dropped; any other refusal cannot come from the peer: a fault named by r, the session found dead by the
-		   drain too */
-		own = r != KPNP_OK && r != KPNP_E_PROTOCOL && r != KPNP_E_CLOSED;
-		drain_as(c, now, k, own ? r : KPNP_E_CLOSED);
-		if (own) {
-			kpnp_endpump_fault(c, r, now);
-		}
+		r = kpnp_endpump_give(c, &m, now, k);
 		if (out == KPNP_OK && (r == KPNP_E_PROTOCOL || r == KPNP_E_NOMEM)) {
 			out = r;
 		}
 	}
+}
+
+bool kpnp_endpump_can_carry(const kpnp_endconn *c, kpnp_span dg)
+{
+	return !c->events_wait && kpnp_delivery_can_carry(c->d, dg);
 }
 
 kpnp_result kpnp_endpump_poll(kpnp_endconn *c, kpnp_time_us now, bool tick, kpnp_outgoing *out,

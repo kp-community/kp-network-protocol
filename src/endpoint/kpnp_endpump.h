@@ -18,7 +18,11 @@
    the bytes of the largest event in its store (kpnp_endevents.h). An event that finds none stays in the session,
    with every one after it, and the connection is backlogged: the message those events come from (whose bytes
    the session's spans point into) stays where delivery handed it up, since a backlogged connection takes no
-   datagram, and the next feed takes the events first. */
+   datagram while they wait, and the next feed takes the events first. Messages that wait in delivery for room in
+   the ring, with no event waiting, let a datagram in that delivery can carry beside them (kpnp_endpump_can_carry):
+   6.4 asks for stream bytes to be accepted whatever the engine's progress, and a burst of declarations whose
+   first datagram fills the ring would otherwise be discarded and sent again. Any other datagram is discarded while
+   the connection is backlogged (5.1: no effect). */
 
 #ifndef KPNP_ENDPUMP_H
 #define KPNP_ENDPUMP_H
@@ -110,6 +114,11 @@ typedef struct kpnp_endring {
 /* Takes one event of the session, at the endpoint (owner). Called only while its kpnp_endsink has room for it. */
 typedef void (*kpnp_endpump_sink)(void *owner, const kpnp_session_event *v);
 
+/* Sees each message the pump hands to the session, after kpnp_session_recv and before the drain, with its result
+   (KPNP_E_PROTOCOL and KPNP_E_CLOSED included), at now; then, with m NULL, when every message of the datagram
+   received last has been handed up (possibly more than once). m->body is valid during the call only. */
+typedef void (*kpnp_endpump_tap)(void *owner, const kpnp_delivery_msg *m, kpnp_result r, kpnp_time_us now);
+
 /* Where a pump hands the session's events: f, called with owner, while ring has an entry free and store the bytes
    of the largest event (see Room above). */
 typedef struct kpnp_endsink {
@@ -117,6 +126,7 @@ typedef struct kpnp_endsink {
 	void *owner;
 	const kpnp_endring *ring;
 	const kpnp_endevents *store;
+	kpnp_endpump_tap tap; /* called with owner; NULL: none */
 } kpnp_endsink;
 
 /* Takes one diagnostic event that does not end the connection, at the endpoint (owner). Called only while the
@@ -199,6 +209,11 @@ kpnp_result kpnp_endpump_open(kpnp_endconn *c, kpnp_arena *conn, kpnp_arena *lev
    (kpnp_session_note_s0_acked). */
 kpnp_result kpnp_endpump_receive(kpnp_endconn *c, kpnp_span dg, kpnp_time_us now);
 
+/* 6.4: whether the backlogged connection takes dg (Room above): no event waits in the session and delivery can
+   carry it beside the messages waiting (kpnp_delivery_can_carry). The endpoint gives it to kpnp_endpump_receive
+   then (dg within KPNP_ENDPUMP_DGRAM_MAX bytes, as there), and discards it otherwise. */
+bool kpnp_endpump_can_carry(const kpnp_endconn *c, kpnp_span dg);
+
 /* Takes every action and every event the session has waiting (the session's draining rule), each event to k while
    k has room for it; the events that find none wait (backlog and events_wait set). A session found dead without a
    protocol error of the peer's (a level batch that could not be written to its end) is a fault. */
@@ -210,6 +225,12 @@ void kpnp_endpump_drain(kpnp_endconn *c, kpnp_time_us now, const kpnp_endsink *k
    with reason 1), KPNP_E_NOMEM when the level arena could not hold what a message declares (a fault: it closes
    with reason 1 too); else KPNP_OK. */
 kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endsink *k);
+
+/* One message for the session, as kpnp_endpump_feed gives each: its datagram noted (kpnp_session_note_datagram),
+   kpnp_session_recv, the tap when k sets one, then the drain (a refusal that cannot come from the peer is a fault
+   named by it). kpnp_session_recv's result. A demo player's client gives its records' messages through it, each
+   with a seq of its own. */
+kpnp_result kpnp_endpump_give(kpnp_endconn *c, const kpnp_delivery_msg *m, kpnp_time_us now, const kpnp_endsink *k);
 
 /* 5.5: the next datagram into out, or KPNP_EMPTY; tick: the ring has room for the session's timer work, which
    then runs first, its events to k. The records the session joins go out first (kpnp_session_flush). KPNP_E_BUFFER: out->buf is below what delivery needs, out->len set to it. */

@@ -50,6 +50,8 @@ typedef struct krepl {
 	uint32_t mtu;            /* the client's "mtu" (4.5); 0: the client harness's */
 	uint32_t max_parts;      /* the client's "max_parts" (4.5); 0: the client harness's */
 	const krepl_alloc *alloc; /* the allocator of both sides (krepl_open_alloc); NULL: each harness's own */
+	bool level_default;      /* the server's level arena has the library's default budget (krepl_open_level_default);
+	                            false: the server harness's */
 	bool each;               /* krepl_pump takes the events after each datagram it gives; false: after each round */
 	bool hold;               /* the next datagram of the server is kept in held, not given (krepl_hold_next) */
 	bool has_held;
@@ -72,6 +74,10 @@ kpnp_result krepl_open_mtu(krepl *r, uint64_t seed, uint32_t mtu);
    krepl_reconnect is made the same way. a is the caller's and outlives the pair; krepl_close checks it with its
    clean. */
 kpnp_result krepl_open_alloc(krepl *r, uint64_t seed, uint32_t mtu, uint32_t max_parts, const krepl_alloc *a);
+
+/* As krepl_open, the server's level arena on the library's default budget (level_arena_budget 0), as an engine's
+   would be, so that a level declares as many table entries as its limits allow. */
+kpnp_result krepl_open_level_default(krepl *r, uint64_t seed);
 
 /* rounds steps of 10 ms: every datagram each side has is given to the other, then the events are taken. */
 void krepl_pump(krepl *r, size_t rounds);

@@ -185,7 +185,7 @@ kpnp_result kpnp_server_file_bytes(kpnp_server *s, kpnp_conn_id c, const kpnp_fi
 	if (s == NULL || !kpnp_conn_id_valid(c) || b == NULL) {
 		return KPNP_E_INVALID;
 	}
-	r = kpnp_args_file_chunk(b);
+	r = kpnp_args_server_file_chunk(b);
 	if (r == KPNP_OK) {
 		r = file_conn(s, c, &x);
 	}
@@ -211,7 +211,7 @@ kpnp_result kpnp_server_file_fail(kpnp_server *s, kpnp_conn_id c, const kpnp_fil
 	if (s == NULL || !kpnp_conn_id_valid(c) || f == NULL) {
 		return KPNP_E_INVALID;
 	}
-	r = kpnp_args_file_ref(f);
+	r = kpnp_args_server_file_ref(f);
 	if (r == KPNP_OK) {
 		r = file_conn(s, c, &x);
 	}

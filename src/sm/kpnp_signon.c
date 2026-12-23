@@ -273,3 +273,10 @@ uint64_t kpnp_signon_levels_count(const kpnp_signon *s)
 {
 	return s != NULL ? s->levels : 0u;
 }
+
+/* 13: until the stage that builds the demo reader, nothing changes. */
+kpnp_result kpnp_signon_set_reader(kpnp_signon *s)
+{
+	(void)s;
+	return KPNP_OK;
+}

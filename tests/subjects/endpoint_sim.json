@@ -20,5 +20,6 @@
  {"test": "esim.repl_8_level", "case": null, "level": "L2", "covers": ["REQ-BASE-001", "REQ-INPUT-003"], "presets": "all", "reference": null},
  {"test": "esim.repl_8_lateclass", "case": null, "level": "L2", "covers": ["api:kpnp_server_classes"], "presets": "all", "reference": null},
  {"test": "esim.repl_8_baselines", "case": null, "level": "L2", "covers": ["record:baseline", "api:kpnp_server_baseline"], "presets": "all", "reference": null},
- {"test": "esim.repl_8_limits", "case": null, "level": "L2", "covers": ["tb:TB3", "REQ-PART-002", "REQ-PART-008", "REQ-BASE-001", "REQ-BASE-003"], "presets": "all", "reference": null}
+ {"test": "esim.repl_8_limits", "case": null, "level": "L2", "covers": ["tb:TB3", "REQ-PART-002", "REQ-PART-008", "REQ-BASE-001", "REQ-BASE-003"], "presets": "all", "reference": null},
+ {"test": "esim.level_burst_8", "case": null, "level": "L2", "covers": ["REQ-STREAM-006", "REQ-STREAM-002", "api:kpnp_client_datagram", "api:kpnp_server_level"], "presets": "all", "reference": null}
  ]}

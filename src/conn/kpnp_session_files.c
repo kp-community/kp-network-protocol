@@ -211,6 +211,13 @@ kpnp_result kpnp_session_files_item(const kpnp_session *s, kpnp_entry_ix e, kpnp
 	return kpnp_files_table_item(f->table, e, out);
 }
 
+size_t kpnp_session_files_count(const kpnp_session *s)
+{
+	const struct kpnp_session_files *f = s != NULL && s->cli != NULL ? files_of(s) : NULL;
+
+	return f != NULL ? kpnp_files_table_count(f->table) : 0u;
+}
+
 /* ---- the client's calls ---- */
 
 /* The base URLs the server gave, as the files component counts them. */

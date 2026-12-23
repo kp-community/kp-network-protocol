@@ -56,18 +56,57 @@ static bool start_is_ordered(uint64_t count, const kpnp_demo_record *g)
 	return count != 1u || g->kind == 2u;
 }
 
-/* 13: the next record's header and body from rd; the result is KPNP_OK, KPNP_E_SHORT (cut), KPNP_E_MALFORMED
-   (broken) or KPNP_E_RANGE (a whole first record that is not of kind 1, or a whole second record that is not of
-   kind 2). */
-static kpnp_result read_record(kpnp_reader *rd, uint64_t count, kpnp_demo_record *g)
+/* 13 */
+kpnp_result kpnp_demo_head_read(kpnp_span bytes, kpnp_demo_head *h, size_t *used)
 {
-	g->kind = kpnp_read_varint(rd);
-	g->time_us = kpnp_read_varint(rd);
-	g->body = kpnp_read_run(rd);
-	if (kpnp_reader_result(rd) == KPNP_OK && !start_is_ordered(count, g)) {
-		return KPNP_E_RANGE;
+	kpnp_reader rd;
+	kpnp_demo_head g;
+	kpnp_result res;
+
+	if (h == NULL || used == NULL || !kpnp_span_valid(bytes)) {
+		return KPNP_E_INVALID;
 	}
-	return kpnp_reader_result(rd);
+	res = kpnp_check_size(h->size, sizeof *h, sizeof *h);
+	if (res != KPNP_OK) {
+		return res;
+	}
+	kpnp_reader_init(&rd, bytes);
+	memset(&g, 0, sizeof g);
+	g.size = h->size;
+	g.kind = kpnp_read_varint(&rd);
+	g.time_us = kpnp_read_varint(&rd);
+	g.length = kpnp_read_varint(&rd);
+	res = kpnp_reader_result(&rd);
+	if (res == KPNP_OK) {
+		*h = g;
+		*used = kpnp_reader_pos(&rd);
+	}
+	return res;
+}
+
+/* 13: the next record's header and body at the start of rest, *used its bytes; the result is KPNP_OK,
+   KPNP_E_SHORT (cut), KPNP_E_MALFORMED (broken) or KPNP_E_RANGE (a whole first record that is not of kind 1, or a
+   whole second record that is not of kind 2). */
+static kpnp_result read_record(kpnp_span rest, uint64_t count, kpnp_demo_record *g, size_t *used)
+{
+	kpnp_demo_head h;
+	size_t head = 0u;
+	kpnp_result res;
+
+	memset(&h, 0, sizeof h);
+	h.size = (uint32_t)sizeof h;
+	res = kpnp_demo_head_read(rest, &h, &head);
+	if (res != KPNP_OK) {
+		return res;
+	}
+	if (h.length > rest.n - head) {
+		return KPNP_E_SHORT;
+	}
+	g->kind = h.kind;
+	g->time_us = h.time_us;
+	g->body = h.length == 0u ? kpnp_span_of(NULL, 0u) : kpnp_span_of(rest.p + head, (size_t)h.length);
+	*used = head + (size_t)h.length;
+	return start_is_ordered(count, g) ? KPNP_OK : KPNP_E_RANGE;
 }
 
 /* 13, REQ-DEMO-001, REQ-DEMO-003. After kind 5 the walk is over, with end EOF set when that record is returned (its body is
@@ -75,8 +114,8 @@ static kpnp_result read_record(kpnp_reader *rd, uint64_t count, kpnp_demo_record
    records must be of kinds 1 and 2, and the time of the first is returned as read (REQ-DEMO-007); the walk stays where it is on KPNP_E_RANGE. */
 kpnp_result kpnp_demo_next(kpnp_demo_iter *it, kpnp_demo_record *r)
 {
-	kpnp_reader rd;
 	kpnp_demo_record g;
+	size_t used = 0u;
 	kpnp_result res;
 
 	if (it == NULL || r == NULL) {
@@ -99,9 +138,8 @@ kpnp_result kpnp_demo_next(kpnp_demo_iter *it, kpnp_demo_record *r)
 		it->end = KPNP_DEMO_CUT; /* only a record of kind 5 ends a file in order */
 		return KPNP_EMPTY;
 	}
-	kpnp_reader_init(&rd, it->rest);
 	memset(&g, 0, sizeof g);
-	res = read_record(&rd, it->count, &g);
+	res = read_record(it->rest, it->count, &g, &used);
 	if (res == KPNP_E_RANGE) {
 		return res;
 	}
@@ -115,7 +153,7 @@ kpnp_result kpnp_demo_next(kpnp_demo_iter *it, kpnp_demo_record *r)
 		it->rest = kpnp_span_of(NULL, 0u);
 		it->end = KPNP_DEMO_EOF;
 	} else {
-		it->rest = kpnp_read_rest(&rd);
+		it->rest = used == it->rest.n ? kpnp_span_of(NULL, 0u) : kpnp_span_of(it->rest.p + used, it->rest.n - used);
 	}
 	return KPNP_OK;
 }

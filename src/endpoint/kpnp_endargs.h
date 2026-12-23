@@ -425,7 +425,18 @@ static inline kpnp_result kpnp_args_file_ref(const kpnp_file_ref *f)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	return kpnp_level_serial_is_none(f->serial) ? KPNP_E_INVALID : KPNP_OK;
+	if (kpnp_level_serial_is_none(f->serial) || !kpnp_arg_pad_zero(&f->pad, sizeof f->pad)) {
+		return KPNP_E_INVALID;
+	}
+	return KPNP_OK;
+}
+
+/* 12.3: as kpnp_args_file_ref, for a server's call: a server serves no GET, so its url is 0. */
+static inline kpnp_result kpnp_args_server_file_ref(const kpnp_file_ref *f)
+{
+	kpnp_result r = kpnp_args_file_ref(f);
+
+	return r == KPNP_OK && f->url != 0u ? KPNP_E_INVALID : r;
 }
 
 /* 12.3, 12.4: bytes of an entry's file. */
@@ -436,10 +447,19 @@ static inline kpnp_result kpnp_args_file_chunk(const kpnp_file_chunk *b)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (kpnp_level_serial_is_none(b->serial) || !kpnp_span_valid(b->data)) {
+	if (kpnp_level_serial_is_none(b->serial) || !kpnp_span_valid(b->data) ||
+	    !kpnp_arg_pad_zero(&b->pad, sizeof b->pad)) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;
+}
+
+/* 12.3: as kpnp_args_file_chunk, for a server's call: its url is 0. */
+static inline kpnp_result kpnp_args_server_file_chunk(const kpnp_file_chunk *b)
+{
+	kpnp_result r = kpnp_args_file_chunk(b);
+
+	return r == KPNP_OK && b->url != 0u ? KPNP_E_INVALID : r;
 }
 
 /* 12.2-12.4: an answer to a file the client wants: an answer of the list, and an offset only with a fetch. Whether

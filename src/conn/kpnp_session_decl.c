@@ -441,6 +441,11 @@ const kpnp_table_env *kpnp_session_decl_tables(const kpnp_session *s)
 	return decl_of(s)->tables;
 }
 
+const kpnp_schema *kpnp_session_decl_schema(const kpnp_session *s)
+{
+	return s != NULL && s->cli != NULL ? decl_of(s)->schema : NULL;
+}
+
 const kpnp_binding *kpnp_session_decl_binding(const kpnp_session *s, kpnp_class_id id, size_t *row_size)
 {
 	const kpnp_schema *sc = s->cli != NULL ? decl_of(s)->schema : NULL;

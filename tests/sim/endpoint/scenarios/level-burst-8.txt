@@ -1,0 +1,36 @@
+# level-burst-8: the lab's level scene (tests/perf/lab/scenes/level.txt: 440 table entries and 320 baselines a
+# level) at eight clients on a clean link of 20 ms each way, through one change of level. Each client's engine takes
+# its events once a turn, after every datagram that arrived at that time, so the server's burst of declarations
+# reaches it whole before its first datagram's events are taken. The datagrams after the first are carried beside
+# the messages waiting (6.4: stream bytes are accepted whatever the engine's progress), so no stream byte is sent
+# again, the stream carries about the declarations of two level starts, and the longest time between two snapshots
+# is about that of a level start, not seconds.
+scenario: level-burst-8
+seed: 5
+
+server: conns 8
+world: play present 300 seed 5 movers 100 animated 60 events 5 churn 10 moving 800 speed 200 turn 15 radius 1500 entries 440 entry_len 24 baselines 320
+link: delay 20ms
+clients c 8: host 1 retry 3s fps 60
+at 0ms connect c0
+at 10ms connect c1
+at 20ms connect c2
+at 30ms connect c3
+at 40ms connect c4
+at 50ms connect c5
+at 60ms connect c6
+at 70ms connect c7
+
+at 3s newlevel
+
+run until 8s
+
+expect c0 s.s0_resent = 0
+expect c7 s.s0_resent = 0
+expect c0 s.s0_sent < 60000
+expect c7 s.s0_sent < 60000
+expect c0 c.gap_max < 400000
+expect c7 c.gap_max < 400000
+expect world c_closed = 0
+
+hash: 71c310abacc2ed0c5edb58a2ffd9198c3efaba44aa2f792154f6b1b52f71c084

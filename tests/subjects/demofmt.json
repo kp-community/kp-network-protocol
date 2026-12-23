@@ -11,5 +11,7 @@
   {"test": "unit.demofmt", "case": "unknown_kinds_returned", "level": "L2", "covers": ["REQ-DEMO-001", "api:kpnp_demo_next"], "presets": "all", "reference": null},
   {"test": "unit.demofmt", "case": "record_write_edges", "level": "L2", "covers": ["REQ-DEMO-003", "api:kpnp_demo_record_write"], "presets": "all", "reference": null},
   {"test": "unit.demofmt", "case": "demo_args", "level": "L2", "covers": ["tb:TB6", "api:kpnp_demo_begin", "api:kpnp_demo_next", "api:kpnp_demo_signature_write", "api:kpnp_demo_record_write"], "presets": "all", "reference": null},
+  {"test": "unit.demofmt", "case": "head_read_edges", "level": "L2", "covers": ["REQ-DEMO-003", "tb:TB6", "api:kpnp_demo_head_read"], "presets": "all", "reference": null},
+  {"test": "unit.demofmt", "case": "empty_spans_are_null", "level": "L2", "covers": ["REQ-DEMO-003", "api:kpnp_demo_next"], "presets": "all", "reference": null},
   {"test": "fuzz.demo.smoke", "case": null, "level": "L1", "covers": ["tb:TB6", "REQ-DEMO-003", "api:kpnp_demo_next"], "presets": "all", "reference": null}
  ]}

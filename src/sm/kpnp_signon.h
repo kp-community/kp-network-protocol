@@ -98,4 +98,8 @@ kpnp_level_serial kpnp_signon_serial(const kpnp_signon *s);
 /* 7.1: number of levels seen on this connection. */
 uint64_t kpnp_signon_levels_count(const kpnp_signon *s);
 
+/* 13: a demo reader's sign-on: the first LEVEL's serial is taken as it stands, any but zero; later LEVELs follow
+   7.1. KPNP_E_STATE once a LEVEL has been taken. */
+kpnp_result kpnp_signon_set_reader(kpnp_signon *s);
+
 #endif /* KPNP_SIGNON_H */

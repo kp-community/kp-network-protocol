@@ -534,3 +534,19 @@ const kpnp_signon *kpnp_session_signon(const kpnp_session *s)
 {
 	return s != NULL ? s->signon : NULL;
 }
+
+const kpnp_level *kpnp_session_level_current(const kpnp_session *s)
+{
+	if (s == NULL || s->side != KPNP_FROM_CLIENT || kpnp_signon_levels_count(s->signon) == 0u) {
+		return NULL;
+	}
+	return &s->level;
+}
+
+kpnp_result kpnp_session_set_demo_reader(kpnp_session *s)
+{
+	if (s == NULL || s->side != KPNP_FROM_CLIENT) {
+		return KPNP_E_INVALID;
+	}
+	return kpnp_signon_set_reader(s->signon);
+}

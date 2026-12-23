@@ -31,7 +31,7 @@
 /* T has no padding after its last member m; nocompile.tail_padding shows it fails on a struct that has. */
 #define KPNP_LAYOUT_ENDS_AT(T, m) \
 	_Static_assert(sizeof(T) == offsetof(T, m) + KPNP_LAYOUT_SIZE(T, m), #T ": ends where " #m " ends")
-#define KPNP_LAYOUT_STRUCTS 124u
+#define KPNP_LAYOUT_STRUCTS 125u
 #define KPNP_LAYOUT_SEV_KINDS {KPNP_SEV_CONNECTED, KPNP_SEV_CLOSED, KPNP_SEV_REPLACED, KPNP_SEV_ENTER, KPNP_SEV_INPUT, KPNP_SEV_COMMAND, KPNP_SEV_USERINFO, KPNP_SEV_CEVENT, KPNP_SEV_FILE_NEED, KPNP_SEV_PARAM, KPNP_SEV_DIAGNOSTIC}
 #define KPNP_LAYOUT_CEV_KINDS {KPNP_CEV_CONNECTED, KPNP_CEV_CLOSED, KPNP_CEV_LEVEL, KPNP_CEV_CLASS, KPNP_CEV_TABLE, KPNP_CEV_TABLE_SET, KPNP_CEV_BASELINE, KPNP_CEV_FILE_WANT, KPNP_CEV_FILE_HTTP, KPNP_CEV_FILE_DATA, KPNP_CEV_FILE_DONE, KPNP_CEV_FILE_FAILED, KPNP_CEV_READY, KPNP_CEV_SNAPSHOT, KPNP_CEV_EVENT, KPNP_CEV_GAME_BYTES, KPNP_CEV_PARAM, KPNP_CEV_DIAGNOSTIC, KPNP_CEV_FILE_RESUME}
 
@@ -281,6 +281,14 @@ _Static_assert(offsetof(kpnp_demo_iter, end) == offsetof(kpnp_demo_iter, size) +
 _Static_assert(offsetof(kpnp_demo_iter, count) == offsetof(kpnp_demo_iter, end) + KPNP_LAYOUT_SIZE(kpnp_demo_iter, end), "kpnp_demo_iter: count follows end");
 _Static_assert(offsetof(kpnp_demo_iter, rest) == offsetof(kpnp_demo_iter, count) + KPNP_LAYOUT_SIZE(kpnp_demo_iter, count), "kpnp_demo_iter: rest follows count");
 KPNP_LAYOUT_ENDS_AT(kpnp_demo_iter, rest);
+/* kpnp_demo_head (include/kpnp/codec/demofmt.h) */
+_Static_assert(offsetof(kpnp_demo_head, size) == 0u, "kpnp_demo_head: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_demo_head, size) == 4u, "kpnp_demo_head: size is 32 bits");
+_Static_assert(offsetof(kpnp_demo_head, pad) == offsetof(kpnp_demo_head, size) + KPNP_LAYOUT_SIZE(kpnp_demo_head, size), "kpnp_demo_head: pad follows size");
+_Static_assert(offsetof(kpnp_demo_head, kind) == offsetof(kpnp_demo_head, pad) + KPNP_LAYOUT_SIZE(kpnp_demo_head, pad), "kpnp_demo_head: kind follows pad");
+_Static_assert(offsetof(kpnp_demo_head, time_us) == offsetof(kpnp_demo_head, kind) + KPNP_LAYOUT_SIZE(kpnp_demo_head, kind), "kpnp_demo_head: time_us follows kind");
+_Static_assert(offsetof(kpnp_demo_head, length) == offsetof(kpnp_demo_head, time_us) + KPNP_LAYOUT_SIZE(kpnp_demo_head, time_us), "kpnp_demo_head: length follows time_us");
+KPNP_LAYOUT_ENDS_AT(kpnp_demo_head, length);
 /* kpnp_msg_view (include/kpnp/codec/frame.h) */
 _Static_assert(offsetof(kpnp_msg_view, size) == 0u, "kpnp_msg_view: size is the first member");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_msg_view, size) == 4u, "kpnp_msg_view: size is 32 bits");
@@ -705,7 +713,9 @@ _Static_assert(offsetof(kpnp_file_ref, size) == 0u, "kpnp_file_ref: size is the 
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_file_ref, size) == 4u, "kpnp_file_ref: size is 32 bits");
 _Static_assert(offsetof(kpnp_file_ref, entry) == offsetof(kpnp_file_ref, size) + KPNP_LAYOUT_SIZE(kpnp_file_ref, size), "kpnp_file_ref: entry follows size");
 _Static_assert(offsetof(kpnp_file_ref, serial) == offsetof(kpnp_file_ref, entry) + KPNP_LAYOUT_SIZE(kpnp_file_ref, entry), "kpnp_file_ref: serial follows entry");
-KPNP_LAYOUT_ENDS_AT(kpnp_file_ref, serial);
+_Static_assert(offsetof(kpnp_file_ref, url) == offsetof(kpnp_file_ref, serial) + KPNP_LAYOUT_SIZE(kpnp_file_ref, serial), "kpnp_file_ref: url follows serial");
+_Static_assert(offsetof(kpnp_file_ref, pad) == offsetof(kpnp_file_ref, url) + KPNP_LAYOUT_SIZE(kpnp_file_ref, url), "kpnp_file_ref: pad follows url");
+KPNP_LAYOUT_ENDS_AT(kpnp_file_ref, pad);
 /* kpnp_file_chunk (include/kpnp/kpnp.h) */
 _Static_assert(offsetof(kpnp_file_chunk, size) == 0u, "kpnp_file_chunk: size is the first member");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_file_chunk, size) == 4u, "kpnp_file_chunk: size is 32 bits");
@@ -713,7 +723,9 @@ _Static_assert(offsetof(kpnp_file_chunk, entry) == offsetof(kpnp_file_chunk, siz
 _Static_assert(offsetof(kpnp_file_chunk, serial) == offsetof(kpnp_file_chunk, entry) + KPNP_LAYOUT_SIZE(kpnp_file_chunk, entry), "kpnp_file_chunk: serial follows entry");
 _Static_assert(offsetof(kpnp_file_chunk, offset) == offsetof(kpnp_file_chunk, serial) + KPNP_LAYOUT_SIZE(kpnp_file_chunk, serial), "kpnp_file_chunk: offset follows serial");
 _Static_assert(offsetof(kpnp_file_chunk, data) == offsetof(kpnp_file_chunk, offset) + KPNP_LAYOUT_SIZE(kpnp_file_chunk, offset), "kpnp_file_chunk: data follows offset");
-KPNP_LAYOUT_ENDS_AT(kpnp_file_chunk, data);
+_Static_assert(offsetof(kpnp_file_chunk, url) == offsetof(kpnp_file_chunk, data) + KPNP_LAYOUT_SIZE(kpnp_file_chunk, data), "kpnp_file_chunk: url follows data");
+_Static_assert(offsetof(kpnp_file_chunk, pad) == offsetof(kpnp_file_chunk, url) + KPNP_LAYOUT_SIZE(kpnp_file_chunk, url), "kpnp_file_chunk: pad follows url");
+KPNP_LAYOUT_ENDS_AT(kpnp_file_chunk, pad);
 /* kpnp_file_answer (include/kpnp/kpnp.h) */
 _Static_assert(offsetof(kpnp_file_answer, size) == 0u, "kpnp_file_answer: size is the first member");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_file_answer, size) == 4u, "kpnp_file_answer: size is 32 bits");
@@ -909,8 +921,8 @@ _Static_assert(KPNP_LAYOUT_SIZE(kpnp_client_event, u.file_want) == offsetof(kpnp
 _Static_assert(offsetof(kpnp_client_event, u.file_http.file_size) == offsetof(kpnp_client_event, u.file_http.serial) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.file_http.serial), "kpnp_client_event: u.file_http.file_size follows u.file_http.serial");
 _Static_assert(offsetof(kpnp_client_event, u.file_http.base_url) == offsetof(kpnp_client_event, u.file_http.file_size) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.file_http.file_size), "kpnp_client_event: u.file_http.base_url follows u.file_http.file_size");
 _Static_assert(offsetof(kpnp_client_event, u.file_http.entry) == offsetof(kpnp_client_event, u.file_http.base_url) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.file_http.base_url), "kpnp_client_event: u.file_http.entry follows u.file_http.base_url");
-_Static_assert(offsetof(kpnp_client_event, u.file_http.pad) == offsetof(kpnp_client_event, u.file_http.entry) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.file_http.entry), "kpnp_client_event: u.file_http.pad follows u.file_http.entry");
-_Static_assert(offsetof(kpnp_client_event, u.file_http.hash) == offsetof(kpnp_client_event, u.file_http.pad) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.file_http.pad), "kpnp_client_event: u.file_http.hash follows u.file_http.pad");
+_Static_assert(offsetof(kpnp_client_event, u.file_http.url) == offsetof(kpnp_client_event, u.file_http.entry) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.file_http.entry), "kpnp_client_event: u.file_http.url follows u.file_http.entry");
+_Static_assert(offsetof(kpnp_client_event, u.file_http.hash) == offsetof(kpnp_client_event, u.file_http.url) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.file_http.url), "kpnp_client_event: u.file_http.hash follows u.file_http.url");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_client_event, u.file_http) == offsetof(kpnp_client_event, u.file_http.hash) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.file_http.hash) - offsetof(kpnp_client_event, u.file_http), "kpnp_client_event: u.file_http ends where u.file_http.hash ends");
 _Static_assert(offsetof(kpnp_client_event, u.file_data.offset) == offsetof(kpnp_client_event, u.file_data.serial) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.file_data.serial), "kpnp_client_event: u.file_data.offset follows u.file_data.serial");
 _Static_assert(offsetof(kpnp_client_event, u.file_data.data) == offsetof(kpnp_client_event, u.file_data.offset) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.file_data.offset), "kpnp_client_event: u.file_data.data follows u.file_data.offset");

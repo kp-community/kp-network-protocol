@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The client endpoint (kpnp/kpnp.h): create and destroy, the sizes a configuration selects, the connection's
-   objects, the statistics, and the calls of the later stages that no replication area holds (the demo), which
-   check their arguments and then return KPNP_E_NOT_IMPLEMENTED without looking at the client. The rest is in the
-   files kpnp_client_impl.h names. */
+   objects and the statistics. The rest is in the files kpnp_client_impl.h names. */
 
 #include <string.h>
 
@@ -10,6 +8,7 @@
 #include "base/kpnp_diag.h"
 #include "conn/kpnp_session_snap_rx.h"
 #include "endpoint/kpnp_client_impl.h"
+#include "endpoint/kpnp_client_play.h"
 #include "endpoint/kpnp_endargs.h"
 
 /* A budget of 0: stream 0's send queue gets this much beyond what the connection needs. */
@@ -146,12 +145,17 @@ static kpnp_result config_judge(const kpnp_client_config *cfg, kpnp_param_ext *e
 
 kpnp_result kpnp_cli_open(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver chosen)
 {
+	return kpnp_cli_open_with(c, cid, chosen, &c->offer);
+}
+
+kpnp_result kpnp_cli_open_with(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver chosen, const kpnp_cli_offer *offer)
+{
 	/* 4.8: a client's peer is never in its process as far as delivery knows: the rate always applies */
 	kpnp_delivery_config dc = kpnp_endpump_delivery_config(KPNP_FROM_CLIENT, cid, &c->own_d, c->s0_queue, false);
 	kpnp_params_config pc;
 	kpnp_result r;
 
-	params_config(&c->offer, chosen, &pc);
+	params_config(offer, chosen, &pc);
 	r = kpnp_endpump_open(&c->conn, &c->conn_arena, &c->level_arena, &dc, &pc, c->now);
 	if (r == KPNP_OK) {
 		/* the HELLO into stream 0, for the next poll: the session takes its bindings with nothing waiting */
@@ -164,6 +168,8 @@ kpnp_result kpnp_cli_open(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver chose
 		kpnp_arena_reset(&c->conn_arena);
 		kpnp_arena_reset(&c->level_arena);
 		memset(&c->conn, 0, sizeof c->conn);
+	} else {
+		kpnp_cli_demo_open(c); /* 13: its own HELLO body, kept for a recording */
 	}
 	return r;
 }
@@ -284,6 +290,7 @@ void kpnp_client_destroy(kpnp_client *c)
 	if (c == NULL) {
 		return;
 	}
+	kpnp_cli_demo_free(c);
 	kpnp_arena_release(&c->conn_arena);
 	kpnp_arena_release(&c->level_arena);
 	kpnp_cli_binds_free(c);
@@ -294,7 +301,7 @@ void kpnp_client_destroy(kpnp_client *c)
 	kpnp_endmem_free(&alloc, c, &block);
 }
 
-/* ---- the statistics and the demo ---- */
+/* ---- the statistics ---- */
 
 /* Library interface; no section of the RFC applies. */
 kpnp_result kpnp_client_conn_stats(const kpnp_client *c, kpnp_conn_stats *out)
@@ -320,23 +327,10 @@ kpnp_result kpnp_client_conn_stats(const kpnp_client *c, kpnp_conn_stats *out)
 	}
 }
 
-/* 13 */
-kpnp_result kpnp_client_demo_start(kpnp_client *c)
+/* 13: the client inside a demo player, which a later stage builds. */
+kpnp_result kpnp_cli_player_create(const kpnp_demo_player_config *cfg, kpnp_client **out)
 {
-	return c == NULL ? KPNP_E_INVALID : KPNP_E_NOT_IMPLEMENTED;
-}
-
-/* 13 */
-kpnp_result kpnp_client_demo_take(kpnp_client *c, kpnp_mspan buf, size_t *len)
-{
-	if (c == NULL || len == NULL || !kpnp_mspan_valid(buf)) {
-		return KPNP_E_INVALID;
-	}
+	(void)cfg;
+	*out = NULL;
 	return KPNP_E_NOT_IMPLEMENTED;
-}
-
-/* 13 */
-kpnp_result kpnp_client_demo_stop(kpnp_client *c)
-{
-	return c == NULL ? KPNP_E_INVALID : KPNP_E_NOT_IMPLEMENTED;
 }

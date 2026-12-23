@@ -238,6 +238,23 @@ bool kpnp_session_snap_rx_newest(const kpnp_session *s, kpnp_snap_num *out)
 	return rx != NULL && rx->dec != NULL && kpnp_snapdec_newest(rx->dec, out);
 }
 
+/* 8.3, 13: until the stage that builds the recorder, no snapshot with no base is ever wanted. */
+void kpnp_session_snap_rx_want_nobase(kpnp_session *s)
+{
+	(void)s;
+}
+
+bool kpnp_session_snap_rx_nobase_wanted(const kpnp_session *s)
+{
+	(void)s;
+	return false;
+}
+
+bool kpnp_session_snap_rx_ack(const kpnp_session *s, kpnp_snap_num *out)
+{
+	return kpnp_session_snap_rx_newest(s, out);
+}
+
 kpnp_result kpnp_session_snap_rx_get(const kpnp_session *s, kpnp_snap_num n, kpnp_snapdec_snap *out)
 {
 	const struct kpnp_session_snap_rx *rx = rx_of(s);

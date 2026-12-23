@@ -20,6 +20,7 @@
 
 #include <string.h>
 
+#include "base/kpnp_arith.h"
 #include "base/kpnp_bytes.h"
 #include "endpoint/kpnp_server_impl.h"
 #include "kpnp/codec/header.h"
@@ -146,22 +147,43 @@ static kpnp_result cid_draw(const kpnp_server *s, kpnp_conn_id *out)
 
 /* ---- ending a pending or replaced connection ---- */
 
+void kpnp_srv_expire_note(kpnp_server *s, kpnp_time_us due)
+{
+	if (kpnp_time_lt(due, s->expire_at)) {
+		s->expire_at = due;
+	}
+}
+
+/* When x is next due to end: a pending slot's deadline, a closing active one's end_due, never for any other. */
+static kpnp_time_us due_of(const kpnp_srv_slot *x)
+{
+	return x->state == KPNP_SLOT_PENDING ? x->deadline : kpnp_srv_end_due(x);
+}
+
+static void expire_one(kpnp_server *s, kpnp_srv_slot *x)
+{
+	if (x->state == KPNP_SLOT_PENDING && !kpnp_time_lt(s->now, x->deadline)) {
+		/* 4.4, REQ-XLOSS-002: no datagram five seconds after its last answer; it ended at that instant */
+		kpnp_endclose end = {KPNP_CAUSE_TIMEOUT, {0u}, {NULL, 0u}, KPNP_DIAG_PENDING_TIMEOUT, x->deadline};
+
+		kpnp_srv_quarantine(s, x, true, kpnp_endpump_hold_end(x->deadline));
+		kpnp_srv_push_closed(s, x, &end);
+	} else if (x->state == KPNP_SLOT_ACTIVE && !kpnp_time_lt(s->now, kpnp_srv_end_due(x))) {
+		kpnp_srv_check_end(s, x);
+	}
+}
+
 void kpnp_srv_expire(kpnp_server *s)
 {
 	size_t i;
 
+	if (kpnp_time_lt(s->now, s->expire_at)) {
+		return; /* nothing is due yet: every slot's due time is at or after expire_at */
+	}
+	s->expire_at = kpnp_time_never();
 	for (i = 0u; i < s->n_slots; i++) {
-		kpnp_srv_slot *x = &s->slot[i];
-
-		if (x->state == KPNP_SLOT_PENDING && !kpnp_time_lt(s->now, x->deadline)) {
-			/* 4.4, REQ-XLOSS-002: no datagram five seconds after its last answer; it ended at that instant */
-			kpnp_endclose end = {KPNP_CAUSE_TIMEOUT, {0u}, {NULL, 0u}, KPNP_DIAG_PENDING_TIMEOUT, x->deadline};
-
-			kpnp_srv_quarantine(s, x, true, kpnp_endpump_hold_end(x->deadline));
-			kpnp_srv_push_closed(s, x, &end);
-		} else if (x->state == KPNP_SLOT_ACTIVE && !kpnp_time_lt(s->now, kpnp_srv_end_due(x))) {
-			kpnp_srv_check_end(s, x);
-		}
+		expire_one(s, &s->slot[i]);
+		kpnp_srv_expire_note(s, due_of(&s->slot[i]));
 	}
 }
 
@@ -304,6 +326,7 @@ static void take_new(kpnp_server *s, kpnp_srv_slot *x, const request *q, const k
 	n->word_n = q->word.n;
 	memcpy(n->word, q->word.p, q->word.n);
 	kpnp_srv_set_state(s, n, KPNP_SLOT_PENDING);
+	kpnp_srv_expire_note(s, n->deadline);
 }
 
 /* 4.2, 4.4: a request accepted as KPNP. */

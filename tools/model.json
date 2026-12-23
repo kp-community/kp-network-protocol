@@ -82,7 +82,8 @@
     ["snapenc", "tickstore"],
     ["server", "endargs"],
     ["client", "endargs"],
-    ["demo", "endargs"]
+    ["demo", "endargs"],
+    ["demo", "client"]
   ],
   "value_types": [
     "kpnp_conn_id", "kpnp_seq16", "kpnp_seq", "kpnp_stream_id", "kpnp_stream_off", "kpnp_level_serial",

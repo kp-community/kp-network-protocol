@@ -308,4 +308,12 @@ const kpnp_params *kpnp_session_params(const kpnp_session *s);
 /* The session's sign-on state. */
 const kpnp_signon *kpnp_session_signon(const kpnp_session *s);
 
+/* 7.1: client: the current level as its LEVEL gave it, its spans in the session until the next LEVEL; NULL before
+   the first LEVEL and on a server. */
+const kpnp_level *kpnp_session_level_current(const kpnp_session *s);
+
+/* 13: a client's session reads a demo: the first LEVEL's serial is taken as it stands, whatever it is other than
+   zero; later LEVELs follow 7.1. KPNP_E_STATE once a LEVEL has been read; KPNP_E_INVALID on a server. */
+kpnp_result kpnp_session_set_demo_reader(kpnp_session *s);
+
 #endif /* KPNP_SESSION_H */

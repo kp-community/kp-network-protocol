@@ -107,17 +107,31 @@ kpnp_result kpnp_delivery_create(kpnp_arena *a, const kpnp_delivery_config *cfg,
    of 5.1, 5.3 and 6.2, in that order). KPNP_E_PROTOCOL: received, and a fault of the peer found in a message of it,
    direct or of a stream it delivered: closed with reason 1; the messages read before the fault are still handed up
    and none after it (5.6). KPNP_E_CLOSED: the connection has ended or is closing; the datagram is discarded
-   (REQ-CLOSE-008). KPNP_E_STATE: messages of the datagram received before are still to be taken; nothing changes.
-   The caller takes every message with kpnp_delivery_next, to KPNP_EMPTY, before it gives the next datagram, and keeps
-   the bytes of dg valid until then: the direct messages are handed up from them. */
+   (REQ-CLOSE-008). KPNP_E_STATE: messages of the datagrams received before are still to be taken and dg cannot be
+   carried beside them (kpnp_delivery_can_carry); nothing changes. The caller takes every message with
+   kpnp_delivery_next, to KPNP_EMPTY, before it gives the next datagram, unless that datagram can be carried, and
+   keeps the bytes of dg valid until every direct message of dg is taken: they are handed up from them, and once
+   none is left untaken the bytes are not read again. A datagram carried keeps the waiting messages first: they are
+   handed up before any of its own. */
 kpnp_result kpnp_delivery_datagram(kpnp_delivery *d, kpnp_span dg, kpnp_time_us now);
+
+/* 6.4, 5.1: whether dg can be given to kpnp_delivery_datagram while messages of the datagrams received before wait
+   to be taken, so that a receiver whose session is slow to take them still accepts the stream bytes that follow
+   instead of discarding their datagrams: the connection is open; none of the waiting messages is a direct one (they
+   are handed up from the bytes of the datagram before); dg passes the checks of 5.1, 5.3 and 6.2 (its header and
+   identifier, a sequence neither received before nor too old, its framing), so that it will be received; it holds
+   no message for the session, only STREAM messages that read, PAD, CLOSE and types the rules of 6.3 and 6.5 skip;
+   its STREAM messages and the waiting ones fit the record of where each is read; and each stream takes their bytes
+   without refusing any for room (kpnp_stream_rx_spare). A caller that copies dg over the bytes of the datagram
+   before tests this first. Changes nothing. */
+bool kpnp_delivery_can_carry(const kpnp_delivery *d, kpnp_span dg);
 
 /* 5.5, REQ-RATE-012: the socket cut a datagram short. The caller does not pass it to kpnp_delivery_datagram: this
    counts it discarded and does no more (no sequence recorded, nothing acknowledged, no protocol error), whatever its
    bytes would have framed as. KPNP_DISCARDED, or KPNP_E_CLOSED when the connection has ended. */
 kpnp_result kpnp_delivery_cut(kpnp_delivery *d, kpnp_time_us now);
 
-/* 6.2 to 6.5: the next message for the session from the datagram received last, in the order it was read (6.4): a
+/* 6.2 to 6.5: the next message for the session from the datagrams received, in the order they were read (6.4): a
    direct message (not STREAM, PAD or CLOSE) where it stands, and each stream message where the STREAM message that
    delivered its last byte stands, the messages one STREAM message made whole in their stream's order. So a LEVEL
    made whole before a SNAP comes first. None that the reading of the datagram did not reach, and none that the rules
@@ -125,8 +139,8 @@ kpnp_result kpnp_delivery_cut(kpnp_delivery *d, kpnp_time_us now);
    found by kpnp_delivery_datagram, not here. */
 kpnp_result kpnp_delivery_next(kpnp_delivery *d, kpnp_delivery_msg *m);
 
-/* Whether kpnp_delivery_next may still give a message of the datagram received last: false once every message
-   it reached has been taken (true can still end in KPNP_EMPTY, for messages the rules skip). Changes nothing. */
+/* Whether kpnp_delivery_next may still give a message of the datagrams received: false once every message it
+   reached has been taken (true can still end in KPNP_EMPTY, for messages the rules skip). Changes nothing. */
 bool kpnp_delivery_has_untaken(const kpnp_delivery *d);
 
 /* ---- the send path ---- */

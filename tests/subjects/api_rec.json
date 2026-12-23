@@ -1,0 +1,6 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.api_rec", "case": "arguments_refused_first", "level": "L2", "covers": ["tb:TB7", "api:kpnp_client_demo_start", "api:kpnp_client_demo_stop", "api:kpnp_client_demo_take"], "presets": "all", "reference": null},
+  {"test": "unit.api_rec", "case": "calls_before_connection", "level": "L2", "covers": ["tb:TB7", "api:kpnp_client_demo_start", "api:kpnp_client_demo_stop", "api:kpnp_client_demo_take"], "presets": "all", "reference": null},
+  {"test": "unit.api_rec", "case": "take_works_until_destroy", "level": "L2", "covers": ["api:kpnp_client_demo_start", "api:kpnp_client_demo_stop", "api:kpnp_client_demo_take"], "presets": "all", "reference": null}
+ ]}

@@ -51,6 +51,8 @@
   {"test": "unit.client_conn", "case": "sends_stream0_full_buffer", "level": "L2", "covers": ["api:kpnp_client_userinfo", "api:kpnp_client_console"], "presets": "all", "reference": null},
   {"test": "unit.client_conn", "case": "poll_short_buffer_need", "level": "L2", "covers": ["api:kpnp_client_poll"], "presets": "all", "reference": null},
   {"test": "unit.client_conn", "case": "event_backpressure_no_loss", "level": "L2", "covers": ["api:kpnp_client_next_event", "tb:TB2"], "presets": "all", "reference": null},
+  {"test": "unit.client_conn", "case": "forged_datagram_during_backlog_no_effect", "level": "L2", "covers": ["REQ-HDR-010", "REQ-ACK-002", "api:kpnp_client_datagram"], "presets": "all", "reference": null},
+  {"test": "unit.client_conn", "case": "datagram_discarded_while_an_event_waits", "level": "L2", "covers": ["REQ-STREAM-006", "api:kpnp_client_datagram"], "presets": "all", "reference": null},
   {"test": "unit.client_conn", "case": "time_backwards_invalid", "level": "L2", "covers": ["api:kpnp_client_poll", "api:kpnp_client_datagram", "api:kpnp_client_answer"], "presets": "all", "reference": null},
   {"test": "unit.client_conn", "case": "library_never_sends_reason7", "level": "L2", "covers": ["REQ-CLOSE-011", "close:7"], "presets": "all", "reference": null},
   {"test": "unit.client_conn", "case": "sweep_alloc_create_bind_connect_signon_close", "level": "L2", "covers": ["port:K2", "tb:TB7", "api:kpnp_client_create", "api:kpnp_client_bind", "api:kpnp_client_datagram"], "presets": "all", "reference": null},

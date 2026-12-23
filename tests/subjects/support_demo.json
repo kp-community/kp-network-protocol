@@ -1,0 +1,6 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.support_demo", "case": "write_and_read_back", "level": "L2", "covers": ["tb:TB6", "api:kpnp_demo_begin", "api:kpnp_demo_next", "api:kpnp_demo_record_write"], "presets": "all", "reference": null},
+  {"test": "unit.support_demo", "case": "messages_are_bounded", "level": "L2", "covers": ["tb:TB6", "api:kpnp_frame_stream_next"], "presets": "all", "reference": null},
+  {"test": "unit.support_demo", "case": "a_write_that_does_not_fit", "level": "L2", "covers": ["api:kpnp_demo_record_write", "api:kpnp_demo_signature_write"], "presets": "all", "reference": null}
+ ]}

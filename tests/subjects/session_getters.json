@@ -1,0 +1,7 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.session_getters", "case": "nothing_before_a_level", "level": "L2", "covers": ["msg:LEVEL"], "presets": "all", "reference": null},
+  {"test": "unit.session_getters", "case": "level_as_sent", "level": "L2", "covers": ["msg:LEVEL", "msg:MANIFEST", "msg:CLASSDEF"], "presets": "all", "reference": null},
+  {"test": "unit.session_getters", "case": "demo_reader_is_a_client_call", "level": "L2", "covers": ["msg:LEVEL"], "presets": "all", "reference": null},
+  {"test": "unit.session_getters", "case": "snap_usec_as_sent", "level": "L2", "covers": ["msg:PARAM"], "presets": "all", "reference": null}
+ ]}

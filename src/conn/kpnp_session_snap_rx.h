@@ -77,6 +77,17 @@ bool kpnp_session_snap_rx_info(const kpnp_session *s, kpnp_session_snap_info *ou
    for none, and on a server. */
 bool kpnp_session_snap_rx_newest(const kpnp_session *s, kpnp_snap_num *out);
 
+/* 8.3, 13: client: from now until a snapshot with no base is complete, every INPUT acknowledges none (zero), so
+   that the server sends snapshots with no base. A server's call does nothing. */
+void kpnp_session_snap_rx_want_nobase(kpnp_session *s);
+
+/* Client: a snapshot with no base is wanted and none has been completed since; false on a server. */
+bool kpnp_session_snap_rx_nobase_wanted(const kpnp_session *s);
+
+/* 8.3: client: the snapshot an INPUT acknowledges: the newest held complete (kpnp_session_snap_rx_newest), false
+   while a snapshot with no base is wanted, and false on a server. */
+bool kpnp_session_snap_rx_ack(const kpnp_session *s, kpnp_snap_num *out);
+
 /* Client: held snapshot n of the current level (kpnp_snapdec_get), its view valid until the next SNAP or LEVEL the
    session reads: KPNP_OK, or KPNP_EMPTY when it is not held (never complete, given up, of no SNAP yet), and on a
    server. */

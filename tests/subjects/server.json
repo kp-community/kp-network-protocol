@@ -55,6 +55,8 @@
   {"test": "unit.server_conn", "case": "churn_ring_never_overflows", "level": "L2", "covers": ["api:kpnp_server_next_event", "tb:TB2"], "presets": "all", "reference": null},
   {"test": "unit.server_conn", "case": "close_after_messages_under_backpressure", "level": "L2", "covers": ["msg:CLOSE"], "presets": "all", "reference": null},
   {"test": "unit.server_conn", "case": "datagram_during_backlog", "level": "L2", "covers": ["api:kpnp_server_datagram"], "presets": "all", "reference": null},
+  {"test": "unit.server_conn", "case": "forged_datagram_during_backlog_no_effect", "level": "L2", "covers": ["REQ-HDR-010", "REQ-ACK-002", "api:kpnp_server_datagram"], "presets": "all", "reference": null},
+  {"test": "unit.server_conn", "case": "close_in_carried_datagram", "level": "L2", "covers": ["REQ-CLOSE-014", "msg:CLOSE", "api:kpnp_server_datagram"], "presets": "all", "reference": null},
   {"test": "unit.server_conn", "case": "close_ends_at_5s_without_poll", "level": "L2", "covers": ["REQ-CLOSE-018", "api:kpnp_server_close"], "presets": "all", "reference": null},
   {"test": "unit.server_conn", "case": "promotion_full_table_discarded", "level": "L2", "covers": ["REQ-DEMUX-002", "tb:TB2"], "presets": "all", "reference": null},
   {"test": "unit.server_conn", "case": "closed_after_backlog_cleared_by_datagram", "level": "L2", "covers": ["REQ-CLOSE-008", "msg:CLOSE"], "presets": "all", "reference": null},

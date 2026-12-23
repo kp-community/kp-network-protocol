@@ -383,6 +383,12 @@ static const struct {
 	CODE(KPNP_DIAG_FILEREQ_BAD, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "12.3", "REQ-FETCH-006"),
 	CODE(KPNP_DIAG_FILEDATA_BAD, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "12.3", "REQ-FETCH-008"),
 	CODE(KPNP_DIAG_FILEDATA_STALE, KPNP_DIAGK_COUNT_ONLY, KPNP_OK, "12.3", "REQ-FETCH-002"),
+	CODE(KPNP_DIAG_DEMO_CUT, KPNP_DIAGK_ENDED, KPNP_E_CLOSED, "13", ""),
+	CODE(KPNP_DIAG_DEMO_BROKEN, KPNP_DIAGK_ENDED, KPNP_E_CLOSED, "13", ""),
+	CODE(KPNP_DIAG_DEMO_REFUSED, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "13", ""),
+	CODE(KPNP_DIAG_DEMO_EXT, KPNP_DIAGK_ENDED, KPNP_E_CLOSED, "13", ""),
+	CODE(KPNP_DIAG_DEMO_LIMIT, KPNP_DIAGK_ENDED, KPNP_E_LIMIT, "13", ""),
+	CODE(KPNP_DIAG_DEMO_DGRAM, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "13", ""),
 };
 
 static bool span_is(kpnp_span s, const char *text)
@@ -393,7 +399,7 @@ static bool span_is(kpnp_span s, const char *text)
 static void diag_count_is_the_last_code(void)
 {
 	TEST_CHECK(kpnp_diag_count() == COUNT_OF(codes));
-	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_FILEDATA_STALE);
+	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_DEMO_DGRAM);
 	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_LAST);
 }
 
@@ -447,7 +453,8 @@ static void diag_rows_as_designed(void)
 		} else if (info->kind == KPNP_DIAGK_PROTOCOL) {
 			TEST_CHECK_(info->code == KPNP_E_PROTOCOL, "%s: a protocol error", codes[i].name);
 		} else if (info->kind == KPNP_DIAGK_ENDED) {
-			TEST_CHECK_(info->code == KPNP_E_CLOSED, "%s: given up", codes[i].name);
+			TEST_CHECK_(info->code == (codes[i].code == KPNP_DIAG_DEMO_LIMIT ? KPNP_E_LIMIT : KPNP_E_CLOSED),
+			            "%s: given up", codes[i].name);
 		}
 		TEST_CHECK_(kpnp_diag_is_event(codes[i].code) == (info->kind != KPNP_DIAGK_COUNT_ONLY), "%s: event",
 		            codes[i].name);

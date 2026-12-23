@@ -213,4 +213,32 @@ kpnp_result kpnp_schema_baseline_next(const kpnp_schema *sc, kpnp_schema_cursor 
    other start: a schema holds no snapshot). */
 const kpnp_rec_ctx *kpnp_schema_rec_ctx(const kpnp_schema *sc);
 
+/* ---- the declarations as a kpnp_decl_set ---- */
+
+/* The walks a kpnp_decl_set reads a schema through (the writer asks for each list in order: a walk goes on from the
+   index asked for last, and begins again for one behind it). owner is the caller's, for the accessors it sets
+   itself (the manifest), which reach it through set->user: that is this struct. */
+typedef struct kpnp_schema_walks {
+	const kpnp_schema *sc;
+	void *owner;
+	uint64_t max_entities;
+	size_t classes_i;
+	kpnp_schema_cursor tables;
+	size_t tables_i;
+	kpnp_schema_cursor values;
+	size_t values_i;
+	kpnp_schema_cursor baselines;
+	size_t baselines_i;
+} kpnp_schema_walks;
+
+/* 7.2, 7.5, 8.5: the schema's tables, table values, classes (in kpnp_schema_class_at's order) and the baselines a
+   peer of max_entities holds (kpnp_schema_baseline_held) as *set, over u, which lives as long as set is used. The
+   level, the manifest, max_message and max_manifest are the caller's to set. */
+void kpnp_schema_decl_set(const kpnp_schema *sc, void *owner, uint64_t max_entities, kpnp_schema_walks *u,
+	kpnp_decl_set *set);
+
+/* 8.5, 7.6: whether a peer of max_entities holds the baseline of entity e (class c, values row): the server's rule
+   at this version: the rule the server and a recorder share. */
+bool kpnp_schema_baseline_held(uint64_t max_entities, kpnp_entity e, const kpnp_class *c, const kpnp_wval *row);
+
 #endif /* KPNP_SCHEMA_H */

@@ -1056,6 +1056,308 @@ static void a_datagram_waits_for_the_last_ones_messages(void)
 	TEST_CHECK(feed(&h, 50u) == KPNP_E_PROTOCOL);
 }
 
+/* The bytes n on stream 0 at off in the datagram seq (given at 100 + 10 * seq), while messages of the one before
+   wait: whether delivery can carry it, and what it then makes of it (KPNP_E_STATE: nothing). */
+static kpnp_result carry(uint16_t seq, uint64_t off, const uint8_t *bytes, size_t n, bool *can)
+{
+	kpnp_dg g;
+
+	start(&g, seq);
+	kpnp_dg_stream(&g, 0u, off, bytes, n);
+	*can = kpnp_delivery_can_carry(dl, kpnp_dg_span(&g));
+	return feed(&g, 100u + 10u * seq);
+}
+
+/* 6.4, REQ-STREAM-006: a datagram of stream bytes alone, given while stream messages of the one before wait, is
+   carried: received, its messages handed up after the waiting ones, each with the sequence of the datagram that made
+   it whole. While a direct message waits it is refused (KPNP_E_STATE, nothing changes). */
+static void a_stream_datagram_is_carried_beside_waiting_ones(void)
+{
+	uint8_t bytes[64];
+	size_t n = framed(bytes, KPNP_MSG_PARAM, "a", 1u);
+	uint64_t off;
+	kpnp_delivery_msg m;
+	kpnp_dg g;
+	got msgs[4];
+	kpnp_result last;
+	bool can = false;
+
+	open_server();
+	n += framed(bytes + n, KPNP_MSG_PARAM, "b", 1u);
+	TEST_CHECK(carry(0u, 0u, bytes, n, &can) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_OK && m.body.p[0] == 'a');
+	off = n;
+	n = framed(bytes, KPNP_MSG_PARAM, "c", 1u);
+	TEST_CHECK(carry(1u, off, bytes, n, &can) == KPNP_OK && can);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_OK && m.body.p[0] == 'b' && m.seq.v == 65536u);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_OK && m.body.p[0] == 'c' && m.seq.v == 65537u);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_EMPTY);
+	off += n;
+	start(&g, 2u);
+	kpnp_dg_msg(&g, KPNP_MSG_INPUT, "i", 1u);
+	TEST_CHECK(feed(&g, 120u) == KPNP_OK);
+	n = framed(bytes, KPNP_MSG_PARAM, "d", 1u);
+	TEST_CHECK(carry(3u, off, bytes, n, &can) == KPNP_E_STATE && !can);
+	TEST_CHECK(take_all(msgs, 4u, &last) == 1u && msgs[0].type == KPNP_MSG_INPUT);
+	TEST_CHECK(carry(3u, off, bytes, n, &can) == KPNP_OK);
+	TEST_CHECK(take_all(msgs, 4u, &last) == 1u && msgs[0].body[0] == 'd');
+}
+
+/* 6.4, REQ-STREAM-014: beside a whole message that waits, a datagram is carried only within what the stream holds:
+   the message buffer and one datagram's bytes (4116 + 1392 here, less the 4003 bytes waiting), and not when it also
+   holds a message for the session. The bytes after the message waiting begin another such message. */
+static void a_carried_datagram_stays_within_the_stream(void)
+{
+	static uint8_t big[4000];
+	uint8_t bytes[4096];
+	size_t n;
+	kpnp_delivery_msg m;
+	kpnp_dg g;
+	bool can = false;
+
+	open_server();
+	n = framed(bytes, KPNP_MSG_PARAM, big, sizeof big);
+	TEST_CHECK(n == 4003u && carry(0u, 0u, bytes, n, &can) == KPNP_OK);
+	start(&g, 1u);
+	kpnp_dg_stream(&g, 0u, n, bytes, 10u);
+	kpnp_dg_msg(&g, KPNP_MSG_INPUT, "j", 1u);
+	TEST_CHECK(!kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)) && feed(&g, 110u) == KPNP_E_STATE);
+	TEST_CHECK(carry(1u, n, bytes, 1506u, &can) == KPNP_E_STATE && !can);
+	TEST_CHECK(carry(1u, n, bytes, 1505u, &can) == KPNP_OK && can);
+	TEST_CHECK(kpnp_delivery_delivered(dl, kpnp_stream_id_of(0u)).v == n + 1505u);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_OK && m.body.n == sizeof big && m.seq.v == 65536u);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_EMPTY && open_still());
+}
+
+/* The next message is of type t, its first body byte b (0: any) and its datagram seq + 65536. */
+static bool next_is(uint64_t t, uint8_t b, uint64_t seq)
+{
+	kpnp_delivery_msg m;
+
+	if (kpnp_delivery_next(dl, &m) != KPNP_OK || m.type.v != t || m.seq.v != 65536u + seq) {
+		return false;
+	}
+	return b == 0u || (m.body.n > 0u && m.body.p[0] == b);
+}
+
+/* A STREAM message on stream s at *off of one PARAM message whose body is the byte b, added to g; *off moves on. */
+static void param_at(kpnp_dg *g, uint64_t s, uint64_t *off, uint8_t b)
+{
+	uint8_t bytes[8];
+	size_t n = framed(bytes, KPNP_MSG_PARAM, &b, 1u);
+
+	kpnp_dg_stream(g, s, *off, bytes, n);
+	*off += n;
+}
+
+/* 6.4: a run taken in part with a whole step waiting behind it (the record moves it to the front), and two more
+   datagrams carried in turn: every message comes in the order of its bytes with the sequence of the datagram that
+   made it whole. */
+static void three_carried_datagrams_keep_order_and_seq(void)
+{
+	uint8_t bytes[16];
+	uint64_t off = 0u;
+	size_t n = framed(bytes, KPNP_MSG_PARAM, "a", 1u);
+	kpnp_dg g;
+
+	open_server();
+	n += framed(bytes + n, KPNP_MSG_PARAM, "b", 1u);
+	start(&g, 0u);
+	kpnp_dg_stream(&g, 0u, off, bytes, n);
+	off += n;
+	param_at(&g, 0u, &off, 'c');
+	TEST_CHECK(feed(&g, 10u) == KPNP_OK);
+	TEST_CHECK(next_is(KPNP_MSG_PARAM, 'a', 0u)); /* b left in the run, c's step waits behind it */
+	start(&g, 1u);
+	param_at(&g, 0u, &off, 'd');
+	TEST_CHECK(kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)) && feed(&g, 20u) == KPNP_OK);
+	TEST_CHECK(next_is(KPNP_MSG_PARAM, 'b', 0u) && next_is(KPNP_MSG_PARAM, 'c', 0u));
+	start(&g, 2u);
+	param_at(&g, 0u, &off, 'e');
+	TEST_CHECK(kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)) && feed(&g, 30u) == KPNP_OK);
+	TEST_CHECK(next_is(KPNP_MSG_PARAM, 'd', 1u) && next_is(KPNP_MSG_PARAM, 'e', 2u));
+	TEST_CHECK(!kpnp_delivery_has_untaken(dl));
+}
+
+/* 6.4: bytes held beyond a hole count against what is carried: a whole message of 3003 bytes waits and 300 bytes of
+   the next are held past a hole of 100, so 4116 + 1392 - 3003 - 300 = 2205 bytes fit, not 2206. */
+static void held_bytes_count_against_the_carry(void)
+{
+	static uint8_t big[4000];
+	static uint8_t bytes[4096];
+	static uint8_t after[4096];
+	size_t n = framed(bytes, KPNP_MSG_PARAM, big, 3000u);
+	bool can = false;
+	kpnp_dg g;
+
+	open_server();
+	(void)framed(after, KPNP_MSG_PARAM, big, sizeof big); /* the next message, part of which is held */
+	start(&g, 0u);
+	kpnp_dg_stream(&g, 0u, 0u, bytes, n);
+	kpnp_dg_stream(&g, 0u, n + 100u, after + 100, 300u);
+	TEST_CHECK(n == 3003u && feed(&g, 10u) == KPNP_OK);
+	TEST_CHECK(carry(1u, n, after, 2206u, &can) == KPNP_E_STATE && !can);
+	TEST_CHECK(carry(1u, n, after, 2205u, &can) == KPNP_OK && can);
+	TEST_CHECK(kpnp_delivery_delivered(dl, kpnp_stream_id_of(0u)).v == n + 2205u);
+	TEST_CHECK(next_is(KPNP_MSG_PARAM, 0u, 0u) && !kpnp_delivery_has_untaken(dl) && open_still());
+}
+
+/* 5.6: a carried datagram that ends in CLOSE: the waiting messages, then its own before the CLOSE, then the end
+   with the peer's reason; nothing more is carried. */
+static void close_in_carried_datagram(void)
+{
+	uint64_t off = 0u;
+	kpnp_dg g;
+
+	open_server();
+	start(&g, 0u);
+	param_at(&g, 0u, &off, 'a');
+	param_at(&g, 0u, &off, 'b');
+	TEST_CHECK(feed(&g, 10u) == KPNP_OK && next_is(KPNP_MSG_PARAM, 'a', 0u));
+	start(&g, 1u);
+	param_at(&g, 0u, &off, 'c');
+	kpnp_dg_close(&g, 4u, "x", 1u);
+	TEST_CHECK(kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)) && feed(&g, 20u) == KPNP_OK);
+	TEST_CHECK(ended_as(KPNP_DCAUSE_PEER, 4u, 0u));
+	start(&g, 2u);
+	param_at(&g, 0u, &off, 'd');
+	TEST_CHECK(!kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)));
+	TEST_CHECK(next_is(KPNP_MSG_PARAM, 'b', 0u) && next_is(KPNP_MSG_PARAM, 'c', 1u));
+	TEST_CHECK(!kpnp_delivery_has_untaken(dl));
+}
+
+/* 5.6, 6.4: a carried datagram whose second STREAM message passes D + W: the waiting messages and the first STREAM
+   message's are still handed up, the connection closes with reason 1, and nothing more is carried. */
+static void fault_in_carried_datagram(void)
+{
+	uint64_t off = 0u;
+	uint64_t past = 4096u + 100u;
+	kpnp_dg g;
+
+	open_server();
+	start(&g, 0u);
+	param_at(&g, 0u, &off, 'a');
+	param_at(&g, 0u, &off, 'b');
+	TEST_CHECK(feed(&g, 10u) == KPNP_OK && next_is(KPNP_MSG_PARAM, 'a', 0u));
+	start(&g, 1u);
+	param_at(&g, 0u, &off, 'c');
+	param_at(&g, 0u, &past, 'z');
+	TEST_CHECK(kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)) && feed(&g, 20u) == KPNP_E_PROTOCOL);
+	TEST_CHECK(ended_as(KPNP_DCAUSE_PROTOCOL, KPNP_CLOSE_PROTOCOL, KPNP_DIAG_STREAM_WINDOW));
+	start(&g, 2u);
+	param_at(&g, 0u, &off, 'd');
+	TEST_CHECK(!kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)) && feed(&g, 30u) == KPNP_E_STATE);
+	TEST_CHECK(next_is(KPNP_MSG_PARAM, 'b', 0u) && next_is(KPNP_MSG_PARAM, 'c', 1u));
+	TEST_CHECK(!kpnp_delivery_has_untaken(dl));
+}
+
+/* g: a datagram of sequence seq with steps STREAM messages, each making one PARAM whole. */
+static void steps_dg(kpnp_dg *g, uint16_t seq, size_t steps, uint64_t *off)
+{
+	size_t i;
+
+	start(g, seq);
+	for (i = 0u; i < steps; i++) {
+		param_at(g, 0u, off, 'p');
+	}
+}
+
+/* Takes every message there is; how many. */
+static size_t take_count(void)
+{
+	kpnp_delivery_msg m;
+	size_t n = 0u;
+
+	while (kpnp_delivery_next(dl, &m) == KPNP_OK) {
+		n++;
+	}
+	return n;
+}
+
+/* Refused, and nothing changes: messages waiting beyond the record of steps, and the record full (KPNP_DELIVERY_STEPS
+   - 1 steps waiting, and two more); one more fits. */
+static void carry_refused_past_the_record(void)
+{
+	uint64_t off = 0u;
+	uint64_t at;
+	kpnp_dg g;
+	kpnp_dg h;
+
+	open_server();
+	steps_dg(&g, 0u, KPNP_DELIVERY_STEPS + 1u, &off);
+	TEST_CHECK(feed(&g, 10u) == KPNP_OK && next_is(KPNP_MSG_PARAM, 'p', 0u));
+	steps_dg(&h, 1u, 1u, &off);
+	TEST_CHECK(!kpnp_delivery_can_carry(dl, kpnp_dg_span(&h)) && feed(&h, 20u) == KPNP_E_STATE);
+	TEST_CHECK(take_count() == KPNP_DELIVERY_STEPS && open_still());
+	open_server();
+	off = 0u;
+	steps_dg(&g, 0u, KPNP_DELIVERY_STEPS, &off);
+	TEST_CHECK(feed(&g, 10u) == KPNP_OK && next_is(KPNP_MSG_PARAM, 'p', 0u));
+	at = off;
+	steps_dg(&h, 1u, 2u, &off);
+	TEST_CHECK(!kpnp_delivery_can_carry(dl, kpnp_dg_span(&h)) && feed(&h, 20u) == KPNP_E_STATE);
+	off = at;
+	steps_dg(&h, 1u, 1u, &off);
+	TEST_CHECK(kpnp_delivery_can_carry(dl, kpnp_dg_span(&h)) && feed(&h, 20u) == KPNP_OK);
+	TEST_CHECK(take_count() == KPNP_DELIVERY_STEPS && open_still());
+}
+
+/* 5.1, 5.3, 6.2, 6.4: refused before anything is read, counting nothing: another identifier, a sequence received
+   before or more than 32 below the highest, a framing fault, and a STREAM message for stream 1, which a server does
+   not receive. */
+static void carry_refused_for_a_datagram_not_received(void)
+{
+	uint64_t off = 0u;
+	uint64_t one = 0u;
+	kpnp_dg g;
+
+	open_server();
+	start(&g, 100u);
+	param_at(&g, 0u, &off, 'a');
+	param_at(&g, 0u, &off, 'b');
+	TEST_CHECK(feed(&g, 10u) == KPNP_OK && next_is(KPNP_MSG_PARAM, 'a', 100u));
+	kpnp_dg_start(&g, CONN ^ 1u, 101u);
+	param_at(&g, 0u, &off, 'c');
+	TEST_CHECK(!kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)));
+	start(&g, 100u);
+	param_at(&g, 0u, &off, 'c');
+	TEST_CHECK(!kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)));
+	start(&g, 60u);
+	param_at(&g, 0u, &off, 'c');
+	TEST_CHECK(!kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)));
+	start(&g, 101u);
+	kpnp_dg_raw(&g, "\x01\x7f", 2u);
+	TEST_CHECK(!kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)));
+	start(&g, 101u);
+	param_at(&g, 1u, &one, 'c');
+	TEST_CHECK(!kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)));
+	TEST_CHECK(dl->counts.datagrams_received == 1u && dl->counts.datagrams_discarded == 0u);
+	TEST_CHECK(next_is(KPNP_MSG_PARAM, 'b', 100u) && open_still());
+}
+
+/* 6.4: on a client, bytes of the server's stream 1 are carried beside waiting messages of stream 0 and come after
+   them, in place S1. */
+static void stream1_carried_beside_stream0(void)
+{
+	uint64_t off = 0u;
+	uint8_t bytes[8];
+	size_t n = framed(bytes, KPNP_MSG_FILEDATA, "f", 1u);
+	kpnp_delivery_msg m;
+	kpnp_dg g;
+
+	open_client();
+	start(&g, 0u);
+	param_at(&g, 0u, &off, 'a');
+	param_at(&g, 0u, &off, 'b');
+	TEST_CHECK(feed(&g, 10u) == KPNP_OK && next_is(KPNP_MSG_PARAM, 'a', 0u));
+	start(&g, 1u);
+	kpnp_dg_stream(&g, 1u, 0u, bytes, n);
+	TEST_CHECK(kpnp_delivery_can_carry(dl, kpnp_dg_span(&g)) && feed(&g, 20u) == KPNP_OK);
+	TEST_CHECK(next_is(KPNP_MSG_PARAM, 'b', 0u));
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_OK && m.type.v == KPNP_MSG_FILEDATA && m.place == KPNP_PLACE_S1);
+	TEST_CHECK(m.stream.v == 1u && m.seq.v == 65537u && kpnp_delivery_next(dl, &m) == KPNP_EMPTY);
+}
+
 /* REQ-CLOSE-008: for five seconds after the end, and after it, a datagram of the connection is discarded and has no
    effect: nothing is recorded. */
 static void datagrams_after_the_end_are_discarded(void)
@@ -1253,6 +1555,15 @@ TEST_LIST = {
 	{ "close_before_a_stream_fault_stands", close_before_a_stream_fault_stands },
 	{ "bytes_past_what_the_peer_may_send", bytes_past_what_the_peer_may_send },
 	{ "a_datagram_waits_for_the_last_ones_messages", a_datagram_waits_for_the_last_ones_messages },
+	{ "a_stream_datagram_is_carried_beside_waiting_ones", a_stream_datagram_is_carried_beside_waiting_ones },
+	{ "a_carried_datagram_stays_within_the_stream", a_carried_datagram_stays_within_the_stream },
+	{ "three_carried_datagrams_keep_order_and_seq", three_carried_datagrams_keep_order_and_seq },
+	{ "held_bytes_count_against_the_carry", held_bytes_count_against_the_carry },
+	{ "close_in_carried_datagram", close_in_carried_datagram },
+	{ "fault_in_carried_datagram", fault_in_carried_datagram },
+	{ "carry_refused_past_the_record", carry_refused_past_the_record },
+	{ "carry_refused_for_a_datagram_not_received", carry_refused_for_a_datagram_not_received },
+	{ "stream1_carried_beside_stream0", stream1_carried_beside_stream0 },
 	{ "datagrams_after_the_end_are_discarded", datagrams_after_the_end_are_discarded },
 	{ "now_going_back_is_invalid", now_going_back_is_invalid },
 	{ "stream_message_faults_close_with_reason_one", stream_message_faults_close_with_reason_one },

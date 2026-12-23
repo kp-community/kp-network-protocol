@@ -1,0 +1,5 @@
+{"component": "client",
+ "files": ["src/endpoint/kpnp_client_demo.c", "src/endpoint/kpnp_client_play.c", "src/endpoint/kpnp_client_play.h"],
+ "r7_reviewed": [
+  {"function": "kpnp_cli_play_end", "param": "diag", "reason": "a KPNP_DIAG_* code, as kpnp_diag_info_of"}
+ ]}

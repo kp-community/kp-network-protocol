@@ -111,11 +111,11 @@ kpnp_result kpnp_stream_rx_init(kpnp_stream_rx *s, kpnp_stream_id id, uint64_t w
    move to the message buffer at once and advance D, so a second STREAM message of the same datagram sees D as the
    first left it (REQ-STREAM-014).
 
-   The caller's part: after the STREAM messages of each datagram, it calls kpnp_stream_rx_next until KPNP_EMPTY
-   (delivery: its caller takes every message with kpnp_delivery_next before it gives the next datagram). Then the
-   bytes of one datagram, in as many STREAM messages as it holds, are never refused below D + W (REQ-STREAM-004,
-   -006). KPNP_E_BUFFER, nothing taken and D unchanged, only when the caller left more than one datagram's bytes
-   (KPNP_MTU_MAX) of whole messages untaken: a fault of the caller, never of the peer. */
+   The caller's part: after the STREAM messages of each datagram, it calls kpnp_stream_rx_next until KPNP_EMPTY, or
+   gives the next datagram only when its stream bytes are within kpnp_stream_rx_spare (delivery: it carries such a
+   datagram beside the messages waiting, kpnp_delivery_can_carry). Then the bytes of one datagram, in as many STREAM
+   messages as it holds, are never refused below D + W (REQ-STREAM-004, -006). KPNP_E_BUFFER, nothing taken and D
+   unchanged, only when the caller broke that: a fault of the caller, never of the peer. */
 kpnp_result kpnp_stream_rx_bytes(kpnp_stream_rx *s, kpnp_stream_off off, kpnp_span data, uint32_t *diag);
 
 /* 6.1, 6.2, 6.4: looks at the next message that this function has not passed, without taking it, so that a caller
@@ -130,6 +130,12 @@ kpnp_result kpnp_stream_rx_scan(kpnp_stream_rx *s, kpnp_msg_type *t, uint32_t *d
    length over max_message as soon as it is read (REQ-FRAME-004) or a malformed type or length (REQ-INT-005), with
    the KPNP_DIAG_* code in *diag. The view's body is valid until the next call on s. */
 kpnp_result kpnp_stream_rx_next(kpnp_stream_rx *s, kpnp_msg_view *m, uint32_t *diag);
+
+/* 6.4: the stream bytes one more datagram may bring, in as many STREAM messages as it holds, while whole messages
+   wait untaken, so that none is refused for room (KPNP_E_BUFFER): the message buffer and one datagram's bytes
+   (KPNP_MTU_MAX), less the bytes delivered and not taken and those held beyond D. A caller that takes every message
+   before the next datagram needs no such test; 0 for NULL. */
+uint64_t kpnp_stream_rx_spare(const kpnp_stream_rx *s);
 
 /* D, as the top of this header defines it. */
 kpnp_stream_off kpnp_stream_rx_delivered(const kpnp_stream_rx *s);

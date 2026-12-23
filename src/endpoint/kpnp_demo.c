@@ -54,8 +54,12 @@ kpnp_result kpnp_demo_player_bind(kpnp_demo_player *p, const kpnp_class_bind *b,
 }
 
 /* 13 */
-kpnp_result kpnp_demo_player_feed(kpnp_demo_player *p, kpnp_span bytes)
+kpnp_result kpnp_demo_player_feed(kpnp_demo_player *p, kpnp_span bytes, size_t *taken)
 {
+	if (taken == NULL) {
+		return KPNP_E_INVALID;
+	}
+	*taken = 0u;
 	if (p == NULL || !kpnp_span_valid(bytes)) {
 		return KPNP_E_INVALID;
 	}

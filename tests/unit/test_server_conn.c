@@ -36,10 +36,9 @@ static size_t param_body(uint64_t r, uint8_t *out, size_t cap)
 	return len;
 }
 
-/* c's next datagram: n PARAM messages on stream 0, then a CLOSE when with_close. */
-static kpnp_span params_dg(sh_client *c, size_t n, bool with_close)
+/* n PARAM messages of c on stream 0 at its next offset, in a STREAM message of d. */
+static void params_stream(kpnp_dg *d, sh_client *c, size_t n)
 {
-	static kpnp_dg d;
 	uint8_t framed[1200];
 	uint8_t body[32];
 	size_t at = 0u;
@@ -50,9 +49,17 @@ static kpnp_span params_dg(sh_client *c, size_t n, bool with_close)
 
 		at += kpnp_dg_frame(framed + at, KPNP_MSG_PARAM, body, len);
 	}
-	kpnp_dg_start(&d, c->cid.v, c->seq++);
-	kpnp_dg_stream(&d, 0u, c->off, framed, at);
+	kpnp_dg_stream(d, 0u, c->off, framed, at);
 	c->off += at;
+}
+
+/* c's next datagram: n PARAM messages on stream 0, then a CLOSE when with_close. */
+static kpnp_span params_dg(sh_client *c, size_t n, bool with_close)
+{
+	static kpnp_dg d;
+
+	kpnp_dg_start(&d, c->cid.v, c->seq++);
+	params_stream(&d, c, n);
 	if (with_close) {
 		kpnp_dg_close(&d, 0u, "bye", 3u);
 	}
@@ -829,25 +836,124 @@ static void close_after_messages_under_backpressure(void)
 	TEST_CHECK(sh_destroy(&g));
 }
 
-/* A datagram for a connection whose messages wait for room is discarded (5.1: no effect), and taken once the
-   caller has taken events. */
+/* A datagram for a connection whose messages wait for room: one of stream messages alone is carried beside them
+   (6.4), one with a message for the session is discarded (5.1: no effect) and taken once the caller has taken
+   events. */
 static void datagram_during_backlog(void)
 {
 	sh_client c;
-	sh_client again;
+	kpnp_dg d;
 	size_t params;
 
 	sh_config(&g, 1u);
 	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
 	TEST_ASSERT(sh_connected(&g, &c, 1u, 1000u) == KPNP_OK);
 	TEST_CHECK(sh_dgram(&g, &c.addr, params_dg(&c, 40u, false)) == KPNP_OK);
-	again = c;
-	TEST_CHECK(sh_dgram(&g, &c.addr, params_dg(&c, 1u, false)) == KPNP_DISCARDED);
+	TEST_ASSERT(any_backlog());
+	TEST_CHECK(sh_dgram(&g, &c.addr, params_dg(&c, 1u, false)) == KPNP_OK);
+	kpnp_dg_start(&d, c.cid.v, c.seq);
+	kpnp_dg_msg(&d, KPNP_MSG_INPUT, "i", 1u);
+	TEST_CHECK(sh_dgram(&g, &c.addr, kpnp_dg_span(&d)) == KPNP_DISCARDED);
 	params = sh_drain(&g, KPNP_SEV_PARAM);
-	TEST_CHECK(params == 40u);
-	again.seq = c.seq; /* the same bytes again, in a new datagram */
-	TEST_CHECK(sh_dgram(&g, &c.addr, params_dg(&again, 1u, false)) == KPNP_OK);
+	TEST_CHECK(params == 41u);
+	c.seq++;
+	TEST_CHECK(sh_dgram(&g, &c.addr, params_dg(&c, 1u, false)) == KPNP_OK);
 	TEST_CHECK(sh_drain(&g, KPNP_SEV_PARAM) == 1u);
+	TEST_CHECK(sh_destroy(&g));
+}
+
+/* The server's events: how many PARAM, how many CLOSED with the peer as cause, and how many of any other kind. */
+static void take_counted(size_t *params, size_t *closed, size_t *others)
+{
+	*params = 0u;
+	*closed = 0u;
+	*others = 0u;
+	while (sh_next(&g) == KPNP_OK) {
+		bool peer_close = g.ev.kind == KPNP_SEV_CLOSED && g.ev.u.closed.cause == KPNP_CAUSE_PEER;
+
+		*params += g.ev.kind == KPNP_SEV_PARAM ? 1u : 0u;
+		*closed += peer_close ? 1u : 0u;
+		*others += g.ev.kind != KPNP_SEV_PARAM && !peer_close ? 1u : 0u;
+	}
+}
+
+/* A datagram of stream bytes alone (one PARAM of c, at its next offset) with identifier cid and sequence seq,
+   whose acknowledgement fields, read as messages from byte 7, frame an INPUT with a body of five bytes. */
+static kpnp_span forged_dg(sh_client *c, uint32_t cid, uint16_t seq)
+{
+	static kpnp_dg d;
+	uint64_t off = c->off;
+
+	kpnp_dg_start(&d, cid, seq);
+	kpnp_dg_acking(&d, (uint16_t)(KPNP_MSG_INPUT | 5u << 8), 0u, 0u);
+	params_stream(&d, c, 1u);
+	c->off = off;
+	return kpnp_dg_span(&d);
+}
+
+/* 5.1, 5.3, REQ-HDR-010: while the messages of a datagram of two STREAM messages wait (the ring full inside the
+   first), a stream-only datagram from the client's address with another identifier, and one with a sequence
+   received before, is discarded with no effect at all: it counts nothing and overwrites none of the waiting bytes,
+   so the INPUT its header's bytes would frame at the waiting datagram's first message is never read. Every PARAM
+   comes, nothing else, and the connection stays open. */
+static void forged_datagram_during_backlog_no_effect(void)
+{
+	kpnp_conn_stats before;
+	kpnp_conn_stats after;
+	sh_client c;
+	kpnp_dg d;
+	size_t params;
+	size_t closed;
+	size_t others;
+	uint16_t seq;
+
+	sh_config(&g, 1u);
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(sh_connected(&g, &c, 1u, 1000u) == KPNP_OK);
+	seq = c.seq;
+	kpnp_dg_start(&d, c.cid.v, c.seq++);
+	params_stream(&d, &c, 40u);
+	params_stream(&d, &c, 1u);
+	TEST_CHECK(sh_dgram(&g, &c.addr, kpnp_dg_span(&d)) == KPNP_OK);
+	TEST_ASSERT(any_backlog());
+	memset(&before, 0, sizeof before);
+	before.size = (uint32_t)sizeof before;
+	after = before;
+	TEST_ASSERT(kpnp_server_conn_stats(g.s, c.cid, &before) == KPNP_OK);
+	TEST_CHECK(sh_dgram(&g, &c.addr, forged_dg(&c, c.cid.v ^ 1u, c.seq)) == KPNP_DISCARDED);
+	TEST_CHECK(sh_dgram(&g, &c.addr, forged_dg(&c, c.cid.v, seq)) == KPNP_DISCARDED);
+	take_counted(&params, &closed, &others);
+	TEST_CHECK_(params == 41u && closed == 0u && others == 0u, "params %u closed %u others %u", (unsigned)params,
+		(unsigned)closed, (unsigned)others);
+	TEST_CHECK(!any_backlog() && kpnp_server_conn_stats(g.s, c.cid, &after) == KPNP_OK);
+	TEST_CHECK(after.datagrams_discarded == before.datagrams_discarded && after.diagnostics == before.diagnostics);
+	TEST_CHECK(after.datagrams_received == before.datagrams_received);
+	TEST_CHECK(sh_destroy(&g));
+}
+
+/* 5.6: a carried datagram that ends in the client's CLOSE: the waiting messages, then its own before the CLOSE,
+   then CLOSED with the peer as cause. */
+static void close_in_carried_datagram(void)
+{
+	sh_client c;
+	size_t params = 0u;
+	size_t closed = 0u;
+	size_t others = 0u;
+
+	sh_config(&g, 1u);
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(sh_connected(&g, &c, 1u, 1000u) == KPNP_OK);
+	TEST_CHECK(sh_dgram(&g, &c.addr, params_dg(&c, 40u, false)) == KPNP_OK);
+	TEST_ASSERT(any_backlog());
+	TEST_CHECK(sh_dgram(&g, &c.addr, params_dg(&c, 2u, true)) == KPNP_OK);
+	while (sh_next(&g) == KPNP_OK) {
+		TEST_CHECK(closed == 0u); /* CLOSED comes last */
+		params += g.ev.kind == KPNP_SEV_PARAM ? 1u : 0u;
+		closed += g.ev.kind == KPNP_SEV_CLOSED && g.ev.u.closed.cause == KPNP_CAUSE_PEER ? 1u : 0u;
+		others += g.ev.kind != KPNP_SEV_PARAM && g.ev.kind != KPNP_SEV_CLOSED ? 1u : 0u;
+	}
+	TEST_CHECK_(params == 42u && closed == 1u && others == 0u, "params %u closed %u others %u", (unsigned)params,
+		(unsigned)closed, (unsigned)others);
 	TEST_CHECK(sh_destroy(&g));
 }
 
@@ -1201,6 +1307,8 @@ TEST_LIST = {
 	{"churn_ring_never_overflows", churn_ring_never_overflows},
 	{"close_after_messages_under_backpressure", close_after_messages_under_backpressure},
 	{"datagram_during_backlog", datagram_during_backlog},
+	{"forged_datagram_during_backlog_no_effect", forged_datagram_during_backlog_no_effect},
+	{"close_in_carried_datagram", close_in_carried_datagram},
 	{"close_ends_at_5s_without_poll", close_ends_at_5s_without_poll},
 	{"promotion_full_table_discarded", promotion_full_table_discarded},
 	{"closed_after_backlog_cleared_by_datagram", closed_after_backlog_cleared_by_datagram},

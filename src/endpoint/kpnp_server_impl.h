@@ -166,6 +166,7 @@ struct kpnp_server {
 	size_t row_cap;
 	size_t block_budget;             /* a connection's level block */
 	size_t handed;                   /* the slot whose ending event was taken last, or SIZE_MAX */
+	kpnp_time_us expire_at;          /* no slot is due before this (kpnp_srv_expire_note); 0: scan at the next call */
 	bool catch_up_due;               /* a connection may have messages or diagnostics waiting for room */
 	kpnp_time_us now;
 	kpnp_arena level_arena;          /* the declarations of the current level */
@@ -351,6 +352,11 @@ void kpnp_srv_tick_release(kpnp_server *s);
 /* 4.4: pending connections whose five seconds are over end (KPNP_SEV_CLOSED, KPNP_CAUSE_TIMEOUT), and 5.6:
    connections this side closed five seconds ago end, whether poll gave their CLOSE datagrams or not. */
 void kpnp_srv_expire(kpnp_server *s);
+
+/* A slot may be due at due: expire looks again from then on, not before (its scan is skipped until now reaches the
+   earliest due noted). Called by every path that can bring a due time earlier: a new pending slot, and
+   kpnp_srv_check_end and kpnp_srv_drain for a close or fault of an active one. */
+void kpnp_srv_expire_note(kpnp_server *s, kpnp_time_us due);
 
 /* 5.6: quarantines an ended connection's identifier (and its address and port when port_too) until until. A
    free entry is always there: one is held back for every live slot. */
