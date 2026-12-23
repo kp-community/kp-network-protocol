@@ -609,6 +609,218 @@ static void acknowledging_input_once(void)
 	close_client();
 }
 
+/* The INPUT messages the polls at the current time send (the clock stays). */
+static size_t inputs_polled(void)
+{
+	sh_out o;
+	size_t n = 0u;
+	size_t k = 0u;
+
+	while (k++ < 16u && ch_poll(&g, &o) == KPNP_OK) {
+		n += sh_count(&o, CID, KPNP_MSG_INPUT);
+	}
+	return n;
+}
+
+/* The newest snapshot the newest INPUT queued named; 0 for none. */
+static uint64_t told_now(void)
+{
+	kpnp_snap_num told = kpnp_snap_num_of(0u);
+
+	return kpnp_session_input_snap_told(g.c->conn.sess, &told) ? told.v : 0u;
+}
+
+/* Snapshot n on snapshot n - 1, as the snapshots after snapshot 1 are: the player's Count follows 7 by one each. */
+static kpnp_result send_based(uint64_t n)
+{
+	rec_in r[1];
+
+	r[0] = rec(0u, 1u, 6u + n, 0);
+	r[0].base = true;
+	r[0].base_count = 5u + n;
+	return send_snap(n, 1u, r, 1u);
+}
+
+/* A client signed on, given snapshot 1 (acknowledged at once: it has no base and no command has gone), then two
+   commands gap us apart; the clock stands at the second. */
+static void commanding_client(uint64_t gap)
+{
+	kpnp_cmd_num num = kpnp_cmd_num_of(0u);
+
+	open_default();
+	CHECK_R(send_snap1(1u), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 1u);
+	CHECK_R(kpnp_client_command(g.c, NULL, g.now, &num), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 1u);
+	ch_at(&g, gap);
+	CHECK_R(kpnp_client_command(g.c, NULL, g.now, &num), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 1u);
+}
+
+/* 8.3, 10: while a command INPUT goes at every frame, a new snapshot's acknowledgement waits for the next one and
+   is sent with it: one INPUT a frame, none that only acknowledges, and every snapshot named by the INPUT after it. */
+static void acknowledgement_rides_the_command(void)
+{
+	kpnp_cmd_num num = kpnp_cmd_num_of(0u);
+	uint64_t snap = 1u;
+	unsigned frame;
+
+	commanding_client(16667u);
+	for (frame = 1u; frame <= 30u; frame++) {
+		ch_at(&g, 16667u);
+		if (frame % 6u == 0u) {
+			CHECK_R(send_based(++snap), KPNP_OK);
+			TEST_CHECK(inputs_polled() == 0u); /* held for the command of this frame */
+			TEST_CHECK(told_now() + 1u == snap);
+		}
+		CHECK_R(kpnp_client_command(g.c, NULL, g.now, &num), KPNP_OK);
+		TEST_CHECK(inputs_polled() == 1u); /* the command's, naming the snapshot */
+		TEST_CHECK(told_now() == snap);
+	}
+	TEST_CHECK(snap == 6u);
+	close_client();
+}
+
+/* Whether the acknowledgement of a snapshot that arrives since us after the second of two commands gap us apart is
+   held for a command (nothing sent at the poll). */
+static bool snapshot_held(uint64_t gap, uint64_t since)
+{
+	bool held;
+
+	commanding_client(gap);
+	ch_at(&g, since);
+	CHECK_R(send_based(2u), KPNP_OK);
+	held = inputs_polled() == 0u;
+	close_client();
+	return held;
+}
+
+/* 8.3: the next command is soon when it is due within KPNP_CLI_ACK_HOLD_US and the newest is less than one and a
+   half gaps old: at the edges, and for commands at one time (gap 0), which count as none. */
+static void acknowledgement_hold_edges(void)
+{
+	TEST_CHECK(snapshot_held(20000u, 29999u));
+	TEST_CHECK(!snapshot_held(20000u, 30000u));
+	TEST_CHECK(snapshot_held(100000u, 100000u - KPNP_CLI_ACK_HOLD_US));
+	TEST_CHECK(!snapshot_held(100000u, 100000u - KPNP_CLI_ACK_HOLD_US - 1u));
+	TEST_CHECK(!snapshot_held(0u, 0u));
+}
+
+/* 8.3: a held acknowledgement is sent alone once KPNP_CLI_ACK_HOLD_US passes with no command (and kpnp_client_wake
+   says when), and at once when the connection has not begun to command, has stopped, or commands at a gap that puts
+   the next command beyond the hold. A second snapshot in the hold does not move its end. */
+static void acknowledgement_alone_when_no_command(void)
+{
+	kpnp_cmd_num num = kpnp_cmd_num_of(0u);
+	kpnp_time_us end;
+
+	commanding_client(16667u);
+	ch_at(&g, 10000u);
+	CHECK_R(send_based(2u), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 0u); /* commands are flowing: held */
+	end = kpnp_time_of(g.now.v + KPNP_CLI_ACK_HOLD_US);
+	TEST_CHECK(kpnp_client_wake(g.c).v == end.v);
+	ch_at(&g, 10000u);
+	CHECK_R(send_based(3u), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 0u && kpnp_client_wake(g.c).v == end.v); /* the end stands */
+	ch_at(&g, KPNP_CLI_ACK_HOLD_US - 10000u - 1u);
+	TEST_CHECK(inputs_polled() == 0u);
+	ch_at(&g, 1u);
+	TEST_CHECK(inputs_polled() == 1u); /* the hold is over */
+	TEST_CHECK(told_now() == 3u);
+	ch_at(&g, 100000u); /* the player stopped commanding */
+	CHECK_R(send_based(4u), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 1u);
+	TEST_CHECK(told_now() == 4u);
+	CHECK_R(kpnp_client_command(g.c, NULL, g.now, &num), KPNP_OK);
+	ch_at(&g, 100000u); /* commands 100 ms apart: the next is 70 ms away at the snapshot */
+	CHECK_R(kpnp_client_command(g.c, NULL, g.now, &num), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 2u);
+	ch_at(&g, 30000u);
+	CHECK_R(send_based(5u), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 1u);
+	TEST_CHECK(told_now() == 5u);
+	close_client();
+}
+
+/* 8.3: a close during a hold drops it: the client's wake is no longer the hold's end. */
+static void acknowledgement_hold_dropped_by_close(void)
+{
+	commanding_client(16667u);
+	CHECK_R(send_based(2u), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 0u);
+	TEST_CHECK(kpnp_cli_snap_wake(g.c).v != kpnp_time_never().v);
+	CHECK_R(kpnp_client_close(g.c, kpnp_close_reason_of(KPNP_CLOSE_FINISHED), "bye"), KPNP_OK);
+	(void)inputs_polled();
+	TEST_CHECK(kpnp_cli_snap_wake(g.c).v == kpnp_time_never().v);
+	close_client();
+}
+
+/* 8.3: a snapshot with no base is acknowledged at once, commands flowing. */
+static void acknowledgement_of_no_base_snapshot_at_once(void)
+{
+	commanding_client(16667u);
+	ch_at(&g, 5000u);
+	CHECK_R(send_snap1(2u), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 1u);
+	TEST_CHECK(told_now() == 2u);
+	close_client();
+}
+
+/* 8.3, 13: a snapshot with no base wanted ends a hold: the INPUT that names none goes at once, commands flowing, and
+   the no-base snapshot that completes is acknowledged at once. */
+static void acknowledgement_held_ends_at_no_base_want(void)
+{
+	commanding_client(16667u);
+	ch_at(&g, 5000u);
+	CHECK_R(send_based(2u), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 0u && told_now() == 1u); /* held */
+	kpnp_session_snap_rx_want_nobase(g.c->conn.sess);
+	TEST_CHECK(inputs_polled() == 1u); /* names none */
+	TEST_CHECK(told_now() == 0u);
+	TEST_CHECK(kpnp_cli_snap_wake(g.c).v == kpnp_time_never().v);
+	ch_at(&g, 5000u);
+	CHECK_R(send_snap1(3u), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 1u);
+	TEST_CHECK(told_now() == 3u);
+	close_client();
+}
+
+/* kpnp_client_wake: a hold over and its INPUT refused (the direct queue full) leaves no wake time in the past; a
+   later poll, once the queue has room, sends it. */
+static void held_acknowledgement_refused_leaves_no_past_wake(void)
+{
+	static const uint8_t filler[512] = {0};
+	static const size_t sizes[] = {512u, 64u, 8u, 1u};
+	size_t i;
+	size_t k;
+	size_t n;
+
+	commanding_client(16667u);
+	ch_at(&g, 5000u);
+	CHECK_R(send_based(2u), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 0u);
+	for (i = 0u; i < sizeof sizes / sizeof sizes[0]; i++) { /* the direct queue filled to its last bytes */
+		for (k = 0u; k < 4096u; k++) {
+			if (kpnp_delivery_direct(g.c->conn.d, kpnp_msg_type_of(KPNP_MSG_CEVENT), kpnp_span_of(filler, sizes[i]),
+			                         kpnp_time_of(g.now.v + 2u * KPNP_CLI_ACK_HOLD_US)) != KPNP_OK) {
+				break;
+			}
+		}
+	}
+	ch_at(&g, KPNP_CLI_ACK_HOLD_US);
+	g.c->now = g.now;
+	kpnp_cli_snap_poll(g.c, g.now); /* the hold is over: refused */
+	TEST_CHECK(told_now() == 1u);
+	TEST_CHECK(kpnp_cli_snap_wake(g.c).v == kpnp_time_never().v);
+	for (k = 0u, n = 0u; k < 64u && n == 0u; k++) {
+		n = inputs_sent();
+	}
+	TEST_CHECK_(n == 1u, "%u INPUTs after %u polls", (unsigned)n, (unsigned)k);
+	TEST_CHECK(told_now() == 2u);
+	close_client();
+}
+
 /* 8.3: an acknowledging INPUT that the direct queue has no room for is not sent and not counted as told: a later
    poll, once the queue has room (what filled it expired), sends it. */
 static void acknowledging_input_after_buffer(void)
@@ -777,6 +989,13 @@ TEST_LIST = {
 	{"acknowledging_input_after_buffer", acknowledging_input_after_buffer},
 	{"floor_holds_a_snapshot", floor_holds_a_snapshot},
 	{"floor_cannot_hold_a_second_chunk", floor_cannot_hold_a_second_chunk},
+	{"acknowledgement_rides_the_command", acknowledgement_rides_the_command},
+	{"acknowledgement_alone_when_no_command", acknowledgement_alone_when_no_command},
+	{"acknowledgement_hold_edges", acknowledgement_hold_edges},
+	{"acknowledgement_hold_dropped_by_close", acknowledgement_hold_dropped_by_close},
+	{"acknowledgement_of_no_base_snapshot_at_once", acknowledgement_of_no_base_snapshot_at_once},
+	{"acknowledgement_held_ends_at_no_base_want", acknowledgement_held_ends_at_no_base_want},
+	{"held_acknowledgement_refused_leaves_no_past_wake", held_acknowledgement_refused_leaves_no_past_wake},
 	{"first_snap_allocation_sweep", first_snap_allocation_sweep},
 	{NULL, NULL}
 };

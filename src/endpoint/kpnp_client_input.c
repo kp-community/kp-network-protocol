@@ -78,7 +78,10 @@ kpnp_result kpnp_client_command(kpnp_client *c, const void *cmd_row, kpnp_time_u
 	kpnp_endpump_send_room(&c->conn, c->now, &room);
 	r = kpnp_session_input_command(c->conn.sess, c->wire, &room, c->now, num);
 	if (r == KPNP_OK) {
+		c->cmd_gap = kpnp_cmd_num_is_none(c->cmd_sent) ? kpnp_dur_of(0u) : kpnp_time_since(c->now, c->cmd_at);
 		c->cmd_sent = *num; /* 10: a console command from now on follows it */
+		c->cmd_at = c->now;
+		c->ack_held = false; /* the INPUT names the newest snapshot held */
 	}
 	kpnp_cli_drain(c);
 	kpnp_cli_check_end(c);

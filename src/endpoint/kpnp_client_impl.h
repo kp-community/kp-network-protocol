@@ -49,6 +49,11 @@
 /* 4.1: the one version this library implements. */
 #define KPNP_CLI_VERSION_IMPLEMENTED 1u
 
+/* 8.3: the longest an INPUT that only acknowledges waits for a command INPUT to carry its acknowledgement: 25 ms,
+   a command interval at 40 frames a second. The wait is used only when the next command is due within it
+   (kpnp_client_snap.c). */
+#define KPNP_CLI_ACK_HOLD_US 25000u
+
 /* Where a LEVEL's texts lie in an event's inline text, one after the other at their longest: the map, the title,
    then the movement identifier. */
 #define KPNP_CLI_MAP_AT 0u
@@ -149,6 +154,11 @@ struct kpnp_client {
 	bool got_dgram;                  /* a datagram was received on the connection */
 	bool connected;                  /* the CONNECTED event is queued */
 	kpnp_cmd_num cmd_sent;           /* 10: the newest movement command sent; a console command follows it */
+	kpnp_time_us cmd_at;             /* 10: when the newest movement command was queued; valid once a command is sent */
+	kpnp_dur_us cmd_gap;             /* the time between the two newest commands queued; 0: fewer than two */
+	kpnp_time_us ack_end;            /* 8.3: when an acknowledgement waiting for a command INPUT is sent alone; valid when
+	                                    ack_held */
+	bool ack_held;
 	size_t conn_budget;
 	size_t s0_queue;                 /* stream 0's send queue: what the budget leaves */
 	uint8_t *conn_block;             /* conn_budget bytes: conn_arena's one fixed block */
@@ -216,8 +226,12 @@ kpnp_result kpnp_cli_feed(kpnp_client *c);
 
 /* 8.3: at a poll, before the pump's: an INPUT that only acknowledges the newest snapshot held, when it is above the
    one the newest INPUT queued named (kpnp_session_input_snap_told); at most one a poll. One the direct queue has no
-   room for (KPNP_E_BUFFER) waits for a later poll. For a connection in KPNP. */
+   room for (KPNP_E_BUFFER) waits for a later poll. While commands flow it waits up to KPNP_CLI_ACK_HOLD_US for a
+   command INPUT to name the snapshot (kpnp_cli_snap_wake gives when). For a connection in KPNP. */
 void kpnp_cli_snap_poll(kpnp_client *c, kpnp_time_us now);
+
+/* The time a held acknowledgement is sent alone, or kpnp_time_never() when none is held. */
+kpnp_time_us kpnp_cli_snap_wake(const kpnp_client *c);
 
 /* ---- kpnp_client_demo.c ---- */
 

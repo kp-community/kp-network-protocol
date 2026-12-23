@@ -4,6 +4,7 @@
 
 #include <string.h>
 
+#include "base/kpnp_arith.h"
 #include "codec/kpnp_bind.h"
 #include "codec/kpnp_rowpack.h"
 #include "conn/kpnp_session_decl.h"
@@ -147,15 +148,70 @@ static bool ack_due(const kpnp_session *sess)
 	return has_newest && !(has_told && !kpnp_snap_num_lt(told, newest));
 }
 
+/* Whether commands flow and the next is due within KPNP_CLI_ACK_HOLD_US of now: the two newest were queued a gap
+   apart, the newest less than one and a half gaps ago, and it is not more than the hold to the end of a gap from
+   it. A player who has stopped, and one who commands slower than the hold, are not. */
+static bool next_command_soon(const kpnp_client *c, kpnp_time_us now)
+{
+	uint64_t since = kpnp_time_since(now, c->cmd_at).v;
+	uint64_t gap = c->cmd_gap.v;
+
+	if (gap == 0u) {
+		return false;
+	}
+	return since < gap ? gap - since <= KPNP_CLI_ACK_HOLD_US : since - gap < gap / 2u;
+}
+
+/* Whether the newest snapshot held was sent with no base: the server sends whole snapshots until it is
+   acknowledged, so it is not held. */
+static bool newest_has_no_base(const kpnp_session *sess)
+{
+	kpnp_snap_num newest = kpnp_snap_num_of(0u);
+	kpnp_snapdec_snap snap;
+
+	return kpnp_session_snap_rx_newest(sess, &newest) && kpnp_session_snap_rx_get(sess, newest, &snap) == KPNP_OK &&
+	       kpnp_snap_num_is_none(snap.base);
+}
+
+/* Whether the acknowledgement waits for a command INPUT at now: the next command is soon, no snapshot with no base
+   is wanted (the server waits for that INPUT), the newest snapshot has a base, and the hold, started at the first
+   poll that found it due with a command soon, is not over. */
+static bool ack_waits(kpnp_client *c, kpnp_time_us now)
+{
+	kpnp_time_us end;
+
+	if (kpnp_session_snap_rx_nobase_wanted(c->conn.sess) || newest_has_no_base(c->conn.sess)) {
+		return false;
+	}
+	if (!c->ack_held) {
+		if (!next_command_soon(c, now) || !kpnp_time_add(now, kpnp_dur_of(KPNP_CLI_ACK_HOLD_US), &end)) {
+			return false;
+		}
+		c->ack_end = end;
+		c->ack_held = true;
+	}
+	return kpnp_time_lt(now, c->ack_end);
+}
+
+kpnp_time_us kpnp_cli_snap_wake(const kpnp_client *c)
+{
+	return c->ack_held && kpnp_time_lt(c->now, c->ack_end) ? c->ack_end : kpnp_time_never();
+}
+
 void kpnp_cli_snap_poll(kpnp_client *c, kpnp_time_us now)
 {
 	kpnp_session_send_room room;
 
 	if (c->state != KPNP_CLI_KPNP || !c->connected || kpnp_endpump_closing(&c->conn) || !ack_due(c->conn.sess)) {
+		c->ack_held = false;
 		return; /* no INPUT queued names a newer snapshot than it, or none is held */
+	}
+	if (ack_waits(c, now)) {
+		return; /* 8.3: the next command INPUT names it */
 	}
 	kpnp_endpump_send_room(&c->conn, now, &room);
 	if (kpnp_session_input_ack(c->conn.sess, &room, now) == KPNP_OK) {
+		c->ack_held = false;
 		kpnp_cli_drain(c); /* the INPUT into delivery, for this poll's datagram */
 	}
 }

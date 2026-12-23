@@ -438,11 +438,16 @@ kpnp_result kpnp_client_next_event(kpnp_client *c, kpnp_client_event *ev)
 kpnp_time_us kpnp_client_wake(const kpnp_client *c)
 {
 	kpnp_time_us wake;
+	kpnp_time_us ack;
 
 	if (c == NULL || c->state != KPNP_CLI_KPNP) {
 		return kpnp_time_never();
 	}
 	wake = kpnp_endpump_wake(&c->conn);
+	ack = kpnp_cli_snap_wake(c);
+	if (kpnp_time_lt(ack, wake)) {
+		wake = ack; /* 8.3: a held acknowledgement is sent alone */
+	}
 	if (!c->got_dgram && !kpnp_endpump_closing(&c->conn)) {
 		kpnp_time_us due = kpnp_endpump_hold_end(c->answered); /* 4.4: the first datagram's five seconds */
 
