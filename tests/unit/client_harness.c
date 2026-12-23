@@ -45,7 +45,7 @@ void ch_config(ch *h)
 	h->cfg.limits = &h->lim;
 	h->cfg.alloc = &g_alloc.port;
 	h->cfg.random = &h->rnd.port;
-	h->cfg.level_arena_budget = 65536u + 4096u;
+	h->cfg.level_arena_budget = 65536u + 4096u + 65536u; /* the floor and the snapshot pool's room (kpnp/kpnp.h) */
 	h->cfg.software = "client harness 1";
 	h->cfg.versions = h->ver;
 	h->cfg.version_count = 1u;

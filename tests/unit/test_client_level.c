@@ -4,6 +4,7 @@
    sign-on, and a level the client's memory cannot hold. The server is played by hand (client_harness.h). */
 
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "acutest.h"
@@ -648,18 +649,22 @@ static void datagram_level_nomem_closes(void)
 	TEST_CHECK(ch_destroy(&g));
 }
 
-/* kpnp/kpnp.h, kpnp_client_datagram: a class that level_arena_budget cannot hold (20 fields in a budget of 512
-   bytes) is the same outcome as the allocator's refusal. */
+#define FIELDS_EACH 40u
+
+/* kpnp/kpnp.h, kpnp_client_datagram: a class that level_arena_budget cannot hold (classes of FIELDS_EACH fields
+   one after another in a budget at the floor: the tables, the manifest and the snapshot pool's room) is the same
+   outcome as the allocator's refusal. */
 static void level_budget_nomem_closes(void)
 {
-	static kpnp_fielddef fd[20];
-	char name[4];
+	static kpnp_fielddef fd[FIELDS_EACH];
+	char name[16];
 	size_t before = 0u;
+	kpnp_result r = KPNP_OK;
 	size_t i;
 
-	for (i = 0u; i < 20u; i++) {
-		name[0] = 'F';
-		name[1] = (char)('0' + i / 10u);
+	for (i = 0u; i < FIELDS_EACH; i++) {
+		name[0] = (char)('A' + i / 100u);
+		name[1] = (char)('0' + i / 10u % 10u);
 		name[2] = (char)('0' + i % 10u);
 		name[3] = '\0';
 		fd[i] = field(name);
@@ -667,12 +672,17 @@ static void level_budget_nomem_closes(void)
 	ch_config(&g);
 	g.lim.max_table_bytes = 256u;
 	g.lim.max_manifest = 256u;
-	g.cfg.level_arena_budget = 512u;
+	g.cfg.level_arena_budget = 512u + kpnp_endpump_arena_room(&g.lim, KPNP_ROOM_CLIENT);
 	TEST_ASSERT(ch_create(&g) == KPNP_OK);
 	TEST_ASSERT(ch_connected(&g) == KPNP_OK);
 	TEST_CHECK(ch_send_level(&g, 1u, "main", "m1", "Level") == KPNP_OK);
-	TEST_CHECK(ch_send_class(&g, 1u, KPNP_KIND_PLAYER, "kp.player", fd, 20u) == KPNP_E_NOMEM);
-	TEST_CHECK(closed_with(KPNP_CAUSE_FAULT, &before) && before == 1u); /* the LEVEL */
+	for (i = 0u; i < 200u && r != KPNP_E_NOMEM; i++) { /* classes of 40 fields, until one is refused */
+		(void)snprintf(name, sizeof name, "TST_c%u", (unsigned)i);
+		r = ch_send_class(&g, (uint32_t)i + 1u, KPNP_KIND_ENTITY, name, fd,
+		                  FIELDS_EACH);
+	}
+	TEST_CHECK_(r == KPNP_E_NOMEM, "r %d after %u", (int)r, (unsigned)i);
+	TEST_CHECK(closed_with(KPNP_CAUSE_FAULT, &before) && before == i); /* the LEVEL, and the classes held before the one refused */
 	TEST_CHECK(ch_destroy(&g));
 }
 

@@ -184,15 +184,31 @@ kpnp_delivery_config kpnp_endpump_delivery_config(kpnp_reg_from side, kpnp_conn_
 
 /* 7.6: the level arena's budget: given when it is not 0; else the library default: the largest tables
    (l->max_table_bytes), a full manifest (kpnp_files_table_need(l->max_manifest) and the arena's record of each of
-   its blocks), classes classes at KPNP_ENDPUMP_CLASS_COST, and values bytes for the table values a client keeps
-   (kpnp_endpump_values_budget; 0 when it keeps none), SIZE_MAX when that passes what a size_t holds. A budget is a
+   its blocks), classes classes at KPNP_ENDPUMP_CLASS_COST, and room bytes (kpnp_endpump_arena_room): the table values
+   a side keeps and, on a client, the snapshot pool's room, SIZE_MAX when that passes what a size_t holds. A budget is a
    ceiling: the arena takes chunks as a level needs them. */
-size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t values, size_t given);
+size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t room, size_t given);
 
 /* 7.5, 13: the part of a client's level arena the table values take when its schema keeps them
    (kpnp_schema_values_need over l's table limits, with the arena's record of each block): what the default level
    budget adds, and what a non-zero one holds beside the floor (kpnp_args_arena). */
 size_t kpnp_endpump_values_budget(const kpnp_limits *l);
+
+/* 8.3: the room a client's level arena holds beside the tables and the manifest so that its first snapshot has a
+   pool: the decoder's fixed part for l->history, the reserve the pool leaves for later declarations at its least
+   (KPNP_SCHEMA_STAGE), one pool chunk (KPNP_SNAPDEC_CHUNK) and the arena's record of each. Whatever the level has
+   declared by then (its classes, its tables' blocks) takes from it; kpnp.h says what that leaves. */
+size_t kpnp_endpump_pool_room(const kpnp_limits *l);
+
+/* Whose level arena: a server's (it keeps the table values), a client's or a demo player's (a snapshot pool), a
+   client's that keeps the table values too. */
+typedef enum kpnp_room_kind { KPNP_ROOM_SERVER, KPNP_ROOM_CLIENT, KPNP_ROOM_CLIENT_KEEPING } kpnp_room_kind;
+
+/* What kpnp_args_arena holds beside max_table_bytes + max_manifest, and the default level budget grows by: for a
+   server the table values (kpnp_schema_values_need, for the protocol's default entries and tables, at most max_table_bytes entries); for a
+   client the snapshot pool's room (kpnp_endpump_pool_room), with the table values (kpnp_endpump_values_budget)
+   when it keeps them. */
+size_t kpnp_endpump_arena_room(const kpnp_limits *l, kpnp_room_kind kind);
 
 /* What a connection's arena needs besides stream 0's queue, for a session of probe. */
 size_t kpnp_endpump_conn_fixed(kpnp_reg_from side, const kpnp_delivery_limits *own, const kpnp_params_config *probe);

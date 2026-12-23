@@ -616,7 +616,7 @@ bool kts_decoder_open(kts *t, const kpnp_limits *l, const kpnp_chunk_source *sou
 
 	k->d = NULL;
 	k->arena_on = false;
-	k->level = kpnp_endpump_level_budget(l, l->max_classes, 0u, 0u);
+	k->level = kpnp_endpump_level_budget(l, l->max_classes, kpnp_endpump_arena_room(l, KPNP_ROOM_CLIENT), 0u);
 	k->schema = classic_schema_bytes(t);
 	if (k->schema == 0u) {
 		return false;

@@ -12,6 +12,7 @@
 #include "kpnp/codec/decl.h"
 #include "sm/kpnp_files.h"
 #include "sm/kpnp_schema.h"
+#include "sm/kpnp_snapdec.h"
 
 /* A connection's arena is fixed over one block (no chunk records): what the alignment of its blocks besides the
    session's (delivery's, its receive copy, its CONNECTED storage) can take, with room to spare. */
@@ -174,7 +175,7 @@ static size_t files_budget(uint64_t cap)
 	return kpnp_size_add(kpnp_files_table_need(cap), kpnp_size_mul(blocks, ARENA_RECORD));
 }
 
-size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t values, size_t given)
+size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t room, size_t given)
 {
 	size_t need;
 
@@ -185,7 +186,7 @@ size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t va
 		return SIZE_MAX;
 	}
 	need = kpnp_size_add((size_t)l->max_table_bytes, files_budget(l->max_manifest));
-	need = kpnp_size_add(need, values);
+	need = kpnp_size_add(need, room);
 	return kpnp_size_add(need, kpnp_size_mul(classes, KPNP_ENDPUMP_CLASS_COST));
 }
 
@@ -200,6 +201,46 @@ size_t kpnp_endpump_values_budget(const kpnp_limits *l)
 	lim.max_table_entries = l->max_table_entries;
 	lim.max_table_bytes = l->max_table_bytes;
 	return kpnp_schema_values_need(&lim, ARENA_RECORD);
+}
+
+size_t kpnp_endpump_pool_room(const kpnp_limits *l)
+{
+	/* what a first SNAP finds: the decoder's fixed part, the reserve the pool leaves at its least
+	   (kpnp_session_snap_rx_budget, never allocated) and one chunk, and the arena's record of the three blocks taken:
+	   the decoder's struct, its slots and the chunk */
+	size_t n = kpnp_size_add(kpnp_snapdec_fixed_need(l->history), (size_t)KPNP_SCHEMA_STAGE);
+
+	n = kpnp_size_add(n, (size_t)KPNP_SNAPDEC_CHUNK);
+	return kpnp_size_add(n, kpnp_size_mul(3u, ARENA_RECORD));
+}
+
+/* A server's limits leave the entries and tables to the level (a server states max_table_bytes, which bounds what a
+   level declares), so its values room is found for the protocol's defaults of what a client holds (4.5: 65536
+   entries in 64 tables; a client that states less is refused a level that needs more, 7.6) and the bytes: an entry
+   that holds a value holds a byte at least, so the room is for tables that declare no more entries than
+   max_table_bytes in all (the array of a table's blocks is sized by the entries it declares); one that declares more
+   needs a budget above the floor. */
+#define SERVER_ENTRIES 65536u
+#define SERVER_TABLES 64u
+
+static size_t server_values_room(const kpnp_limits *l)
+{
+	kpnp_limits t = *l;
+
+	t.max_table_entries = l->max_table_bytes < SERVER_ENTRIES ? (uint32_t)l->max_table_bytes : SERVER_ENTRIES;
+	t.max_tables = t.max_table_entries < SERVER_TABLES ? t.max_table_entries : SERVER_TABLES;
+	return kpnp_endpump_values_budget(&t);
+}
+
+size_t kpnp_endpump_arena_room(const kpnp_limits *l, kpnp_room_kind kind)
+{
+	if (kind == KPNP_ROOM_SERVER) {
+		return server_values_room(l);
+	}
+	if (kind == KPNP_ROOM_CLIENT_KEEPING) {
+		return kpnp_size_add(kpnp_endpump_values_budget(l), kpnp_endpump_pool_room(l));
+	}
+	return kpnp_endpump_pool_room(l);
 }
 
 size_t kpnp_endpump_conn_fixed(kpnp_reg_from side, const kpnp_delivery_limits *own, const kpnp_params_config *probe)

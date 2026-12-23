@@ -53,7 +53,8 @@ static void init_values(values *v)
 	v->cfg.size = SZ(v->cfg);
 	v->cfg.limits = &v->lim;
 	v->cfg.alloc = &v->alloc;
-	v->cfg.level_arena_budget = (size_t)(v->lim.max_table_bytes + v->lim.max_manifest);
+	/* the floor and the snapshot pool's room (kpnp/kpnp.h) */
+	v->cfg.level_arena_budget = (size_t)(v->lim.max_table_bytes + v->lim.max_manifest) + 65536u;
 	for (i = 0u; i < 2u; i++) {
 		v->fbind[i].size = SZ(v->fbind[i]);
 		v->fbind[i].ctype = KPNP_CT_U32;

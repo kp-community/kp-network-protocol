@@ -24,6 +24,7 @@
 #include "kpnp_test_arena.h"
 #include "kpnp_test_dgram.h"
 #include "kpnp_test_result.h"
+#include "conn/kpnp_session_snap_rx.h"
 #include "sm/kpnp_snapdec.h"
 
 #define FIELDS 3u
@@ -48,6 +49,9 @@ static kpnp_arena g_cls_arena;
 static const kpnp_class *g_cls[5]; /* by class number: 1 player, 2 input, 3 "kp.entity", 4 "kp.other" */
 static kpnp_fielddef g_fd[FIELDS];
 static uint8_t g_body[2048];
+/* the part write_snap writes (0: the player and the input; a later part has entities only) and whether it is not the last */
+static uint64_t g_part;
+static bool g_more;
 static kpnp_span g_vis; /* the area bits write_snap writes */
 
 /* ---- the level and its classes ---- */
@@ -260,7 +264,8 @@ static size_t write_snap(uint64_t number, uint64_t base_back, const rec_in *r, s
 	h.number = kpnp_snap_num_of(number);
 	h.base_back = kpnp_snap_num_of(base_back);
 	h.tick = kpnp_tick_of(40u + number);
-	h.input = kpnp_cmd_num_of(2u + number);
+	h.input = kpnp_cmd_num_of(g_part == 0u ? 2u + number : 0u);
+	h.pf = g_part << 1;
 	memset(&bw, 0, sizeof bw);
 	bw.size = (uint32_t)sizeof bw;
 	CHECK_R(kpnp_body_writer_init(&bw, kpnp_mspan_of(g_body, sizeof g_body)), KPNP_OK);
@@ -271,14 +276,16 @@ static size_t write_snap(uint64_t number, uint64_t base_back, const rec_in *r, s
 		kpnp_wval start[FIELDS];
 
 		rec_of(&r[i], &rec, row, start);
-		if (i == 0u) {
+		if (i == 0u && g_part == 0u) {
 			CHECK_R(kpnp_snap_write_player(&bw, &rec, g_cls[r[i].cls], r[i].base ? start : NULL, row), KPNP_OK);
 			CHECK_R(kpnp_snap_write_vis(&bw, g_vis), KPNP_OK);
 		} else {
 			CHECK_R(kpnp_body_write_record(&bw, &rec, g_cls[r[i].cls], NULL, row), KPNP_OK);
 		}
 	}
-	CHECK_R(kpnp_snap_mark_last(&bw), KPNP_OK);
+	if (!g_more) {
+		CHECK_R(kpnp_snap_mark_last(&bw), KPNP_OK);
+	}
 	return bw.len;
 }
 
@@ -656,33 +663,75 @@ static bool closed_own_fault(void)
 static kpnp_result first_snap_with(size_t budget)
 {
 	ch_config(&g);
-	g.lim.max_table_bytes = 256u;
-	g.lim.max_manifest = 256u;
+	g.lim.max_table_bytes = 4096u;
+	g.lim.max_manifest = 4096u;
 	g.cfg.level_arena_budget = budget;
 	open_client();
 	return send_snap1(1u);
 }
 
-/* kpnp/kpnp.h, the client's configuration: a snapshot with no base that does not fit when nothing else is kept
-   closes the connection for this side's own fault (reason 1, KPNP_CAUSE_FAULT), and kpnp_client_datagram returns
-   KPNP_E_NOMEM. The budget is measured: what a client with room to spare held after its first snapshot, less half
-   a pool chunk, leaves room for the decoder but not for the chunk its first snapshot takes. */
-static void no_base_snapshot_cannot_be_held(void)
+/* The floor of a client with max_table_bytes and max_manifest of 4096 (kpnp/kpnp.h): the tables, the manifest and the
+   snapshot pool's room. The level's classes (about 3 KiB with their bindings) take from the first two. */
+static size_t floor_of_small(void)
 {
-	size_t held;
+	ch_config(&g);
+	g.lim.max_table_bytes = 4096u;
+	g.lim.max_manifest = 4096u;
+	return 8192u + kpnp_endpump_arena_room(&g.lim, KPNP_ROOM_CLIENT);
+}
 
-	CHECK_R(first_snap_with((size_t)1 << 20), KPNP_OK);
-	TEST_ASSERT(next_is(KPNP_CEV_SNAPSHOT));
-	held = kpnp_arena_held(&g.c->level_arena);
+/* kpnp/kpnp.h, the client's configuration: a budget at the floor holds a snapshot pool of one chunk: a first snapshot
+   of a level whose classes have fields (the player's row and two entities of a class of three fields), that fits in
+   a chunk, is held whole and read back as sent, when the level's declarations take no more than the first two terms
+   of the floor (max_table_bytes + max_manifest: here 8192 bytes, the classes about 3 KiB); a byte below the floor is
+   KPNP_E_INVALID. The pool the floor leaves holds one chunk at the edge, whatever the history. */
+static void floor_holds_a_snapshot(void)
+{
+	size_t floor = floor_of_small();
+	uint32_t history[] = {KPNP_HISTORY_MIN, 32u, KPNP_HISTORY_MAX};
+	size_t i;
+
+	CHECK_R(first_snap_with(floor), KPNP_OK);
+	check_snap1();
 	close_client();
-	TEST_ASSERT(held > KPNP_SNAPDEC_CHUNK);
-	CHECK_R(first_snap_with(held - KPNP_SNAPDEC_CHUNK / 2u), KPNP_E_NOMEM);
+	(void)floor_of_small();
+	g.cfg.level_arena_budget = floor - 1u;
+	TEST_CHECK(ch_create(&g) == KPNP_E_INVALID);
+	for (i = 0u; i < sizeof history / sizeof history[0]; i++) { /* the reserve rule of the pool's budget, at the edge */
+		kpnp_limits l = g.lim;
+		size_t at_floor = (size_t)(l.max_table_bytes + l.max_manifest);
+
+		l.history = history[i];
+		at_floor += kpnp_endpump_arena_room(&l, KPNP_ROOM_CLIENT);
+		TEST_CHECK_(kpnp_session_snap_rx_budget(at_floor, (size_t)(l.max_table_bytes + l.max_manifest) +
+		                                                      kpnp_snapdec_fixed_need(l.history)) >= KPNP_SNAPDEC_CHUNK,
+		            "history %u", (unsigned)l.history);
+	}
+}
+
+/* kpnp/kpnp.h, the client's configuration: a first snapshot that needs more than the pool's one chunk at the floor
+   (here 400 entities in four parts) cannot be held: the connection closes for this side's own fault (reason 1, KPNP_CAUSE_FAULT,
+   KPNP_DIAG_OWN_FAULT) and kpnp_client_datagram returns KPNP_E_NOMEM. */
+static void floor_cannot_hold_a_second_chunk(void)
+{
+	static rec_in r[401];
+	kpnp_result res = KPNP_OK;
+	size_t i;
+
+	r[0] = rec(0u, 1u, 7u, 0);
+	for (i = 1u; i < sizeof r / sizeof r[0]; i++) {
+		r[i] = rec((uint32_t)i, 3u, i, 0);
+	}
+	g.cfg.level_arena_budget = floor_of_small();
+	open_client();
+	for (g_part = 0u; g_part < 4u && res == KPNP_OK; g_part++) { /* 100 entities in each of four parts */
+		g_more = g_part < 3u;
+		res = g_part == 0u ? send_snap(1u, 0u, r, 101u) : send_snap(1u, 0u, r + 1u + 100u * g_part, 100u);
+	}
+	g_part = 0u;
+	g_more = false;
+	CHECK_R(res, KPNP_E_NOMEM);
 	TEST_CHECK(kpnp_endpump_closing(&g.c->conn));
-	TEST_CHECK(closed_own_fault());
-	close_client();
-	/* the session has the budget: one the level arena alone could hold the snapshot in leaves the pool less than
-	   its chunk once the reserve for later declarations is kept */
-	CHECK_R(first_snap_with(held + 64u), KPNP_E_NOMEM);
 	TEST_CHECK(closed_own_fault());
 	close_client();
 }
@@ -726,7 +775,8 @@ TEST_LIST = {
 	{"two_snapshots_in_one_datagram", two_snapshots_in_one_datagram},
 	{"acknowledging_input_once", acknowledging_input_once},
 	{"acknowledging_input_after_buffer", acknowledging_input_after_buffer},
-	{"no_base_snapshot_cannot_be_held", no_base_snapshot_cannot_be_held},
+	{"floor_holds_a_snapshot", floor_holds_a_snapshot},
+	{"floor_cannot_hold_a_second_chunk", floor_cannot_hold_a_second_chunk},
 	{"first_snap_allocation_sweep", first_snap_allocation_sweep},
 	{NULL, NULL}
 };

@@ -427,7 +427,7 @@ static bool create_server(esim_world *w)
 	cfg.ext_count = sc->ext.n;
 	cfg.max_connections = sc->conns;
 	cfg.max_pending = sc->pending;
-	cfg.level_arena_budget = 65536u + 4096u;
+	cfg.level_arena_budget = 0u; /* the default: a harness has no use for a ceiling below it */
 	cfg.software = "esim server 1";
 	esim_repl_server_config(w, &cfg);
 	memset(&w->level, 0, sizeof w->level);
@@ -456,7 +456,7 @@ static bool create_client(esim_world *w, esim_peer *p)
 	cfg.random = &p->rnd.port;
 	cfg.ext = p->cfg->ext.n != 0u ? ext : NULL;
 	cfg.ext_count = p->cfg->ext.n;
-	cfg.level_arena_budget = 65536u + 4096u;
+	cfg.level_arena_budget = 0u; /* the default: a harness has no use for a ceiling below it */
 	cfg.software = "esim client 1";
 	cfg.versions = VERSIONS;
 	cfg.version_count = 1u;

@@ -246,7 +246,7 @@ static void init_run(uint8_t cfg, uint8_t seed, uint8_t needed, uint8_t in_band)
 	g.s.cfg.level_arena_budget = 0u;
 	if ((seed & 0x20u) != 0u) {
 		g.c.lim.max_manifest = 4096u;
-		g.c.cfg.level_arena_budget = 65536u + 4096u;
+		g.c.cfg.level_arena_budget = 65536u + 4096u + 65536u; /* the floor and the snapshot pool's room */
 	} else {
 		g.c.cfg.level_arena_budget = 0u;
 	}

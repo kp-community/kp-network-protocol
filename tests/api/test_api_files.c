@@ -119,9 +119,9 @@ static void init_ports(void)
 	g_used = 0u;
 }
 
-/* A real server over the pool, with no level begun, its level arena budget (0: the floor, max_table_bytes +
-   max_manifest, with those two as given). A server states the limits both sides send and its own caps, not the ones
-   that bound what a client holds. */
+/* A real server over the pool, with no level begun, its level arena budget (0: max_table_bytes + max_manifest, as
+   given, and 8192, a little above the room of the table values of tables of a few bytes, kpnp/kpnp.h). A server
+   states the limits both sides send and its own caps, not the ones that bound what a client holds. */
 static kpnp_server *server_with(size_t level_budget, uint64_t max_table_bytes, uint64_t max_manifest)
 {
 	kpnp_server_config c;
@@ -138,14 +138,14 @@ static kpnp_server *server_with(size_t level_budget, uint64_t max_table_bytes, u
 	c.alloc = &g_alloc;
 	c.random = &g_rnd;
 	c.max_connections = 1u;
-	c.level_arena_budget = level_budget != 0u ? level_budget : (size_t)(max_table_bytes + max_manifest);
+	c.level_arena_budget = level_budget != 0u ? level_budget : (size_t)(max_table_bytes + max_manifest) + 8192u;
 	TEST_ASSERT(kpnp_server_create(&c, &s) == KPNP_OK);
 	return s;
 }
 
 static kpnp_server *real_server(void)
 {
-	return server_with(1048576u, 65536u, 4096u);
+	return server_with((size_t)16u << 20, 65536u, 4096u);
 }
 
 /* A real client over the pool, as created: no connect word given, no connection. */
@@ -375,8 +375,9 @@ static size_t one_by_one(kpnp_server *s, const kpnp_manifest_entry *e, size_t n,
 }
 
 /* 12.1, kpnp/kpnp.h, kpnp_server_manifest: entries level_arena_budget cannot hold are KPNP_E_NOMEM, and none of the
-   call is kept: a server whose level arena budget is the floor (max_table_bytes + max_manifest), refused a call of
-   short distinct paths within max_manifest, then takes entries one by one as far as a server never refused. */
+   call is kept: a server whose level arena budget is a little above the floor (max_table_bytes + max_manifest and
+   the room for the table values, which 16 bytes of tables make small), refused a call of short distinct paths
+   within max_manifest, then takes entries one by one as far as a server never refused. */
 static void manifest_nomem_keeps_none(void)
 {
 	static kpnp_manifest_entry dense[DENSE_N];
@@ -394,12 +395,12 @@ static void manifest_nomem_keeps_none(void)
 		(void)snprintf(text[i], sizeof text[i], "%x", (unsigned)i);
 		dense[i].path = text[i];
 	}
-	s = server_with(0u, 4096u, 65536u);
+	s = server_with(0u, 16u, 65536u);
 	TEST_ASSERT(kpnp_server_level_begin(s, &d) == KPNP_OK);
 	held = one_by_one(s, dense, DENSE_N, &r);
 	TEST_CHECK_(r == KPNP_E_NOMEM && held > 2u, "%d after %u entries", (int)r, (unsigned)held);
 	kpnp_server_destroy(s);
-	s = server_with(0u, 4096u, 65536u);
+	s = server_with(0u, 16u, 65536u);
 	TEST_ASSERT(kpnp_server_level_begin(s, &d) == KPNP_OK);
 	EXPECT(kpnp_server_manifest(s, dense, DENSE_N), KPNP_E_NOMEM); /* not KPNP_E_LIMIT: within max_manifest */
 	EXPECT(kpnp_server_manifest(s, dense, held / 2u), KPNP_OK);

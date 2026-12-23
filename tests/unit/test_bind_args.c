@@ -88,7 +88,7 @@ static void server_up(void)
 	c.alloc = &alloc;
 	c.random = &rnd.port;
 	c.max_connections = 1u;
-	c.level_arena_budget = 262144u;
+	c.level_arena_budget = 0u; /* the default: the floor counts the table values */
 	TEST_ASSERT(kpnp_server_create(&c, &g_server) == KPNP_OK);
 }
 

@@ -9,15 +9,18 @@
    hand (server_harness.h); their stream 0 is read with the framing codec. */
 
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "acutest.h"
 #include "codec/kpnp_control.h"
 #include "conn/kpnp_session_impl.h"
 #include "endpoint/kpnp_endevents.h"
+#include "endpoint/kpnp_endpump.h"
 #include "endpoint/kpnp_server_impl.h"
 #include "kpnp/codec/control.h"
 #include "kpnp/codec/frame.h"
+#include "kpnp_malloc_alloc.h"
 #include "kpnp_test_rand.h"
 #include "kpnp_test_sweep.h"
 #include "server_harness.h"
@@ -241,7 +244,7 @@ static kpnp_result base(uint32_t e, uint32_t cls, uint32_t count, uint32_t model
 static void level_with_thing(void)
 {
 	sh_config(&g, 2u);
-	g.cfg.level_arena_budget = 1048576u;
+	g.cfg.level_arena_budget = 0u; /* the default: the floor counts the table values (kpnp/kpnp.h) */
 	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
 	TEST_ASSERT(sh_classes_min(&g) == KPNP_OK);
 	TEST_ASSERT(add_tables(4u, 16u, 0u) == KPNP_OK);
@@ -1164,7 +1167,98 @@ static void numbers_against_a_model(void)
 	TEST_CHECK(sh_destroy(&g));
 }
 
+/* ---- the room of the table values ---- */
+
+/* Table 1 of entries entries of length bytes, filled to max_table_bytes in steps: each entry's value grows from one
+   byte to length, doubling, so the entries' blocks take the room they take at most (kpnp_schema_values_need). */
+static kpnp_result fill_tables(uint64_t entries, uint64_t length)
+{
+	static uint8_t v[256];
+	uint64_t len;
+	uint64_t e;
+	kpnp_result r = add_tables(entries, length, 0u);
+
+	memset(v, 'v', sizeof v);
+	for (len = 1u; r == KPNP_OK && len <= length; len *= 2u) {
+		for (e = 0u; r == KPNP_OK && e < entries; e++) {
+			r = kpnp_server_table_set(g.s, kpnp_table_id_of(1u), kpnp_table_ix_of((uint32_t)e),
+			                          kpnp_span_of(v, (size_t)len));
+		}
+	}
+	return r;
+}
+
+/* kpnp/kpnp.h, the server's configuration: the level arena holds the table values the server keeps beside its
+   tables and manifest, whatever its budget: at the default, and at the floor (max_table_bytes + max_manifest and the
+   room of kpnp_endpump_arena_room), tables filled to max_table_bytes, by many short entries or by fewer long ones,
+   take every TABLESET with no KPNP_E_NOMEM; a byte below the floor is KPNP_E_INVALID. */
+static void table_values_fit_default_and_floor(void)
+{
+	/* entries, length: 64 KiB each. The last ones reach the bound: the values grow from one byte by doubling, so each
+	   entry takes a block for every step, and the entries are many (kpnp_schema_values_need). */
+	static const uint64_t shape[8][2] = {{4096u, 16u}, {65536u, 1u}, {256u, 256u}, {32768u, 2u},
+	                                     {16384u, 4u}, {8192u, 8u}, {1024u, 64u}, {512u, 128u}};
+	size_t floor;
+	kpnp_allocator malloc_port;
+	size_t pass;
+	size_t k;
+	kpnp_result r;
+
+	kpnp_malloc_alloc_init(&malloc_port);
+	sh_config(&g, 1u);
+	floor = (size_t)(g.lim.max_table_bytes + g.lim.max_manifest) + kpnp_endpump_arena_room(&g.lim, KPNP_ROOM_SERVER);
+	TEST_ASSERT(floor > (size_t)(g.lim.max_table_bytes + g.lim.max_manifest) + 4u * (size_t)g.lim.max_table_bytes);
+	g.cfg.level_arena_budget = floor - 1u;
+	TEST_CHECK(kpnp_server_create(&g.cfg, &g.s) == KPNP_E_INVALID);
+	for (pass = 0u; pass < 2u; pass++) {
+		for (k = 0u; k < sizeof shape / sizeof shape[0]; k++) {
+			sh_config(&g, 1u);
+			g.cfg.alloc = &malloc_port; /* the harness's adapter holds 4096 blocks, and each value is one */
+			g.cfg.level_arena_budget = pass == 0u ? 0u : floor;
+			TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+			TEST_ASSERT(sh_classes_min(&g) == KPNP_OK);
+			r = fill_tables(shape[k][0], shape[k][1]);
+			TEST_CHECK_(r == KPNP_OK, "%s, entries %u of %u bytes: %d", pass == 0u ? "default" : "floor",
+			            (unsigned)shape[k][0], (unsigned)shape[k][1], (int)r);
+			TEST_CHECK(sh_destroy(&g));
+		}
+	}
+}
+
+/* kpnp/kpnp.h, the server's configuration: the room of the table values is not set aside from the level's other
+   declarations. A server at the floor with 16 bytes of tables, whose manifest has filled what the arena holds
+   (KPNP_E_NOMEM), then declares a table and sets 16 bytes within every limit: KPNP_E_NOMEM, as the header says. */
+static void manifest_first_then_values_nomem(void)
+{
+	static char text[4000][8];
+	kpnp_allocator malloc_port;
+	kpnp_manifest_entry e;
+	kpnp_result r = KPNP_OK;
+	size_t i;
+
+	kpnp_malloc_alloc_init(&malloc_port);
+	sh_config(&g, 1u);
+	g.cfg.alloc = &malloc_port;
+	g.lim.max_table_bytes = 16u;
+	g.lim.max_manifest = 65536u;
+	g.cfg.level_arena_budget = (size_t)(g.lim.max_table_bytes + g.lim.max_manifest) +
+	                           kpnp_endpump_arena_room(&g.lim, KPNP_ROOM_SERVER);
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	memset(&e, 0, sizeof e);
+	e.size = (uint32_t)sizeof e;
+	for (i = 0u; i < sizeof text / sizeof text[0] && r == KPNP_OK; i++) {
+		(void)snprintf(text[i], sizeof text[i], "%x", (unsigned)i);
+		e.path = text[i];
+		r = kpnp_server_manifest(g.s, &e, 1u);
+	}
+	TEST_CHECK_(r == KPNP_E_NOMEM, "the manifest ends in %d after %u entries", (int)r, (unsigned)i);
+	TEST_CHECK(add_tables(1u, 16u, 0u) == KPNP_E_NOMEM || fill_tables(1u, 16u) == KPNP_E_NOMEM);
+	TEST_CHECK(sh_destroy(&g));
+}
+
 TEST_LIST = {
+	{"manifest_first_then_values_nomem", manifest_first_then_values_nomem},
+	{"table_values_fit_default_and_floor", table_values_fit_default_and_floor},
 	{"batch_holds_every_declaration", batch_holds_every_declaration},
 	{"after_ready_on_two_connections", after_ready_on_two_connections},
 	{"acked_rises_with_stream0", acked_rises_with_stream0},

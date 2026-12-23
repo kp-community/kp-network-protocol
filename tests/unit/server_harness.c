@@ -59,7 +59,7 @@ void sh_config(sh *h, size_t conns)
 	h->cfg.alloc = &g_alloc.port;
 	h->cfg.random = &h->rnd.port;
 	h->cfg.max_connections = conns;
-	h->cfg.level_arena_budget = 65536u + 4096u;
+	h->cfg.level_arena_budget = 0u; /* the default: the floor counts the table values (kpnp/kpnp.h) */
 	h->cfg.software = "harness 1";
 	h->ev.size = (uint32_t)sizeof h->ev;
 	h->level.size = (uint32_t)sizeof h->level;

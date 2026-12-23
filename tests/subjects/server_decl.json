@@ -18,5 +18,7 @@
   {"test": "unit.server_decl", "case": "superseded_context_answers_nothing", "level": "L2", "covers": ["type:kpnp_rec_ctx", "type:kpnp_table_env", "record:baseline"], "presets": "all", "reference": null},
   {"test": "unit.server_decl", "case": "index_field_judged_by_its_table", "level": "L2", "covers": ["REQ-FORM-001", "enc:0/4", "api:kpnp_server_tick"], "presets": "all", "reference": null},
   {"test": "unit.server_decl", "case": "sweep_alloc_declare_calls", "level": "L2", "covers": ["port:K2", "api:kpnp_server_tables", "api:kpnp_server_table_set", "api:kpnp_server_baseline", "api:kpnp_server_classes"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "manifest_first_then_values_nomem", "level": "L2", "covers": ["api:kpnp_server_table_set", "api:kpnp_server_manifest"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "table_values_fit_default_and_floor", "level": "L2", "covers": ["api:kpnp_server_table_set", "api:kpnp_server_create"], "presets": "all", "reference": null},
   {"test": "unit.server_decl", "case": "numbers_against_a_model", "level": "L2x", "covers": ["REQ-CLASS-015", "api:kpnp_server_classes", "api:kpnp_server_baseline"], "presets": "all", "reference": null}
  ]}

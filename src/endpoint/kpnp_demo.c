@@ -8,6 +8,7 @@
 #include "endpoint/kpnp_client_play.h"
 #include "endpoint/kpnp_demo_impl.h"
 #include "endpoint/kpnp_endargs.h"
+#include "endpoint/kpnp_endpump.h"
 #include "kpnp/kpnp.h"
 
 /* 13: a player has an allocator and no random port, and states what it can hold as a client does; a message figure
@@ -23,7 +24,7 @@ static kpnp_result check_config(const kpnp_demo_player_config *cfg)
 		r = kpnp_args_ports(cfg->alloc, NULL, false);
 	}
 	if (r == KPNP_OK) {
-		r = kpnp_args_arena(cfg->limits, cfg->level_arena_budget, 0u); /* a player keeps no values */
+		r = kpnp_args_arena(cfg->limits, cfg->level_arena_budget, kpnp_endpump_arena_room(cfg->limits, KPNP_ROOM_CLIENT));
 	}
 	if (r == KPNP_OK && !kpnp_arg_pad_zero(&cfg->pad, sizeof cfg->pad)) {
 		r = KPNP_E_INVALID;

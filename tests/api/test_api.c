@@ -136,7 +136,10 @@ static void init_ports(fixture *v)
 
 static void init_configs(fixture *v)
 {
-	size_t budget = (size_t)(v->clim.max_table_bytes + v->clim.max_manifest);
+	/* the floor of kpnp/kpnp.h holds, beside the tables and the manifest, a server's table values and a client's
+	   snapshot pool: the default for the server, whose room for values is large, and 64 KiB for the client */
+	size_t sbudget = 0u;
+	size_t budget = (size_t)(v->clim.max_table_bytes + v->clim.max_manifest) + 65536u;
 
 	v->ext[0].size = v->ext[1].size = SZ(v->ext[0]);
 	v->ext[0].name = "KP_DRAFT_TEST_1";
@@ -149,7 +152,7 @@ static void init_configs(fixture *v)
 	v->scfg.ext = v->ext;
 	v->scfg.ext_count = 2u;
 	v->scfg.max_connections = 8u;
-	v->scfg.level_arena_budget = budget;
+	v->scfg.level_arena_budget = sbudget;
 	v->scfg.software = "test 1.0";
 	v->ccfg.size = SZ(v->ccfg);
 	v->ccfg.limits = &v->clim;

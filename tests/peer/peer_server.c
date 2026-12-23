@@ -555,7 +555,7 @@ static bool server_create(peer_srv *s)
 	c.alloc = &s->alloc;
 	c.random = &s->rnd;
 	c.max_connections = PEER_SLOTS;
-	c.level_arena_budget = 65536u + 4096u;
+	c.level_arena_budget = 0u; /* the default: a harness has no use for a ceiling below it */
 	c.software = "kpnp-peer";
 	memset(&wc, 0, sizeof wc);
 	peer_world_config(s->o->seed, &wc);

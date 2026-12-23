@@ -42,6 +42,11 @@ static bool versions_ok(const kpnp_proto_ver *v, size_t n)
 	return true;
 }
 
+static kpnp_room_kind room_kind(const kpnp_client_config *cfg)
+{
+	return cfg->keep_table_values != 0u ? KPNP_ROOM_CLIENT_KEEPING : KPNP_ROOM_CLIENT;
+}
+
 static kpnp_result check_config(const kpnp_client_config *cfg)
 {
 	kpnp_result r = kpnp_check_size(cfg->size, sizeof *cfg, sizeof *cfg);
@@ -57,7 +62,7 @@ static kpnp_result check_config(const kpnp_client_config *cfg)
 	}
 	if (r == KPNP_OK) {
 		r = kpnp_args_arena(cfg->limits, cfg->level_arena_budget,
-		                    cfg->keep_table_values != 0u ? kpnp_endpump_values_budget(cfg->limits) : 0u);
+		                    kpnp_endpump_arena_room(cfg->limits, room_kind(cfg)));
 	}
 	if (r == KPNP_OK) {
 		r = kpnp_args_ext_offers(cfg->ext, cfg->ext_count);
@@ -281,8 +286,8 @@ static kpnp_result client_build(const kpnp_client_config *cfg, const kpnp_param_
 	client_init(c, cfg, j, &plan);
 	c->offer.software = kpnp_endpump_offers_copy(c, &plan.offers, &plan.in, &c->offer.ext);
 	c->values_budget = cfg->keep_table_values != 0u ? kpnp_endpump_values_budget(cfg->limits) : 0u;
-	c->level_budget = kpnp_endpump_level_budget(cfg->limits, (size_t)cfg->limits->max_classes, c->values_budget,
-	                                            cfg->level_arena_budget);
+	c->level_budget = kpnp_endpump_level_budget(cfg->limits, (size_t)cfg->limits->max_classes,
+	    kpnp_endpump_arena_room(cfg->limits, room_kind(cfg)), cfg->level_arena_budget);
 	r = client_arenas(c, c->level_budget);
 	if (r != KPNP_OK) {
 		kpnp_endmem_free(cfg->alloc, c, &plan.l);

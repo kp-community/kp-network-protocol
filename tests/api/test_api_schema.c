@@ -83,7 +83,7 @@ static kpnp_server *real_server(void)
 	c.alloc = &alloc;
 	c.random = &random;
 	c.max_connections = 1u;
-	c.level_arena_budget = 1048576u;
+	c.level_arena_budget = 0u; /* the default: the floor counts the table values (kpnp/kpnp.h) */
 	TEST_ASSERT(kpnp_server_create(&c, &s) == KPNP_OK);
 	return s;
 }

@@ -123,7 +123,7 @@ static void no_connection_closed(void)
 	c.alloc = &a;
 	c.random = &r;
 	c.max_connections = 1u;
-	c.level_arena_budget = 1048576u;
+	c.level_arena_budget = 0u; /* the default: the floor counts the table values (kpnp/kpnp.h) */
 	TEST_ASSERT(kpnp_server_create(&c, &s) == KPNP_OK);
 	TEST_CHECK(s != NULL);
 	if (s == NULL) {

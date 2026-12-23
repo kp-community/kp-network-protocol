@@ -454,7 +454,7 @@ static kpnp_srv_slot *big_level(size_t budget, sh_client *a)
 {
 	sh_config(&g, 1u);
 	g.cfg.conn_arena_budget = budget;
-	g.cfg.level_arena_budget = 1048576u;
+	g.cfg.level_arena_budget = 0u; /* the default: the floor counts the table values (kpnp/kpnp.h) */
 	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
 	big_classes();
 	TEST_ASSERT(sh_connected(&g, a, 1u, 1000u) == KPNP_OK);

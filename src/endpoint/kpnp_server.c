@@ -186,7 +186,8 @@ kpnp_result kpnp_server_create(const kpnp_server_config *cfg, kpnp_server **out)
 	server_init(s, cfg, &z, &plan);
 	s->software = kpnp_endpump_offers_copy(s, &plan.offers, &plan.in, &s->ext);
 	r = kpnp_endmem_arena(&s->mem, &s->level_arena,
-		kpnp_endpump_level_budget(cfg->limits, KPNP_ENDPUMP_SERVER_CLASSES, 0u, cfg->level_arena_budget));
+		kpnp_endpump_level_budget(cfg->limits, KPNP_ENDPUMP_SERVER_CLASSES,
+			kpnp_endpump_arena_room(cfg->limits, KPNP_ROOM_SERVER), cfg->level_arena_budget));
 	if (r != KPNP_OK) {
 		kpnp_endmem_free(cfg->alloc, s, &plan.l);
 		return r;

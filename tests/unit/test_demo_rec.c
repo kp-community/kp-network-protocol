@@ -596,7 +596,7 @@ static void kept_values_within_their_room(void)
 
 	hand_config(true);
 	room = kpnp_endpump_values_budget(&g_h.lim);
-	floor = (size_t)(g_h.lim.max_table_bytes + g_h.lim.max_manifest);
+	floor = (size_t)(g_h.lim.max_table_bytes + g_h.lim.max_manifest) + kpnp_endpump_pool_room(&g_h.lim);
 	TEST_CHECK(room >= 4u * (size_t)g_h.lim.max_table_bytes);
 	g_h.cfg.level_arena_budget = floor + room - 1u;
 	TEST_CHECK(ch_create(&g_h) == KPNP_E_INVALID);

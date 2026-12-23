@@ -642,10 +642,26 @@ typedef struct kpnp_answer_out {
    "software" text, at most KPNP_SOFTWARE_MAX bytes. ext lists the extensions the server is willing to use, each
    with the bytes its "ext" parameter carries after the name (4.7; the base URLs of 12.4 for KP_DRAFT_HASHFETCH_1);
    it lists only those a client also offers in its HELLO. A non-zero level_arena_budget is at least
-   limits->max_table_bytes + limits->max_manifest: one capacity for what a level holds, never two settings that
-   disagree; the same budget also holds the level's compiled classes and their bindings (kpnp_server_classes). A
-   level's manifest takes more of level_arena_budget than max_manifest: the default allows for a full one; a budget
-   at the floor may not hold a full manifest (kpnp_server_manifest returns KPNP_E_NOMEM; a client closes as for a
+   limits->max_table_bytes + limits->max_manifest + the room of the table values: one capacity for what a level
+   holds, never two settings that disagree; the same budget also holds the level's compiled classes and their
+   bindings (kpnp_server_classes). The server keeps the bytes of every table value it sets (kpnp_server_table_set),
+   and the room of the table values is what they take: each entry's value lies in a block that doubles as the
+   value grows and stays until the level ends, so about four times max_table_bytes, with the bookkeeping of a block
+   for each table and for each step of each entry, counted for the entries and tables a client holds by default
+   (4.5: 65536 entries in 64 tables), and no more entries in all than max_table_bytes (an entry that holds a value
+   holds a byte at least; a table of more declared entries needs a budget above the floor). The default level_arena_budget and
+   the floor both count it: 35,653,568 bytes at the floor on a 64-bit build and 28,836,800 on a 32-bit build, at
+   the default limits of 4.5. The room is not set aside from the rest of the level: a kpnp_server_table_set that
+   keeps a level's table values within max_table_bytes (the longest value of each entry, summed over the entries),
+   in no more than those entries and tables, never ends in KPNP_E_NOMEM for the level arena while the level's other
+   declarations (its classes and their bindings, its baselines, the tables' own bookkeeping and its manifest) take no
+   more of it than max_table_bytes + max_manifest at the floor, or than the default allows for them (a full
+   manifest and 64 classes at their largest). A level with more entries, tables or declarations, or one that gives
+   many entries long values in turn, needs a budget above the floor. On a 32-bit build a max_table_bytes that makes
+   the room more than a size_t holds leaves 0 the only budget. Pass 0 unless a smaller ceiling is needed: the floor
+   depends on the build and the library's version, and a library that grows its structures raises it. A level's
+   manifest takes more of level_arena_budget than max_manifest: the default allows for a full one; a budget at the
+   floor may not hold a full manifest (kpnp_server_manifest returns KPNP_E_NOMEM; a client closes as for a
    level it cannot hold). A value of 0 for max_pending, quarantine, conn_arena_budget or level_arena_budget selects
    the library default; a non-zero conn_arena_budget below what a connection requires, a non-zero
    level_arena_budget below that sum, or a non-zero quarantine below max_connections + max_pending (every
@@ -678,13 +694,24 @@ typedef struct kpnp_server_config {
    first. Each is a version this library implements (version 1 only) and none is listed twice; otherwise
    KPNP_E_INVALID. ext lists the extensions the client offers (4.7); a configuration whose HELLO body would pass
    4093 bytes is KPNP_E_INVALID. A non-zero level_arena_budget is at least
-   limits->max_table_bytes + limits->max_manifest. A value of 0 for conn_arena_budget or level_arena_budget selects
+   limits->max_table_bytes + limits->max_manifest + the snapshot pool's room (below), and with keep_table_values
+   the room of the table values (below). A value of 0 for conn_arena_budget or level_arena_budget selects
    the library default, sized from limits; a level a non-zero budget cannot hold ends the connection with
    KPNP_CAUSE_FAULT. A non-zero conn_arena_budget below what a connection requires is KPNP_E_INVALID.
    A level's manifest takes more of level_arena_budget than max_manifest: the default allows for a full one; a
    budget at the floor may not hold a full manifest (a client closes as for a level it cannot hold). A budget at the
-   floor holds the level's tables and manifest but may hold no snapshot of a level whose classes have fields: give a
-   non-zero budget room above the floor for the level's classes and its snapshots.
+   floor holds the level's tables and manifest and a snapshot pool of one chunk: the floor counts the room the
+   snapshot pool takes when the level's first SNAP makes it, which is the decoder's fixed part (about 16.8 KB at 32
+   snapshots of history), the reserve the pool leaves for later declarations at its least (28,560 bytes) and one
+   pool chunk (16,384 bytes), with the arena's record of the three blocks taken: 61,822 bytes at history 32 on a
+   64-bit build, 57,370 on a 32-bit build. The default budget counts it too. At create time the level is not known,
+   so what the floor guarantees is one pool chunk: a first snapshot that fits in one chunk is held, whole, when the
+   level's declarations (its classes with their bindings, its tables' bookkeeping and its manifest) take no more of
+   the level arena than limits->max_table_bytes + limits->max_manifest, the first two terms of the floor. A snapshot
+   that needs more than one chunk (many entities, many fields), or a level whose declarations take more, needs a
+   budget above the floor; one that cannot be held closes the connection as below. A non-zero budget below the floor
+   is KPNP_E_INVALID. Pass 0 unless a smaller ceiling is needed: the floor depends on the build and the library's
+   version, and a library that grows its structures raises it.
    level_arena_budget also holds the client's snapshots, whose rows are shared between them. A snapshot it cannot
    hold beside those the client has to keep (8.3) is dropped as if it had been lost, and counted
    (KPNP_DIAG_SNAP_NO_ROOM); a snapshot with no base that does not fit when nothing else is kept closes the
@@ -699,10 +726,11 @@ typedef struct kpnp_server_config {
    arena, which the snapshots are not given: each entry's value lies in a block that doubles as the value grows and
    stays until the level ends, so the room is about four times max_table_bytes, with the bookkeeping of a block for
    each table and for each step of each entry max_table_entries allows. The default level_arena_budget grows by it,
-   and a non-zero one below limits->max_table_bytes + limits->max_manifest + that room is KPNP_E_INVALID. The room
-   holds a level whose entries' longest values, summed over the entries, stay within max_table_bytes; a server that
-   gives many entries long values in turn can take more, and the connection then ends with KPNP_CAUSE_FAULT as for
-   a level the budget cannot hold. */
+   and a non-zero one below limits->max_table_bytes + limits->max_manifest + the snapshot pool's room + that room is
+   KPNP_E_INVALID. The room holds a level whose entries' longest values, summed over the entries, stay within
+   max_table_bytes; a server that gives many entries long values in turn can take more, and the connection then
+   ends with KPNP_CAUSE_FAULT as for a level the budget cannot hold. Pass 0 unless a smaller ceiling is needed: the
+   floor depends on the build and the library's version. */
 typedef struct kpnp_client_config {
 	uint32_t size;
 	uint32_t keep_table_values;
@@ -719,8 +747,10 @@ typedef struct kpnp_client_config {
 } kpnp_client_config;
 
 /* The demo player's configuration: an allocator and no random port. A non-zero level_arena_budget is at least
-   limits->max_table_bytes + limits->max_manifest; 0 selects the library default. max_message is the longest stream 0
-   message the player plays: 0 selects the larger of limits->max_table_bytes and limits->max_manifest, at least 65536
+   limits->max_table_bytes + limits->max_manifest + the snapshot pool's room (kpnp_client_config); 0 selects the
+   library default (pass 0 unless a smaller ceiling is needed: the floor depends on the build and the library's
+   version). max_message is the longest stream 0 message the player plays: 0 selects the larger of
+   limits->max_table_bytes and limits->max_manifest, at least 65536
    and at most 16777216; a non-zero value below KPNP_MAX_MESSAGE_MIN or above 16777216, the most a player holds, is
    KPNP_E_INVALID. The player takes its memory at create: about three times max_message (the buffer a record is
    read in, and the store its events wait in, which holds two of the longest), and its client's connection. The
