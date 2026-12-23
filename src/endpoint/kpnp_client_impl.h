@@ -49,9 +49,8 @@
 /* 4.1: the one version this library implements. */
 #define KPNP_CLI_VERSION_IMPLEMENTED 1u
 
-/* 8.3: the longest an INPUT that only acknowledges waits for a command INPUT to carry its acknowledgement: 25 ms,
-   a command interval at 40 frames a second. The wait is used only when the next command is due within it
-   (kpnp_client_snap.c). */
+/* 8.3: the most an INPUT that only acknowledges waits for a command INPUT to carry its acknowledgement: 25 ms, a
+   command interval at 40 frames a second. It is less where kpnp_cli_hold_room says so. */
 #define KPNP_CLI_ACK_HOLD_US 25000u
 
 /* Where a LEVEL's texts lie in an event's inline text, one after the other at their longest: the map, the title,
@@ -226,9 +225,13 @@ kpnp_result kpnp_cli_feed(kpnp_client *c);
 
 /* 8.3: at a poll, before the pump's: an INPUT that only acknowledges the newest snapshot held, when it is above the
    one the newest INPUT queued named (kpnp_session_input_snap_told); at most one a poll. One the direct queue has no
-   room for (KPNP_E_BUFFER) waits for a later poll. While commands flow it waits up to KPNP_CLI_ACK_HOLD_US for a
-   command INPUT to name the snapshot (kpnp_cli_snap_wake gives when). For a connection in KPNP. */
+   room for (KPNP_E_BUFFER) waits for a later poll. While commands flow it waits for a command INPUT to name the
+   snapshot (KPNP_CLI_ACK_HOLD_US at most; kpnp_cli_snap_wake gives when). For a connection in KPNP. */
 void kpnp_cli_snap_poll(kpnp_client *c, kpnp_time_us now);
+
+/* 8.3: the longest a hold may last at a link whose snapshot interval and smoothed and least round trips are as
+   given (kpnp_client_snap.c has the rule). */
+kpnp_dur_us kpnp_cli_hold_room(kpnp_dur_us interval, kpnp_dur_us rtt, kpnp_dur_us least);
 
 /* The time a held acknowledgement is sent alone, or kpnp_time_never() when none is held. */
 kpnp_time_us kpnp_cli_snap_wake(const kpnp_client *c);

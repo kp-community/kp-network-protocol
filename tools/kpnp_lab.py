@@ -466,6 +466,9 @@ LINKS = {
     "burst": "link: delay 20ms loss 10 bad_loss 500 to_bad 20 to_good 200",
     "jitter": "link: delay 50ms jitter 30ms reorder 50 reorder_delay 40ms",
     "narrow": "link: delay 20ms rate 4000 queue 8192",
+    "d40": "link: delay 40ms",
+    "d47": "link: delay 47ms",
+    "d95": "link: delay 95ms",
 }
 COUNTS_FULL = (1, 8, 16, 32, 64)
 COUNTS_FIGHT = (8, 16, 32, 64)
@@ -510,6 +513,8 @@ def suite_cases(suite):
         cases += [make_case("link-jitter", 8, "jitter", timed=False)]
         cases += [make_case("link-outage", 8, "clean", timed=False)]
         cases += [make_case("link-narrow", 8, "narrow", timed=False)]
+        cases += [make_case("link-delay", 8, link, timed=False) for link in ("d40", "d47", "d95")]
+        cases += [make_case("link-fast", 8, "clean", timed=False)]
         return cases
     if suite == "soak":
         return [make_case("soak", 16, "loss1", timed=False, trace=False)]

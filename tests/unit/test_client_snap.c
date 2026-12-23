@@ -19,6 +19,7 @@
 #include "client_harness.h"
 #include "conn/kpnp_session_input.h"
 #include "endpoint/kpnp_client_impl.h"
+#include "kpnp/codec/control.h"
 #include "kpnp/codec/payload.h"
 #include "kpnp/diag.h"
 #include "kpnp_test_arena.h"
@@ -720,12 +721,12 @@ static void acknowledgement_alone_when_no_command(void)
 	ch_at(&g, 10000u);
 	CHECK_R(send_based(2u), KPNP_OK);
 	TEST_CHECK(inputs_polled() == 0u); /* commands are flowing: held */
-	end = kpnp_time_of(g.now.v + KPNP_CLI_ACK_HOLD_US);
+	end = kpnp_time_of(g.now.v + 15000u); /* the command was due at 16.667 ms and is half a gap late at 25 ms */
 	TEST_CHECK(kpnp_client_wake(g.c).v == end.v);
-	ch_at(&g, 10000u);
+	ch_at(&g, 4000u);
 	CHECK_R(send_based(3u), KPNP_OK);
 	TEST_CHECK(inputs_polled() == 0u && kpnp_client_wake(g.c).v == end.v); /* the end stands */
-	ch_at(&g, KPNP_CLI_ACK_HOLD_US - 10000u - 1u);
+	ch_at(&g, 10999u);
 	TEST_CHECK(inputs_polled() == 0u);
 	ch_at(&g, 1u);
 	TEST_CHECK(inputs_polled() == 1u); /* the hold is over */
@@ -743,6 +744,132 @@ static void acknowledgement_alone_when_no_command(void)
 	TEST_CHECK(inputs_polled() == 1u);
 	TEST_CHECK(told_now() == 5u);
 	close_client();
+}
+
+/* A hold ends when the command it waits for is half a gap late, not a hold's length from the snapshot: a command
+   due in 1.7 ms that does not come lets the acknowledgement go at 10 ms, not 25 ms, and one already late by a third of
+   a gap at 3 ms. */
+static void acknowledgement_hold_ends_at_expected_command(void)
+{
+	kpnp_time_us end;
+
+	commanding_client(16667u);
+	ch_at(&g, 15000u);
+	CHECK_R(send_based(2u), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 0u);
+	end = kpnp_time_of(g.now.v + 10000u);
+	TEST_CHECK(kpnp_client_wake(g.c).v == end.v);
+	ch_at(&g, 9999u);
+	TEST_CHECK(inputs_polled() == 0u);
+	ch_at(&g, 1u);
+	TEST_CHECK(inputs_polled() == 1u && told_now() == 2u);
+	ch_at(&g, 100000u);
+	close_client();
+	commanding_client(16667u);
+	ch_at(&g, 22000u); /* the command is 5.3 ms late: it may be up to 8.3 ms late */
+	CHECK_R(send_based(2u), KPNP_OK);
+	TEST_CHECK(inputs_polled() == 0u);
+	TEST_CHECK(kpnp_client_wake(g.c).v == g.now.v + 3000u);
+	close_client();
+}
+
+/* kpnp_cli_hold_room at its edges. The margin is the part of the round trip above the least one, at least an eighth of
+   the interval; the round trip is read modulo the interval. */
+static void acknowledgement_hold_room_values(void)
+{
+	kpnp_dur_us i100 = kpnp_dur_of(100000u);
+
+	/* a round trip that does not vary: the margin is 12.5 ms */
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(0u), kpnp_dur_of(0u)).v == KPNP_CLI_ACK_HOLD_US);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(40000u), kpnp_dur_of(40000u)).v == KPNP_CLI_ACK_HOLD_US);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(62500u), kpnp_dur_of(62500u)).v == KPNP_CLI_ACK_HOLD_US);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(63500u), kpnp_dur_of(63500u)).v == 24000u);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(87499u), kpnp_dur_of(87499u)).v == 1u);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(87500u), kpnp_dur_of(87500u)).v == 0u);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(95000u), kpnp_dur_of(95000u)).v == 0u);
+	/* a round trip that varies by 40 ms: the margin is 40 ms */
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(95000u), kpnp_dur_of(55000u)).v == 0u);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(40000u), kpnp_dur_of(0u)).v == 20000u);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(40000u), kpnp_dur_of(30000u)).v == KPNP_CLI_ACK_HOLD_US);
+	/* beyond the interval: the same at every multiple, and a phase under an eighth is sent at once */
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(140000u), kpnp_dur_of(140000u)).v == KPNP_CLI_ACK_HOLD_US);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(190000u), kpnp_dur_of(190000u)).v == 0u);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(205000u), kpnp_dur_of(205000u)).v == 0u);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(212500u), kpnp_dur_of(212500u)).v == KPNP_CLI_ACK_HOLD_US);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(240000u), kpnp_dur_of(240000u)).v == KPNP_CLI_ACK_HOLD_US);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(290000u), kpnp_dur_of(290000u)).v == 0u);
+	/* the interval: none, below the hold, and the largest "snap_usec" with a round trip above it */
+	TEST_CHECK(kpnp_cli_hold_room(kpnp_dur_of(0u), kpnp_dur_of(50000u), kpnp_dur_of(0u)).v == KPNP_CLI_ACK_HOLD_US);
+	TEST_CHECK(kpnp_cli_hold_room(kpnp_dur_of(16667u), kpnp_dur_of(0u), kpnp_dur_of(0u)).v == 16667u - 2083u);
+	TEST_CHECK(kpnp_cli_hold_room(kpnp_dur_of(16667u), kpnp_dur_of(16000u), kpnp_dur_of(16000u)).v == 0u);
+	TEST_CHECK(kpnp_cli_hold_room(kpnp_dur_of(4294967295u), kpnp_dur_of(250000u), kpnp_dur_of(250000u)).v ==
+	           KPNP_CLI_ACK_HOLD_US);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(UINT64_MAX), kpnp_dur_of(0u)).v <= KPNP_CLI_ACK_HOLD_US);
+}
+
+/* A client signed on to a server whose "snap_usec" is interval (none sent when it is 0), commanding at 60 frames a
+   second, that has been given one round trip sample of rtt us (the first command acknowledged that long after it
+   was sent), and then completes a based snapshot between two commands; whether its acknowledgement is held. */
+static bool held_after_round_trip(uint64_t rtt, uint64_t interval)
+{
+	kpnp_cmd_num num = kpnp_cmd_num_of(0u);
+	kpnp_dg d;
+	sh_out o;
+	uint8_t first[64];
+	uint8_t body[32];
+	uint64_t sent = 0u;
+	size_t len = 0u;
+	size_t n;
+	bool held;
+	kpnp_param m;
+
+	open_default();
+	if (interval != 0u) {
+		memset(&m, 0, sizeof m);
+		m.size = (uint32_t)sizeof m;
+		m.present = UINT64_C(1) << 12;
+		m.snap_usec = interval;
+		TEST_CHECK(kpnp_param_write(&m, KPNP_FROM_SERVER, kpnp_mspan_of(body, sizeof body), &len) == KPNP_OK);
+		TEST_CHECK(ch_send(&g, KPNP_MSG_PARAM, body, len) == KPNP_OK);
+	}
+	CHECK_R(send_snap1(1u), KPNP_OK);
+	(void)inputs_polled();
+	CHECK_R(kpnp_client_command(g.c, NULL, g.now, &num), KPNP_OK);
+	memset(first, 0, sizeof first);
+	while (ch_poll(&g, &o) == KPNP_OK) {
+		if (sh_count(&o, CID, KPNP_MSG_INPUT) != 0u && sent == 0u) {
+			memcpy(first, o.b, o.n < sizeof first ? o.n : sizeof first);
+			sent = 1u;
+		}
+	}
+	TEST_ASSERT(sent == 1u);
+	for (sent = 16667u; sent <= rtt; sent += 16667u) {
+		ch_at(&g, 16667u);
+		CHECK_R(kpnp_client_command(g.c, NULL, g.now, &num), KPNP_OK);
+		(void)inputs_polled();
+	}
+	ch_at(&g, rtt - (sent - 16667u)); /* the clock stands rtt after the first command */
+	kpnp_dg_start(&d, g.cid, g.seq++);
+	kpnp_dg_acking(&d, (uint16_t)(first[5] | (first[6] << 8)), 0u, 0u);
+	TEST_CHECK(ch_dgram(&g, kpnp_dg_span(&d)) == KPNP_OK);
+	CHECK_R(send_based(2u), KPNP_OK);
+	n = inputs_polled();
+	held = n == 0u;
+	close_client();
+	return held;
+}
+
+/* 8.3: the hold is cut where the server's next snapshot leaves no room, through the client: with "snap_usec" 100 ms
+   and a round trip of 95 ms (or 190 ms) the acknowledgement goes at once, with 40 ms it waits for the command, and
+   with no "snap_usec" it waits at any round trip. */
+static void acknowledgement_hold_cut_by_round_trip(void)
+{
+	TEST_CHECK(held_after_round_trip(40000u, 100000u));
+	TEST_CHECK(!held_after_round_trip(95000u, 100000u));
+	TEST_CHECK(held_after_round_trip(95000u, 0u));
+	TEST_CHECK(!held_after_round_trip(190000u, 100000u));
+	TEST_CHECK(held_after_round_trip(190000u, 0u));
+	TEST_CHECK(held_after_round_trip(140000u, 100000u)); /* 40 ms past a build: room to wait */
 }
 
 /* 8.3: a close during a hold drops it: the client's wake is no longer the hold's end. */
@@ -994,6 +1121,9 @@ TEST_LIST = {
 	{"acknowledgement_rides_the_command", acknowledgement_rides_the_command},
 	{"acknowledgement_alone_when_no_command", acknowledgement_alone_when_no_command},
 	{"acknowledgement_hold_edges", acknowledgement_hold_edges},
+	{"acknowledgement_hold_ends_at_expected_command", acknowledgement_hold_ends_at_expected_command},
+	{"acknowledgement_hold_room_values", acknowledgement_hold_room_values},
+	{"acknowledgement_hold_cut_by_round_trip", acknowledgement_hold_cut_by_round_trip},
 	{"acknowledgement_hold_dropped_by_close", acknowledgement_hold_dropped_by_close},
 	{"acknowledgement_of_no_base_snapshot_at_once", acknowledgement_of_no_base_snapshot_at_once},
 	{"acknowledgement_held_ends_at_no_base_want", acknowledgement_held_ends_at_no_base_want},
