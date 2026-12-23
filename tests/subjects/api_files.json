@@ -2,6 +2,9 @@
  "subjects": [
   {"test": "unit.api_files", "case": "arguments_refused_first", "level": "L2", "covers": ["tb:TB7", "api:kpnp_client_file_answer", "api:kpnp_client_file_bytes", "api:kpnp_client_file_done", "api:kpnp_client_file_fail", "api:kpnp_server_file_bytes", "api:kpnp_server_file_fail", "api:kpnp_server_manifest"], "presets": "all", "reference": null},
   {"test": "unit.api_files", "case": "manifest_scenarios", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_manifest", "type:kpnp_manifest_entry"], "presets": "all", "reference": null},
+  {"test": "unit.api_files", "case": "manifest_repeated_path", "level": "L2", "covers": ["REQ-MANIFEST-007", "tb:TB7", "api:kpnp_server_manifest", "type:kpnp_manifest_entry"], "presets": "all", "reference": null},
+  {"test": "unit.api_files", "case": "manifest_refusals", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_manifest", "type:kpnp_manifest_entry"], "presets": "all", "reference": null},
+  {"test": "unit.api_files", "case": "manifest_nomem_keeps_none", "level": "L2", "covers": ["tb:TB3", "api:kpnp_server_manifest"], "presets": "all", "reference": null},
   {"test": "unit.api_files", "case": "server_file_calls_no_connection", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_file_bytes", "api:kpnp_server_file_fail"], "presets": "all", "reference": null},
   {"test": "unit.api_files", "case": "client_file_calls_before_connection", "level": "L2", "covers": ["tb:TB7", "api:kpnp_client_file_answer", "api:kpnp_client_file_bytes", "api:kpnp_client_file_done", "api:kpnp_client_file_fail"], "presets": "all", "reference": null}
  ]}

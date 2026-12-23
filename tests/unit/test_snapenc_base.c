@@ -17,6 +17,7 @@
 #include "codec/kpnp_rowpack.h"
 #include "kpnp_test_result.h"
 #include "kpnp_test_snapenc.h"
+#include "sm/kpnp_snapenc_impl.h"
 
 #define BUDGET ((size_t)32 << 20)
 #define MAX_ENTITIES 1024u
@@ -489,6 +490,35 @@ static void world_bytes_saved(void)
 	TEST_CHECK(kts_close());
 }
 
+/* 7.6: a baseline whose greatest entity field value is at or above the client's max_entities was left out for it,
+   though its number is acknowledged: the record starts from zero. Value 7 (max_entities - 1) is sent; 8 and 9 are
+   not; a figure past baseline_most_count is none. */
+static void left_out_by_field_value(void)
+{
+	static const uint32_t decl[4] = {0u, 1u, 1u, 1u};
+	static const uint32_t most[4] = {0u, 7u, 8u, 9u};
+	kpnp_rec_ctx ctx;
+	kpnp_snapenc_in in;
+
+	memset(&ctx, 0, sizeof ctx);
+	ctx.max_entities = 8u;
+	memset(&in, 0, sizeof in);
+	in.ctx = &ctx;
+	in.baseline_decl = decl;
+	in.baseline_count = 4u;
+	in.decl_acked = 1u;
+	in.baseline_most = most;
+	in.baseline_most_count = 4u;
+	TEST_CHECK(kpnp_snapenc_fresh_start(&in, kpnp_entity_of(1u)) == KPNP_START_BASELINE);
+	TEST_CHECK(kpnp_snapenc_fresh_start(&in, kpnp_entity_of(2u)) == KPNP_START_ZERO);
+	TEST_CHECK(kpnp_snapenc_fresh_start(&in, kpnp_entity_of(3u)) == KPNP_START_ZERO);
+	in.baseline_most_count = 2u;
+	TEST_CHECK(kpnp_snapenc_fresh_start(&in, kpnp_entity_of(3u)) == KPNP_START_BASELINE);
+	in.baseline_most = NULL;
+	in.baseline_most_count = 0u;
+	TEST_CHECK(kpnp_snapenc_fresh_start(&in, kpnp_entity_of(2u)) == KPNP_START_BASELINE);
+}
+
 TEST_LIST = {
 	{"used_once_acknowledged", used_once_acknowledged},
 	{"no_numbers_no_baseline", no_numbers_no_baseline},
@@ -499,5 +529,6 @@ TEST_LIST = {
 	{"rows_flat_over_clients", rows_flat_over_clients},
 	{"past_max_entities_closes_first", past_max_entities_closes_first},
 	{"world_bytes_saved", world_bytes_saved},
+	{"left_out_by_field_value", left_out_by_field_value},
 	{NULL, NULL}
 };

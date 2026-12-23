@@ -959,6 +959,122 @@ static void field_at_max_entities_closes(void)
 	TEST_CHECK(sh_destroy(&g));
 }
 
+/* ---- a baseline left out for a client (7.6, 8.5) ---- */
+
+static const kpnp_class *ctx_class(void *user, kpnp_class_id id)
+{
+	const kpnp_srv_class *k = kpnp_srv_class_of(user, id);
+
+	return k != NULL ? k->cls : NULL;
+}
+
+/* Any baseline row: the values do not matter, only where the first record starts. */
+static kpnp_result ctx_start(void *user, uint32_t start, kpnp_entity e, kpnp_class_id want, kpnp_class_id *cls,
+                             const kpnp_wval **row)
+{
+	static kpnp_wval zero[KPNP_CLASS_MAX_FIELDS]; /* all 0 */
+
+	(void)user;
+	(void)e;
+	if (start != KPNP_START_BASELINE) {
+		return KPNP_EMPTY;
+	}
+	*cls = want;
+	*row = zero;
+	return KPNP_OK;
+}
+
+/* The start (KPNP_START_*) of the first entity record of the last snapshot's part 0, as its client reads it. */
+static uint32_t first_start(void)
+{
+	static kpnp_wval row[KPNP_CLASS_MAX_FIELDS];
+	kpnp_rec_ctx ctx;
+	kpnp_body_iter it;
+	kpnp_snap_head h;
+	kpnp_record rec;
+
+	memset(&ctx, 0, sizeof ctx);
+	ctx.size = (uint32_t)sizeof ctx;
+	ctx.max_entities = 64u;
+	ctx.user = g.s;
+	ctx.class_of = ctx_class;
+	ctx.start_of = ctx_start;
+	memset(&it, 0, sizeof it);
+	it.size = (uint32_t)sizeof it;
+	memset(&h, 0, sizeof h);
+	h.size = (uint32_t)sizeof h;
+	memset(&rec, 0, sizeof rec);
+	rec.size = (uint32_t)sizeof rec;
+	TEST_ASSERT(g_parts.count != 0u);
+	TEST_ASSERT(kpnp_snap_begin(&it, &h, kpnp_span_of(g_parts.b[g_parts.count - 1u], g_parts.n[g_parts.count - 1u]),
+	                            KPNP_MAX_PARTS_MAX) == KPNP_OK);
+	TEST_ASSERT(kpnp_snap_player(&it, &ctx, &h, &rec, row) == KPNP_OK);
+	memset(&rec, 0, sizeof rec);
+	rec.size = (uint32_t)sizeof rec;
+	TEST_ASSERT(kpnp_snap_next(&it, &ctx, &rec, row) == KPNP_OK);
+	return rec.start;
+}
+
+/* Entity 2 has a baseline of frame 10 and Owner base_owner, declared with the level, which the client (max_entities
+   8, or none stated for 0) has acknowledged; it then enters the view with frame 10 and Owner live. */
+static void baseline_then_live(uint64_t max_entities, uint32_t base_owner, uint32_t live)
+{
+	lims l = {0u, 0u, 0u};
+	ent_row b;
+
+	l.max_entities = max_entities;
+	reset_out();
+	world_clear();
+	connect_with(&l);
+	b.frame = 10u;
+	b.owner = base_owner;
+	TEST_ASSERT(kpnp_server_baseline(g.s, kpnp_entity_of(2u), kpnp_class_id_of(ENT_CLASS), &b) == KPNP_OK);
+	level_acked();
+	enter(1u);
+	put(2u, 10u, live);
+	all_visible();
+	TEST_ASSERT(tick(1u) == KPNP_OK);
+}
+
+/* 7.6, 8.5, REQ-LIMIT-001: the baseline of an entity whose Owner is at or above the client's max_entities was not
+   sent to it, so no record starts from it: with a live Owner the client can hold the record starts from zero and the
+   connection stays; with one it cannot hold the connection closes with reason 2. */
+static void left_out_baseline_starts_from_zero(void)
+{
+	size_t i;
+
+	baseline_then_live(8u, 9u, 3u);
+	TEST_CHECK(snap() == KPNP_OK);
+	pump();
+	TEST_CHECK(first_start() == KPNP_START_ZERO);
+	TEST_CHECK(sh_destroy(&g));
+	baseline_then_live(8u, 9u, 9u);
+	TEST_CHECK(snap() == KPNP_E_CLOSED);
+	for (i = 0u; i < 3u; i++) {
+		(void)sh_poll_all(&g, g_a.cid);
+		sh_at(&g, 1000000u);
+	}
+	TEST_CHECK(sh_next(&g) == KPNP_OK && g.ev.kind == KPNP_SEV_CLOSED);
+	TEST_CHECK(g.ev.u.closed.cause == KPNP_CAUSE_CANNOT_HOLD && g.ev.u.closed.reason.v == KPNP_CLOSE_LIMITS);
+	TEST_CHECK(text_is(g.ev.u.closed.text, SNAP_TEXT_WANT "entity field value 9, max_entities 8"));
+	TEST_CHECK(sh_destroy(&g));
+}
+
+/* The baselines that were sent still serve: Owner 7 below a limit of 8, and a client that states no limit. */
+static void held_baseline_starts_from_it(void)
+{
+	baseline_then_live(8u, 7u, 7u);
+	TEST_CHECK(snap() == KPNP_OK);
+	pump();
+	TEST_CHECK(first_start() == KPNP_START_BASELINE);
+	TEST_CHECK(sh_destroy(&g));
+	baseline_then_live(0u, 9u, 9u);
+	TEST_CHECK(snap() == KPNP_OK);
+	pump();
+	TEST_CHECK(first_start() == KPNP_START_BASELINE);
+	TEST_CHECK(sh_destroy(&g));
+}
+
 /* 8.1: the SNAP's "input" is the command the view says was applied last. */
 static void input_applied_in_the_head(void)
 {
@@ -1467,6 +1583,8 @@ TEST_LIST = {
 	{"server_param_counts", server_param_counts},
 	{"server_param_across_levels", server_param_across_levels},
 	{"field_at_max_entities_closes", field_at_max_entities_closes},
+	{"left_out_baseline_starts_from_zero", left_out_baseline_starts_from_zero},
+	{"held_baseline_starts_from_it", held_baseline_starts_from_it},
 	{"input_applied_in_the_head", input_applied_in_the_head},
 	{"parts_one_a_datagram", parts_one_a_datagram},
 	{"parts_left_at_the_call_end", parts_left_at_the_call_end},

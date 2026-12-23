@@ -546,6 +546,86 @@ static void baseline_beyond_max_entities_left_out(void)
 	TEST_CHECK(sh_destroy(&g));
 }
 
+/* The BASELINE messages of m[0..n): how many, and the entity numbers (each below 128) in a string of bytes. */
+static size_t baseline_entities(const msg *m, size_t n, uint8_t *out, size_t room)
+{
+	size_t i;
+	size_t k = 0u;
+
+	for (i = 0u; i < n; i++) {
+		if (m[i].type == KPNP_MSG_BASELINE && k < room) {
+			out[k++] = m[i].body.p[0];
+		}
+	}
+	return k;
+}
+
+/* Class 6 "Owned": one field, Owner, a U32 that names an entity (7.3, encoding 5). */
+static kpnp_result add_owned(void)
+{
+	kpnp_field_desc fd;
+	kpnp_field_bind fb;
+	kpnp_class_desc c;
+
+	memset(&fd, 0, sizeof fd);
+	memset(&fb, 0, sizeof fb);
+	fd.size = (uint32_t)sizeof fd;
+	fb.size = (uint32_t)sizeof fb;
+	fb.ctype = KPNP_CT_U32;
+	fb.name = "Owner";
+	fb.count = 1u;
+	fd.enc = 5u;
+	fd.bind = &fb;
+	memset(&c, 0, sizeof c);
+	c.size = (uint32_t)sizeof c;
+	c.id = kpnp_class_id_of(6u);
+	c.kind = KPNP_KIND_ENTITY;
+	c.name = "Owned";
+	c.row_size = sizeof(uint32_t);
+	c.fields = &fd;
+	c.field_count = 1u;
+	return kpnp_server_classes(g.s, &c, 1u);
+}
+
+static kpnp_result base_owned(uint32_t e, uint32_t owner)
+{
+	return kpnp_server_baseline(g.s, kpnp_entity_of(e), kpnp_class_id_of(6u), &owner);
+}
+
+/* 7.6, REQ-LIMIT-001: the entity bound covers the value of an entity field. A baseline whose Owner is at a client's
+   max_entities, or above it, is left out for that client, in its batch and after READY (8.5: a baseline is
+   optional; unit.server_snap shows what a snapshot does after it); Owner 7 (max_entities - 1) and 0 are sent; a client
+   that holds the value has all of them. */
+static void baseline_field_beyond_max_entities_left_out(void)
+{
+	lims few;
+	msg m[MSGS];
+	uint8_t got[8];
+	size_t na;
+	size_t nb;
+	sh_client a;
+	sh_client b;
+
+	memset(g_s0, 0, sizeof g_s0);
+	memset(&few, 0, sizeof few);
+	few.entities = 8u;
+	level_with_thing();
+	TEST_ASSERT(add_owned() == KPNP_OK);
+	TEST_ASSERT(base_owned(1u, 7u) == KPNP_OK && base_owned(2u, 8u) == KPNP_OK && base_owned(3u, 9u) == KPNP_OK);
+	TEST_ASSERT(base_owned(7u, 0u) == KPNP_OK); /* no entity named: sent */
+	conn_with(&a, 1u, &few);
+	conn_with(&b, 2u, NULL);
+	TEST_ASSERT(kpnp_server_level(g.s, a.cid, kpnp_entity_of(1u)) == KPNP_OK);
+	TEST_ASSERT(kpnp_server_level(g.s, b.cid, kpnp_entity_of(1u)) == KPNP_OK);
+	TEST_CHECK(base_owned(4u, 7u) == KPNP_OK && base_owned(5u, 8u) == KPNP_OK && base_owned(6u, 9u) == KPNP_OK);
+	na = s0_msgs(&a, &g_s0[0], m);
+	TEST_CHECK(baseline_entities(m, na, got, sizeof got) == 3u && memcmp(got, "\x01\x07\x04", 3u) == 0);
+	nb = s0_msgs(&b, &g_s0[1], m);
+	TEST_CHECK(baseline_entities(m, nb, got, sizeof got) == 7u && memcmp(got, "\x01\x02\x03\x07\x04\x05\x06", 7u) == 0);
+	TEST_CHECK(!kpnp_srv_ending(slot_of(&a)) && !kpnp_srv_ending(slot_of(&b)));
+	TEST_CHECK(sh_destroy(&g));
+}
+
 /* ---- stream 0 full ---- */
 
 /* The least connection budget create accepts for the harness's configuration. */
@@ -1092,6 +1172,7 @@ TEST_LIST = {
 	{"limits_at_the_level", limits_at_the_level},
 	{"limits_after_ready", limits_after_ready},
 	{"baseline_beyond_max_entities_left_out", baseline_beyond_max_entities_left_out},
+	{"baseline_field_beyond_max_entities_left_out", baseline_field_beyond_max_entities_left_out},
 	{"stream0_full_closes_that_one", stream0_full_closes_that_one},
 	{"events_waiting_take_a_declaration", events_waiting_take_a_declaration},
 	{"held_bytes_go_before_a_declaration", held_bytes_go_before_a_declaration},

@@ -150,6 +150,8 @@ typedef struct kpnp_decl_cursor {
 /* 7.1 LEVEL. The caller sets m->size. */
 KPNP_API kpnp_result kpnp_level_read(kpnp_span body, uint64_t max_entities, kpnp_level *m);
 KPNP_API kpnp_result kpnp_level_write(const kpnp_level *m, kpnp_mspan out, size_t *len);
+/* 12.1: the fewest bytes one MANIFEST entry takes: a path of no bytes (1), a size (1), the hash (32), the flags (1). */
+#define KPNP_MANIFEST_ENTRY_MIN 35u
 /* 12.1 MANIFEST: starts a walk over the entries of body (the caller sets it->size and it->pad, zero); the count is
    read here. */
 KPNP_API kpnp_result kpnp_manifest_begin(kpnp_manifest_iter *it, kpnp_span body);

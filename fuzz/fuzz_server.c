@@ -36,6 +36,9 @@
      - after every connection has been polled to KPNP_EMPTY and every event taken, kpnp_server_wake is later than
        now; the event ring never holds more than its capacity; KPNP_E_NOMEM and KPNP_E_RANDOM only when the
        allocator or the random port was made to fail;
+     - 12.3: no KPNP_SEV_FILE_NEED is ever given (no manifest is given here, so no request can name an entry), and
+       a well-formed FILEREQ for a connection that is open, has said HELLO and been sent no level is discarded: the
+       connection is still open after it;
      - an ending event is always delivered: at the end of the run, with time moved on to each wake and everything
        polled and taken, every connection still live has ended with its CLOSED or REPLACED event within 120
        seconds, and while one is live the wake is never "never";
@@ -53,6 +56,7 @@
 #include "fuzz_check.h"
 #include "fuzz_delivery_oracle.h"
 #include "kpnp/codec/control.h"
+#include "kpnp/codec/payload.h"
 #include "kpnp/kpnp.h"
 #include "kpnp_test_alloc.h"
 #include "kpnp_test_dgram.h"
@@ -90,6 +94,7 @@ typedef struct mconn {
 	bool hello;            /* its client sent a HELLO */
 	bool touched;          /* a datagram that could be its was sent: from its address, or with its identifier */
 	bool closed;           /* kpnp_server_close took it */
+	bool level_sent;       /* kpnp_server_level took it */
 	uint16_t seq;          /* the hand-played client's next sequence and stream 0 offset */
 	uint64_t off;
 } mconn;
@@ -298,6 +303,7 @@ static void on_event(const kpnp_server_event *e)
 	mconn *c;
 
 	CHECK(e->kind >= KPNP_SEV_CONNECTED && e->kind <= KPNP_SEV_DIAGNOSTIC);
+	CHECK(e->kind != KPNP_SEV_FILE_NEED); /* 12.3: no manifest is given, so no request can ask for a file */
 	if (e->kind == KPNP_SEV_CLOSED) {
 		(void)ended(e->conn, e->u.closed.summary, true);
 		CHECK(e->u.closed.cause >= KPNP_CAUSE_PEER && e->u.closed.cause <= KPNP_CAUSE_FAULT);
@@ -588,7 +594,37 @@ static void op_hello(fz_cursor *cur, uint8_t op)
 		len);
 }
 
-/* A message of a fuzzed body for connection k. */
+/* 12.3, bit 4 of op_message's op: a well-formed FILEREQ of fuzzed serial, entry and offset. Before the connection is
+   sent a level the server discards it, whatever it names: the connection stays open. */
+static void op_filereq(fz_cursor *cur, mconn *c)
+{
+	uint8_t v[3] = {0u, 0u, 0u};
+	uint8_t body[KPNP_FILES_REQ_MAX];
+	size_t len = 0u;
+	kpnp_filereq m;
+	kpnp_conn_id id = kpnp_conn_id_of(c->cid);
+	bool early = c->connected && c->hello && !c->level_sent && !c->closed && live(c);
+	size_t i;
+
+	for (i = 0u; i < 3u; i++) {
+		(void)fz_cur_u8(cur, &v[i]);
+	}
+	memset(&m, 0, sizeof m);
+	m.size = (uint32_t)sizeof m;
+	m.serial = kpnp_level_serial_of(v[0]);
+	m.entry = v[1];
+	m.offset = kpnp_file_off_of(v[2]);
+	CHECK(kpnp_filereq_write(&m, kpnp_mspan_of(body, sizeof body), &len) == KPNP_OK);
+	early = early && kpnp_srv_find(g.s, id) != NULL && !kpnp_srv_ending(kpnp_srv_find(g.s, id)); /* open now */
+	client_msg(c, c->addr, KPNP_MSG_FILEREQ, body, len);
+	if (early) {
+		const kpnp_srv_slot *x = kpnp_srv_find(g.s, id);
+
+		CHECK(x != NULL && !kpnp_srv_ending(x));
+	}
+}
+
+/* A message of a fuzzed body for connection k; with bit 4 of op, a well-formed FILEREQ. */
 static void op_message(fz_cursor *cur, uint8_t op)
 {
 	uint8_t k = 0u;
@@ -597,8 +633,11 @@ static void op_message(fz_cursor *cur, uint8_t op)
 	size_t len;
 	mconn *c;
 
-	(void)op;
 	if (!fz_cur_u8(cur, &k) || !fz_cur_u8(cur, &t) || !fz_cur_u8(cur, &n) || (c = conn_at(k)) == NULL) {
+		return;
+	}
+	if ((op & 0x10u) != 0u) {
+		op_filereq(cur, c);
 		return;
 	}
 	len = n <= cur->n - cur->at ? n : cur->n - cur->at;
@@ -710,6 +749,7 @@ static void op_call(fz_cursor *cur, uint8_t op)
 	port_results(r);
 	CHECK(was_live || r == KPNP_E_CLOSED || r == KPNP_E_INVALID);
 	if (r == KPNP_OK && what != 0u) {
+		c->level_sent = c->level_sent || what == 2u;
 		c->alive = g.last; /* it took the call, at the latest now */
 		c->closed = c->closed || what == 1u;
 	}

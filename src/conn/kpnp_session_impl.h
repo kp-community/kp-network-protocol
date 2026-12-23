@@ -2,7 +2,7 @@
 /* Private struct layout for conn/kpnp_session.h, and what its core source files share: kpnp_session.c (create,
    start, the rings, the tick, sends of PARAM and ENTER, close reasons, accessors, the replication half's need and
    creation), kpnp_session_rx.c (the receive dispatch, HELLO, PARAM, READY, ENTER and the level prefix),
-   kpnp_session_level.c (a client's LEVEL and MANIFEST, a server's level batch) and kpnp_session_hold.c (COMMAND
+   kpnp_session_level.c (a client's LEVEL, a server's level batch) and kpnp_session_hold.c (COMMAND
    and USERINFO, and the wake time of the messages a server holds). The replication areas (kpnp_session_repl.h)
    include it to reach their own struct. */
 
@@ -56,7 +56,6 @@ struct kpnp_session {
 	uint8_t map[KPNP_SESSION_MAP_BYTES];
 	uint8_t title[KPNP_SESSION_TITLE_BYTES];
 	uint8_t move_id[KPNP_SESSION_MOVE_ID_BYTES];
-	uint64_t manifest_total;          /* MANIFEST bytes of the current level (REQ-MANIFEST-008) */
 	struct kpnp_session_hold *hold;   /* server only: the hold queue (kpnp_session_hold.h); NULL on a client */
 };
 
@@ -107,7 +106,6 @@ typedef kpnp_result (*kpnp_session_rx_fn)(kpnp_session *s, kpnp_msg_type t, kpnp
 /* ---- kpnp_session_level.c ---- */
 
 kpnp_result kpnp_session_rx_level(kpnp_session *s, kpnp_msg_type t, kpnp_span body);
-kpnp_result kpnp_session_rx_manifest(kpnp_session *s, kpnp_msg_type t, kpnp_span body);
 
 /* The next body of a server's level batch as an action in *out: KPNP_OK, or KPNP_E_STATE when no batch is on. A
    body the writer refuses ends the batch and leaves the session dead: KPNP_E_CLOSED. */

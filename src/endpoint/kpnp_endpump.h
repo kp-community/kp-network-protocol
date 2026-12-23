@@ -172,11 +172,10 @@ kpnp_delivery_config kpnp_endpump_delivery_config(kpnp_reg_from side, kpnp_conn_
 /* The classes a server's default level budget holds at their largest. */
 #define KPNP_ENDPUMP_SERVER_CLASSES ((size_t)64u)
 
-/* 7.6: the level arena's budget: given when it is not 0; else the library default, the floor (l->max_table_bytes
-   + l->max_manifest) and classes classes at KPNP_ENDPUMP_CLASS_COST, SIZE_MAX when that passes what a size_t
-   holds. The default holds the largest tables (max_table_bytes), a full manifest
-   (kpnp_files_table_need(max_manifest)) with its slack, and the classes. A budget is a ceiling: the arena takes
-   chunks as a level needs them. */
+/* 7.6: the level arena's budget: given when it is not 0; else the library default: the largest tables
+   (l->max_table_bytes), a full manifest (kpnp_files_table_need(l->max_manifest) and the arena's record of each of
+   its blocks), and classes classes at KPNP_ENDPUMP_CLASS_COST, SIZE_MAX when that passes what a size_t holds. A
+   budget is a ceiling: the arena takes chunks as a level needs them. */
 size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t given);
 
 /* What a connection's arena needs besides stream 0's queue, for a session of probe. */

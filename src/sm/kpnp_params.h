@@ -14,7 +14,6 @@
 
 #define KPNP_PARAMS_MAX_EXT 32u /* active or offered extensions tracked per connection */
 #define KPNP_HASHFETCH_EXT "KP_DRAFT_HASHFETCH_1"
-#define KPNP_HASHFETCH_URLS_MAX 4u /* 12.4, REQ-HTTP-009 */
 
 /* 4.5: level-2 mirror of kpnp_limits (level 2 cannot include kpnp/kpnp.h). */
 typedef struct kpnp_param_limits {

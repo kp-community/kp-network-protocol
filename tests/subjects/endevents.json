@@ -11,5 +11,6 @@
   {"test": "unit.endevents", "case": "oversize_direct_counts_in_s0", "level": "L2", "covers": ["REQ-CLASS-015", "msg:EVENT", "type:kpnp_stream_off"], "presets": "all", "reference": null},
   {"test": "unit.endevents", "case": "client_events_of_bytes", "level": "L2", "covers": ["msg:LEGACY", "msg:TABLEDEF", "msg:EVENT", "api:kpnp_client_next_event", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
   {"test": "unit.repl_join", "case": "classic_world_against_the_model", "level": "L2x", "covers": ["REQ-SNAP-001", "msg:SNAP", "record:entity", "record:player", "api:kpnp_server_snapshot", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
-  {"test": "unit.repl_join", "case": "late_class_held_back_until_acknowledged", "level": "L2", "covers": ["REQ-CLASS-015", "api:kpnp_server_classes", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null}
+  {"test": "unit.repl_join", "case": "late_class_held_back_until_acknowledged", "level": "L2", "covers": ["REQ-CLASS-015", "api:kpnp_server_classes", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.repl_join", "case": "snapshot_before_the_tableset", "level": "L2", "covers": ["REQ-TABLE-001", "msg:SNAP", "msg:TABLESET", "api:kpnp_server_table_set", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null}
  ]}

@@ -93,9 +93,9 @@ typedef struct kpnp_cli_input {
 
 /* 12.2-12.4: what the client endpoint keeps of the files (kpnp_client_files.c). */
 typedef struct kpnp_cli_files {
-	kpnp_level_serial serial;    /* the FILE_HTTP or FILE_RESUME event the caller took last: its serial, */
-	kpnp_entry_ix entry;         /* its entry */
-	uint32_t given;              /* and its kind; 0: none, or ended (KPNP_DISCARDED, done, fail, a level) */
+	kpnp_level_serial serial;    /* the FILE_HTTP or FILE_RESUME event the caller took last: its serial */
+	kpnp_entry_ix entry;         /* and its entry */
+	bool given;                  /* that fetch is open; false: none, or ended (KPNP_DISCARDED, done, fail, a level) */
 	bool lost_closed;            /* the close for a lost needed entry is queued */
 } kpnp_cli_files;
 

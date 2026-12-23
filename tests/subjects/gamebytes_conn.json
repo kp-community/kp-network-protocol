@@ -20,7 +20,7 @@
   {"test": "unit.server_decl", "case": "held_bytes_go_before_a_declaration", "level": "L2", "covers": ["REQ-LEGACY-003", "msg:LEGACY", "msg:EVENT", "msg:TABLESET", "api:kpnp_server_table_set"], "presets": "all", "reference": null},
   {"test": "unit.session_gamebytes", "case": "client_event_per_body", "level": "L2", "covers": ["REQ-LEGACY-007", "msg:LEGACY", "msg:GAMEDATA"], "presets": "all", "reference": null},
   {"test": "unit.session_gamebytes", "case": "send_arguments_refused", "level": "L2", "covers": ["msg:LEGACY"], "presets": "all", "reference": null},
-  {"test": "unit.server_bytes", "case": "units_reach_client_in_order", "level": "L2", "covers": ["REQ-LEGACY-003", "REQ-GAMEDATA-003", "api:kpnp_server_game_bytes", "api:kpnp_client_next_event", "type:kpnp_game_bytes"], "presets": "all", "reference": null},
+  {"test": "unit.server_bytes", "case": "units_reach_client_in_order", "level": "L2", "covers": ["REQ-LEGACY-003", "REQ-GAMEDATA-003", "REQ-COMPAT-008", "api:kpnp_server_game_bytes", "api:kpnp_client_next_event", "type:kpnp_game_bytes"], "presets": "all", "reference": null},
   {"test": "unit.server_bytes", "case": "joined_units_one_event_a_batch", "level": "L2", "covers": ["REQ-LEGACY-002", "REQ-GAMEDATA-003", "api:kpnp_server_game_bytes", "api:kpnp_client_next_event"], "presets": "all", "reference": null},
   {"test": "unit.server_bytes", "case": "first_byte_9_and_10_close", "level": "L2", "covers": ["REQ-LEGACY-001", "close:0", "close:6", "api:kpnp_server_game_bytes"], "presets": "all", "reference": null},
   {"test": "unit.server_bytes", "case": "unlisted_refused_and_reported", "level": "L2", "covers": ["REQ-LEGACY-001", "api:kpnp_server_game_bytes", "api:kpnp_server_next_event"], "presets": "all", "reference": null},

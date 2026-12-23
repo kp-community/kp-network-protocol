@@ -55,7 +55,7 @@ void kpnp_cli_check_end(kpnp_client *c)
 		end.reason = kpnp_session_map_peer_close(c->conn.sess, e.reason);
 	}
 	if (c->close_cause != 0u) {
-		end.cause = c->close_cause; /* 5.6: the cause this side's own close says; no code (delivery's is 0) */
+		end.cause = c->close_cause; /* 5.6: this side's own close gives its cause */
 	}
 	kpnp_cli_push_closed(c, &end);
 }

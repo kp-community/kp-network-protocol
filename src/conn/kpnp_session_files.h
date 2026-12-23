@@ -51,7 +51,7 @@
 #include "sm/kpnp_files.h"
 
 /* The bytes create takes on either side, alignment included. */
-#define KPNP_SESSION_FILES_NEED 0u
+#define KPNP_SESSION_FILES_NEED 288u
 
 /* ---- the hooks (kpnp_session_repl.h) ---- */
 
@@ -123,7 +123,7 @@ kpnp_result kpnp_session_files_send_step(kpnp_session *s, uint64_t room, kpnp_ti
 
 /* 12.3: the game's bytes for the transfer, as one FILEDATA on stream 1 (one SEND_S1 action). The send gate's
    results; KPNP_E_INVALID for a NULL p or a client; then kpnp_files_send_bytes's (KPNP_E_STATE: not the transfer's
-   next piece; KPNP_E_INVALID; KPNP_E_BUFFER: more than room holds). */
+   next piece; KPNP_E_INVALID; KPNP_E_BUFFER: more than the ask allowed). */
 kpnp_result kpnp_session_files_send_bytes(kpnp_session *s, const kpnp_files_piece *p, uint64_t room,
 	kpnp_time_us now);
 

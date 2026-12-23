@@ -4,7 +4,8 @@
    judged against the reference model's view of the world (white-box: the client's session), and the client's read
    of the rows, whose count is the entities its snapshot event gave. The world is small enough that no snapshot
    takes more than four parts. Then a class declared after READY (7.2, REQ-CLASS-015): no record of it is in the
-   client's snapshots until the client has acknowledged its CLASSDEF, and its entity is in them after. */
+   client's snapshots until the client has acknowledged its CLASSDEF, and its entity is in them after. Then a snapshot
+   that reaches the client before the TABLESET of an entry set before it. */
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -173,8 +174,43 @@ static void late_class_held_back_until_acknowledged(void)
 	TEST_CHECK(krepl_close(&g_r));
 }
 
+/* 7.5, 8.1, 9.1: a TABLESET goes on stream 0 and a snapshot is a datagram of its own, so a snapshot made after the
+   call can reach the client before the TABLESET does (the datagram with it is kept back here). The client reads the
+   snapshot, and the entry's event comes when its datagram is given: the entry was as it was until then. */
+static void snapshot_before_the_tableset(void)
+{
+	static const char value[] = "models/late.md2";
+	kpnp_rows_out out;
+	size_t sets;
+	size_t k;
+
+	TEST_ASSERT(krepl_open(&g_r, 13u) == KPNP_OK);
+	TEST_ASSERT(krepl_tick(&g_r) == KPNP_OK && krepl_snapshot(&g_r) == KPNP_OK);
+	krepl_pump(&g_r, 10u);
+	TEST_ASSERT(g_r.snap.v == 1u);
+	sets = g_r.cev[KPNP_CEV_TABLE_SET];
+	TEST_ASSERT(kpnp_server_table_set(g_r.s.s, kpnp_table_id_of(1u), kpnp_table_ix_of(0u),
+	                                  kpnp_span_of(value, sizeof value - 1u)) == KPNP_OK);
+	krepl_hold_next(&g_r);
+	krepl_pump(&g_r, 1u); /* the datagram with the TABLESET is kept */
+	TEST_ASSERT(g_r.has_held && g_r.cev[KPNP_CEV_TABLE_SET] == sets);
+	TEST_ASSERT(krepl_tick(&g_r) == KPNP_OK && krepl_snapshot(&g_r) == KPNP_OK);
+	g_r.each = true;
+	for (k = 0u; k < 3u && g_r.snap.v != 2u; k++) {
+		krepl_pump(&g_r, 1u);
+	}
+	TEST_CHECK_(g_r.snap.v == 2u && g_r.cev[KPNP_CEV_TABLE_SET] == sets, "snapshot %llu, %u entries set",
+	            (unsigned long long)g_r.snap.v, (unsigned)(g_r.cev[KPNP_CEV_TABLE_SET] - sets));
+	TEST_CHECK(read_back(&g_r, &out) == KPNP_OK);
+	TEST_CHECK(krepl_release(&g_r) == KPNP_OK);
+	TEST_CHECK(g_r.cev[KPNP_CEV_TABLE_SET] == sets + 1u);
+	TEST_CHECK(g_r.cev_at[KPNP_CEV_TABLE_SET] > g_r.cev_at[KPNP_CEV_SNAPSHOT]);
+	TEST_CHECK(krepl_close(&g_r));
+}
+
 TEST_LIST = {
 	{"classic_world_against_the_model", classic_world_against_the_model},
 	{"late_class_held_back_until_acknowledged", late_class_held_back_until_acknowledged},
+	{"snapshot_before_the_tableset", snapshot_before_the_tableset},
 	{NULL, NULL}
 };

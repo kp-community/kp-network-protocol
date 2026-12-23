@@ -734,6 +734,32 @@ static void send_ignores_other_serial(void)
 	TEST_CHECK(memcmp(&s, &before, sizeof s) == 0);
 }
 
+/* 12.3, REQ-FETCH-001: no level has been sent to the connection (the serial given is none): a well-formed FILEREQ
+   of serial 0 is discarded, with a table and without, for an entry in the manifest and one past it, and a transfer
+   already begun is not touched. A body that does not read is still a protocol error. */
+static void send_none_serial(void)
+{
+	kpnp_files_table *t = server_two();
+	kpnp_files_send s;
+	kpnp_files_send before;
+	static const uint8_t cut[] = {0u, 0u};
+
+	kpnp_files_send_reset(&s);
+	before = s;
+	TEST_CHECK(kpnp_files_send_request(&s, t, ser(0u), req_body(0u, 0u, 0u)) == KPNP_DISCARDED);
+	TEST_CHECK(kpnp_files_send_request(&s, t, ser(0u), req_body(0u, 2u, 0u)) == KPNP_DISCARDED);
+	TEST_CHECK(kpnp_files_send_request(&s, t, ser(0u), req_body(0u, 0u, UINT64_MAX)) == KPNP_DISCARDED);
+	TEST_CHECK(kpnp_files_send_request(&s, NULL, ser(0u), req_body(0u, 0u, 0u)) == KPNP_DISCARDED);
+	TEST_CHECK(kpnp_files_send_request(&s, t, ser(0u), req_body(2u, 0u, 0u)) == KPNP_DISCARDED);
+	TEST_CHECK(memcmp(&s, &before, sizeof s) == 0);
+	TEST_CHECK(kpnp_files_send_request(&s, t, ser(0u), kpnp_span_of(cut, sizeof cut)) == KPNP_E_PROTOCOL);
+	TEST_CHECK(memcmp(&s, &before, sizeof s) == 0);
+	TEST_ASSERT(kpnp_files_send_request(&s, t, ser(2u), req_body(2u, 0u, 0u)) == KPNP_OK);
+	before = s;
+	TEST_CHECK(kpnp_files_send_request(&s, t, ser(0u), req_body(0u, 0u, 0u)) == KPNP_DISCARDED);
+	TEST_CHECK(memcmp(&s, &before, sizeof s) == 0);
+}
+
 /* 12.3, REQ-FETCH-006, REQ-FETCH-007: an entry not in the manifest, or an offset past the entry's size, is a
    protocol error and changes nothing; an offset equal to the size asks for nothing. */
 static void send_judges_request(void)
@@ -866,8 +892,9 @@ static void send_bytes_limits(void)
 	p = piece(2u, 0u, 0u, 0u);
 	TEST_CHECK(kpnp_files_send_bytes(&s, &p, 100000u, out, &len) == KPNP_E_INVALID);
 	TEST_CHECK(len == 0u);
-	p = piece(2u, 0u, 0u, 16385u);
-	TEST_CHECK(kpnp_files_send_bytes(&s, &p, 100000u, out, &len) == KPNP_E_INVALID);
+	p = piece(2u, 0u, 0u, 16385u); /* more than a piece may be: give fewer */
+	TEST_CHECK(kpnp_files_send_bytes(&s, &p, 100000u, out, &len) == KPNP_E_BUFFER);
+	TEST_CHECK(memcmp(&s, &before, sizeof s) == 0 && len == 0u);
 	p = piece(2u, 0u, 0u, 100u);
 	TEST_CHECK(kpnp_files_send_bytes(&s, &p, 103u, out, &len) == KPNP_E_BUFFER);
 	TEST_CHECK(kpnp_files_send_bytes(&s, &p, 104u, kpnp_mspan_of(g_msg, 103u), &len) == KPNP_E_BUFFER);
@@ -1032,6 +1059,7 @@ TEST_LIST = {
 	{"fetch_http_past_size_last", fetch_http_past_size_last},
 	{"fetch_offsets_near_the_top", fetch_offsets_near_the_top},
 	{"send_ignores_other_serial", send_ignores_other_serial},
+	{"send_none_serial", send_none_serial},
 	{"send_judges_request", send_judges_request},
 	{"send_malformed_stale", send_malformed_stale},
 	{"send_refuses_not_in_band", send_refuses_not_in_band},

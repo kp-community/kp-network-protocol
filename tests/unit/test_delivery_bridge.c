@@ -292,7 +292,7 @@ static void rx_was_newest_wrap_and_window(void)
 
 /* A queue of 16384 bytes per stream: a message takes its type, its length and its body; the room comes back when
    the bytes are acknowledged, and is zero once the connection closes. Stream 1's is further bounded by the peer's
-   window, which is 4096 bytes until its HELLO (kpnp_delivery_tx.c's cases have the window after it). */
+   window, which is 4096 bytes until its HELLO (test_delivery_tx.c's cases have the window after it). */
 static void stream_room_counts_whole_messages(void)
 {
 	ds_dg g;

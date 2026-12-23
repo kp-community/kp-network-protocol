@@ -80,7 +80,6 @@
     ["payload", "records"],
     ["decl", "records"],
     ["snapenc", "tickstore"],
-    ["files", "streams"],
     ["server", "endargs"],
     ["client", "endargs"],
     ["demo", "endargs"]

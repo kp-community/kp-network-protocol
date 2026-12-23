@@ -9,6 +9,7 @@
   {"test": "unit.snapenc_base", "case": "rows_flat_over_clients", "level": "L2", "covers": ["record:entity"], "presets": "all", "reference": null},
   {"test": "unit.snapenc_base", "case": "past_max_entities_closes_first", "level": "L2", "covers": ["REQ-RECORD-005"], "presets": "all", "reference": null},
   {"test": "unit.snapenc_base", "case": "world_bytes_saved", "level": "L2x", "covers": ["record:entity", "msg:BASELINE"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc_base", "case": "left_out_by_field_value", "level": "L2", "covers": ["REQ-LIMIT-001", "REQ-BASELINE-003", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.snap_midlevel", "case": "late_class_absent_until_acknowledged", "level": "L2", "covers": ["REQ-CLASS-015", "api:kpnp_server_classes"], "presets": "all", "reference": null},
   {"test": "unit.snap_midlevel", "case": "late_baseline_used_once_acknowledged", "level": "L2", "covers": ["REQ-BASELINE-002", "REQ-BASELINE-003", "api:kpnp_server_baseline", "msg:BASELINE"], "presets": "all", "reference": null}
  ]}

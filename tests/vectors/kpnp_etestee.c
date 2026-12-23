@@ -22,6 +22,11 @@
 #define POLL_BUFFER 2048u
 #define EVENTS_MAX 256u
 #define TEXT_MAX 256u
+/* The bytes the events of files carry (a path, a base URL, a reason, a piece of a file), kept until `events` takes
+   them: eight whole FILEDATA pieces, twice the testee's default window. */
+#define BLOB_MAX (8u * KPNP_FILEDATA_MAX)
+/* The most entries one `manifest` op gives. */
+#define MANIFEST_OP_MAX 16u
 
 /* The engine's side of the connect exchange: the address the server's connect request comes from (a value only; no
    socket is opened), the request with the connect word, and the request size a client gives for its word. */
@@ -40,13 +45,21 @@ typedef enum tv_kind {
 	EV_PARAM,
 	EV_SNAPSHOT,
 	EV_INPUT,
-	EV_EVENT
+	EV_EVENT,
+	EV_FILE_WANT,
+	EV_FILE_HTTP,
+	EV_FILE_RESUME,
+	EV_FILE_DATA,
+	EV_FILE_DONE,
+	EV_FILE_FAILED,
+	EV_FILE_NEED
 } tv_kind;
 
 static const char *const KIND_WORDS[] = {"hello", "level", "class", "ready", "enter", "param", "snapshot", "input",
-                                         "event"};
+                                         "event", "file_want", "file_http", "file_resume", "file_data", "file_done",
+                                         "file_failed", "file_need"};
 
-_Static_assert(sizeof KIND_WORDS / sizeof KIND_WORDS[0] == (size_t)EV_EVENT + 1u, "a word for every event kind");
+_Static_assert(sizeof KIND_WORDS / sizeof KIND_WORDS[0] == (size_t)EV_FILE_NEED + 1u, "a word for every event kind");
 
 /* One event as the pipe writes it: its kind and the values it names. */
 typedef struct tv_event {
@@ -63,6 +76,12 @@ typedef struct tv_event {
 	uint64_t tick;
 	uint64_t entities;
 	uint64_t predicted;
+	uint64_t entry;
+	uint64_t offset; /* a file event's offset, or the `from` of a resume */
+	uint64_t size;   /* the size of the entry's file, or a need's max_bytes */
+	uint8_t hash[32];
+	size_t blob_at; /* the event's bytes in the context's blob: a path, a base URL, a reason or file data */
+	size_t blob_n;
 	bool has_rate;
 	bool has_snap;
 	char game[KPNP_GAMEDIR_MAX + 1u];
@@ -94,8 +113,11 @@ struct tv_ctx {
 	kpnp_random random;
 	kpnp_cmd_num applied; /* the newest command the server's game has applied: its input events taken */
 	tv_event events[EVENTS_MAX];
+	uint8_t blob[BLOB_MAX];
+	size_t blob_used;
 	size_t n_events;
-	bool events_lost; /* more than EVENTS_MAX since the last `events`: that op answers an error */
+	bool events_lost; /* more than EVENTS_MAX events, or BLOB_MAX bytes of file events, since the last `events`: that
+	                     op answers an error */
 	tv_end end;
 };
 
@@ -239,6 +261,132 @@ static void ev_input(tv_ctx *c, kpnp_cmd_num cmd)
 	}
 }
 
+/* ---- the events of files ---- */
+
+/* Keeps the bytes of a file event until `events` takes them; none is lost unseen. */
+static void blob_put(tv_ctx *c, tv_event *e, kpnp_span s)
+{
+	if (s.n > BLOB_MAX - c->blob_used) {
+		c->events_lost = true;
+		return;
+	}
+	e->blob_at = c->blob_used;
+	e->blob_n = s.n;
+	if (s.n != 0u && s.p != NULL) {
+		/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): counted bytes, their length kept beside them */
+		memcpy(c->blob + c->blob_used, s.p, s.n);
+	}
+	c->blob_used += s.n;
+}
+
+static void ev_file_want(tv_ctx *c, const kpnp_client_event *ev)
+{
+	tv_event *e = event_add(c, EV_FILE_WANT);
+
+	if (e != NULL) {
+		e->serial = ev->u.file_want.serial.v;
+		e->entry = ev->u.file_want.entry.v;
+		e->size = ev->u.file_want.file_size;
+		e->flags = ev->u.file_want.flags;
+		memcpy(e->hash, ev->u.file_want.hash.b, sizeof e->hash);
+		blob_put(c, e, kpnp_manifest_path_span(&ev->u.file_want.path));
+	}
+}
+
+static void ev_file_http(tv_ctx *c, const kpnp_client_event *ev)
+{
+	tv_event *e = event_add(c, EV_FILE_HTTP);
+
+	if (e != NULL) {
+		e->serial = ev->u.file_http.serial.v;
+		e->entry = ev->u.file_http.entry.v;
+		e->size = ev->u.file_http.file_size;
+		memcpy(e->hash, ev->u.file_http.hash.b, sizeof e->hash);
+		blob_put(c, e, ev->u.file_http.base_url);
+	}
+}
+
+static void ev_file_data(tv_ctx *c, const kpnp_client_event *ev)
+{
+	tv_event *e = event_add(c, EV_FILE_DATA);
+
+	if (e != NULL) {
+		e->serial = ev->u.file_data.serial.v;
+		e->entry = ev->u.file_data.entry.v;
+		e->offset = ev->u.file_data.offset.v;
+		blob_put(c, e, ev->u.file_data.data);
+	}
+}
+
+/* The file events with a serial and an entry, and a resume's from or a failure's reason. */
+static void ev_file_plain(tv_ctx *c, const kpnp_client_event *ev)
+{
+	tv_event *e;
+
+	switch (ev->kind) {
+	case KPNP_CEV_FILE_RESUME:
+		e = event_add(c, EV_FILE_RESUME);
+		if (e != NULL) {
+			e->serial = ev->u.file_resume.serial.v;
+			e->entry = ev->u.file_resume.entry.v;
+			e->offset = ev->u.file_resume.from.v;
+		}
+		break;
+	case KPNP_CEV_FILE_DONE:
+		e = event_add(c, EV_FILE_DONE);
+		if (e != NULL) {
+			e->serial = ev->u.file_done.serial.v;
+			e->entry = ev->u.file_done.entry.v;
+		}
+		break;
+	case KPNP_CEV_FILE_FAILED:
+		e = event_add(c, EV_FILE_FAILED);
+		if (e != NULL) {
+			e->serial = ev->u.file_failed.serial.v;
+			e->entry = ev->u.file_failed.entry.v;
+			blob_put(c, e, ev->u.file_failed.why);
+		}
+		break;
+	default: /* the kinds on_file_event gives to other functions */
+		break;
+	}
+}
+
+/* A client's file event; any other kind is left. */
+static void on_file_event(tv_ctx *c, const kpnp_client_event *ev)
+{
+	switch (ev->kind) {
+	case KPNP_CEV_FILE_WANT:
+		ev_file_want(c, ev);
+		break;
+	case KPNP_CEV_FILE_HTTP:
+		ev_file_http(c, ev);
+		break;
+	case KPNP_CEV_FILE_DATA:
+		ev_file_data(c, ev);
+		break;
+	case KPNP_CEV_FILE_RESUME:
+	case KPNP_CEV_FILE_DONE:
+	case KPNP_CEV_FILE_FAILED:
+		ev_file_plain(c, ev);
+		break;
+	default:
+		break;
+	}
+}
+
+static void ev_file_need(tv_ctx *c, const kpnp_server_event *ev)
+{
+	tv_event *e = event_add(c, EV_FILE_NEED);
+
+	if (e != NULL) {
+		e->serial = ev->u.file_need.serial.v;
+		e->entry = ev->u.file_need.entry.v;
+		e->offset = ev->u.file_need.offset.v;
+		e->size = ev->u.file_need.max_bytes;
+	}
+}
+
 static void on_server_event(tv_ctx *c, const kpnp_server_event *ev)
 {
 	tv_event *e;
@@ -258,6 +406,9 @@ static void on_server_event(tv_ctx *c, const kpnp_server_event *ev)
 		break;
 	case KPNP_SEV_PARAM:
 		on_param(c, &ev->u.param);
+		break;
+	case KPNP_SEV_FILE_NEED:
+		ev_file_need(c, ev);
 		break;
 	case KPNP_SEV_CLOSED:
 		on_closed(c, &ev->u.closed);
@@ -350,7 +501,8 @@ static void on_client_event(tv_ctx *c, const kpnp_client_event *ev)
 		on_closed(c, &ev->u.closed);
 		break;
 	default:
-		break; /* a kind the pipe does not name */
+		on_file_event(c, ev); /* else a kind the pipe does not name */
+		break;
 	}
 }
 
@@ -617,6 +769,7 @@ static int op_open(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
 	}
 	memset(&c->end, 0, sizeof c->end);
 	c->n_events = 0u;
+	c->blob_used = 0u;
 	c->events_lost = false;
 	c->applied = kpnp_cmd_num_of(0u);
 	c->want_conn = (uint32_t)conn;
@@ -855,6 +1008,223 @@ static int op_close(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
 	return res == KPNP_OK ? TV_OK : tv_errf(outcome, "close: %s", kpnp_result_name(res));
 }
 
+/* ---- files ---- */
+
+/* The serial and entry a file op names; false when one is missing or the entry does not fit. */
+static bool ref_of(const tv_req *r, kpnp_file_ref *ref)
+{
+	uint64_t serial = 0u;
+	uint64_t entry = 0u;
+
+	memset(ref, 0, sizeof *ref);
+	ref->size = (uint32_t)sizeof *ref;
+	if (!tv_get_u(r, "serial", &serial) || !tv_get_u(r, "entry", &entry) || entry > UINT32_MAX) {
+		return false;
+	}
+	ref->serial = kpnp_level_serial_of(serial);
+	ref->entry = kpnp_entry_ix_of((uint32_t)entry);
+	return true;
+}
+
+/* The bytes of a file op: the serial, entry, offset and bytes it names. */
+static bool chunk_of(const tv_req *r, kpnp_file_chunk *b)
+{
+	kpnp_file_ref ref;
+	uint64_t offset = 0u;
+
+	memset(b, 0, sizeof *b);
+	if (!ref_of(r, &ref) || !tv_get_u(r, "offset", &offset) || !tv_get_bytes(r, "bytes", &b->data)) {
+		return false;
+	}
+	b->size = (uint32_t)sizeof *b;
+	b->serial = ref.serial;
+	b->entry = ref.entry;
+	b->offset = kpnp_file_off_of(offset);
+	return true;
+}
+
+/* The outcome of a file call: `ok`; for KPNP_DISCARDED (which only kpnp_client_file_bytes gives) the line `discard`;
+   any other result is `error`. */
+static int file_outcome(const char *op, kpnp_result res, const char **outcome)
+{
+	if (res == KPNP_DISCARDED) {
+		*outcome = "discard";
+		return TV_LINE;
+	}
+	return res == KPNP_OK ? TV_OK : tv_errf(outcome, "%s: %s", op, kpnp_result_name(res));
+}
+
+/* One entry of a `manifest` op: entries/<i>/path, size, flags and hash. The path, which holds no zero byte, is copied
+   into text, which ends in zero. */
+static bool entry_of(const tv_req *r, unsigned i, kpnp_manifest_entry *m, char text[KPNP_PATH_MAX + 1u])
+{
+	kpnp_span path;
+	kpnp_span hash;
+
+	memset(m, 0, sizeof *m);
+	m->size = (uint32_t)sizeof *m;
+	if (!tv_get_bytesf(r, &path, "entries/%u/path", i) || !tv_get_bytesf(r, &hash, "entries/%u/hash", i) ||
+	    !tv_get_uf(r, &m->file_size, "entries/%u/size", i) || !tv_get_uf(r, &m->flags, "entries/%u/flags", i)) {
+		return false;
+	}
+	if (path.n > KPNP_PATH_MAX || (path.n != 0u && (path.p == NULL || memchr(path.p, 0, path.n) != NULL)) ||
+	    hash.n != sizeof m->hash.b || hash.p == NULL) {
+		return false;
+	}
+	if (path.n != 0u) {
+		/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): the zero is written after the counted bytes */
+		memcpy(text, path.p, path.n);
+	}
+	text[path.n] = '\0';
+	m->path = text;
+	memcpy(m->hash.b, hash.p, sizeof m->hash.b);
+	return true;
+}
+
+/* manifest: the server's game lists files of the current level, before it sends the level: `count = <n>` entries
+   (at most MANIFEST_OP_MAX; the op may repeat, and the entries go on from the ones before), each with
+   entries/<i>/path, size, flags and hash (32 bytes). All or none; a refusal is `error`. */
+static int op_manifest(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
+{
+	kpnp_manifest_entry m[MANIFEST_OP_MAX];
+	char text[MANIFEST_OP_MAX][KPNP_PATH_MAX + 1u];
+	uint64_t count = 0u;
+	unsigned i;
+	kpnp_result res;
+
+	(void)o;
+	if (c->side != SIDE_SERVER || !tv_get_u(r, "count", &count) || count > MANIFEST_OP_MAX) {
+		return tv_errf(outcome, "manifest: a server and a count of at most %u", MANIFEST_OP_MAX);
+	}
+	for (i = 0u; i < (unsigned)count; i++) {
+		if (!entry_of(r, i, &m[i], text[i])) {
+			return tv_errf(outcome, "manifest: entries/%u/path (with no zero byte), size, flags and hash (32 bytes)",
+			               i);
+		}
+	}
+	res = kpnp_server_manifest(c->srv, m, (size_t)count);
+	drain(c);
+	return res == KPNP_OK ? TV_OK : tv_errf(outcome, "manifest: %s", kpnp_result_name(res));
+}
+
+/* file_bytes: the server's game gives bytes of the file a FILE_NEED asked for: serial, entry, offset and bytes. */
+static int op_file_bytes(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
+{
+	kpnp_file_chunk b;
+	kpnp_result res;
+
+	(void)o;
+	if (c->side != SIDE_SERVER || !chunk_of(r, &b)) {
+		return tv_errf(outcome, "file_bytes: a server, serial, entry, offset and bytes");
+	}
+	res = kpnp_server_file_bytes(c->srv, c->conn, &b);
+	drain(c);
+	return file_outcome("file_bytes", res, outcome);
+}
+
+/* file_fail: the server's game cannot read the file a FILE_NEED asked for: serial and entry. */
+static int op_file_fail(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
+{
+	kpnp_file_ref ref;
+	kpnp_result res;
+
+	(void)o;
+	if (c->side != SIDE_SERVER || !ref_of(r, &ref)) {
+		return tv_errf(outcome, "file_fail: a server, serial and entry");
+	}
+	res = kpnp_server_file_fail(c->srv, c->conn, &ref);
+	drain(c);
+	return file_outcome("file_fail", res, outcome);
+}
+
+/* The answer word of an `answer` op: have, fetch or skip. */
+static bool answer_of(const tv_req *r, uint32_t *answer)
+{
+	const tv_param *p = tv_find(r, "answer");
+
+	if (p == NULL || p->lit.form != TV_SYM) {
+		return false;
+	}
+	if (p->lit.n == 4u && memcmp(p->lit.bytes, "have", 4u) == 0) {
+		*answer = KPNP_FILE_HAVE;
+	} else if (p->lit.n == 5u && memcmp(p->lit.bytes, "fetch", 5u) == 0) {
+		*answer = KPNP_FILE_FETCH;
+	} else if (p->lit.n == 4u && memcmp(p->lit.bytes, "skip", 4u) == 0) {
+		*answer = KPNP_FILE_SKIP;
+	}
+	return *answer != 0u;
+}
+
+/* answer: the client's game answers a file_want: serial, entry, `answer = have`, `fetch` or `skip`, and `from`
+   (the bytes it holds, with fetch; 0 when left out). */
+static int op_answer(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
+{
+	kpnp_file_ref ref;
+	kpnp_file_answer a;
+	uint64_t from = 0u;
+	kpnp_result res;
+
+	(void)o;
+	memset(&a, 0, sizeof a);
+	if (c->side != SIDE_CLIENT || !ref_of(r, &ref) || !answer_of(r, &a.answer) ||
+	    (tv_find(r, "from") != NULL && !tv_get_u(r, "from", &from))) {
+		return tv_errf(outcome, "answer: a client, serial, entry, answer = have, fetch or skip, and from");
+	}
+	a.size = (uint32_t)sizeof a;
+	a.serial = ref.serial;
+	a.entry = ref.entry;
+	a.from = kpnp_file_off_of(from);
+	res = kpnp_client_file_answer(c->cli, &a);
+	drain(c);
+	return file_outcome("answer", res, outcome);
+}
+
+/* client_bytes: the client's game gives bytes of an entry, answering a file_http or a file_resume: serial, entry,
+   offset and bytes. `discard` when they would pass the entry's size. */
+static int op_client_bytes(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
+{
+	kpnp_file_chunk b;
+	kpnp_result res;
+
+	(void)o;
+	if (c->side != SIDE_CLIENT || !chunk_of(r, &b)) {
+		return tv_errf(outcome, "client_bytes: a client, serial, entry, offset and bytes");
+	}
+	res = kpnp_client_file_bytes(c->cli, &b);
+	drain(c);
+	return file_outcome("client_bytes", res, outcome);
+}
+
+/* client_done: the client's game's GET of an entry is complete: serial and entry. */
+static int op_client_done(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
+{
+	kpnp_file_ref ref;
+	kpnp_result res;
+
+	(void)o;
+	if (c->side != SIDE_CLIENT || !ref_of(r, &ref)) {
+		return tv_errf(outcome, "client_done: a client, serial and entry");
+	}
+	res = kpnp_client_file_done(c->cli, &ref);
+	drain(c);
+	return file_outcome("client_done", res, outcome);
+}
+
+/* client_fail: the client's game's GET of an entry failed, or the bytes it held cannot be read: serial and entry. */
+static int op_client_fail(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
+{
+	kpnp_file_ref ref;
+	kpnp_result res;
+
+	(void)o;
+	if (c->side != SIDE_CLIENT || !ref_of(r, &ref)) {
+		return tv_errf(outcome, "client_fail: a client, serial and entry");
+	}
+	res = kpnp_client_file_fail(c->cli, &ref);
+	drain(c);
+	return file_outcome("client_fail", res, outcome);
+}
+
 /* ---- poll, events, ended ---- */
 
 /* poll: the next datagram, if any, and the time of the next wake. A connection whose end has been taken has nothing
@@ -908,7 +1278,47 @@ static void put_repl(tv_out *o, unsigned i, const tv_event *e)
 	}
 }
 
-static void put_event(tv_out *o, unsigned i, const tv_event *e)
+/* The values of the events of files; the bytes of a path, a base URL, a reason or data are the blob's. */
+static void put_file_event(tv_out *o, unsigned i, const tv_event *e, const uint8_t *blob)
+{
+	kpnp_span b = kpnp_span_of(blob + e->blob_at, e->blob_n);
+
+	tv_put_uintf(o, e->serial, "event/%u/serial", i);
+	tv_put_uintf(o, e->entry, "event/%u/entry", i);
+	switch (e->kind) {
+	case EV_FILE_WANT:
+		tv_put_uintf(o, e->size, "event/%u/size", i);
+		tv_put_uintf(o, e->flags, "event/%u/flags", i);
+		tv_put_hexf(o, kpnp_span_of(e->hash, sizeof e->hash), "event/%u/hash", i);
+		tv_put_strf(o, b, "event/%u/path", i);
+		break;
+	case EV_FILE_HTTP:
+		tv_put_uintf(o, e->size, "event/%u/size", i);
+		tv_put_hexf(o, kpnp_span_of(e->hash, sizeof e->hash), "event/%u/hash", i);
+		tv_put_strf(o, b, "event/%u/base_url", i);
+		break;
+	case EV_FILE_RESUME:
+		tv_put_uintf(o, e->offset, "event/%u/from", i);
+		break;
+	case EV_FILE_DATA:
+		tv_put_uintf(o, e->offset, "event/%u/offset", i);
+		tv_put_hexf(o, b, "event/%u/data", i);
+		break;
+	case EV_FILE_FAILED:
+		tv_put_strf(o, b, "event/%u/why", i);
+		break;
+	case EV_FILE_NEED:
+		tv_put_uintf(o, e->offset, "event/%u/offset", i);
+		tv_put_uintf(o, e->size, "event/%u/max_bytes", i);
+		break;
+	case EV_FILE_DONE: /* the serial and the entry only */
+		break;
+	default: /* the kinds put_event gives no file values */
+		break;
+	}
+}
+
+static void put_event(tv_out *o, unsigned i, const tv_event *e, const uint8_t *blob)
 {
 	const char *word = KIND_WORDS[e->kind];
 
@@ -943,13 +1353,22 @@ static void put_event(tv_out *o, unsigned i, const tv_event *e)
 	case EV_EVENT:
 		put_repl(o, i, e);
 		break;
+	case EV_FILE_WANT:
+	case EV_FILE_HTTP:
+	case EV_FILE_RESUME:
+	case EV_FILE_DATA:
+	case EV_FILE_DONE:
+	case EV_FILE_FAILED:
+	case EV_FILE_NEED:
+		put_file_event(o, i, e, blob);
+		break;
 	case EV_HELLO:
 		break;
 	}
 }
 
 /* events: the events the endpoint has given since the last `events`, in order; an error when more were given than
-   the testee keeps, so that none is lost unseen. */
+   the testee keeps (EVENTS_MAX events, BLOB_MAX bytes of file events), so that none is lost unseen. */
 static int op_events(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
 {
 	size_t i;
@@ -962,12 +1381,15 @@ static int op_events(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome
 	if (c->events_lost) {
 		c->events_lost = false;
 		c->n_events = 0u;
-		return tv_errf(outcome, "events: more than %u events since the last events", EVENTS_MAX);
+		c->blob_used = 0u;
+		return tv_errf(outcome, "events: more than %u events or %u bytes of file events since the last events",
+		               EVENTS_MAX, BLOB_MAX);
 	}
 	for (i = 0u; i < c->n_events; i++) {
-		put_event(o, (unsigned)i, &c->events[i]);
+		put_event(o, (unsigned)i, &c->events[i], c->blob);
 	}
 	c->n_events = 0u;
+	c->blob_used = 0u;
 	return TV_OK;
 }
 
@@ -1019,6 +1441,13 @@ static const struct {
 	{"tick", op_tick},
 	{"snapshot", op_snapshot},
 	{"command", op_command},
+	{"manifest", op_manifest},
+	{"file_bytes", op_file_bytes},
+	{"file_fail", op_file_fail},
+	{"answer", op_answer},
+	{"client_bytes", op_client_bytes},
+	{"client_done", op_client_done},
+	{"client_fail", op_client_fail},
 	{"poll", op_poll},
 	{"events", op_events},
 	{"ended", op_ended},

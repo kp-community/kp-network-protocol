@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The level (7.1, 7.2, 11.1, 12.1): on a client, LEVEL and MANIFEST as they arrive (the classes, tables and
-   baselines are the decl area's, kpnp_session_decl.c, whose schema goes with level_arena's reset, REQ-LEVEL-006);
-   on a server, the level batch, checked whole before its first body is sent. A level begun on either side begins
-   it in every replication area. */
+/* The level (7.1, 7.2, 11.1, 12.1): on a client, LEVEL as it arrives (the classes, tables and baselines are the decl
+   area's, kpnp_session_decl.c, whose schema goes with level_arena's reset, REQ-LEVEL-006; the manifest is the files
+   area's); on a server, the level batch, checked whole before its first body is sent. A level begun on either side
+   begins it in every replication area. */
 
 #include "conn/kpnp_session_impl.h"
 
@@ -29,7 +29,6 @@ static kpnp_span copy_into(uint8_t *dst, kpnp_span src)
 static void level_begin(kpnp_session *s, const kpnp_level *lv)
 {
 	kpnp_arena_reset(s->level_arena);
-	s->manifest_total = 0u;
 	s->level = *lv;
 	s->level.map = copy_into(s->map, lv->map);
 	s->level.title = copy_into(s->title, lv->title);
@@ -62,32 +61,6 @@ kpnp_result kpnp_session_rx_level(kpnp_session *s, kpnp_msg_type t, kpnp_span bo
 	e = kpnp_session_event_push(s, KPNP_SESEV_LEVEL);
 	e->serial = lv.serial;
 	e->level = &s->level;
-	return KPNP_OK;
-}
-
-/* ---- a client's MANIFEST ---- */
-
-/* 12.1, REQ-MANIFEST-002, -008: every entry read, and the level's bodies within the client's max_manifest. The
-   session does not keep the entries. */
-kpnp_result kpnp_session_rx_manifest(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
-{
-	kpnp_manifest_iter it;
-	kpnp_manifest_item item;
-	kpnp_result r;
-
-	if (kpnp_signon_phase_of(s->signon) < KPNP_PHASE_DECLARING) {
-		return kpnp_session_fail(s, KPNP_DIAG_MANIFEST_BAD, t);
-	}
-	memset(&it, 0, sizeof it);
-	it.size = (uint32_t)sizeof it;
-	r = kpnp_manifest_begin(&it, body);
-	while (r == KPNP_OK) {
-		item.size = (uint32_t)sizeof item;
-		r = kpnp_manifest_next(&it, &item);
-	}
-	if (r != KPNP_EMPTY || kpnp_manifest_tally(&s->manifest_total, body, s->own.max_manifest) != KPNP_OK) {
-		return kpnp_session_fail(s, KPNP_DIAG_MANIFEST_BAD, t);
-	}
 	return KPNP_OK;
 }
 

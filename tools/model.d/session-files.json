@@ -1,5 +1,6 @@
 {"component": "session",
- "files": ["src/conn/kpnp_session_files.h", "src/conn/kpnp_session_files.c"],
+ "files": ["src/conn/kpnp_session_files.h", "src/conn/kpnp_session_files_impl.h", "src/conn/kpnp_session_files.c",
+           "src/conn/kpnp_session_files_srv.c"],
  "r7_reviewed": [
   {"function": "kpnp_session_files_fetch_step", "param": "room",
    "reason": "a count of framed bytes the endpoint's stream 0 takes now (6.2), turned into body bytes inside"},

@@ -6,13 +6,11 @@
 #include <string.h>
 
 #include "base/kpnp_bytes.h"
+#include "codec/kpnp_layout.h"
 #include "kpnp/codec/prim.h"
 
 _Static_assert(KPNP_EVENTS_BUCKET_US * (KPNP_EVENTS_BUCKETS - 1u) == KPNP_EVENTS_SECOND_US,
 	"a second's buckets and the one its start falls in");
-
-/* 6.1: the field encoding that names an entity (7.3). */
-#define ENC_ENTITY 5u
 
 static uint64_t u64_add_sat(uint64_t a, uint64_t b)
 {
@@ -92,26 +90,7 @@ kpnp_result kpnp_events_record(const kpnp_class *cls, const kpnp_wval *row, kpnp
 
 bool kpnp_events_refs_ok(const kpnp_class *cls, const kpnp_wval *row, uint64_t max_entities)
 {
-	kpnp_classdef d;
-	kpnp_fielddef f;
-	size_t i;
-
-	memset(&d, 0, sizeof d);
-	d.size = (uint32_t)sizeof d;
-	if (kpnp_class_info(cls, &d) != KPNP_OK) {
-		return false;
-	}
-	for (i = 0u; i < d.field_count; i++) {
-		memset(&f, 0, sizeof f);
-		f.size = (uint32_t)sizeof f;
-		if (kpnp_class_field(cls, i, &f) != KPNP_OK) {
-			return false;
-		}
-		if (f.form == 0u && f.enc == ENC_ENTITY && row[i].v >= max_entities) {
-			return false;
-		}
-	}
-	return true;
+	return cls != NULL && kpnp_class_entity_most(cls, row) < max_entities;
 }
 
 /* ---- cursors ---- */

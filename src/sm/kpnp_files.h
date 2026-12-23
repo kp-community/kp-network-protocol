@@ -71,7 +71,9 @@ kpnp_result kpnp_files_table_take(kpnp_files_table *t, kpnp_arena *a, kpnp_span 
 /* 12.1, server: one entry the game gives, numbered after the last. KPNP_E_INVALID: flag bits other than the two of
    12.1, or a path equal to another entry's when ASCII letter case is ignored (12.1: a server must not send two).
    KPNP_E_LIMIT: the entries would take more than cap bytes in MANIFEST bodies, or the table holds 2^32 - 1 entries.
-   KPNP_E_NOMEM: a holds no more. On any refusal the table is as it was. */
+   KPNP_E_NOMEM: a holds no more. On any refusal the entries are as they were; an add that fails with KPNP_E_NOMEM
+   may still hold a page of entries it took first, until the level's arena is reset: take a mark before the add
+   (kpnp_files_table_mark) and rewind to it to give the page back. */
 kpnp_result kpnp_files_table_add(kpnp_files_table *t, kpnp_arena *a, const kpnp_manifest_item *item);
 
 /* The table's present point, and a's. */
@@ -254,11 +256,12 @@ typedef struct kpnp_files_send {
 void kpnp_files_send_reset(kpnp_files_send *s);
 
 /* 12.3: a FILEREQ body, judged against the table t of the level the server is running (NULL: no manifest) and that
-   level's serial. In this order: a body that does not read is KPNP_E_PROTOCOL whatever its serial; another serial
-   is KPNP_DISCARDED (REQ-FETCH-001); an entry not below the count (REQ-FETCH-006) or an offset past the entry's
-   size (REQ-FETCH-007) is KPNP_E_PROTOCOL. Nothing changes on those. Otherwise the request replaces the transfer
-   before, which places nothing more, and: an offset equal to the size asks for nothing (IDLE); an entry without
-   KPNP_MANIFEST_IN_BAND is answered with status 1 (REFUSE); else ACTIVE from the offset. */
+   level's serial. In this order: a body that does not read is KPNP_E_PROTOCOL whatever its serial; another serial, or
+   any serial when the one given is none (the server has not sent the connection a level), is KPNP_DISCARDED
+   (REQ-FETCH-001); an entry not below the count (REQ-FETCH-006) or an offset past the entry's size (REQ-FETCH-007) is
+   KPNP_E_PROTOCOL. Nothing changes on those. Otherwise the request replaces the transfer before, which places nothing
+   more, and: an offset equal to the size asks for nothing (IDLE); an entry without KPNP_MANIFEST_IN_BAND is answered
+   with status 1 (REFUSE); else ACTIVE from the offset. */
 kpnp_result kpnp_files_send_request(kpnp_files_send *s, const kpnp_files_table *t, kpnp_level_serial serial,
 	kpnp_span body);
 
@@ -275,8 +278,8 @@ kpnp_result kpnp_files_send_ask(kpnp_files_send *s, size_t room, size_t *max);
 /* 12.3: the game's bytes p for the transfer, as a FILEDATA of status 0 into out, room as kpnp_files_send_ask's;
    ACTIVE after, or IDLE once the last byte is placed. KPNP_E_STATE: p is not the transfer's next piece (its
    serial, entry or offset: a newer request replaced the one it answers, or the level changed), or the phase is not
-   ACTIVE or ASKED; KPNP_E_INVALID: no data, or more than KPNP_FILEDATA_MAX or than is left of the file;
-   KPNP_E_BUFFER: the FILEDATA does not fit room or out (nothing placed; the caller may give fewer bytes). */
+   ACTIVE or ASKED; KPNP_E_INVALID: no data, or more than is left of the file; KPNP_E_BUFFER: more than
+   KPNP_FILEDATA_MAX, or the FILEDATA does not fit room or out (nothing placed; the caller may give fewer bytes). */
 kpnp_result kpnp_files_send_bytes(kpnp_files_send *s, const kpnp_files_piece *p, size_t room, kpnp_mspan out,
 	size_t *len);
 

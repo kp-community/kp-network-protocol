@@ -35,6 +35,8 @@
 03 02 05 61 2E 62 73 70 00 20 02 07 01 03 01 00 21  # a FILEREQ past the entry's size
 03 02 05 61 2E 62 73 70 00 20 02 07 01 03 01 00 20  # a FILEREQ at the entry's size: nothing to send
 03 02 05 61 2E 62 73 70 00 20 02 07 01 03 02 00 00 07 01 02 02 00  # another serial, then a FILEREQ cut short
+03 01 01 05 61 2E 62 73 70 00 20 02 02 05 61 2E 62 73 70 00 20 02 03 04 00 02 00 00 05 06 07 0E  # the fetch's own FILEREQ judged against the serial none: discarded
+03 02 05 61 2E 62 73 70 00 20 02 07 0F 03 01 00 00  # a FILEREQ from the input judged against the serial none: discarded
 03 02 05 61 2E 62 73 70 00 20 02 07 01 03 01 00 00 08 00 05 08 00 04 09 00 01 00 00 05  # room for the head and one byte
 03 01 01 05 2E 2E 2F 61 62 00 04 02 03 04 00 02 00 00  # a path the checks refuse: FAILED at once
 03 01 01 05 61 2E 62 73 70 00 04 00 03 04 00 02 00 00  # no base URL and not in-band: FAILED at once

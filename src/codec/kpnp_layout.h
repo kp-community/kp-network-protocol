@@ -60,6 +60,26 @@ static inline bool kpnp_lfield_ranged(const kpnp_lfield *f)
 	return f->reg != NULL && (f->reg->has_min || f->reg->has_max);
 }
 
+/* 7.3: whether the field holds an entity number (form 0, encoding 5). */
+static inline bool kpnp_lfield_is_entity(const kpnp_lfield *f)
+{
+	return f->form == 0u && f->enc == 5u;
+}
+
+/* 7.6: the greatest value of an entity field in row, a row of the class (0 when it has none). */
+static inline uint64_t kpnp_class_entity_most(const kpnp_class *c, const kpnp_wval *row)
+{
+	uint64_t most = 0u;
+	size_t i;
+
+	for (i = 0u; i < c->field_count; i++) {
+		if (kpnp_lfield_is_entity(&c->fields[i]) && row[i].v > most) {
+			most = row[i].v;
+		}
+	}
+	return most;
+}
+
 /* 7.4: the divisor d of a form 0 field of encoding 0, 1 or 2 (its param, or 1 when that is 0); 1 for any other. */
 static inline uint64_t kpnp_lfield_divisor(const kpnp_lfield *f)
 {

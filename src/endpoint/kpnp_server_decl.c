@@ -38,6 +38,8 @@ void kpnp_srv_decl_nums_of(const kpnp_server *s, kpnp_srv_decl_nums *out)
 	out->class_count = s->class_decl_n;
 	out->baseline_decl = s->base_decl;
 	out->baseline_count = s->base_decl_n;
+	out->baseline_most = s->base_most;
+	out->baseline_most_count = s->base_most_n;
 }
 
 bool kpnp_srv_decl_left(const kpnp_server *s, size_t n)
@@ -182,6 +184,17 @@ void kpnp_srv_close_need(kpnp_server *s, kpnp_srv_slot *x, const kpnp_srv_need *
 
 /* ---- a declaration after READY ---- */
 
+/* 7.6, REQ-LIMIT-001: whether a client holding max_entities entities is sent the baseline of entity e: e, and the
+   greatest entity field value of its row (kept at the declaration), are below the limit. A baseline is optional
+   (8.5), so one that passes the limit is left out, where a snapshot with such a value closes the connection. */
+static bool baseline_held(const kpnp_server *s, uint64_t max_entities, kpnp_entity e)
+{
+	if (e.v >= max_entities) {
+		return false;
+	}
+	return e.v >= s->base_most_n || s->base_most[e.v] < max_entities;
+}
+
 static void decl_to_conn(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_decl_out *d)
 {
 	const kpnp_param_limits *peer = kpnp_params_peer_limits(kpnp_session_params(x->conn.sess));
@@ -189,8 +202,9 @@ static void decl_to_conn(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_de
 	kpnp_srv_need need;
 	kpnp_result r = kpnp_srv_limits_need(s, peer, &need);
 
-	if (r == KPNP_OK && d->type.v == KPNP_MSG_BASELINE && peer != NULL && d->entity.v >= peer->max_entities) {
-		return; /* 8.5: a baseline is optional, and this client holds no entity e */
+	if (r == KPNP_OK && d->type.v == KPNP_MSG_BASELINE && peer != NULL &&
+	    !baseline_held(s, peer->max_entities, d->entity)) {
+		return;
 	}
 	if (r == KPNP_OK) {
 		/* what was given before goes first on stream 0, in the order of the calls (9.1, 9.2) */
@@ -280,7 +294,7 @@ static kpnp_result set_value_at(void *user, size_t i, kpnp_tableset *out)
 	return r == KPNP_OK ? r : KPNP_E_INVALID;
 }
 
-/* The baselines below the connection's max_entities only. */
+/* The baselines this connection's max_entities lets through (baseline_held) only. */
 static kpnp_result set_baseline_at(void *user, size_t i, kpnp_baseline_item *out)
 {
 	kpnp_srv_set *u = user;
@@ -289,19 +303,19 @@ static kpnp_result set_baseline_at(void *user, size_t i, kpnp_baseline_item *out
 	walk_from(&u->baselines, &u->baselines_i, i);
 	while (r == KPNP_OK && u->baselines_i <= i) {
 		r = kpnp_schema_baseline_next(u->s->schema, &u->baselines, out);
-		u->baselines_i += r == KPNP_OK && out->entity.v < u->max_entities ? 1u : 0u;
+		u->baselines_i += r == KPNP_OK && baseline_held(u->s, u->max_entities, out->entity) ? 1u : 0u;
 	}
 	return r == KPNP_OK ? r : KPNP_E_INVALID;
 }
 
-/* The baselines of entities below max_entities. */
-static size_t baselines_below(const kpnp_server *s, uint64_t max_entities)
+/* The baselines max_entities lets through (baseline_held). */
+static size_t baselines_held(const kpnp_server *s, uint64_t max_entities)
 {
 	size_t n = 0u;
 	size_t e;
 
 	for (e = 1u; e < s->base_decl_n && e < max_entities; e++) {
-		n += s->base_decl[e] != 0u ? 1u : 0u;
+		n += s->base_decl[e] != 0u && baseline_held(s, max_entities, kpnp_entity_of((uint32_t)e)) ? 1u : 0u;
 	}
 	return n;
 }
@@ -317,7 +331,7 @@ void kpnp_srv_decl_set(kpnp_server *s, kpnp_srv_set *u, uint64_t max_entities, k
 	set->table_count = kpnp_schema_table_count(s->schema);
 	set->value_count = (size_t)kpnp_schema_value_count(s->schema); /* at most the entries of the tables taken */
 	set->class_count = s->class_n;
-	set->baseline_count = baselines_below(s, max_entities);
+	set->baseline_count = baselines_held(s, max_entities);
 	set->table_at = set_table_at;
 	set->value_at = set_value_at;
 	set->class_at = set_class_at;
@@ -449,16 +463,23 @@ static kpnp_result baseline_row(kpnp_server *s, const kpnp_srv_class *k, const v
 	return row != NULL ? kpnp_bind_from_row(k->binding, row, s->wire) : KPNP_OK; /* a row of 0 bytes holds none */
 }
 
-/* The baseline in the schema with the next number, and the number by entity, or neither. */
-static kpnp_result baseline_take(kpnp_server *s, kpnp_entity e, kpnp_class_id cls)
+/* The baseline in the schema with the next number, the number and the greatest entity field value of its row
+   (saturated; only when not 0) by entity, or none of them. */
+static kpnp_result baseline_take(kpnp_server *s, kpnp_entity e, const kpnp_class *cls)
 {
 	kpnp_arena_mark mark = kpnp_arena_mark_now(&s->level_arena);
 	uint32_t *nums = s->base_decl;
+	uint32_t *most = s->base_most;
 	size_t n = s->base_decl_n;
+	size_t most_n = s->base_most_n;
+	uint64_t top = kpnp_class_entity_most(cls, s->wire);
 	kpnp_result r = kpnp_srv_decl_hold(s, &nums, &n, e.v);
 
+	if (r == KPNP_OK && top != 0u) {
+		r = kpnp_srv_decl_hold(s, &most, &most_n, e.v);
+	}
 	if (r == KPNP_OK) {
-		r = kpnp_schema_baseline_add(s->schema, e, cls, s->wire, s->decl_n + 1u);
+		r = kpnp_schema_baseline_add(s->schema, e, cls->id, s->wire, s->decl_n + 1u);
 	}
 	if (r != KPNP_OK) {
 		(void)kpnp_arena_rewind(&s->level_arena, mark);
@@ -468,6 +489,11 @@ static kpnp_result baseline_take(kpnp_server *s, kpnp_entity e, kpnp_class_id cl
 	nums[e.v] = s->decl_n;
 	s->base_decl = nums;
 	s->base_decl_n = n;
+	if (top != 0u) {
+		most[e.v] = top < UINT32_MAX ? (uint32_t)top : UINT32_MAX;
+		s->base_most = most;
+		s->base_most_n = most_n;
+	}
 	return KPNP_OK;
 }
 
@@ -487,7 +513,7 @@ kpnp_result kpnp_server_baseline(kpnp_server *s, kpnp_entity e, kpnp_class_id cl
 		r = baseline_row(s, k, row);
 	}
 	if (r == KPNP_OK) {
-		r = baseline_take(s, e, cls);
+		r = baseline_take(s, e, k->cls);
 	}
 	if (r != KPNP_OK || !s->level_sent) {
 		return r;

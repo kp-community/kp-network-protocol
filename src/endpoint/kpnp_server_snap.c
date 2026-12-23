@@ -215,6 +215,8 @@ static void snap_in_of(kpnp_server *s, const kpnp_srv_slot *x, const kpnp_view *
 	in->class_count = nums.class_count;
 	in->baseline_decl = nums.baseline_decl;
 	in->baseline_count = nums.baseline_count;
+	in->baseline_most = nums.baseline_most;
+	in->baseline_most_count = nums.baseline_most_count;
 	in->interval = kpnp_dur_of(interval_ticks(s, x) * s->level.tick_usec);
 	in->out = s->snap_out;
 }

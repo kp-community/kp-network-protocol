@@ -415,6 +415,27 @@ static void test_a2_removal(void)
 	teardown();
 }
 
+/* 8.2, REQ-RECORD-001: head bit 1 set on an entity the base holds, of the class it holds, is a record that replaces
+   what the base holds: it starts from zero (an even "ref"), where the same values without the bit are added to the
+   base's row. */
+static void test_ref_replaces_the_base(void)
+{
+	static const uint64_t base[] = {800u, 40u, 96u};
+	dec d;
+
+	setup();
+	kpnp_a2_hold(&g_a2, 5u, 1u, COUNT_OF(base), base);
+	read_rec(&d, KPNP_SHAPE_ENTITY, "05 84 01 08 1F", 0u, KPNP_START_ZERO); /* no ref: from the base */
+	CHECK_R(d.res, KPNP_OK);
+	TEST_CHECK(d.rec.class_id.v == 1u && d.rec.start == KPNP_START_BASE);
+	TEST_CHECK(ROW_IS(d.row, 804u, 40u, 96u, 0u, 0u, 31u, 0u));
+	read_rec(&d, KPNP_SHAPE_ENTITY, "05 86 01 02 08 1F", 0u, KPNP_START_ZERO); /* ref 2: class 1, from zero */
+	CHECK_R(d.res, KPNP_OK);
+	TEST_CHECK(d.rec.class_id.v == 1u && d.rec.start == KPNP_START_ZERO && d.rec.ref == 2u);
+	TEST_CHECK(ROW_IS(d.row, 4u, 0u, 0u, 0u, 0u, 31u, 0u));
+	teardown();
+}
+
 /* Snapshot 2's entity 12: step 7 after entity 5, from zero. */
 static void test_a2_created_entity(void)
 {
@@ -1212,6 +1233,7 @@ TEST_LIST = {
 	{"player_head_bit_zero", test_player_head_bit_zero},
 	{"a2_lone_record", test_a2_lone_record},
 	{"a2_removal", test_a2_removal},
+	{"ref_replaces_the_base", test_ref_replaces_the_base},
 	{"a2_created_entity", test_a2_created_entity},
 	{"start_row", test_start_row},
 	{"event_field_starts_at_zero", test_event_field_starts_at_zero},

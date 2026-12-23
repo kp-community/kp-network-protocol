@@ -11,6 +11,7 @@
      events     kpnp_session_events.c        yes     yes     EVENT and CEVENT (9.1, 9.5)
      gamebytes  kpnp_session_gamebytes.c     yes     yes     LEGACY and GAMEDATA (9.2, 9.3)
      files      kpnp_session_files.c         yes     yes     MANIFEST, FILEREQ, FILEDATA (12): the table, the transfer
+                kpnp_session_files_srv.c     yes     -       its server's side: FILEREQ read, FILEDATA sent (12.3)
 
    Every area exports the same hooks, which the session core calls and nothing else does:
      kpnp_session_<area>_need(cfg)     the most bytes its create takes from conn_arena for cfg's side, a constant

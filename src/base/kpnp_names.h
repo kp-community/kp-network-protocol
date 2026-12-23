@@ -37,6 +37,15 @@ kpnp_result kpnp_gamedir_parse(kpnp_span s, kpnp_gamedir *out);
    string: 12.1 gives only an upper bound. */
 kpnp_result kpnp_manifest_path_parse(kpnp_span s, kpnp_manifest_path *out);
 
+/* 12.1: the order of paths, the one a table of them keeps: the bytes with A-Z folded to a-z (bytes from 0x80 as they
+   are), then the length. Negative, 0 or positive as a is before, equal to or after b; 0 exactly when the two are
+   equal with ASCII letter case ignored. Both are parsed values (kpnp_manifest_path_parse), as kpnp/types.h says of
+   the type: not NULL, and len within the text. */
+int kpnp_manifest_path_cmp_nocase(const kpnp_manifest_path *a, const kpnp_manifest_path *b);
+
+/* The same order for two spans of bytes (a path kept elsewhere), each valid for its length. */
+int kpnp_path_span_cmp_nocase(kpnp_span a, kpnp_span b);
+
 /* 12.1, REQ-MANIFEST-007, REQ-MANIFEST-009: *equal is whether the two paths are equal when letter case is
    ignored. 12.1: letters are folded for ASCII only (A-Z and a-z); bytes 0x80 and up are compared as they are. */
 kpnp_result kpnp_manifest_path_eq_nocase(const kpnp_manifest_path *a, const kpnp_manifest_path *b, bool *equal);

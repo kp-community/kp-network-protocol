@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_sfiles (tools/check.py passes it with -dict): the setup byte with a base URL and
+# the table, the operation selectors, and a FILEREQ's three varints.
+setup_url_table="\x0D"
+setup_table="\x08"
+op_answer_fetch="\x00\x00\x02"
+op_fetch_step="\x02"
+op_serve_step="\x03"
+op_game_bytes="\x04"
+op_deliver_client="\x05"
+op_deliver_server="\x06"
+op_raw_filereq="\x07"
+op_raw_filedata="\x08"
+op_http="\x09"
+op_server_drop="\x0A\x00"
+op_server_level="\x0A\x02"
+filereq_one="\x01\x00\x00"

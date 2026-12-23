@@ -12,3 +12,10 @@ foreach(tgt IN ITEMS fuzz_endrepl t_fuzz_endrepl_smoke)
 		target_include_directories(${tgt} PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit" "${PROJECT_SOURCE_DIR}/tests/api")
 	endif()
 endforeach()
+# fuzz.endrepl.smoke runs 200000 generated inputs besides the seeds (fuzz_smoke_main.c), and each one that passes the
+# target's gate sets up a server and a client on the classic level: alone it takes about a minute on the instrumented
+# presets, and up to two under a full check's load, past the default of 120 s. Its own limit, so that a slow machine
+# does not fail it.
+if(TEST fuzz.endrepl.smoke)
+	set_tests_properties(fuzz.endrepl.smoke PROPERTIES TIMEOUT 300)
+endif()

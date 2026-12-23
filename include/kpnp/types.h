@@ -115,6 +115,7 @@ KPNP_API const char *kpnp_result_name(kpnp_result r);
 #define KPNP_GAMEDIR_MAX 63u                /* 7.1 */
 #define KPNP_MAP_MAX 63u                    /* 7.1 */
 #define KPNP_PATH_MAX 127u                  /* 12.1 */
+#define KPNP_HASHFETCH_URLS_MAX 4u          /* 12.4, REQ-HTTP-009: the most base URLs the hash-fetch extension gives */
 #define KPNP_TITLE_MAX 255u                 /* 7.1 */
 #define KPNP_MOVE_ID_MAX 64u                /* 7.1 */
 #define KPNP_SOFTWARE_MAX 64u               /* 4.5 */

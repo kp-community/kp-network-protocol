@@ -131,6 +131,9 @@ typedef struct kpnp_snapenc_in {
 	                                  (0: none); NULL: no baselines; read by the baseline policy
 	                                  (kpnp_snapenc_base.c) */
 	size_t baseline_count;
+	const uint32_t *baseline_most; /* the greatest entity field value of entity e's baseline, for e below
+	                                  baseline_most_count (saturated at UINT32_MAX; 0: none); NULL: none */
+	size_t baseline_most_count;
 	kpnp_snapenc_room send;
 	kpnp_mspan out;               /* the parts' bodies, one after the other */
 } kpnp_snapenc_in;

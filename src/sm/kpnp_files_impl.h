@@ -21,11 +21,6 @@
 #define KPNP_FILES_DIR_FIRST 4u
 /* Slots of the tree's descent: more than the height of a tree of 2^32 entries. */
 #define KPNP_FILES_DEPTH 64u
-/* 12.2-12.4: the most base URLs KP_DRAFT_HASHFETCH_1 gives. */
-#define KPNP_FILES_URLS_MAX 4u
-/* 12.1: the fewest bytes one MANIFEST entry takes: a path of no bytes (1), a size (1), the hash (32), the flags
-   (1). */
-#define KPNP_FILES_ENTRY_MIN 35u
 
 /* One entry. */
 typedef struct kpnp_files_rec {

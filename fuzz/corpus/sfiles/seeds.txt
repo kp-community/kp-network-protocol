@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Hand-written seeds for fuzz_sfiles (the setup byte, two bytes a file, then operations; fuzz_sfiles.c gives them).
+08 | 02 03 | 00 00 02 00 00 01 02 00 05 03 00 04 00 06  # a 100 byte file fetched in-band to its end
+08 | 05 03 | 00 00 02 00 00 01 02 00 05 03 00 04 00 06 03 00 04 00 06 03 00 04 00 06  # 40000 bytes in pieces
+08 | 02 01 | 00 00 02 00 00 01 02 00 05 03 00 06  # an entry with no in-band flag is refused
+0D | 03 03 01 03 | 00 00 02 00 00 01 02 00 09 00 03 00 00 00 00 00 09 00 04 00 00 00 00 02 00 05 03 00 04 00 06  # a base URL tried, then in-band
+08 | 02 03 | 07 01 00 00 00 07 03 00 00 00 07 00 01 00 00  # FILEREQs: another serial, the none serial, past the manifest
+08 | 02 03 | 07 10 02 01 00  # a FILEREQ body cut short: a protocol error
+18 | 05 03 | 00 00 02 00 00 01 02 00 05 03 00 04 00 06 03 00 04 00 06 03 00 04 00 06  # a client max_message of 4096
+08 | 02 03 | 00 00 02 00 00 01 02 00 05 03 00 04 00 06 04 00 0A 00 04 00  # the game answers late: answered, then dropped
+08 | 02 03 | 07 00 00 00 00 03 00 04 02 04 03 04 00 0A 00 07 00 00 00 00  # an ask answered badly, then the table dropped
+08 | 02 03 | 00 00 02 00 00 01 02 00 05 08 00 00 00 00 40 20 08 81 01 00 00 00 03 20 4E  # FILEDATA of every shape
+0B | 05 03 01 01 03 02 | 00 00 00 00 00 01 00 01 01 00 00 00 01 00 02 02 0A 02 00 07 00 00 00 00  # a new level with other room

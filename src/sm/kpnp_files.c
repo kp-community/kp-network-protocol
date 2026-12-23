@@ -19,36 +19,16 @@
 
 /* ---- the order of paths ---- */
 
-/* 12.1: an ASCII letter folded to lower case; bytes from 0x80 are kept as they are. */
-static unsigned fold(uint8_t c)
-{
-	return c >= 0x41u && c <= 0x5Au ? (unsigned)c + 0x20u : (unsigned)c;
-}
-
-/* 12.1: the order of the tree: the bytes with A-Z folded to a-z, then the length. 0 exactly when the two paths are
-   equal when ASCII letter case is ignored. */
-static int path_cmp(kpnp_span a, const kpnp_files_rec *b)
-{
-	size_t n = a.n < b->len ? a.n : b->len;
-	size_t i;
-
-	for (i = 0u; i < n; i++) {
-		unsigned x = fold(a.p[i]);
-		unsigned y = fold(b->path[i]);
-
-		if (x != y) {
-			return x < y ? -1 : 1;
-		}
-	}
-	if (a.n == b->len) {
-		return 0;
-	}
-	return a.n < b->len ? -1 : 1;
-}
-
 static kpnp_span rec_path(const kpnp_files_rec *r)
 {
 	return kpnp_span_of(r->path, r->len);
+}
+
+/* 12.1: the order of the tree is the names component's order of paths (kpnp_path_span_cmp_nocase): 0 exactly when the
+   two paths are equal when ASCII letter case is ignored. */
+static int path_cmp(kpnp_span a, const kpnp_files_rec *b)
+{
+	return kpnp_path_span_cmp_nocase(a, rec_path(b));
 }
 
 /* ---- the tree ---- */
@@ -261,14 +241,14 @@ static size_t dirs_need(size_t pages)
 size_t kpnp_files_table_need(uint64_t cap)
 {
 	size_t bytes = (size_t)cap;
-	size_t n = bytes / KPNP_FILES_ENTRY_MIN;
+	size_t n = bytes / KPNP_MANIFEST_ENTRY_MIN;
 	size_t pages = n / KPNP_FILES_PAGE + 1u;
 	size_t total;
 
 	if (cap == 0u || cap > KPNP_CLIENT_LIMIT_MAX || (uint64_t)bytes != cap) {
 		return SIZE_MAX;
 	}
-	total = kpnp_size_add(kpnp_size_mul(n, sizeof(kpnp_files_rec) - (KPNP_FILES_ENTRY_MIN - 1u)), bytes);
+	total = kpnp_size_add(kpnp_size_mul(n, sizeof(kpnp_files_rec) - (KPNP_MANIFEST_ENTRY_MIN - 1u)), bytes);
 	total = kpnp_size_add(total, blocks_need(1u, sizeof(struct kpnp_files_page), _Alignof(struct kpnp_files_page)));
 	total = kpnp_size_add(total, kpnp_size_mul(pages, _Alignof(struct kpnp_files_page) - 1u));
 	total = kpnp_size_add(total, dirs_need(pages));
@@ -547,7 +527,7 @@ kpnp_result kpnp_files_queue(kpnp_files_table *t, kpnp_entry_ix e, kpnp_file_off
 	kpnp_files_rec *r = kpnp_files_rec_get(t, e);
 	kpnp_result res;
 
-	if (r == NULL || from.v > r->size || urls > KPNP_FILES_URLS_MAX) {
+	if (r == NULL || from.v > r->size || urls > KPNP_HASHFETCH_URLS_MAX) {
 		return KPNP_E_INVALID;
 	}
 	res = answerable(t, e, &r);

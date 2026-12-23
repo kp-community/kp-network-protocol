@@ -11,3 +11,10 @@ foreach(tgt IN ITEMS fuzz_repl t_fuzz_repl_smoke)
 		target_include_directories(${tgt} PRIVATE "${PROJECT_SOURCE_DIR}/tests/api")
 	endif()
 endforeach()
+# fuzz.repl.smoke runs 200000 generated inputs besides the seeds (fuzz_smoke_main.c), and each one that passes the
+# target's gate joins two sessions on the classic level: alone it takes about a minute on the instrumented presets, and
+# up to two under a full check's load, past the default of 120 s. Its own limit, so that a slow machine does not fail
+# it.
+if(TEST fuzz.repl.smoke)
+	set_tests_properties(fuzz.repl.smoke PROPERTIES TIMEOUT 300)
+endif()

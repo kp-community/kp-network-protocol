@@ -26,8 +26,9 @@
      - the client gives READY only for the serial of its latest LEVEL event, and LEVEL, CLASS, TABLE, TABLE_SET,
        BASELINE and READY are a client's events, the declarations only after a LEVEL; the server gives ENTER only
        for a serial it sent READY for (REQ-SIGNON-007), and ENTER, COMMAND and USERINFO are a server's; the events
-       of a message of a level (INPUT and CEVENT a server's, SNAPSHOT, EVENT and GAME_BYTES a client's) come only
-       after a LEVEL; CONNECTED at most once; no call queues more than KPNP_SESSION_EVENTS events;
+       of a message of a level (INPUT and CEVENT a server's, SNAPSHOT, EVENT, GAME_BYTES and the six file
+       events FILE_WANT to FILE_FAILED a client's, FILE_NEED a server's) come only after a LEVEL; CONNECTED at most
+       once; no call queues more than KPNP_SESSION_EVENTS events;
      - send_level refuses every set it must (no class of kind 4 or two of them, a class number twice, more
        classes or a player than the client's HELLO stated, a wrong serial or game directory: REQ-CLASS-017, 7.6), with
        KPNP_E_INVALID for a set of another size, a NULL level or class_at; a refusal of send_level, and any call
@@ -429,6 +430,17 @@ static void check_action(side *x, const kpnp_session_action *a)
 	}
 }
 
+/* 12: the file events: six a client's after a LEVEL, FILE_NEED a server's. Any other kind is no event. */
+static bool file_event_ok(const side *x, const kpnp_session_event *e)
+{
+	bool client = x->id == CLIENT;
+
+	if (e->kind >= KPNP_SESEV_FILE_WANT && e->kind <= KPNP_SESEV_FILE_FAILED) {
+		return client && x->level_serial != 0u;
+	}
+	return e->kind == KPNP_SESEV_FILE_NEED && !client;
+}
+
 static void check_event(side *x, const kpnp_session_event *e)
 {
 	bool client = x->id == CLIENT;
@@ -475,7 +487,7 @@ static void check_event(side *x, const kpnp_session_event *e)
 		CHECK(client && x->level_serial != 0u);
 		break;
 	default:
-		CHECK(false);
+		CHECK(file_event_ok(x, e));
 		break;
 	}
 }

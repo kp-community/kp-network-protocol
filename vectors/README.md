@@ -600,6 +600,13 @@ it. A `no event` or `not sent` rests on a MUST: Section 11.1's "MUST ignore" and
 | `snapshot` | a snapshot is complete (Sections 8.1 and 8.4, a client) | `number`, `tick`, and `entities`: how many entities it holds |
 | `input` | a command is taken (Section 10, a server): one for each command, in order | `command`, its number |
 | `event` | an event record is read (Section 9.1, a client) | `class`, `tick`, and `predicted`: its "cmd" when the client ran that command in prediction, else 0 |
+| `file_want` | a MANIFEST entry is read (Section 12.2, a client): the game answers it | `serial`, `entry`, `size`, `flags`, `hash` (hex, 32 bytes), and the text `path` |
+| `file_http` | the entry is to be fetched with a GET (Section 12.4, a client) | `serial`, `entry`, `size`, `hash`, and the text `base_url` |
+| `file_resume` | an in-band fetch resumes (Section 12.3, a client): the game gives the bytes it holds | `serial`, `entry`, `from` |
+| `file_data` | bytes of a FILEDATA are read (Section 12.3, a client) | `serial`, `entry`, `offset`, `data` (hex) |
+| `file_done` | the file is whole, with the entry's size and hash (Section 12.5, a client) | `serial`, `entry` |
+| `file_failed` | the entry cannot be had (Sections 12.2 to 12.4, a client) | `serial`, `entry`, and the text `why`, a line for a person: no vector names it |
+| `file_need` | a FILEREQ is read and stream 1 has room (Section 12.3, a server): the game gives bytes | `serial`, `entry`, `offset`, `max_bytes` (the most bytes `file_bytes` may give) |
 
 **Always-on rules.** Every datagram the testee sends is checked against the always-on rules of the exchange vectors,
 with the peer's values taken from the HELLO the vector fed it (576 bytes and the absolute stream bound of 4096 until a
@@ -623,10 +630,22 @@ The pipe of the session vectors is the delivery pipe's framing, with these ops (
 | `tick` | `tick = <n>` | `ok`, or `error` when the server cannot store the tick |
 | `snapshot` | none | `ok`, or `error` for a refusal |
 | `command` | none | `ok`, or `error` for a refusal |
+| `manifest` | `count = <n>` (1 to 16); `entries/<i>/path = "<path>"`, `/size = <n>`, `/flags = <n>`, `/hash = x"<32 bytes>"`, i from 0 | `ok`: the server's game lists those files for its level (Section 12.1), numbered on from the entries of an earlier `manifest`; `error` for a refusal, and for any `manifest` after the first `level`: the manifest goes with the level |
+| `file_bytes` | `serial`, `entry`, `offset`; `bytes = x"..."` | `ok`: the server's game gives bytes of the file a `file_need` asked for (Section 12.3); `error` for a refusal |
+| `file_fail` | `serial`, `entry` | `ok`: the server's game cannot read that file; `error` for a refusal |
+| `answer` | `serial`, `entry`; `answer = have`, `fetch` or `skip`; `from = <n>` (with `fetch`: the bytes the game holds; 0 when left out) | `ok`: the client's game answers a `file_want` (Section 12.2); `error` for a refusal |
+| `client_bytes` | `serial`, `entry`, `offset`; `bytes = x"..."` | `ok`: the client's game gives bytes of the entry, answering a `file_resume` or a `file_http`; `discard`: they would pass the entry's size, none is taken and that fetch is over; `error` for a refusal |
+| `client_done` | `serial`, `entry` | `ok`: the GET a `file_http` asked for is complete (Section 12.4); `error` for a refusal |
+| `client_fail` | `serial`, `entry` | `ok`: that GET failed, or the bytes a `file_resume` asked for cannot be read; `error` for a refusal |
 | `close` | `reason = <n>`; `text = "<text>"` | `ok` |
 | `poll` | none | as the delivery pipe: `bytes = x"..."` or `bytes = none`; `wake = <t>` |
-| `events` | none | `ok`; the events given since the last `events`, in order: `event/<i>/kind = "<kind>"` and `event/<i>/<name> = <value>` for its values (a number, or a text for `game` and `map`), i from 0. A testee leaves out a kind this table does not name |
+| `events` | none | `ok`; the events given since the last `events`, in order: `event/<i>/kind = "<kind>"` and `event/<i>/<name> = <value>` for its values (a number; a text for `game`, `map`, `path`, `base_url` and `why`; hex for `hash` and `data`), i from 0. A testee leaves out a kind this table does not name |
 | `ended` | none | as the delivery pipe; `cause` is `"closed"`, `"peer"`, `"error"` or a give-up's word, and a testee may give another word for an end no vector expects |
+
+`discard` from `client_bytes` is not the `discard` of a datagram: the bytes are not taken, and the fetch they belonged
+to is over. No session vector uses the file ops yet, and the driver does not compare the hex values of an event. A
+testee may answer `error` to `events` when it was given more events, or more bytes of file events, than it keeps
+between two `events` (kpnp-etestee: 256 events, 131072 bytes); a run that gets one fails.
 
 The driver calls `events` and then `ended` after it has polled at each time. `python tools/kpnp_vectors.py xcheck
 --testee CMD [--require session] vectors/session` runs the session vectors; `--require session` makes every area of

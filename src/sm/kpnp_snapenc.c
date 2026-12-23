@@ -15,8 +15,6 @@
 #include "sm/kpnp_snapenc_impl.h"
 #include "sm/kpnp_snapenc_memo.h"
 
-#define FORM_INT 0u
-#define ENC_ENTITY 5u
 #define SIZE_CAP ((size_t)1 << 31)
 #define ALIGN 8u
 
@@ -191,7 +189,7 @@ static size_t event_index(kpnp_snapenc *enc, const kpnp_class *c)
 /* Whether the head sends field i, an integer of encoding 5 (an entity number). */
 static bool sends_entity(const kpnp_lfield *f, const kpnp_bits *head, size_t i)
 {
-	return f->form == FORM_INT && f->enc == ENC_ENTITY && kpnp_bits_test(head, KPNP_REC_BIT_FIRST_FIELD + i);
+	return kpnp_lfield_is_entity(f) && kpnp_bits_test(head, KPNP_REC_BIT_FIRST_FIELD + i);
 }
 
 /* The greatest value of an entity field (7.3, encoding 5) the head sends; 0 when it sends none. */
@@ -728,7 +726,8 @@ static bool in_present(const kpnp_snapenc_in *in)
 {
 	return in->ctx != NULL && in->ctx->class_of != NULL && in->player.cls != NULL && in->player.row != NULL &&
 	       (in->visible != NULL || in->visible_count == 0u) && kpnp_span_valid(in->vis) && in->out.p != NULL &&
-	       (in->decl_of != NULL || in->decl_count == 0u) && (in->baseline_decl != NULL || in->baseline_count == 0u);
+	       (in->decl_of != NULL || in->decl_count == 0u) && (in->baseline_decl != NULL || in->baseline_count == 0u) &&
+	       (in->baseline_most != NULL || in->baseline_most_count == 0u);
 }
 
 static kpnp_result check_in(const kpnp_snapenc_in *in, const kpnp_snapenc_out *out)

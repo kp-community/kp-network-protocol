@@ -14,7 +14,8 @@
      3  the client offers its next entry
      4  an answer (entry, HAVE / SKIP / FETCH, from)
      5  the client's next fetch          6  the FILEREQ it writes
-     7  a FILEREQ for the server: from the input, or the fetch's own
+     7  a FILEREQ for the server: from the input (bit 0), or the fetch's own; bits 1-3 all set: judged against
+        the serial none (the level not yet sent to the connection)
      8  the server asks the game (room)  9  the game's piece (length, a skew of its offset or entry, room)
      10 the game cannot read the file, or the refusal of an entry that is not in-band
      11 a FILEDATA for the client: from the input, or what the send wrote
@@ -853,7 +854,7 @@ static void op_http_end(cursor *c)
 /* ---- the server's send (12.3) ---- */
 
 /* 12.3: what the server should do with a FILEREQ. */
-static kpnp_result m_send_request(kpnp_span body)
+static kpnp_result m_send_request(kpnp_span body, uint64_t given)
 {
 	mreader r = {body.p, body.n, 0u};
 	uint64_t serial = 0u;
@@ -864,7 +865,7 @@ static kpnp_result m_send_request(kpnp_span body)
 	if (!m_varint(&r, &serial) || !m_varint(&r, &entry) || !m_varint(&r, &off)) {
 		return KPNP_E_PROTOCOL;
 	}
-	if (serial != W.serial) {
+	if (given == 0u || serial != given) {
 		return KPNP_DISCARDED;
 	}
 	if (entry >= W.ms.count || off > W.ms.e[entry].size) {
@@ -889,16 +890,18 @@ static void op_send_request(cursor *c)
 	kpnp_files_send before = W.s;
 	kpnp_span body;
 	kpnp_result r;
+	uint8_t how = take8(c);
+	uint64_t given = (how & 0x0Eu) == 0x0Eu ? 0u : W.serial; /* 0: the level not yet sent to the connection */
 
-	if ((take8(c) & 1u) != 0u || W.req_n == 0u) {
+	if ((how & 1u) != 0u || W.req_n == 0u) {
 		size_t n = take8(c) % 32u;
 
 		body = take_run(c, n);
 	} else {
 		body = kpnp_span_of(W.req, W.req_n);
 	}
-	r = kpnp_files_send_request(&W.s, W.st, kpnp_level_serial_of(W.serial), body);
-	CHECK(r == m_send_request(body));
+	r = kpnp_files_send_request(&W.s, W.st, kpnp_level_serial_of(given), body);
+	CHECK(r == m_send_request(body, given));
 	if (r != KPNP_OK) {
 		CHECK(memcmp(&before, &W.s, sizeof before) == 0);
 	}
@@ -951,10 +954,10 @@ static kpnp_result m_piece(uint64_t off, uint32_t entry, size_t n, size_t room)
 	if (!sending || off != W.mss.next || entry != W.mss.entry) {
 		return KPNP_E_STATE;
 	}
-	if (n == 0u || n > DATA_MAX || n > W.mss.end - W.mss.next) {
+	if (n == 0u || n > W.mss.end - W.mss.next) {
 		return KPNP_E_INVALID;
 	}
-	return m_head() + n > room ? KPNP_E_BUFFER : KPNP_OK;
+	return n > DATA_MAX || m_head() + n > room ? KPNP_E_BUFFER : KPNP_OK;
 }
 
 static void op_piece(cursor *c)

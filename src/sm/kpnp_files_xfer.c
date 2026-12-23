@@ -91,7 +91,7 @@ kpnp_result kpnp_files_fetch_next(kpnp_files_fetch *f, kpnp_files_table *t, kpnp
 	const kpnp_files_rec *r;
 	kpnp_entry_ix e;
 
-	if (f == NULL || urls > KPNP_FILES_URLS_MAX) {
+	if (f == NULL || urls > KPNP_HASHFETCH_URLS_MAX) {
 		return KPNP_E_INVALID;
 	}
 	if (f->phase != (uint32_t)KPNP_FILES_IDLE && f->phase != (uint32_t)KPNP_FILES_ENDED) {
@@ -312,7 +312,7 @@ kpnp_result kpnp_files_send_request(kpnp_files_send *s, const kpnp_files_table *
 	if (kpnp_filereq_read(body, &m) != KPNP_OK) {
 		return KPNP_E_PROTOCOL;
 	}
-	if (!kpnp_level_serial_eq(m.serial, serial)) {
+	if (kpnp_level_serial_is_none(serial) || !kpnp_level_serial_eq(m.serial, serial)) {
 		return KPNP_DISCARDED;
 	}
 	if (t == NULL || m.entry >= (uint64_t)kpnp_files_table_count(t)) {
@@ -423,10 +423,10 @@ kpnp_result kpnp_files_send_bytes(kpnp_files_send *s, const kpnp_files_piece *p,
 		return KPNP_E_STATE;
 	}
 	n = p->data.n;
-	if (n == 0u || n > KPNP_FILEDATA_MAX || (uint64_t)n > kpnp_file_off_dist(s->next, s->end)) {
+	if (n == 0u || (uint64_t)n > kpnp_file_off_dist(s->next, s->end)) {
 		return KPNP_E_INVALID;
 	}
-	if (!kpnp_fits_room(data_head(s), n, room)) {
+	if (n > KPNP_FILEDATA_MAX || !kpnp_fits_room(data_head(s), n, room)) {
 		return KPNP_E_BUFFER;
 	}
 	r = send_write(s, STATUS_OK, p->data, out, len);

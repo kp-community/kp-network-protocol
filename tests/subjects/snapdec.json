@@ -17,5 +17,7 @@
   {"test": "unit.snapdec", "case": "classic_world_against_the_reference", "level": "L2x", "covers": ["record:entity", "record:player", "enc:0/1", "enc:0/2", "enc:0/3", "enc:0/4", "enc:1/0", "enc:2/0", "REQ-PART-003", "REQ-PART-004", "REQ-REG-016"], "presets": "all", "reference": null},
   {"test": "unit.snapdec", "case": "allocation_sweep", "level": "L1", "covers": ["port:K2"], "presets": "all", "reference": null},
   {"test": "fuzz.snapdec.smoke", "case": null, "level": "L1", "covers": ["msg:SNAP", "REQ-PART-010", "REQ-RECORD-008"], "presets": "all", "reference": null},
-  {"test": "fuzz.snapdec.smoke", "case": null, "level": "L2x", "covers": ["record:entity", "record:player", "REQ-BASE-004"], "presets": "all", "reference": null}
+  {"test": "fuzz.snapdec.smoke", "case": null, "level": "L2x", "covers": ["record:entity", "record:player", "REQ-BASE-004"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "record_errors_refused_with_the_reference", "level": "L2", "covers": ["REQ-CLASS-016"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "part_errors_refused_with_the_reference", "level": "L2", "covers": ["REQ-PART-010", "REQ-PART-012", "REQ-PART-013"], "presets": "all", "reference": null}
  ]}

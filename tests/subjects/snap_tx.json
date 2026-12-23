@@ -19,6 +19,8 @@
   {"test": "unit.server_snap", "case": "server_param_counts", "level": "L2", "covers": ["REQ-PARAM-001", "api:kpnp_server_param", "api:kpnp_server_snapshot_due"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "server_param_across_levels", "level": "L2", "covers": ["REQ-PARAM-004", "api:kpnp_server_param", "msg:PARAM"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "field_at_max_entities_closes", "level": "L2", "covers": ["REQ-LIMIT-001", "close:2", "enc:0/5", "api:kpnp_server_snapshot"], "presets": "all", "reference": null},
+  {"test": "unit.server_snap", "case": "left_out_baseline_starts_from_zero", "level": "L2", "covers": ["REQ-LIMIT-001", "REQ-BASELINE-002", "close:2", "api:kpnp_server_snapshot", "api:kpnp_server_baseline"], "presets": "all", "reference": null},
+  {"test": "unit.server_snap", "case": "held_baseline_starts_from_it", "level": "L2", "covers": ["REQ-BASELINE-002", "api:kpnp_server_snapshot", "api:kpnp_server_baseline"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "input_applied_in_the_head", "level": "L2", "covers": ["REQ-INPUT-008", "type:kpnp_view", "msg:SNAP"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "parts_one_a_datagram", "level": "L2", "covers": ["REQ-PART-001", "msg:SNAP"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "parts_left_at_the_call_end", "level": "L2", "covers": ["msg:SNAP", "api:kpnp_server_snapshot", "type:kpnp_conn_stats"], "presets": "all", "reference": null},

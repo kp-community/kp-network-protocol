@@ -10,9 +10,6 @@
 #include "codec/kpnp_decl_private.h"
 #include "kpnp/codec/decl.h"
 
-/* 12.1: the fewest bytes of one entry: a path of no bytes (1), a size (1), the hash (32) and the flags (1). */
-#define MANIFEST_ENTRY_MIN 35u
-
 /* 7.1, REQ-LEVEL-008: the tick length in microseconds. */
 static bool tick_ok(uint64_t tick_usec)
 {
@@ -231,7 +228,7 @@ kpnp_result kpnp_manifest_begin(kpnp_manifest_iter *it, kpnp_span body)
 	if (kpnp_reader_result(&r) != KPNP_OK) {
 		return kpnp_reader_result(&r);
 	}
-	if (count > kpnp_reader_left(&r) / MANIFEST_ENTRY_MIN) {
+	if (count > kpnp_reader_left(&r) / KPNP_MANIFEST_ENTRY_MIN) {
 		return KPNP_E_SHORT;
 	}
 	it->left = count;

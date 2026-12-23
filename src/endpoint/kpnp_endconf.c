@@ -9,12 +9,25 @@
 #include "endpoint/kpnp_endargs.h"
 #include "endpoint/kpnp_endmem.h"
 #include "endpoint/kpnp_endpump.h"
+#include "kpnp/codec/decl.h"
+#include "sm/kpnp_files.h"
 
 /* A connection's arena is fixed over one block (no chunk records): what the alignment of its blocks besides the
    session's (delivery's, its receive copy, its CONNECTED storage) can take, with room to spare. */
 #define ARENA_SLACK ((size_t)1024u)
-/* The sender's policy (conn/kpnp_delivery.h): stream 1's queue and the history. */
-#define S1_QUEUE ((size_t)16384u)
+/* The level arena's budget counts chunks, and each chunk begins with the arena's record of three words (the chunk
+   before it, its length, the bytes handed out before it: src/base/kpnp_arena.c); a manifest of many small blocks
+   holds that record for every one, beyond the bytes kpnp_files_table_need gives (its blocks and their padding). The
+   sum below holds while the level arena is made with chunk_bytes 0 (kpnp_endmem.c), a chunk for each block. */
+#define ARENA_RECORD (sizeof(void *) + 2u * sizeof(size_t))
+/* The blocks of a full manifest: at most one entry for each KPNP_MANIFEST_ENTRY_MIN bytes of it, each with a block for
+   its path, a page of entries for each 32 of them (a page holds more), and besides them the directories of the pages
+   (at most 64) and the head of the table. */
+#define FILES_ENTRIES_PER_PAGE 32u
+#define FILES_BLOCKS_FIXED 66u
+/* The sender's policy (conn/kpnp_delivery.h): stream 1's queue, which carries FILEDATA only (12.3) and holds one
+   whole one framed: its type, its length and a body of its head and the data's most, and the history. */
+#define S1_QUEUE ((size_t)(KPNP_FILEDATA_MAX + KPNP_FILES_DATA_HEAD_MAX + 2u * KPNP_VARINT_MAX_BYTES))
 #define HISTORY ((size_t)64u)
 /* 8.4: the direct queue holds the parts of two snapshots with a base (the one going out and the next, to which the
    older gives way), four parts each, a part a body of at most the largest mtu (the peer's, which is not known
@@ -150,18 +163,28 @@ kpnp_delivery_config kpnp_endpump_delivery_config(kpnp_reg_from side, kpnp_conn_
 	return out;
 }
 
+/* The bytes of the level arena a full manifest of cap bytes takes: its table, and the arena's record of each of its
+   blocks (FILES_ENTRIES_PER_PAGE and FILES_BLOCKS_FIXED); SIZE_MAX when that passes a size_t. */
+static size_t files_budget(uint64_t cap)
+{
+	size_t entries = (size_t)(cap / KPNP_MANIFEST_ENTRY_MIN);
+	size_t blocks = kpnp_size_add(kpnp_size_add(entries, entries / FILES_ENTRIES_PER_PAGE), FILES_BLOCKS_FIXED);
+
+	return kpnp_size_add(kpnp_files_table_need(cap), kpnp_size_mul(blocks, ARENA_RECORD));
+}
+
 size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t given)
 {
-	uint64_t need;
+	size_t need;
 
 	if (given != 0u) {
 		return given;
 	}
-	need = l->max_manifest > UINT64_MAX - l->max_table_bytes ? UINT64_MAX : l->max_table_bytes + l->max_manifest;
-	if (need > (uint64_t)SIZE_MAX) {
+	if (l->max_table_bytes > (uint64_t)SIZE_MAX) {
 		return SIZE_MAX;
 	}
-	return kpnp_size_add((size_t)need, kpnp_size_mul(classes, KPNP_ENDPUMP_CLASS_COST));
+	need = kpnp_size_add((size_t)l->max_table_bytes, files_budget(l->max_manifest));
+	return kpnp_size_add(need, kpnp_size_mul(classes, KPNP_ENDPUMP_CLASS_COST));
 }
 
 size_t kpnp_endpump_conn_fixed(kpnp_reg_from side, const kpnp_delivery_limits *own, const kpnp_params_config *probe)

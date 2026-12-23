@@ -85,6 +85,8 @@ static void decls_forget(kpnp_server *s)
 	s->class_decl_n = 0u;
 	s->base_decl = NULL;
 	s->base_decl_n = 0u;
+	s->base_most = NULL;
+	s->base_most_n = 0u;
 }
 
 /* 7.1 */

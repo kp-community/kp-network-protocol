@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "acutest.h"
@@ -18,12 +19,11 @@
 
 #define POOL_BYTES ((size_t)1u << 23)
 
-/* The result of a call whose arguments pass every check, in each scenario. Each is the library's result for it; the
-   stub's, API_PASSED, until the call does more. */
-#define WANT_MANIFEST_NO_LEVEL API_PASSED         /* a server before kpnp_server_level_begin */
-#define WANT_MANIFEST_LEVEL API_PASSED            /* a server whose level is begun */
-#define WANT_SERVER_FILE_NO_CONN API_PASSED       /* a server's file call for a connection it does not have */
-#define WANT_CLIENT_FILE_BEFORE_CONN API_PASSED   /* a client's file call before KPNP_CEV_CONNECTED */
+/* The result of a call whose arguments pass every check, in each scenario. */
+#define WANT_MANIFEST_NO_LEVEL KPNP_E_STATE        /* a server before kpnp_server_level_begin */
+#define WANT_MANIFEST_LEVEL KPNP_OK                /* a server whose level is begun, entries not yet given */
+#define WANT_SERVER_FILE_NO_CONN KPNP_E_CLOSED     /* a server's file call for a connection it does not have */
+#define WANT_CLIENT_FILE_BEFORE_CONN KPNP_E_STATE  /* a client's file call before KPNP_CEV_CONNECTED */
 
 /* With member `member` of obj set to `bad` the call gives `err`; the member is as it was afterwards, and the call is
    not made again (the object it is given need not be one). */
@@ -119,9 +119,10 @@ static void init_ports(void)
 	g_used = 0u;
 }
 
-/* A real server over the pool, with no level begun. A server states the limits both sides send and its own caps, not
-   the ones that bound what a client holds. */
-static kpnp_server *real_server(void)
+/* A real server over the pool, with no level begun, its level arena budget (0: the floor, max_table_bytes +
+   max_manifest, with those two as given). A server states the limits both sides send and its own caps, not the ones
+   that bound what a client holds. */
+static kpnp_server *server_with(size_t level_budget, uint64_t max_table_bytes, uint64_t max_manifest)
 {
 	kpnp_server_config c;
 	kpnp_server *s = NULL;
@@ -129,15 +130,22 @@ static kpnp_server *real_server(void)
 	init_ports();
 	g_limits.max_entities = g_limits.max_classes = g_limits.max_tables = g_limits.max_table_entries = 0u;
 	g_limits.history = g_limits.max_parts = 0u;
+	g_limits.max_table_bytes = max_table_bytes;
+	g_limits.max_manifest = max_manifest;
 	memset(&c, 0, sizeof c);
 	c.size = SZ(c);
 	c.limits = &g_limits;
 	c.alloc = &g_alloc;
 	c.random = &g_rnd;
 	c.max_connections = 1u;
-	c.level_arena_budget = 1048576u;
+	c.level_arena_budget = level_budget != 0u ? level_budget : (size_t)(max_table_bytes + max_manifest);
 	TEST_ASSERT(kpnp_server_create(&c, &s) == KPNP_OK);
 	return s;
+}
+
+static kpnp_server *real_server(void)
+{
+	return server_with(1048576u, 65536u, 4096u);
 }
 
 /* A real client over the pool, as created: no connect word given, no connection. */
@@ -252,24 +260,143 @@ static void arguments_refused_first(void)
 	EXPECT(kpnp_client_file_fail(c, NULL), KPNP_E_INVALID);
 }
 
+/* A real server whose level is begun. */
+static kpnp_server *level_server(void)
+{
+	kpnp_level_desc d = level_desc();
+	kpnp_server *s = real_server();
+
+	TEST_ASSERT(kpnp_server_level_begin(s, &d) == KPNP_OK);
+	return s;
+}
+
 /* 12.1, kpnp/kpnp.h, kpnp_server_manifest: on a real server, before a level is begun and after. The entries that
-   pass the checks give the scenario's result, and a refused one leaves nothing behind that changes it. */
+   pass the checks are taken; each value a check refuses is tried on a server of its own, where the call with the
+   value as it was is then taken, so that a refused call left nothing behind. */
 static void manifest_scenarios(void)
 {
 	values v;
-	kpnp_level_desc d = level_desc();
 	kpnp_server *s = real_server();
 
 	init_values(&v);
 	EXPECT(kpnp_server_manifest(s, v.mentry, 2u), WANT_MANIFEST_NO_LEVEL);
 	EXPECT(kpnp_server_manifest(s, NULL, 0u), WANT_MANIFEST_NO_LEVEL);
-	EXPECT(kpnp_server_level_begin(s, &d), KPNP_OK);
-	EXPECT(kpnp_server_manifest(s, v.mentry, 2u), WANT_MANIFEST_LEVEL);
+	kpnp_server_destroy(s);
+	s = level_server();
 	EXPECT(kpnp_server_manifest(s, NULL, 0u), WANT_MANIFEST_LEVEL);
+	EXPECT(kpnp_server_manifest(s, v.mentry, 2u), WANT_MANIFEST_LEVEL);
+	kpnp_server_destroy(s);
+	s = level_server();
 	BAD_VALUE_CHECK(v.mentry[1], path, NULL, kpnp_server_manifest(s, v.mentry, 2u), WANT_MANIFEST_LEVEL);
+	kpnp_server_destroy(s);
+	s = level_server();
 	BAD_VALUE_CHECK(v.mentry[1], pad, 1u, kpnp_server_manifest(s, v.mentry, 2u), WANT_MANIFEST_LEVEL);
+	kpnp_server_destroy(s);
+	s = level_server();
 	BAD_VALUE_CHECK(v.mentry[1], pad_end, 1u, kpnp_server_manifest(s, v.mentry, 2u), WANT_MANIFEST_LEVEL);
+	kpnp_server_destroy(s);
+	s = level_server();
 	SIZE_CHECK(v.mentry[1], kpnp_server_manifest(s, v.mentry, 2u), WANT_MANIFEST_LEVEL);
+	kpnp_server_destroy(s);
+}
+
+/* 12.1, REQ-MANIFEST-007: a path equal to another entry's when ASCII letter case is ignored, in this call or an
+   earlier one, is KPNP_E_INVALID and none of the call's entries is taken: the call that follows without it is taken,
+   and an entry taken is not taken twice. */
+static void manifest_repeated_path(void)
+{
+	values v;
+	kpnp_manifest_entry fresh[2];
+	kpnp_server *s = level_server();
+
+	init_values(&v);
+	fresh[0] = v.mentry[0];
+	fresh[1] = v.mentry[1];
+	fresh[0].path = "maps/other.bsp";
+	fresh[1].path = "MAPS/TEST.BSP"; /* the first entry of v, folded */
+	EXPECT(kpnp_server_manifest(s, v.mentry, 2u), KPNP_OK);
+	EXPECT(kpnp_server_manifest(s, fresh, 2u), KPNP_E_INVALID);  /* the second repeats an earlier call's */
+	EXPECT(kpnp_server_manifest(s, fresh, 1u), KPNP_OK);         /* so the first was not taken */
+	EXPECT(kpnp_server_manifest(s, fresh, 1u), KPNP_E_INVALID);  /* and is now */
+	fresh[0].path = "pics/same.tga";
+	fresh[1].path = "Pics/SAME.tga";
+	EXPECT(kpnp_server_manifest(s, fresh, 2u), KPNP_E_INVALID);  /* a repeat within the call */
+	EXPECT(kpnp_server_manifest(s, fresh, 1u), KPNP_OK);
+	kpnp_server_destroy(s);
+}
+
+/* 12.1, kpnp/kpnp.h, kpnp_server_manifest: flag bits the manifest does not define are KPNP_E_INVALID, and entries
+   that would take more than the server's max_manifest are KPNP_E_LIMIT; neither takes any entry of its call. */
+static void manifest_refusals(void)
+{
+	values v;
+	kpnp_manifest_entry many[200];
+	char text[200][16];
+	size_t i;
+	kpnp_server *s = level_server();
+
+	init_values(&v);
+	v.mentry[0].flags = 4u;
+	EXPECT(kpnp_server_manifest(s, v.mentry, 2u), KPNP_E_INVALID);
+	v.mentry[0].flags = KPNP_MANIFEST_NEEDED;
+	EXPECT(kpnp_server_manifest(s, v.mentry, 2u), KPNP_OK); /* nothing of the refused call was kept */
+	for (i = 0u; i < 200u; i++) {
+		many[i] = v.mentry[1];
+		(void)snprintf(text[i], sizeof text[i], "files/%03u", (unsigned)i);
+		many[i].path = text[i];
+	}
+	EXPECT(kpnp_server_manifest(s, many, 200u), KPNP_E_LIMIT); /* 200 entries of 44 bytes: more than 4096 */
+	EXPECT(kpnp_server_manifest(s, many, 50u), KPNP_OK);        /* and not one of them was kept */
+	kpnp_server_destroy(s);
+}
+
+#define DENSE_N 1600u
+
+/* Calls of one entry each, from e[0] on, while they are taken: how many were, and the refusal (KPNP_OK if none). */
+static size_t one_by_one(kpnp_server *s, const kpnp_manifest_entry *e, size_t n, kpnp_result *r)
+{
+	size_t i;
+
+	*r = KPNP_OK;
+	for (i = 0u; i < n; i++) {
+		*r = kpnp_server_manifest(s, &e[i], 1u);
+		if (*r != KPNP_OK) {
+			break;
+		}
+	}
+	return i;
+}
+
+/* 12.1, kpnp/kpnp.h, kpnp_server_manifest: entries level_arena_budget cannot hold are KPNP_E_NOMEM, and none of the
+   call is kept: a server whose level arena budget is the floor (max_table_bytes + max_manifest), refused a call of
+   short distinct paths within max_manifest, then takes entries one by one as far as a server never refused. */
+static void manifest_nomem_keeps_none(void)
+{
+	static kpnp_manifest_entry dense[DENSE_N];
+	static char text[DENSE_N][8];
+	values v;
+	kpnp_server *s;
+	kpnp_level_desc d = level_desc();
+	kpnp_result r;
+	size_t held;
+	size_t i;
+
+	init_values(&v);
+	for (i = 0u; i < DENSE_N; i++) {
+		dense[i] = v.mentry[1];
+		(void)snprintf(text[i], sizeof text[i], "%x", (unsigned)i);
+		dense[i].path = text[i];
+	}
+	s = server_with(0u, 4096u, 65536u);
+	TEST_ASSERT(kpnp_server_level_begin(s, &d) == KPNP_OK);
+	held = one_by_one(s, dense, DENSE_N, &r);
+	TEST_CHECK_(r == KPNP_E_NOMEM && held > 2u, "%d after %u entries", (int)r, (unsigned)held);
+	kpnp_server_destroy(s);
+	s = server_with(0u, 4096u, 65536u);
+	TEST_ASSERT(kpnp_server_level_begin(s, &d) == KPNP_OK);
+	EXPECT(kpnp_server_manifest(s, dense, DENSE_N), KPNP_E_NOMEM); /* not KPNP_E_LIMIT: within max_manifest */
+	EXPECT(kpnp_server_manifest(s, dense, held / 2u), KPNP_OK);
+	TEST_CHECK(held / 2u + one_by_one(s, dense + held / 2u, DENSE_N - held / 2u, &r) == held && r == KPNP_E_NOMEM);
 	kpnp_server_destroy(s);
 }
 
@@ -327,6 +454,9 @@ static void client_file_calls_before_connection(void)
 TEST_LIST = {
 	{"arguments_refused_first", arguments_refused_first},
 	{"manifest_scenarios", manifest_scenarios},
+	{"manifest_repeated_path", manifest_repeated_path},
+	{"manifest_refusals", manifest_refusals},
+	{"manifest_nomem_keeps_none", manifest_nomem_keeps_none},
 	{"server_file_calls_no_connection", server_file_calls_no_connection},
 	{"client_file_calls_before_connection", client_file_calls_before_connection},
 	{NULL, NULL}

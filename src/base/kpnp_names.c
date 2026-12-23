@@ -76,20 +76,31 @@ static bool all_bytes(kpnp_span s, bool (*in_class)(uint8_t))
 	return true;
 }
 
+/* 12.1: the order of paths: the bytes with A-Z folded to a-z, then the length. Negative, 0 or positive as a is
+   before, equal to or after b; 0 exactly when the two are equal with letter case ignored, as fold does it. */
+int kpnp_path_span_cmp_nocase(kpnp_span a, kpnp_span b)
+{
+	size_t n = a.n < b.n ? a.n : b.n;
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		unsigned x = fold(a.p[i]);
+		unsigned y = fold(b.p[i]);
+
+		if (x != y) {
+			return x < y ? -1 : 1;
+		}
+	}
+	if (a.n == b.n) {
+		return 0;
+	}
+	return a.n < b.n ? -1 : 1;
+}
+
 /* Equal when letter case is ignored, as fold does it. */
 static bool span_eq_nocase(kpnp_span a, kpnp_span b)
 {
-	size_t i;
-
-	if (a.n != b.n) {
-		return false;
-	}
-	for (i = 0; i < a.n; i++) {
-		if (fold(a.p[i]) != fold(b.p[i])) {
-			return false;
-		}
-	}
-	return true;
+	return kpnp_path_span_cmp_nocase(a, b) == 0;
 }
 
 /* The checks every parser makes first: the arguments, a zero byte (MALFORMED whatever else is wrong), then the
@@ -293,13 +304,19 @@ kpnp_result kpnp_manifest_path_parse(kpnp_span s, kpnp_manifest_path *out)
 	return KPNP_OK;
 }
 
+/* 12.1 */
+int kpnp_manifest_path_cmp_nocase(const kpnp_manifest_path *a, const kpnp_manifest_path *b)
+{
+	return kpnp_path_span_cmp_nocase(kpnp_manifest_path_span(a), kpnp_manifest_path_span(b));
+}
+
 /* 12.1, REQ-MANIFEST-007, REQ-MANIFEST-009 */
 kpnp_result kpnp_manifest_path_eq_nocase(const kpnp_manifest_path *a, const kpnp_manifest_path *b, bool *equal)
 {
 	if (a == NULL || b == NULL || equal == NULL || a->len > KPNP_PATH_MAX || b->len > KPNP_PATH_MAX) {
 		return KPNP_E_INVALID;
 	}
-	*equal = span_eq_nocase(kpnp_manifest_path_span(a), kpnp_manifest_path_span(b));
+	*equal = kpnp_manifest_path_cmp_nocase(a, b) == 0;
 	return KPNP_OK;
 }
 

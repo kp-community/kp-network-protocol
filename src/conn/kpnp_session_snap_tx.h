@@ -57,6 +57,8 @@ typedef struct kpnp_session_snap_in {
 	size_t class_count;
 	const uint32_t *baseline_decl;      /* the declaration number of each entity's baseline; NULL: none */
 	size_t baseline_count;
+	const uint32_t *baseline_most;      /* as kpnp_snapenc_in; NULL: none */
+	size_t baseline_most_count;
 	kpnp_dur_us interval;               /* the snapshot interval: each part expires this long after it is queued */
 	kpnp_mspan out;                     /* the parts' bodies */
 	kpnp_snapenc_out *made;             /* the snapshot made: its parts, base, records held back, and the fault */

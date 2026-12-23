@@ -156,7 +156,8 @@ static bool in_lists_ok(const kpnp_session_snap_in *in)
 {
 	return kpnp_span_valid(in->vis) && kpnp_mspan_valid(in->out) &&
 	       (in->visible != NULL || in->visible_count == 0u) && (in->class_decl != NULL || in->class_count == 0u) &&
-	       (in->baseline_decl != NULL || in->baseline_count == 0u);
+	       (in->baseline_decl != NULL || in->baseline_count == 0u) &&
+	       (in->baseline_most != NULL || in->baseline_most_count == 0u);
 }
 
 static bool in_ok(const kpnp_session_snap_in *in)
@@ -209,6 +210,8 @@ static kpnp_result enc_in_of(const kpnp_session *s, const struct kpnp_session_sn
 	e->decl_count = in->class_count;
 	e->baseline_decl = in->baseline_decl;
 	e->baseline_count = in->baseline_count;
+	e->baseline_most = in->baseline_most;
+	e->baseline_most_count = in->baseline_most_count;
 	e->send.credit = in->room->credit;
 	e->send.room = in->room->room;
 	e->send.direct_max = in->room->direct_max;

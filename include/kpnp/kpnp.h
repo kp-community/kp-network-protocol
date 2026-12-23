@@ -647,11 +647,11 @@ typedef struct kpnp_answer_out {
    connection can end at once, 5.6), is KPNP_E_INVALID. The budget is a ceiling, not a reservation: the library
    takes the memory as a level needs it, and a level it cannot hold is KPNP_E_NOMEM at the call that declares it.
    tick_store_budget is the ceiling of what the server keeps for kpnp_server_tick and for the snapshots of every
-   connection; 0 selects the library default, sized from max_connections. It is a ceiling, not a reservation. When it
-   is reached the library gives up the oldest snapshots it keeps as delta bases (a client whose base goes is sent a
-   snapshot with no base, 8.3, counted as KPNP_DIAG_BASE_EVICTED) and refuses nothing else for it: a tick that an
-   empty store cannot hold is KPNP_E_NOMEM at kpnp_server_tick, and a snapshot the store cannot keep beside the ticks
-   it needs is KPNP_E_NOMEM at kpnp_server_snapshot. */
+   connection; 0 selects the library default, sized from max_connections and the capacity of the caller's entity array.
+   It is a ceiling, not a reservation. When it is reached the library gives up the oldest snapshots it keeps as delta
+   bases (a client whose base goes is sent a snapshot with no base, 8.3, counted as KPNP_DIAG_BASE_EVICTED) and refuses
+   nothing else for it: a tick that an empty store cannot hold is KPNP_E_NOMEM at kpnp_server_tick, and a snapshot the
+   store cannot keep beside the ticks it needs is KPNP_E_NOMEM at kpnp_server_snapshot. */
 typedef struct kpnp_server_config {
 	uint32_t size;
 	uint32_t pad;
@@ -989,9 +989,10 @@ typedef struct kpnp_client_event {
 			uint32_t pad;
 		} file_done;
 		/* 12.2-12.4: the entry cannot be had (no way to fetch it, or every way failed); for an entry with
-		   KPNP_MANIFEST_NEEDED a KPNP_CEV_CLOSED event follows (kpnp_file_answer). why: a line for a person saying
-		   what ended it: no source, a path a client may not use, the server's refusal, more bytes than the size, a
-		   SHA-256 that differs, or every base URL failed. */
+		   KPNP_MANIFEST_NEEDED a KPNP_CEV_CLOSED event follows, unless a LEVEL is read first
+		   (kpnp_file_answer). why: a line for a person saying what ended it: no source, a path a client may not
+		   use, the server's refusal, more bytes than the size, a SHA-256 that differs, or every base URL
+		   failed. */
 		struct {
 			kpnp_level_serial serial;
 			kpnp_span why;
@@ -1104,19 +1105,22 @@ KPNP_API kpnp_result kpnp_server_tables(kpnp_server *s, const kpnp_table_desc *t
    longer than its length or holding a zero byte is KPNP_E_INVALID. KPNP_E_STATE before the first
    kpnp_server_level_begin. KPNP_E_NOMEM: level_arena_budget cannot hold the value; the entry keeps the value it
    had. An entry set once kpnp_server_level has sent the current level to a connection reaches it as a class does
-   (kpnp_server_classes): after READY, in the order of the calls; a connection whose limits it would pass is closed
-   with reason 2, one whose stream 0 cannot take it is closed for a failure of this side, and the call returns
-   KPNP_OK. */
+   (kpnp_server_classes): after READY, in the order of the calls. Unlike a class, an entry is not waited for: a snapshot
+   or an unreliable event made after the call can reach the client before the TABLESET, and KPNP_CEV_TABLE_SET then
+   follows it. A connection whose limits it would pass is closed with reason 2, one whose stream 0 cannot take it is
+   closed for a failure of this side, and the call returns KPNP_OK. */
 KPNP_API kpnp_result kpnp_server_table_set(kpnp_server *s, kpnp_table_id t, kpnp_table_ix i, kpnp_span value);
 /* 8.5: the baseline row of an entity. row may be NULL only when the class's row size is 0: entity 0, a class the
    level has not declared or not of kind 1, a second baseline of the entity, and a NULL row for a class whose rows
    have bytes are KPNP_E_INVALID. KPNP_E_STATE before the first kpnp_server_level_begin. KPNP_E_NOMEM:
    level_arena_budget cannot hold the baseline; nothing is declared. A value its field cannot carry is KPNP_E_RANGE,
    as kpnp_server_tick. A baseline given once kpnp_server_level has sent the current level to a connection reaches
-   it as a class does (kpnp_server_classes). A baseline for an entity at or above a connection's max_entities is not
-   sent to it, with the level or after (8.5 makes a baseline optional). A record of the entity starts from its
-   baseline only when the connection has acknowledged stream 0 to the end of that BASELINE (8.5), the entity is of
-   the baseline's class, and the record is shorter that way. */
+   it as a class does (kpnp_server_classes). A baseline is not sent to a connection whose max_entities is at or
+   below the entity's number or the value of one of its entity fields (encoding 5; 7.6, REQ-LIMIT-001), with the
+   level or after (8.5 makes a baseline optional). A record of that entity is then never started from it: it
+   starts from zero, and a snapshot that sends such a value still closes the connection. A record of the entity
+   starts from its baseline only when the connection has acknowledged stream 0 to the end of that BASELINE (8.5),
+   the entity is of the baseline's class, and the record is shorter that way. */
 KPNP_API kpnp_result kpnp_server_baseline(kpnp_server *s, kpnp_entity e, kpnp_class_id cls, const void *row);
 /* 12.1: manifest entries of the current level, numbered on from the entries given before: all of them, or none when
    one is refused. The game lists the map file (12.1). KPNP_E_STATE before the first kpnp_server_level_begin, or once
@@ -1165,18 +1169,21 @@ KPNP_API kpnp_result kpnp_server_tick(kpnp_server *s, kpnp_tick t, const kpnp_ro
    closes that connection with reason 2 (KPNP_CAUSE_CANNOT_HOLD, 7.6) and returns KPNP_E_CLOSED; KPNP_E_NOMEM when
    tick_store_budget cannot keep this snapshot now (none is made; the connection stays); else KPNP_OK, also when room or
    credit let fewer parts go than the snapshot has (8.4: the rest is held back). With a base a snapshot has at most four
-   parts. What does not fit waits, in this order: an entity whose "event" is due goes first; then an entity first sent
-   in a snapshot the client has not yet acknowledged, which is sent again until it has; then the one that has waited the
-   most snapshots, ties to the lower entity number. An entity that keeps changing is held back in its turn, and until it
-   is sent again the client shows values from its last snapshots sent. A record that is held back loses its "event"
-   (16). The player record is never held back. With no base the same entities, those of the highest numbers, are left
-   out each time. When tick_store_budget does not hold what this order needs, the highest numbers are left out, as with
-   no base. An entity in visible that the newest tick does not hold is left out. The PARAM that states the interval goes
-   on stream 0 before the SNAP (4.6): kpnp_server_param queues its PARAM at the call; kpnp_server_snapshot queues one
-   only for an interval the client has not been told: before the connection's first snapshot, before the first after a
-   level of another tick length changed the interval in whole ticks, and before the first after a client's "snap_usec"
-   changed it. The interval kpnp_server_param gave stands across levels, taken up to whole ticks of a level of another
-   tick length (and told again there), and a client's "snap_usec" no longer changes it. */
+   parts. What does not fit waits, in this order: an entity whose "event" is due goes first; then one whose turn came
+   while its base already held its newest row; then an entity first sent in a snapshot the client has not yet
+   acknowledged, which is sent again until it has; then the one that has waited the most snapshots, ties to the lower
+   entity number. An entity held back is shown as the snapshot's base has it. The base is a round trip old, so the
+   client can see such an entity go back: by one snapshot fewer than the snapshot is from its base, or, when it was
+   dropped before the client acknowledged it, to its row from before it was sent. An entity that has stopped changing
+   shows its last row from its next turn on. A record that is held back loses its "event" (16). The player record is
+   never held back. With no base the same entities, those of the highest numbers, are left out each time. When
+   tick_store_budget does not hold what this order needs, the highest numbers are left out, as with no base. An entity
+   in visible that the newest tick does not hold is left out. The PARAM that states the interval goes on stream 0 before
+   the SNAP (4.6): kpnp_server_param queues its PARAM at the call; kpnp_server_snapshot queues one only for an interval
+   the client has not been told: before the connection's first snapshot, before the first after a level of another tick
+   length changed the interval in whole ticks, and before the first after a client's "snap_usec" changed it. The
+   interval kpnp_server_param gave stands across levels, taken up to whole ticks of a level of another tick length (and
+   told again there), and a client's "snap_usec" no longer changes it. */
 KPNP_API kpnp_result kpnp_server_snapshot(kpnp_server *s, kpnp_conn_id c, const kpnp_view *v);
 /* 8.1, 4.6: whether a snapshot for the connection is due, so that the engine builds a view only when one is wanted. due
    is true when the client has sent ENTER for the current level (11.1), a tick of it is stored, the client has
@@ -1221,10 +1228,8 @@ KPNP_API kpnp_result kpnp_server_send_event(kpnp_server *s, kpnp_conn_id c, cons
 KPNP_API kpnp_result kpnp_server_game_bytes(kpnp_server *s, kpnp_conn_id c, const kpnp_game_bytes *g);
 /* 4.6: changes the rate or the snapshot interval of one client. Returns KPNP_E_STATE before KPNP_SEV_CONNECTED or (when
    has_snap_interval is 1) before kpnp_server_level. KPNP_E_BUFFER: the connection's stream 0 has no room for the PARAM
-   now; nothing is queued, call again after polling. kpnp_server_param queues its PARAM at the call;
-   kpnp_server_snapshot queues one only for an interval the client has not been told: before the connection's first
-   snapshot, and before the first after a level of another tick length changed the interval in whole ticks. A change
-   kpnp_server_param has sent is never sent again. */
+   now; nothing is queued, call again after polling. kpnp_server_param queues its PARAM at the call; when
+   kpnp_server_snapshot queues one is said there. */
 KPNP_API kpnp_result kpnp_server_param(kpnp_server *s, kpnp_conn_id c, const kpnp_param_change *p);
 /* 12.3: bytes of a file the client asked for, answering KPNP_SEV_FILE_NEED. KPNP_E_STATE: not the next bytes of the
    transfer the event asked for (a newer request, a new level, or no need outstanding). KPNP_E_INVALID: no data, or
@@ -1255,7 +1260,11 @@ KPNP_API kpnp_time_us kpnp_server_wake(const kpnp_server *s);
 
    Sending. kpnp_client_enter, kpnp_client_console, kpnp_client_userinfo and kpnp_client_param return KPNP_E_STATE
    before KPNP_CEV_CONNECTED. KPNP_E_BUFFER: stream 0 has no room for the message now; nothing is queued, call
-   again after polling. */
+   again after polling.
+
+   Levels. 12.2-12.4: a LEVEL ends every offer and fetch of the level before, and the close for an entry of it that
+   was lost and not yet closed for, with no event: stop any GET of it. A FILEDATA of the level before may still
+   arrive; it is counted (KPNP_DIAG_FILEDATA_STALE), not given. */
 
 /* 4.1: creates a client, for one connection attempt (see Attempts above). On failure *out is NULL and nothing is
    held. */
@@ -1302,8 +1311,6 @@ KPNP_API kpnp_result kpnp_client_class_field(const kpnp_client *c, kpnp_class_id
    no connection yet. KPNP_E_CLOSED once the attempt has ended and its closed event has been taken, or ended without
    one (KPNP_AOUT_P32, KPNP_AOUT_ABANDON, KPNP_AOUT_STOP). */
 KPNP_API kpnp_result kpnp_client_conn_stats(const kpnp_client *c, kpnp_conn_stats *out);
-/* 12.2-12.4: a LEVEL ends every offer and fetch of the level before with no event: stop any GET of it. A FILEDATA of
-   the level before may still arrive; it is counted (KPNP_DIAG_FILEDATA_STALE), not given. */
 /* 11.1: the level is loaded; the client may be sent snapshots. KPNP_E_STATE before the KPNP_CEV_READY event of level
    s has been queued, for another level, and once the ENTER of s is sent. */
 KPNP_API kpnp_result kpnp_client_enter(kpnp_client *c, kpnp_level_serial s);

@@ -32,5 +32,6 @@
   {"test": "unit.record", "case": "entity_past_32_bits", "level": "L2", "covers": ["REQ-LIMIT-007", "record:entity", "api:kpnp_record_read"], "presets": "all", "reference": null},
   {"test": "unit.record", "case": "step_only_for_entity_records", "level": "L2", "covers": ["record:event", "api:kpnp_record_read"], "presets": "all", "reference": null},
   {"test": "unit.record_props", "case": "property_diff_write_read", "level": "L2", "covers": ["REQ-INT-002", "record:entity", "record:player", "record:event", "record:input", "record:client_event", "record:baseline", "api:kpnp_record_read", "api:kpnp_record_write", "api:kpnp_record_diff", "api:kpnp_record_sent"], "presets": "all", "reference": null},
-  {"test": "fuzz.record.smoke", "case": null, "level": "L1", "covers": ["tb:TB4", "record:entity", "record:player", "record:event", "record:client_event", "record:input", "record:baseline", "api:kpnp_record_read"], "presets": "all", "reference": null}
+  {"test": "fuzz.record.smoke", "case": null, "level": "L1", "covers": ["tb:TB4", "record:entity", "record:player", "record:event", "record:client_event", "record:input", "record:baseline", "api:kpnp_record_read"], "presets": "all", "reference": null},
+  {"test": "unit.record", "case": "ref_replaces_the_base", "level": "L2", "covers": ["REQ-RECORD-001", "record:entity", "api:kpnp_record_read"], "presets": "all", "reference": null}
  ]}

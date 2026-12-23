@@ -189,6 +189,9 @@ struct kpnp_server {
 	size_t class_decl_n;
 	uint32_t *base_decl;             /* in level_arena: the number of each entity's baseline, base_decl_n of them */
 	size_t base_decl_n;
+	uint32_t *base_most;             /* in level_arena: the greatest entity field value of each entity's baseline
+	                                    (saturated), base_most_n of them; NULL until a baseline has one */
+	size_t base_most_n;
 	kpnp_bind_elem *el;              /* KPNP_CLASS_MAX_FIELDS each, in the block: one class being declared */
 	kpnp_fielddef *fd;
 	size_t tick_budget;              /* tick_store_budget as configured; 0: the library default */
@@ -240,6 +243,8 @@ typedef struct kpnp_srv_decl_nums {
 	size_t class_count;
 	const uint32_t *baseline_decl;
 	size_t baseline_count;
+	const uint32_t *baseline_most; /* of each baseline, 7.6: its greatest entity field value; NULL: none has one */
+	size_t baseline_most_count;
 } kpnp_srv_decl_nums;
 
 /* The declaration numbers of the current level into *out: the LEVEL is 1, each declaration the next number; the
@@ -277,13 +282,15 @@ void kpnp_srv_close_need(kpnp_server *s, kpnp_srv_slot *x, const kpnp_srv_need *
 /* 7.2, 7.5, 8.5: d, a declaration the current level has taken, to every connection that has the level (in index
    order), each on its stream 0 after its READY: a connection whose limits the level now passes is closed with
    reason 2, as is one whose max_message the body passes; one whose stream 0 cannot take the body now is closed
-   for a fault of this side (reason 1, KPNP_CAUSE_FAULT); a baseline at or above a connection's max_entities is not
-   sent to it (8.5: a baseline is optional). The connections given it are drained. */
+   for a fault of this side (reason 1, KPNP_CAUSE_FAULT); a baseline of an entity, or with an entity field value, at
+   or above a connection's max_entities is not sent to it (8.5: a baseline is optional; 7.6). The connections given
+   it are drained. */
 void kpnp_srv_decl_to_conns(kpnp_server *s, const kpnp_session_decl_out *d);
 
 /* A kpnp_decl_set's accessors over the declarations of the current level, for one connection: where each walks
    (the writer asks for each list in order, so a walk goes on from the index asked for last), and the
-   connection's max_entities, at or above which a baseline is left out of its batch (8.5). */
+   connection's max_entities, at or above which a baseline, or one with an entity field value, is left out of its batch
+   (8.5, 7.6). */
 typedef struct kpnp_srv_set {
 	kpnp_server *s;
 	uint64_t max_entities;

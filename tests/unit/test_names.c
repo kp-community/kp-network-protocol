@@ -319,6 +319,57 @@ static void manifest_path_eq_nocase(void)
 	TEST_CHECK(kpnp_manifest_path_eq_nocase(&a, &b, NULL) == KPNP_E_INVALID);
 }
 
+/* The sign of a comparison. */
+static int sign_of(int c)
+{
+	return c < 0 ? -1 : (c > 0 ? 1 : 0);
+}
+
+static int cmp_nocase(const char *a, const char *b)
+{
+	kpnp_manifest_path x = mp(a);
+	kpnp_manifest_path y = mp(b);
+
+	return sign_of(kpnp_manifest_path_cmp_nocase(&x, &y));
+}
+
+/* 12.1: the order of paths: the bytes with A-Z folded to a-z, then the length; bytes from 0x80 as they are. */
+static void manifest_path_order(void)
+{
+	static const struct {
+		const char *a;
+		const char *b;
+		int want;
+	} cases[] = {
+		{ "", "", 0 }, { "", "a", -1 }, { "a", "", 1 }, { "Maps/A.bsp", "maps/a.BSP", 0 },
+		{ "a", "B", -1 }, { "B", "a", 1 },
+		/* the length comes after the bytes: a shorter path with a greater byte is greater */
+		{ "ab", "b", -1 }, { "b", "ab", 1 }, { "ab", "abc", -1 }, { "ABC", "ab", 1 },
+		/* "[" (0x5B) lies between Z and a: it is not a letter, so it stays below "a" and "A" (folded to a) */
+		{ "[", "a", -1 }, { "[", "A", -1 }, { "Z", "[", 1 }, { "a[", "A{", -1 },
+		/* bytes from 0x80 are not folded, and compare as unsigned values */
+		{ "\xC3\xA9", "\xC3\x89", 1 }, { "\xC3\xA9", "\xC3\xA9", 0 }, { "\x80", "z", 1 }, { "\xFF", "\x80", 1 },
+		/* a pair 0x20 apart above 0x80, which a wider fold would make equal */
+		{ "\xC9", "\xE9", -1 },
+	};
+	kpnp_manifest_path a = mp("Maps/A.bsp");
+	kpnp_manifest_path b = mp("maps/a.bsp");
+	kpnp_manifest_path hand = mp("a");
+	size_t i;
+
+	for (i = 0; i < COUNT_OF(cases); i++) {
+		TEST_CHECK_(cmp_nocase(cases[i].a, cases[i].b) == cases[i].want, "%s against %s", cases[i].a, cases[i].b);
+	}
+	/* the order the span form gives is the same, and a NULL path is the empty one */
+	TEST_CHECK(kpnp_path_span_cmp_nocase(sp("Maps/A"), sp("maps/a")) == 0);
+	TEST_CHECK(sign_of(kpnp_path_span_cmp_nocase(sp("a"), sp("B"))) == -1);
+	TEST_CHECK(kpnp_path_span_cmp_nocase(kpnp_span_of(NULL, 0u), kpnp_span_of(NULL, 0u)) == 0);
+	TEST_CHECK(sign_of(kpnp_path_span_cmp_nocase(kpnp_span_of(NULL, 0u), sp("a"))) == -1);
+	TEST_CHECK(kpnp_manifest_path_cmp_nocase(&a, &b) == 0);
+	TEST_CHECK(sign_of(kpnp_manifest_path_cmp_nocase(&a, &hand)) == 1);
+	TEST_CHECK(sign_of(kpnp_manifest_path_cmp_nocase(&hand, &a)) == -1);
+}
+
 static void file_type(void)
 {
 	static const struct {
@@ -360,6 +411,7 @@ TEST_LIST = {
 	{ "path_check_refuse", path_check_refuse },
 	{ "hand_built_lengths", hand_built_lengths },
 	{ "manifest_path_eq_nocase", manifest_path_eq_nocase },
+	{ "manifest_path_order", manifest_path_order },
 	{ "file_type", file_type },
 	{ NULL, NULL }
 };

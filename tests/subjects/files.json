@@ -19,6 +19,7 @@
   {"test": "unit.files_xfer", "case": "fetch_http_checks", "level": "L2", "covers": ["REQ-HTTP-007", "tb:TB5"], "presets": "all", "reference": null},
   {"test": "unit.files_xfer", "case": "fetch_resume", "level": "L2", "covers": ["msg:FILEREQ", "msg:FILEDATA"], "presets": "all", "reference": null},
   {"test": "unit.files_xfer", "case": "send_ignores_other_serial", "level": "L2", "covers": ["REQ-FETCH-001", "msg:FILEREQ"], "presets": "all", "reference": null},
+  {"test": "unit.files_xfer", "case": "send_none_serial", "level": "L2", "covers": ["REQ-FETCH-001", "msg:FILEREQ", "tb:TB2"], "presets": "all", "reference": null},
   {"test": "unit.files_xfer", "case": "send_judges_request", "level": "L2", "covers": ["REQ-FETCH-006", "REQ-FETCH-007", "msg:FILEREQ", "tb:TB2"], "presets": "all", "reference": null},
   {"test": "unit.files_xfer", "case": "send_malformed_stale", "level": "L2", "covers": ["msg:FILEREQ", "tb:TB2"], "presets": "all", "reference": null},
   {"test": "unit.files_xfer", "case": "send_refuses_not_in_band", "level": "L2", "covers": ["msg:FILEREQ", "msg:FILEDATA"], "presets": "all", "reference": null},

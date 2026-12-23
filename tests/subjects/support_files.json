@@ -4,5 +4,5 @@
   {"test": "unit.support_files", "case": "files_differ", "level": "L2", "covers": ["msg:FILEDATA"], "presets": "all", "reference": null},
   {"test": "unit.support_files", "case": "hash_of_the_bytes", "level": "L2", "covers": ["msg:FILEDATA"], "presets": "all", "reference": null},
   {"test": "unit.support_files", "case": "item_and_entry_agree", "level": "L2", "covers": ["msg:MANIFEST"], "presets": "all", "reference": null},
-  {"test": "unit.support_files", "case": "body_reads_back", "level": "L2", "covers": ["REQ-MANIFEST-002", "msg:MANIFEST"], "presets": "all", "reference": null}
+  {"test": "unit.support_files", "case": "body_reads_back", "level": "L2", "covers": ["msg:MANIFEST"], "presets": "all", "reference": null}
  ]}

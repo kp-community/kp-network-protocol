@@ -172,8 +172,8 @@ static kpnp_span filled(size_t n, char c, bool after_first)
 	return sp(o);
 }
 
-/* 12.1 MANIFEST of one entry whose path is n bytes of 'a'. */
-static kpnp_span manifest_body(size_t path_len)
+/* 12.1 MANIFEST of one entry whose path is n bytes of ch. */
+static kpnp_span manifest_body_of(size_t path_len, char ch)
 {
 	body *o = fresh();
 	size_t i;
@@ -181,7 +181,7 @@ static kpnp_span manifest_body(size_t path_len)
 	put_varint(o, 1u);
 	put_varint(o, path_len);
 	for (i = 0u; i < path_len; i++) {
-		put_byte(o, 'a');
+		put_byte(o, (uint8_t)ch);
 	}
 	put_varint(o, 0u);
 	for (i = 0u; i < 32u; i++) {
@@ -189,6 +189,12 @@ static kpnp_span manifest_body(size_t path_len)
 	}
 	put_varint(o, 0u);
 	return sp(o);
+}
+
+/* The same with a path of 'a'. */
+static kpnp_span manifest_body(size_t path_len)
+{
+	return manifest_body_of(path_len, 'a');
 }
 
 /* ---- connecting ---- */
@@ -591,9 +597,9 @@ static void manifest_over_max(void)
 	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_LEVEL, level_body(1u, "main", 100000u)) == KPNP_OK);
 	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_MANIFEST, manifest_body(10u)) == KPNP_OK);
 	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_LEVEL, level_body(2u, "main", 100000u)) == KPNP_OK);
-	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_MANIFEST, manifest_body(10u)) == KPNP_OK);
-	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_MANIFEST, manifest_body(10u)) == KPNP_OK);
-	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_MANIFEST, manifest_body(10u)) == KPNP_E_PROTOCOL);
+	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_MANIFEST, manifest_body_of(10u, 'b')) == KPNP_OK);
+	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_MANIFEST, manifest_body_of(10u, 'c')) == KPNP_OK);
+	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_MANIFEST, manifest_body_of(10u, 'd')) == KPNP_E_PROTOCOL);
 	check_proto(cli(), KPNP_DIAG_MANIFEST_BAD);
 }
 
