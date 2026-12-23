@@ -454,24 +454,35 @@ static void judge_kept(esim_peer *p, esim_rpeer *rp, uint64_t n)
 	rp->n.kept_max = held > rp->n.kept_max ? held : rp->n.kept_max;
 }
 
+kpnp_result esim_repl_read(esim_world *w, const esim_peer *p, kpnp_snap_num n, kpnp_rows_out *out, bool timed)
+{
+	esim_repl *r = w->repl;
+	kpnp_result res;
+
+	memset(out, 0, sizeof *out);
+	out->size = (uint32_t)sizeof *out;
+	out->player_row = &r->rb.player;
+	out->entities = r->rb.ents;
+	out->class_of = r->rb.cls;
+	out->rows = r->rb.rows;
+	out->row_stride = ESIM_REPL_STRIDE;
+	out->capacity = r->edicts;
+	if (!timed) {
+		return kpnp_client_snapshot_read(p->c, n, out);
+	}
+	ESIM_TIMED(w, ESIM_PH_C_READ, p->index, res = kpnp_client_snapshot_read(p->c, n, out));
+	return res;
+}
+
 /* The public read: as many entities as the event gave; where "read" names the client, the same digests as the
    rows it holds. */
 static void judge_read(esim_world *w, esim_peer *p, const kpnp_client_event *ev)
 {
 	esim_repl *r = w->repl;
 	kpnp_rows_out out;
-	kpnp_result res;
+	kpnp_result res = esim_repl_read(w, p, ev->u.snapshot.number, &out, p->cfg->fps == 0u);
 	size_t i;
 
-	memset(&out, 0, sizeof out);
-	out.size = (uint32_t)sizeof out;
-	out.player_row = &r->rb.player;
-	out.entities = r->rb.ents;
-	out.class_of = r->rb.cls;
-	out.rows = r->rb.rows;
-	out.row_stride = ESIM_REPL_STRIDE;
-	out.capacity = r->edicts;
-	ESIM_TIMED(w, ESIM_PH_C_READ, p->index, res = kpnp_client_snapshot_read(p->c, ev->u.snapshot.number, &out));
 	if (res != KPNP_OK || out.count != ev->u.snapshot.entities) {
 		esim_breach(w, "%s: the read of snapshot %" PRIu64 " gave %d and %zu entities, the event %zu", p->cfg->name,
 			ev->u.snapshot.number.v, (int)res, out.count, ev->u.snapshot.entities);

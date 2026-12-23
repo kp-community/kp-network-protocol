@@ -204,8 +204,8 @@ typedef struct table_src {
 static const table_src tables[KC_TABLES] = {
 	{KC_TABLE_MODELS, "kp.models", 256u, 63u},
 	{KC_TABLE_SOUNDS, "kp.sounds", 384u, 63u},
-	{3u, "kp.level", 32u, 2047u},
-	{4u, "kp.images", 256u, 63u},
+	{3u, "kp.level", 32u, KC_ENTRY_MAX},
+	{KC_TABLE_IMAGES, "kp.images", 256u, 63u},
 	{5u, "kp.modelskins", 256u, 63u},
 	{6u, "kp.lightstyles", 256u, 63u},
 	{7u, "kp.items", 256u, 63u},
@@ -681,6 +681,363 @@ static void client_sees(kc_world *w, uint32_t i)
 	}
 }
 
+/* ---- the play world (kc_scene) ----
+   Most entities stand. A mover walks one of 32 directions (11.25 degrees apart) a tenth of a second a step, turns
+   to a neighbouring direction now and then, and turns back at the edge of the world. A player who moves turns by
+   small steps and walks where it faces. Each client sees what lies within the scene's radius of its player, and
+   the areas it sees are the cells of an 8 by 8 grid that the radius reaches. Every position is a whole number of
+   eighths of a unit, every sum of positions is made on integers, and the draws are one to a statement, so the
+   world is the same on every compiler. */
+
+#define PLAY_HALF 16384 /* the world is 2048 units each way from the middle, in eighths of a unit */
+#define PLAY_TICKS 10u  /* a step is a tenth of a second */
+#define PLAY_CROWD 4096 /* a crowd starts within 512 units of the middle, in eighths */
+#define PLAY_DIRS 32u
+#define PLAY_CELL 4096  /* the grid cell: 512 units, in eighths */
+#define PLAY_REACH 2896 /* from a cell's middle to its corner: 362 units, in eighths */
+#define PLAY_ANIMATE_EVERY 40 /* an animated entity flashes an effect once in this many frames */
+#define PLAY_FRAMES 200        /* an animated entity's frames, in a cycle */
+#define PLAY_TURN_PM 300u      /* the per mille chance a mover turns to a neighbouring direction at a tick */
+#define PLAY_MODELS 32u        /* the models a level's entities take, from 1 */
+#define PLAY_SKINS 4u
+#define PLAY_SOUND_PM 200u     /* the per mille of entities born with a looping sound */
+#define PLAY_GUN_FRAMES 40     /* a moving player's gun frames, in a cycle */
+#define PLAY_STAT_PM 50u       /* the per mille chance one of a player's stats changes at a tick */
+#define ENTRY_LEN_DEFAULT 16u /* a table entry's mean length when the scene gives none */
+
+static const int16_t DIR_COS[PLAY_DIRS] = {1024, 1004, 946, 851, 724, 568, 391, 199, 0, -199, -391, -568, -724, -851,
+	-946, -1004, -1024, -1004, -946, -851, -724, -568, -391, -199, 0, 199, 391, 568, 724, 851, 946, 1004};
+static const int16_t DIR_SIN[PLAY_DIRS] = {0, 199, 391, 568, 724, 851, 946, 1004, 1024, 1004, 946, 851, 724, 568, 391,
+	199, 0, -199, -391, -568, -724, -851, -946, -1004, -1024, -1004, -946, -851, -724, -568, -391, -199};
+
+static bool permille(kc_world *w, uint32_t pm)
+{
+	return draw(w, 1000u) < pm;
+}
+
+/* Axis k of the origin, in eighths of a unit (every origin of the play world is a whole number of them). */
+static int32_t eighths_of(const kc_estate *s, unsigned k)
+{
+	return (int32_t)(s->origin[k] * 8.0f);
+}
+
+/* A step of speed units a second in direction dir: the move on x and y, in eighths. */
+static void step_vector(uint32_t speed, uint32_t dir, int32_t d[2])
+{
+	int32_t step = (int32_t)(speed * 8u / PLAY_TICKS);
+
+	d[0] = step * DIR_COS[dir] / 1024;
+	d[1] = step * DIR_SIN[dir] / 1024;
+}
+
+/* The move d, unless it would leave the world: then nothing moves and the direction is turned back. */
+static bool slide(kc_estate *s, const int32_t d[2], uint32_t *dir)
+{
+	int32_t next[2];
+	unsigned k;
+
+	for (k = 0u; k < 2u; k++) {
+		next[k] = eighths_of(s, k) + d[k];
+		if (next[k] < -PLAY_HALF || next[k] > PLAY_HALF) {
+			*dir = (*dir + PLAY_DIRS / 2u) % PLAY_DIRS;
+			return false;
+		}
+	}
+	for (k = 0u; k < 2u; k++) {
+		s->origin[k] = (float)next[k] / 8.0f;
+	}
+	return true;
+}
+
+/* A place for an entity: anywhere in the world, or within the crowd's disc at the middle. */
+static void scene_place(kc_world *w, kc_estate *s, bool crowd)
+{
+	int32_t lim = crowd ? PLAY_CROWD : PLAY_HALF;
+	int32_t x;
+	int32_t y;
+	unsigned tries = 0u;
+
+	do {
+		x = (int32_t)draw(w, 2u * (uint32_t)lim + 1u) - lim;
+		y = (int32_t)draw(w, 2u * (uint32_t)lim + 1u) - lim;
+		tries++;
+	} while (crowd && tries < 16u && x * x + y * y > PLAY_CROWD * PLAY_CROWD);
+	if (crowd && x * x + y * y > PLAY_CROWD * PLAY_CROWD) {
+		x = 0;
+		y = 0;
+	}
+	s->origin[0] = (float)x / 8.0f;
+	s->origin[1] = (float)y / 8.0f;
+	s->origin[2] = (float)((int32_t)draw(w, 513u) - 256) / 8.0f;
+	memcpy(s->old_origin, s->origin, sizeof s->origin);
+}
+
+/* An entity as a level holds one: a model of a small set, a frame, a skin, upright (no pitch or roll), and none of the
+   stress world's random bytes, effects or render flags; its place is the caller's. */
+static void scene_plain(kc_world *w, uint32_t e)
+{
+	kc_estate *s = &w->ent[e].s;
+
+	memset(&w->ent[e], 0, sizeof w->ent[e]);
+	w->ent[e].inuse = 1;
+	s->scale = 1.0f;
+	s->modelindex = (int32_t)(1u + draw(w, PLAY_MODELS));
+	s->frame = (int32_t)draw(w, (uint32_t)PLAY_FRAMES);
+	s->skinnum = (int32_t)draw(w, PLAY_SKINS);
+	s->solid = (int32_t)draw(w, 32u);
+	s->sound = permille(w, PLAY_SOUND_PM) ? (int32_t)(1u + draw(w, 383u)) : 0;
+	s->angles[1] = angle8(w);
+}
+
+static void scene_birth(kc_world *w, uint32_t e, bool crowd)
+{
+	const kc_scene *sc = &w->cfg.scene;
+
+	scene_plain(w, e);
+	w->mover[e] = permille(w, sc->movers_pm) ? 1u : 0u;
+	w->animated[e] = (w->mover[e] != 0u || permille(w, sc->animated_pm)) ? 1u : 0u;
+	w->heading[e] = (uint8_t)draw(w, PLAY_DIRS);
+	scene_place(w, &w->ent[e].s, crowd && w->mover[e] != 0u);
+	if (w->mover[e] != 0u) {
+		w->ent[e].s.angles[1] = (float)w->heading[e] * 11.25f;
+	}
+}
+
+/* Client i's player as the game keeps it: the entity's angles and the player row follow the place and the yaw; d is
+   the move of the tick, on x and y, in eighths. */
+static void scene_player_sync(kc_world *w, uint32_t i, const int32_t d[2])
+{
+	gs_player *p = &w->player[i];
+	kc_estate *s = &w->ent[kc_player_entity(i)].s;
+	unsigned k;
+
+	for (k = 0u; k < 3u; k++) {
+		p->pm_origin[k] = (int16_t)(s->origin[k] * 8.0f);
+	}
+	p->pm_velocity[0] = (int16_t)(d[0] * (int32_t)PLAY_TICKS);
+	p->pm_velocity[1] = (int16_t)(d[1] * (int32_t)PLAY_TICKS);
+	p->viewangles[1] = (float)w->yaw[i] * (360.0f / 65536.0f);
+	s->angles[1] = (float)(w->yaw[i] >> 8) * (360.0f / 256.0f);
+}
+
+static void scene_player_birth(kc_world *w, uint32_t i)
+{
+	static const int32_t still[2] = {0, 0};
+	uint32_t e = kc_player_entity(i);
+	gs_player *p = &w->player[i];
+
+	memset(p, 0, sizeof *p);
+	p->pm_gravity = 800;
+	p->fov = 90.0f;
+	p->gunindex = (int32_t)(1u + draw(w, 255u));
+	p->viewoffset[2] = 22.0f;
+	scene_plain(w, e);
+	w->ent[e].s.modelindex = 255;
+	w->mover[e] = permille(w, w->cfg.scene.players_moving_pm) ? 1u : 0u;
+	w->yaw[i] = (uint16_t)draw(w, 65536u);
+	scene_place(w, &w->ent[e].s, w->cfg.scene.crowd);
+	scene_player_sync(w, i, still);
+}
+
+/* An event now and then, as the scene says. */
+static void scene_event(kc_world *w, kc_estate *s)
+{
+	if (permille(w, w->cfg.scene.event_pm)) {
+		s->event = (int32_t)(1u + draw(w, 12u));
+		w->counts.events++;
+	}
+}
+
+/* A player who moves turns by up to turn_deg and walks where it faces; one who does not changes nothing. */
+static void scene_player_think(kc_world *w, uint32_t i)
+{
+	const kc_scene *sc = &w->cfg.scene;
+	kc_estate *s = &w->ent[kc_player_entity(i)].s;
+	int32_t d[2] = {0, 0};
+
+	memcpy(s->old_origin, s->origin, sizeof s->origin);
+	s->event = 0;
+	if (w->mover[kc_player_entity(i)] != 0u) {
+		int32_t turn = (int32_t)(sc->turn_deg * 65536u / 360u);
+		uint32_t dir;
+
+		w->yaw[i] = (uint16_t)((int32_t)w->yaw[i] + (int32_t)draw(w, 2u * (uint32_t)turn + 1u) - turn);
+		dir = (uint32_t)w->yaw[i] >> 11;
+		step_vector(sc->speed, dir, d);
+		if (slide(s, d, &dir)) {
+			w->counts.moves += d[0] != 0 || d[1] != 0 ? 1u : 0u;
+		} else {
+			w->yaw[i] = (uint16_t)(w->yaw[i] + 32768u);
+			d[0] = 0;
+			d[1] = 0;
+		}
+		w->player[i].gunframe = (w->player[i].gunframe + 1) % PLAY_GUN_FRAMES;
+	}
+	if (permille(w, PLAY_STAT_PM)) {
+		uint32_t at = draw(w, 32u);
+
+		w->player[i].stats[at] = (int16_t)draw(w, 200u);
+	}
+	scene_event(w, s);
+	scene_player_sync(w, i, d);
+	w->input[i]++;
+}
+
+/* One entity's tick: a mover walks (and sometimes turns), an animated one advances its frame. */
+static void scene_entity_think(kc_world *w, uint32_t e)
+{
+	kc_estate *s = &w->ent[e].s;
+	uint32_t dir = w->heading[e];
+	int32_t d[2];
+
+	memcpy(s->old_origin, s->origin, sizeof s->origin);
+	s->event = 0;
+	if (w->mover[e] != 0u) {
+		bool slid;
+
+		if (permille(w, PLAY_TURN_PM)) {
+			dir = (dir + (draw(w, 2u) != 0u ? 1u : PLAY_DIRS - 1u)) % PLAY_DIRS;
+		}
+		step_vector(w->cfg.scene.speed, dir, d);
+		slid = slide(s, d, &dir);
+		w->counts.moves += slid && (d[0] != 0 || d[1] != 0) ? 1u : 0u;
+		w->heading[e] = (uint8_t)dir;
+		s->angles[1] = (float)dir * 11.25f;
+	}
+	if (w->animated[e] != 0u) {
+		s->frame = (s->frame + 1) % PLAY_FRAMES;
+		s->effects = s->frame % PLAY_ANIMATE_EVERY == 0 ? 4u : 0u;
+	}
+	scene_event(w, s);
+}
+
+/* The lowest entity number free for a birth, as an engine takes it; edicts when none is. */
+static uint32_t lowest_free(const kc_world *w)
+{
+	uint32_t e = w->cfg.clients + 1u;
+
+	while (e < w->cfg.edicts && w->ent[e].inuse != 0) {
+		e++;
+	}
+	return e;
+}
+
+/* Births and removals: the scene's churn a second, spread over the ticks, keeping the world near its size. A birth
+   takes the lowest free number; a removal is of an entity drawn at random. */
+static void scene_churn(kc_world *w)
+{
+	uint32_t n = in_use(w);
+	uint32_t ops;
+
+	w->churn_acc += w->cfg.present * w->cfg.scene.churn_pm;
+	ops = w->churn_acc / (1000u * PLAY_TICKS);
+	w->churn_acc %= 1000u * PLAY_TICKS;
+	for (; ops > 0u; ops--) {
+		uint32_t e = lowest_free(w);
+		unsigned tries;
+
+		if (n < w->cfg.present && e < w->cfg.edicts) {
+			scene_birth(w, e, false);
+			w->counts.births++;
+			n++;
+			continue;
+		}
+		for (tries = 0u; n >= w->cfg.present && tries < 8u; tries++) {
+			e = w->cfg.clients + 1u + draw(w, w->cfg.edicts - w->cfg.clients - 1u);
+			if (w->ent[e].inuse != 0) {
+				w->ent[e].inuse = 0;
+				w->counts.removals++;
+				n--;
+				break;
+			}
+		}
+	}
+}
+
+/* The next tick of a play world, without staging it. */
+static void scene_think(kc_world *w)
+{
+	uint32_t e;
+	uint32_t i;
+
+	w->tick++;
+	for (e = w->cfg.clients + 1u; e < w->cfg.edicts; e++) {
+		if (w->ent[e].inuse != 0) {
+			scene_entity_think(w, e);
+		}
+	}
+	scene_churn(w);
+	for (i = 0u; i < w->cfg.clients; i++) {
+		scene_player_think(w, i);
+	}
+}
+
+/* Whether b lies within r8 eighths of a. */
+static bool within(const kc_estate *a, const kc_estate *b, int64_t r8)
+{
+	int64_t sum = 0;
+	unsigned k;
+
+	for (k = 0u; k < 3u; k++) {
+		int64_t d = (int64_t)eighths_of(a, k) - (int64_t)eighths_of(b, k);
+
+		sum += d * d;
+	}
+	return sum <= r8 * r8;
+}
+
+/* The grid cells the radius reaches from the player, as the client's area bits (all of them for radius 0). */
+static void scene_areas(kc_world *w, uint32_t i, const kc_estate *me)
+{
+	int64_t reach = (int64_t)w->cfg.scene.radius * 8 + PLAY_REACH;
+	uint32_t cell;
+
+	_Static_assert(KC_VIS_BYTES == 8u, "the areas are an 8 by 8 grid, a byte a row");
+	memset(w->vis[i], 0, KC_VIS_BYTES);
+	for (cell = 0u; cell < 8u * KC_VIS_BYTES; cell++) {
+		int64_t dx = (int64_t)(cell % 8u) * PLAY_CELL + PLAY_CELL / 2 - PLAY_HALF - eighths_of(me, 0);
+		int64_t dy = (int64_t)(cell / 8u) * PLAY_CELL + PLAY_CELL / 2 - PLAY_HALF - eighths_of(me, 1);
+
+		if (w->cfg.scene.radius == 0u || dx * dx + dy * dy <= reach * reach) {
+			w->vis[i][cell / 8u] = (uint8_t)(w->vis[i][cell / 8u] | (1u << (cell % 8u)));
+		}
+	}
+}
+
+/* Client i sees the entities in use within the radius of its player (all of them for radius 0), at most "visible",
+   in rising order, and the areas the radius reaches. */
+static void scene_sees(kc_world *w, uint32_t i)
+{
+	const kc_estate *me = &w->ent[kc_player_entity(i)].s;
+	int64_t r8 = (int64_t)w->cfg.scene.radius * 8;
+	size_t k = 0u;
+	uint32_t e;
+
+	for (e = 1u; e < w->cfg.edicts && k < w->cfg.visible; e++) {
+		if (w->ent[e].inuse != 0 && (r8 == 0 || within(me, &w->ent[e].s, r8))) {
+			w->visible[i][k++] = kpnp_entity_of(e);
+		}
+	}
+	w->visible_count[i] = k;
+	scene_areas(w, i, me);
+}
+
+/* The players and the entities of a new play world. */
+static void scene_populate(kc_world *w)
+{
+	uint32_t n = w->cfg.clients;
+	uint32_t e;
+	uint32_t i;
+
+	for (i = 0u; i < w->cfg.clients; i++) {
+		scene_player_birth(w, i);
+	}
+	for (e = w->cfg.clients + 1u; e < w->cfg.edicts && n < w->cfg.present; e++) {
+		scene_birth(w, e, w->cfg.scene.crowd);
+		n++;
+	}
+}
+
 static void world_stage(kc_world *w)
 {
 	uint32_t e;
@@ -690,30 +1047,155 @@ static void world_stage(kc_world *w)
 		stage_entity(w, e);
 	}
 	for (i = 0u; i < w->cfg.clients; i++) {
-		client_sees(w, i);
+		if (w->cfg.scene.kind == KC_SCENE_PLAY) {
+			scene_sees(w, i);
+		} else {
+			client_sees(w, i);
+		}
 	}
+}
+
+/* A 64-bit mix of x (the finalizer of splitmix64): the table entries come from it, not from the world's draws. */
+static uint64_t mix(uint64_t x)
+{
+	x = (x ^ (x >> 30)) * UINT64_C(0xBF58476D1CE4E5B9);
+	x = (x ^ (x >> 27)) * UINT64_C(0x94D049BB133111EB);
+	return x ^ (x >> 31);
+}
+
+/* The first index of table i a scene sets: 1 for the models, sounds and images, whose index 0 an engine keeps
+   empty, else 0. */
+static uint32_t table_first(size_t i)
+{
+	uint32_t n = tables[i].number;
+
+	return n == KC_TABLE_MODELS || n == KC_TABLE_SOUNDS || n == KC_TABLE_IMAGES ? 1u : 0u;
+}
+
+/* The entries of table i a scene can set. */
+static uint32_t table_room(size_t i)
+{
+	return (uint32_t)tables[i].entries - table_first(i);
+}
+
+uint32_t kc_scene_entries_max(void)
+{
+	uint32_t n = 0u;
+	size_t i;
+
+	for (i = 0u; i < KC_TABLES; i++) {
+		n += table_room(i);
+	}
+	return n;
+}
+
+/* How many of a scene's n entries table i takes: its share of the room, rounded down, and one more for each of the
+   first tables (in their order) that has room left, until the shares add up to n. */
+static uint32_t table_share(uint32_t n, size_t i)
+{
+	uint32_t total = kc_scene_entries_max();
+	uint32_t left = n;
+	size_t j;
+
+	for (j = 0u; j < KC_TABLES; j++) {
+		left -= n * table_room(j) / total;
+	}
+	for (j = 0u; j < i; j++) {
+		left -= left != 0u && n * table_room(j) / total < table_room(j) ? 1u : 0u;
+	}
+	return n * table_room(i) / total + (left != 0u && n * table_room(i) / total < table_room(i) ? 1u : 0u);
 }
 
 bool kc_scene_entry(const kc_world *w, uint32_t k, kpnp_table_id *t, kpnp_table_ix *ix, uint8_t *value, size_t cap,
 	size_t *len)
 {
-	(void)w;
-	(void)k;
-	(void)t;
-	(void)ix;
-	(void)value;
-	(void)cap;
-	(void)len;
-	return false;
+	const kc_scene *sc = &w->cfg.scene;
+	uint32_t at = k;
+	uint64_t h;
+	size_t mean = sc->entry_len != 0u ? sc->entry_len : ENTRY_LEN_DEFAULT;
+	size_t n;
+	size_t i = 0u;
+	size_t j;
+
+	if (sc->kind != KC_SCENE_PLAY || k >= sc->entries) {
+		return false;
+	}
+	while (i < KC_TABLES && at >= table_share(sc->entries, i)) {
+		at -= table_share(sc->entries, i);
+		i++;
+	}
+	if (i == KC_TABLES) {
+		return false;
+	}
+	h = mix(w->cfg.seed ^ ((uint64_t)k << 24) ^ UINT64_C(0x7AB1E));
+	n = 1u + (size_t)(h % (2u * mean - 1u));
+	n = n > tables[i].length ? (size_t)tables[i].length : n;
+	if (n > cap) {
+		return false;
+	}
+	for (j = 0u; j < n; j++) {
+		uint64_t c = mix(h + j);
+
+		value[j] = (uint8_t)(j % 9u == 8u ? '/' : 'a' + c % 26u);
+	}
+	*t = kpnp_table_id_of(tables[i].number);
+	*ix = kpnp_table_ix_of(table_first(i) + at);
+	*len = n;
+	return true;
+}
+
+/* Whether a play world's scene holds values it can play. */
+static bool scene_ok(const kc_world_config *cfg)
+{
+	const kc_scene *sc = &cfg->scene;
+
+	return cfg->present >= cfg->clients && cfg->present < cfg->edicts && cfg->visible >= cfg->present &&
+	       sc->movers_pm <= 1000u && sc->animated_pm <= 1000u && sc->event_pm <= 1000u && sc->churn_pm <= 1000u &&
+	       sc->players_moving_pm <= 1000u && sc->speed <= KC_SCENE_SPEED_MAX && sc->turn_deg <= KC_SCENE_TURN_MAX &&
+	       sc->entries <= kc_scene_entries_max() && sc->entry_len <= KC_ENTRY_MAX;
+}
+
+/* Whether the configuration is one a world can be made of: the limits of the fixture, and for a play world the scene's
+   values within what it can play. */
+static bool config_ok(const kc_world_config *cfg)
+{
+	if (cfg->clients < 1u || cfg->clients > KC_MAX_CLIENTS || cfg->edicts > KC_MAX_EDICTS ||
+	    cfg->edicts < cfg->clients + 2u) {
+		return false;
+	}
+	if (cfg->scene.kind == KC_SCENE_STRESS) {
+		return cfg->present <= kc_world_present_max(cfg->clients, cfg->edicts);
+	}
+	return cfg->scene.kind == KC_SCENE_PLAY && scene_ok(cfg);
+}
+
+uint32_t kc_world_present_max(uint32_t clients, uint32_t edicts)
+{
+	if (edicts < clients + 2u) {
+		return 0u;
+	}
+	return clients + (uint32_t)((uint64_t)(edicts - 1u - clients) * 8u / 9u); /* below edicts: fits */
+}
+
+/* The players and the entities of a new stress world. */
+static void stress_populate(kc_world *w)
+{
+	uint32_t i;
+
+	for (i = 0u; i < w->cfg.clients; i++) {
+		player_birth(w, i);
+		memset(w->vis[i], 0xFF, KC_VIS_BYTES);
+	}
+	while (in_use(w) < w->cfg.present && in_use(w) < w->cfg.edicts - 1u) {
+		world_population(w);
+	}
 }
 
 kc_world *kc_world_create(const kc_world_config *cfg)
 {
 	kc_world *w;
-	uint32_t i;
 
-	if (cfg->clients < 1u || cfg->clients > KC_MAX_CLIENTS || cfg->edicts > KC_MAX_EDICTS ||
-	    cfg->edicts < cfg->clients + 2u || cfg->scene.kind != KC_SCENE_STRESS) {
+	if (!config_ok(cfg)) {
 		return NULL;
 	}
 	w = calloc(1u, sizeof *w);
@@ -722,12 +1204,10 @@ kc_world *kc_world_create(const kc_world_config *cfg)
 	}
 	w->cfg = *cfg;
 	w->rng = kpnp_test_rand_seed(cfg->seed);
-	for (i = 0u; i < cfg->clients; i++) {
-		player_birth(w, i);
-		memset(w->vis[i], 0xFF, KC_VIS_BYTES);
-	}
-	while (in_use(w) < cfg->present && in_use(w) < cfg->edicts - 1u) {
-		world_population(w);
+	if (cfg->scene.kind == KC_SCENE_PLAY) {
+		scene_populate(w);
+	} else {
+		stress_populate(w);
 	}
 	w->counts.births = 0u;
 	world_stage(w);
@@ -739,7 +1219,8 @@ void kc_world_destroy(kc_world *w)
 	free(w);
 }
 
-void kc_world_step(kc_world *w)
+/* The next tick of a stress world, without staging it. */
+static void stress_think(kc_world *w)
 {
 	uint32_t e;
 	uint32_t i;
@@ -753,6 +1234,15 @@ void kc_world_step(kc_world *w)
 	world_population(w);
 	for (i = 0u; i < w->cfg.clients; i++) {
 		player_think(w, i);
+	}
+}
+
+void kc_world_step(kc_world *w)
+{
+	if (w->cfg.scene.kind == KC_SCENE_PLAY) {
+		scene_think(w);
+	} else {
+		stress_think(w);
 	}
 	world_stage(w);
 }

@@ -14,6 +14,8 @@ bool lab_series_reserve(lab_series *s, size_t cap)
 	s->n = 0u;
 	s->cap = 0u;
 	s->dropped = 0u;
+	s->stride = 0u;
+	s->offered = 0u;
 	if (cap == 0u) {
 		return true;
 	}
@@ -21,17 +23,41 @@ bool lab_series_reserve(lab_series *s, size_t cap)
 	if (s->v == NULL) {
 		return false;
 	}
+	memset(s->v, 0xA5, cap * sizeof *s->v); /* not zero: a compiler may turn malloc and a zeroing into calloc */
 	s->cap = cap;
+	return true;
+}
+
+bool lab_series_reserve_for(lab_series *s, size_t cap, uint64_t est)
+{
+	if (!lab_series_reserve(s, cap)) {
+		return false;
+	}
+	if (cap != 0u && est > cap) {
+		s->stride = est / cap + (est % cap != 0u ? 1u : 0u);
+	}
 	return true;
 }
 
 void lab_series_add(lab_series *s, uint64_t v)
 {
+	uint64_t at = s->offered++;
+
+	if (s->stride > 1u && at % s->stride != 0u) {
+		return;
+	}
 	if (s->n >= s->cap) {
 		s->dropped++;
 		return;
 	}
 	s->v[s->n++] = v;
+}
+
+void lab_series_clear(lab_series *s)
+{
+	s->n = 0u;
+	s->dropped = 0u;
+	s->offered = 0u;
 }
 
 static int compare(const void *a, const void *b)
@@ -55,6 +81,8 @@ void lab_series_summary(lab_series *s, lab_summary *out)
 	size_t i;
 
 	memset(out, 0, sizeof *out);
+	out->dropped = s->dropped;
+	out->stride = s->stride > 1u ? s->stride : 0u;
 	out->n = s->n;
 	if (s->n == 0u) {
 		return;

@@ -1,0 +1,7 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "tools.lab_runner", "case": null, "level": "L2",
+   "covers": ["tool:kpnp_lab"], "presets": "all", "reference": null},
+  {"test": "lab.esim_smoke", "case": null, "level": "L2",
+   "covers": ["tool:kpnp_lab"], "presets": "all", "reference": null}
+ ]}

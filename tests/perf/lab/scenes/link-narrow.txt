@@ -1,0 +1,23 @@
+# link-narrow: normal play on a bottleneck: the runner's link is "rate 4000 queue 8192", and each client states
+# that rate, 4000 bytes a second, in its HELLO, so that the server paces to it and holds back (5.5, 8.4). A client
+# that is never served fails the run.
+#
+# A scene template: the runner fills its three placeholders, each alone on its line: the number of clients, one
+# connect line a client (10 ms apart) and the link line of the case. Its clients run frames at 60 a second. The
+# values of the world are first values, to be replaced by those of real play.
+# scene_source: provisional
+scenario: lab-link-narrow
+seed: 9
+
+server: conns {clients}
+world: play present 300 seed 9 movers 100 animated 60 events 5 churn 10 moving 800 speed 200 turn 15 radius 1500 entries 700 entry_len 24
+{link}
+clients c {clients}: host 1 retry 3s fps 60 rate 4000
+{connect}
+
+run until 60s
+
+expect world judged_min > 0
+expect world fresh_min > 0
+
+hash: pending

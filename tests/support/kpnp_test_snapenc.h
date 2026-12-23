@@ -16,6 +16,8 @@
 #include "codec/kpnp_bind.h"
 #include "kpnp_test_classic.h"
 #include "kpnp_test_refmodel.h"
+#include "kpnp/arena.h"
+#include "sm/kpnp_snapdec.h"
 #include "sm/kpnp_snapenc.h"
 #include "sm/kpnp_tickstore.h"
 
@@ -105,5 +107,29 @@ kref_result kts_apply(kts *t, const kpnp_snapenc_out *o, const kref_map *base, k
    the reference model gave it. */
 FILE *kts_dump_open(kts *t, const char *name);
 void kts_dump_snap(kts *t, FILE *f, const kpnp_snapenc_in *in, const kpnp_snapenc_out *o, const kref_map *m);
+
+/* The limits the tests' clients state: an mtu of 1200, a rate of 1,000,000, windows and messages of 65536, 4096 of
+   manifest, 256 classes, 64 tables of 65536 entries, and the entities, history and parts given. */
+kpnp_limits kts_client_limits(uint32_t max_entities, uint32_t history, uint32_t max_parts);
+
+/* A client's snapshot decoder as a client endpoint makes it: its arena of the level arena's budget for the limits
+   (kpnp_endpump_level_budget, the library's default), and its pool budget that budget less what the level arena holds
+   when the level's first SNAP comes (the classic classes compiled, measured; the most the tables may take,
+   max_table_bytes + max_manifest; the decoder's fixed part) and less the reserve for later declarations
+   (kpnp_session_snap_rx_budget). The caller gives the arena (released with kts_decoder_close). */
+typedef struct kts_decoder {
+	kpnp_arena *arena;  /* in: the arena to make */
+	kpnp_snapdec *d;    /* the decoder, NULL until made */
+	size_t level;       /* the level arena's budget */
+	size_t schema;      /* the bytes the classic classes take compiled */
+	size_t budget;      /* the decoder's pool budget */
+	bool arena_on;      /* the arena was made */
+} kts_decoder;
+
+/* k->arena made over source and the decoder of the level KTS_SERIAL, the limits' entities, history and parts, in it;
+   false when anything could not be made (k->arena_on says whether the arena must still be released). */
+bool kts_decoder_open(kts *t, const kpnp_limits *l, const kpnp_chunk_source *source, kts_decoder *k);
+/* The arena released, when it was made. */
+void kts_decoder_close(kts_decoder *k);
 
 #endif /* KPNP_TEST_SNAPENC_H */

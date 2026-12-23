@@ -13,9 +13,10 @@
 
    "lab" runs the scenario to measure the library (esim_lab.h): it checks the oracles and the expect lines, prints
    the hash of the trace when the trace is on, and does not compare it with the hash line (a lab scene may say
-   "hash: pending"). It exits 0 when they hold, 1 when one does not, 2 for a bad command or scenario or a pin the
-   system refuses. By default the calls are not timed, the judge and the trace are on, the test allocator is used
-   and the process is not pinned. */
+   "hash: pending"). It exits 0 when they hold, 1 when one does not (a results or side file that cannot be written
+   is one), 2 for a bad command or scenario, a pin the system refuses or --ticks without --time 1. By default the
+   calls are not timed, the judge and the trace are on, the test allocator is used and the process is not pinned.
+   --json writes the figures of the run (tests/perf/lab/results-schema.md), --ticks the per-tick side file. */
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -179,6 +180,10 @@ static int lab_scenario(const char *path, const esim_lab_cfg *cfg)
 	}
 	if (cfg->plain_alloc && sc.world.on == 0u) {
 		fprintf(stderr, "kpnp-esim: --alloc plain needs a scenario with a world: line\n");
+		return EXIT_USAGE;
+	}
+	if (cfg->ticks_path != NULL && !cfg->time) {
+		fprintf(stderr, "kpnp-esim: --ticks needs --time 1 (the side file holds the timed phases)\n");
 		return EXIT_USAGE;
 	}
 	if (cfg->pin_cpu != UINT32_MAX && !lab_pin_to_cpu(cfg->pin_cpu)) {

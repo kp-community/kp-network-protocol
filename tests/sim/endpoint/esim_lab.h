@@ -15,16 +15,19 @@
      esim_lab_level          calls esim_lab_wire_window(w, peer, ESIM_WIN_LEVEL): the level window of that client begins
      esim_lab_client_event   calls esim_lab_wire_client_event(w, peer, ev) for every client event
      esim_lab_finish         calls esim_lab_wire_window(w, ESIM_LAB_SERVER, ESIM_WIN_END): every window ends
-   Only esim_lab.c calls ESIM_WIN_STEADY (it alone knows the last client's first snapshot and the settle time).
+   Only esim_lab.c calls ESIM_WIN_STEADY and ESIM_WIN_SETTLE (it alone knows the clients' first snapshots and the
+   time the engines stop).
    esim_lab_wire.c ends a client's level window itself, on that client's first KPNP_CEV_SNAPSHOT (and notes the first
    one with a base) in esim_lab_wire_client_event.
 
    Fields of the world these files may read and that are not renamed (esim_world.h, esim_scenario.h, esim_repl.h):
-     w->sc               the scenario: ->npeers, ->peer[i] (the line: .name, .fps, .link[2], .history, .max_parts,
-                         .mtu), ->run_until, ->seed, ->world (the replicated world's configuration, with ->scene)
+     w->sc               the scenario: ->npeers, ->peer[i] (the line: .name, .kind, .fps, .link[2], .history,
+                         .max_parts, .mtu), ->nsteps, ->step[k] (.at, .kind, .peer, .dir, .all, .arg), ->run_until,
+                         ->seed, ->world (the replicated world's configuration, with ->scene)
      w->now, w->clock    the virtual time in microseconds, and the clock
      w->s                the server
-     w->peer[i]          the peer: .cfg (its scenario line), .index, .c (its client), .cid, .live, .srv_live,
+     w->peer[i]          the peer: .cfg (its scenario line, .cfg->kind among it), .index, .c (its client), .cid,
+                         .live, .srv_live,
                          .srv_connected, .link[2] (the two directions: .cfg is the link's configuration, .counts its
                          totals), .sent (what each side's engine sent the other)
      w->repl             the replicated world: ->tick, ->tick_us, ->cfg, ->stop_at (the engines stop here),
@@ -52,7 +55,9 @@ typedef enum esim_phase {
 	ESIM_PH_C_EVENTS, ESIM_PH_COUNT
 } esim_phase;
 
-typedef enum esim_window { ESIM_WIN_LEVEL, ESIM_WIN_STEADY, ESIM_WIN_END } esim_window;
+/* LEVEL: a client's level window begins; STEADY: the steady window begins; SETTLE: it ends (the engines stopped);
+   END: every window ends (the run is over). */
+typedef enum esim_window { ESIM_WIN_LEVEL, ESIM_WIN_STEADY, ESIM_WIN_SETTLE, ESIM_WIN_END } esim_window;
 
 #define ESIM_LAB_SERVER UINT32_MAX /* the peer of a server phase no connection owns */
 
@@ -109,20 +114,28 @@ void esim_lab_wire_destroy(esim_world *w);
    ones count as sent). A datagram a scenario's drop rule removes never reaches the link and is not counted; a lab
    scene uses link loss instead. */
 void esim_lab_sent(esim_world *w, uint32_t peer, uint32_t dir, const uint8_t *b, size_t n, const sim_link_out *o);
-/* A datagram left the link, to the endpoint on the other end. */
+/* A datagram left the link, to the endpoint on the other end: its own transit is noted, for the latency figures
+   (esim_lab_wire_arrived). */
 void esim_lab_arrived(esim_world *w, uint32_t peer, uint32_t dir, const uint8_t *b, size_t n);
 /* An event a client's engine took, forwarded by esim_lab_client_event: the first KPNP_CEV_SNAPSHOT ends the level
    window and the first with a base gives the level's time to a based snapshot. */
 void esim_lab_wire_client_event(esim_world *w, uint32_t peer, const kpnp_client_event *ev);
-/* The counters of peer's windows: window which begins. esim_lab.c calls it with ESIM_WIN_LEVEL from esim_lab_level,
-   with ESIM_WIN_STEADY when the steady window begins, and with ESIM_LAB_SERVER and ESIM_WIN_END from
-   esim_lab_finish (every window ends). */
+/* The counters of peer's windows: window which begins (or ends). esim_lab.c calls it with ESIM_WIN_LEVEL from
+   esim_lab_level, with ESIM_LAB_SERVER and ESIM_WIN_STEADY when the steady window begins, ESIM_WIN_SETTLE when it
+   ends, and ESIM_WIN_END from esim_lab_finish (every window ends). A level window begun again before it ended
+   starts anew. */
 void esim_lab_wire_window(esim_world *w, uint32_t peer, esim_window which);
 /* The "bytes", "datagrams" and "level" members of a case in the results file (lab_json.h). */
 void esim_lab_wire_json(const esim_world *w, lab_json *j);
 /* The transit in microseconds of the datagram with that header sequence that way (from its sim_link_out), 0 when
    not known; the ring per peer and direction is sized from the link's datagrams in 2 s. Read by esim_lab.c. */
 uint64_t esim_lab_wire_transit(const esim_world *w, uint32_t peer, uint32_t dir, uint16_t seq);
+/* The transit in microseconds of the newest datagram that left peer's link that way (from the time it entered
+   the link), UINT64_MAX when not known (a datagram the codec refused, or one sent before the lab began). The
+   endpoint takes a datagram in the turn it arrives, so this is the transit of the datagram its call took. */
+uint64_t esim_lab_wire_arrived(const esim_world *w, uint32_t peer, uint32_t dir);
+/* true when the capture could not be written in full (the run then fails). */
+bool esim_lab_wire_failed(const esim_world *w);
 
 /* Calls statement stmt and times it as phase ph of peer when the lab is on; stmt is evaluated once. It tests
    w->lab, not the time switch, so a run with timing off still reads the clock twice a call; esim_lab_end drops

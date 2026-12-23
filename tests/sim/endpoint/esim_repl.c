@@ -97,6 +97,7 @@ static void peer_limits(const esim_world *w, const esim_peer_cfg *c, kpnp_limits
 	l->max_parts = c->max_parts != 0u ? c->max_parts : l->max_parts;
 	l->mtu = c->mtu != 0u ? c->mtu : l->mtu;
 	l->max_entities = c->max_entities != 0u ? c->max_entities : l->max_entities;
+	l->rate = c->rate != 0u ? kpnp_rate_of(c->rate) : l->rate;
 }
 
 static bool peer_create(esim_world *w, esim_repl *r, uint32_t i)
@@ -158,8 +159,37 @@ static bool world_create(esim_world *w, esim_repl *r)
 	wc.present = r->cfg->present;
 	wc.visible = r->cfg->visible;
 	wc.edicts = r->cfg->edicts;
+	wc.scene = r->cfg->scene;
 	r->world = kc_world_create(&wc);
 	return r->world != NULL;
+}
+
+/* The time of frame n (from 0) of a client engine at fps (4 to 1000) frames a second whose first frame was at
+   frame0: n periods on, the remainder of a period carried, so that 60 frames a second are 60 and not 60.0024. */
+static uint64_t frame_at(uint64_t frame0, uint64_t n, uint32_t fps)
+{
+	return frame0 + n * UINT64_C(1000000) / fps;
+}
+
+/* The first frame of each client engine that runs frames: after one period, and the clients' frames spread over it
+   (separate programs do not draw together). */
+static bool frames_start(esim_world *w)
+{
+	uint32_t i;
+	bool ok = true;
+
+	for (i = 0u; ok && i < w->sc->npeers; i++) {
+		uint32_t fps = w->sc->peer[i].fps;
+
+		if (fps != 0u) {
+			uint64_t period = UINT64_C(1000000) / fps;
+			esim_rpeer *rp = &w->repl->peer[i];
+
+			rp->frame0 = period + period * i / w->sc->npeers;
+			ok = sim_clock_push(&w->clock, rp->frame0, SIM_EV_APP, i + 1u, 0u);
+		}
+	}
+	return ok;
 }
 
 bool esim_repl_create(esim_world *w)
@@ -196,7 +226,7 @@ bool esim_repl_create(esim_world *w)
 	if (ok && r->cfg->dump != 0u) {
 		esim_repl_dump_open(w);
 	}
-	return ok && sim_clock_push(&w->clock, r->tick_us, SIM_EV_APP, 0u, 0u);
+	return ok && sim_clock_push(&w->clock, r->tick_us, SIM_EV_APP, 0u, 0u) && frames_start(w);
 }
 
 static void plain_end(esim_world *w, lab_alloc *a, const char *whose)
@@ -338,7 +368,24 @@ static void give_baselines(esim_world *w, esim_repl *r)
 	}
 }
 
-/* The level's begin and its tables and classes: the lab's "level" phase, one call each. */
+/* The scene's table entries (7.5), after the tables are declared: the lab's "level" phase, one call each. */
+static kpnp_result level_entries(esim_world *w, const esim_repl *r)
+{
+	uint8_t value[KC_ENTRY_MAX]; /* holds the longest entry a table can have */
+	kpnp_table_id t;
+	kpnp_table_ix ix;
+	size_t len;
+	uint32_t k;
+	kpnp_result res = KPNP_OK;
+
+	for (k = 0u; res == KPNP_OK && kc_scene_entry(r->world, k, &t, &ix, value, sizeof value, &len); k++) {
+		ESIM_TIMED(w, ESIM_PH_S_LEVEL, ESIM_LAB_SERVER,
+			res = kpnp_server_table_set(w->s, t, ix, kpnp_span_of(value, len)));
+	}
+	return res;
+}
+
+/* The level's begin and its tables, their entries and its classes: the lab's "level" phase, one call each. */
 static kpnp_result level_declare(esim_world *w, const esim_repl *r, const kpnp_level_desc *d)
 {
 	kpnp_result res;
@@ -347,6 +394,9 @@ static kpnp_result level_declare(esim_world *w, const esim_repl *r, const kpnp_l
 	if (res == KPNP_OK) {
 		ESIM_TIMED(w, ESIM_PH_S_LEVEL, ESIM_LAB_SERVER,
 			res = kpnp_server_tables(w->s, r->profile->table, KC_TABLES));
+	}
+	if (res == KPNP_OK) {
+		res = level_entries(w, r);
 	}
 	if (res == KPNP_OK) {
 		ESIM_TIMED(w, ESIM_PH_S_LEVEL, ESIM_LAB_SERVER,
@@ -577,7 +627,16 @@ static kpnp_result give_command(esim_world *w, const esim_peer *p, const gs_user
 	return res;
 }
 
-/* The client's engine: one command a tick once the level's classes are known (its READY taken). */
+/* The milliseconds a command covers: a frame's, or the tick's for a client without frames. */
+static uint8_t command_msec(const esim_world *w, const esim_peer *p)
+{
+	uint32_t fps = p->cfg->fps;
+
+	return (uint8_t)(fps != 0u ? 1000u / fps : w->repl->tick_us / 1000u);
+}
+
+/* The client's engine: one command (a tick's, or a frame's at fps) once the level's classes are known (its READY
+   taken). */
 static void command(esim_world *w, esim_peer *p)
 {
 	esim_rpeer *rp = &w->repl->peer[p->index];
@@ -586,7 +645,7 @@ static void command(esim_world *w, esim_peer *p)
 	kpnp_result res;
 
 	memset(&cmd, 0, sizeof cmd);
-	cmd.msec = (uint8_t)(w->repl->tick_us / 1000u);
+	cmd.msec = command_msec(w, p);
 	cmd.forwardmove = (int16_t)(w->repl->tick % 400u);
 	cmd.angles[1] = (int16_t)(p->index * 64u);
 	num.v = 0u;
@@ -596,6 +655,14 @@ static void command(esim_world *w, esim_peer *p)
 	} else if (res != KPNP_OK && res != KPNP_E_BUFFER && res != KPNP_E_CLOSED) {
 		esim_breach(w, "%s: kpnp_client_command gave %d", p->cfg->name, (int)res);
 	}
+}
+
+/* Whether the client's engine gives commands: it has a level and its classes are known (its READY taken). */
+static bool command_ready(const esim_world *w, const esim_peer *p)
+{
+	const esim_rpeer *rp = &w->repl->peer[p->index];
+
+	return p->live && !p->over && rp->level != 0u && rp->ready == rp->level;
 }
 
 static void store_evictions(esim_world *w, esim_repl *r)
@@ -662,11 +729,74 @@ void esim_repl_tick(esim_world *w)
 		if (p->srv_live && p->srv_connected) {
 			serve(w, p);
 		}
-		if (p->live && !p->over && r->peer[i].level != 0u && r->peer[i].ready == r->peer[i].level) {
+		if (p->cfg->fps == 0u && command_ready(w, p)) {
 			command(w, p);
 		}
 	}
 	esim_lab_tick(w, r->tick, st.wall, st.thread);
+}
+
+/* The client's read of the newest snapshot of the level, in full, as the game reads it to draw. The library gives a
+   snapshot up when the connection starves (8.3): the read then says KPNP_E_STATE, and the engine waits for the next
+   snapshot event. */
+static void frame_read(esim_world *w, esim_peer *p)
+{
+	esim_rpeer *rp = &w->repl->peer[p->index];
+	kpnp_rows_out out;
+	kpnp_result res;
+
+	if (rp->newest.v == 0u) {
+		return;
+	}
+	res = esim_repl_read(w, p, rp->newest, &out, true);
+	if (res == KPNP_E_STATE) {
+		rp->newest.v = 0u;
+		rp->n.read_gone++;
+	} else if (res != KPNP_OK || out.count != rp->newest_ents) {
+		esim_breach(w, "%s: the frame's read of snapshot %" PRIu64 " gave %d and %zu entities, the event %zu",
+			p->cfg->name, rp->newest.v, (int)res, out.count, rp->newest_ents);
+	}
+}
+
+/* One frame of a client's engine at its fps. The datagrams that arrived are in already (each at its own time), and
+   the polls before and after belong to the simulator's turn; the frame gives the command and the full read. */
+static void client_frame(esim_world *w, esim_peer *p)
+{
+	if (!p->live || p->over || p->res.c_closed != 0u) {
+		return; /* not connected yet, or the connection is closed: the game has left the level */
+	}
+	esim_lab_frame(w, p->index);
+	if (command_ready(w, p)) {
+		command(w, p);
+	}
+	frame_read(w, p);
+}
+
+void esim_repl_app(esim_world *w, uint32_t side)
+{
+	esim_repl *r = w->repl;
+	esim_peer *p;
+	esim_rpeer *rp;
+
+	if (side == 0u) {
+		esim_repl_tick(w);
+		return;
+	}
+	p = &w->peer[side - 1u];
+	if (r == NULL || w->now >= r->stop_at || p->over || p->res.c_closed != 0u) {
+		return; /* the run is settling, or the client has left for good: no more frames */
+	}
+	rp = &r->peer[side - 1u];
+	rp->frames++;
+	if (!sim_clock_push(&w->clock, frame_at(rp->frame0, rp->frames, p->cfg->fps), SIM_EV_APP, side, 0u)) {
+		esim_breach(w, "out of memory for the clock");
+	}
+	client_frame(w, p);
+}
+
+uint64_t esim_repl_read_gone(const esim_world *w, uint32_t peer)
+{
+	return w->repl != NULL && peer < w->sc->npeers ? w->repl->peer[peer].n.read_gone : 0u;
 }
 
 /* ---- the events the engines take ---- */
@@ -739,6 +869,7 @@ static void client_level(esim_world *w, esim_peer *p, const kpnp_client_event *e
 	esim_rpeer *rp = &w->repl->peer[p->index];
 
 	rp->level = ev->u.level.serial.v;
+	rp->newest.v = 0u;
 	rp->last_rel = 0u;
 	memset(rp->unrel_tick, 0, ESIM_REPL_RING * sizeof *rp->unrel_tick);
 	esim_repl_client_level(w, p);
@@ -771,6 +902,8 @@ void esim_repl_client_event(esim_world *w, esim_peer *p, const kpnp_client_event
 		}
 		return;
 	case KPNP_CEV_SNAPSHOT:
+		rp->newest = ev->u.snapshot.number;
+		rp->newest_ents = ev->u.snapshot.entities;
 		if (!w->judge_off) {
 			esim_repl_judge(w, p, ev);
 		}

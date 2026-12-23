@@ -20,12 +20,9 @@
 #include <string.h>
 
 #include "acutest.h"
-#include "conn/kpnp_session_snap_rx.h"
-#include "endpoint/kpnp_endpump.h"
 #include "kpnp/diag.h"
 #include "kpnp_alloc_source.h"
 #include "kpnp_test_alloc.h"
-#include "kpnp_test_arena.h"
 #include "kpnp_test_result.h"
 #include "kpnp_test_snapenc.h"
 #include "sm/kpnp_snapdec.h"
@@ -42,7 +39,6 @@
 #define WIDE_PRESENT (WIDE - 1u)
 #define WIDE_TICKS 100u
 #define WIDE_MOST 2000u
-#define SCHEMA_BLOCK 524288u
 
 /* A run: the fixture, the decoder in its arena, and what it did. */
 typedef struct pool_run {
@@ -61,77 +57,26 @@ typedef struct pool_run {
 static kpnp_test_alloc g_alloc;
 static kpnp_alloc_source g_src;
 static kpnp_arena g_arena;
-static uint8_t g_schema[SCHEMA_BLOCK];
 static kpnp_entity g_visible[WIDE_MOST];
 
-/* The limits the tests' clients state. */
-static kpnp_limits client_limits(uint32_t max_entities)
-{
-	kpnp_limits l;
-
-	memset(&l, 0, sizeof l);
-	l.size = (uint32_t)sizeof l;
-	l.mtu = 1200u;
-	l.rate = kpnp_rate_of(1000000u);
-	l.window = 65536u;
-	l.max_message = 65536u;
-	l.max_table_bytes = 65536u;
-	l.max_manifest = 4096u;
-	l.max_entities = max_entities;
-	l.max_classes = 256u;
-	l.max_tables = 64u;
-	l.max_table_entries = 65536u;
-	l.history = HISTORY;
-	l.max_parts = MAX_PARTS;
-	return l;
-}
-
-/* The bytes the classic classes take compiled, measured in an arena of their own. */
-static size_t classic_schema_bytes(kts *t)
-{
-	kpnp_arena_config cfg = kpnp_test_arena_config(0u, 0u, kpnp_mspan_of(g_schema, sizeof g_schema), NULL);
-	kpnp_arena a;
-	size_t used;
-	size_t k;
-
-	kpnp_test_arena_start(&a);
-	CHECK_R(kpnp_arena_init(&a, &cfg), KPNP_OK);
-	for (k = 0u; k < KC_CLASSES; k++) {
-		const kpnp_class *c = NULL;
-
-		CHECK_R(kpnp_class_compile(&t->profile.def[k], &t->profile.env, &a, &c), KPNP_OK);
-	}
-	used = kpnp_arena_used(&a);
-	kpnp_arena_release(&a);
-	return used;
-}
-
 /* The decoder of a client of these limits in an arena of the level arena's budget, its pool budget derived as the
-   header comment says. */
+   header comment says (kts_decoder_open). */
 static bool pool_open(pool_run *r, const kpnp_limits *l)
 {
-	size_t level = kpnp_endpump_level_budget(l, l->max_classes, 0u);
-	size_t schema = classic_schema_bytes(r->t);
-	size_t held = schema + (size_t)(l->max_table_bytes + l->max_manifest) + kpnp_snapdec_fixed_need(HISTORY);
-	kpnp_arena_config ac;
-	kpnp_snapdec_config dc;
+	kts_decoder k;
+	bool ok;
 
+	memset(&k, 0, sizeof k);
+	k.arena = &g_arena;
 	kpnp_test_alloc_init(&g_alloc, 0u, 0u);
 	kpnp_alloc_source_init(&g_src, &g_alloc.port);
-	ac = kpnp_test_arena_config(level, 0u, kpnp_mspan_of(NULL, 0u), &g_src.source);
-	kpnp_test_arena_start(&g_arena);
-	CHECK_R(kpnp_arena_init(&g_arena, &ac), KPNP_OK);
-	r->arena_on = true;
-	memset(&dc, 0, sizeof dc);
-	dc.level = kpnp_level_serial_of(KTS_SERIAL);
-	dc.max_entities = l->max_entities;
-	dc.history = HISTORY;
-	dc.max_parts = MAX_PARTS;
-	dc.budget = kpnp_session_snap_rx_budget(level, held);
-	printf("level arena %llu bytes, classic classes %llu, pool budget %llu\n", (unsigned long long)level,
-	       (unsigned long long)schema, (unsigned long long)dc.budget);
-	CHECK_R(kpnp_snapdec_create(&g_arena, &dc, &r->d), KPNP_OK);
-	return r->d != NULL;
+	ok = kts_decoder_open(r->t, l, &g_src.source, &k);
+	r->arena_on = k.arena_on;
+	r->d = k.d;
+	TEST_CHECK_(ok, "the decoder opens");
+	printf("level arena %llu bytes, classic classes %llu, pool budget %llu\n", (unsigned long long)k.level,
+	       (unsigned long long)k.schema, (unsigned long long)k.budget);
+	return ok;
 }
 
 /* The decoder's arena given back, when it was made: nothing is left allocated. */
@@ -239,7 +184,7 @@ static void long_level_pool_stays_flat(void)
 {
 	kts_config c = {BUDGET, 1u, KC_MAX_EDICTS, KC_MAX_EDICTS, 16384u, (size_t)4 << 20};
 	kc_world_config wc = {0x5EED0506u, 1u, PRESENT, VISIBLE, KC_MAX_EDICTS, {0}};
-	kpnp_limits l = client_limits(2048u);
+	kpnp_limits l = kts_client_limits(2048u, HISTORY, MAX_PARTS);
 	static pool_run r;
 	kc_world *w = NULL;
 	uint64_t step;
@@ -279,7 +224,7 @@ static void long_level_pool_stays_flat(void)
 static void wide_run(size_t seen)
 {
 	kts_config c = {BUDGET, 1u, WIDE, WIDE, 32768u, (size_t)4 << 20};
-	kpnp_limits l = client_limits(WIDE);
+	kpnp_limits l = kts_client_limits(WIDE, HISTORY, MAX_PARTS);
 	static pool_run r;
 	uint64_t step;
 	size_t k;

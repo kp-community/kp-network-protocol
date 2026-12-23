@@ -1,0 +1,28 @@
+# link-outage: normal play with the links down both ways for 1 second at 20 s and for 5 seconds at 40 s. The links
+# come back with loss 0, which is right while the runner's link line has no loss of its own.
+#
+# A scene template: the runner fills its three placeholders, each alone on its line: the number of clients, one
+# connect line a client (10 ms apart) and the link line of the case. Its clients run frames at 60 a second. The
+# values of the world are first values, to be replaced by those of real play.
+# scene_source: provisional
+scenario: lab-link-outage
+seed: 8
+
+server: conns {clients}
+world: play present 300 seed 8 movers 100 animated 60 events 5 churn 10 moving 800 speed 200 turn 15 radius 1500 entries 700 entry_len 24
+{link}
+clients c {clients}: host 1 retry 3s fps 60
+{connect}
+
+at 20s link all c>s loss 1000
+at 20s link all s>c loss 1000
+at 21s link all c>s loss 0
+at 21s link all s>c loss 0
+at 40s link all c>s loss 1000
+at 40s link all s>c loss 1000
+at 45s link all c>s loss 0
+at 45s link all s>c loss 0
+
+run until 60s
+
+hash: pending

@@ -1,0 +1,18 @@
+# stress: the stress world: most entities move and change every tick, as the encoder gate runs it.
+#
+# A scene template: the runner fills its three placeholders, each alone on its line: the number of clients, one
+# connect line a client (10 ms apart) and the link line of the case. Its clients give one command a tick and do
+# not read.
+# scene_source: synthetic
+scenario: lab-stress
+seed: 4
+
+server: conns {clients}
+world: classic present 600 visible 200 seed 4
+{link}
+clients c {clients}: host 1 retry 3s
+{connect}
+
+run until 30s
+
+hash: pending

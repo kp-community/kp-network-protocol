@@ -1,0 +1,152 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* The private state of the lab mode's timing, latency, link and memory figures (esim_lab.c and esim_lab_mem.c
+   share it; esim_lab.h holds the contract the rest of the simulator sees). esim_lab_mem.c alone reads the server's
+   internals; esim_lab.c reads the client's (its held snapshots and its delivery's diagnostic counts). Not part of
+   the library. */
+
+#ifndef ESIM_LAB_PRIV_H
+#define ESIM_LAB_PRIV_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include "esim_lab.h"
+#include "lab_stats.h"
+
+#define LAB_SPH ((unsigned)ESIM_PH_S_EVENTS + 1u)                   /* the server's phases */
+#define LAB_CPH ((unsigned)ESIM_PH_COUNT - (unsigned)ESIM_PH_C_RECV) /* the client's */
+#define LAB_SERIES_MAX ((size_t)1u << 20) /* values one series keeps; above its estimate it keeps every k-th */
+#define LAB_STEADY_DELAY_US UINT64_C(2000000) /* the steady window begins this long after the last first snapshot */
+#define LAB_LEVEL_AGE_US UINT64_C(60000000)   /* the live bytes are read this long after a level's start */
+#define LAB_PENDING 64u           /* level starts whose live bytes wait for LAB_LEVEL_AGE_US */
+
+/* A command or a snapshot noted by number (a ring slot holds the newest of its residue). */
+typedef struct lab_stamp {
+	uint64_t key; /* the command's number or the snapshot's server tick; 0: none */
+	uint64_t at;  /* the virtual time it was given or made */
+} lab_stamp;
+
+/* One timed phase. acc is the sum of its calls since the last tick (server) or frame (client, kept in lab_peer);
+   calls, per_tick and per_call cover the steady window, pre_calls and pre_ns the time before it. */
+typedef struct lab_timed {
+	uint64_t calls;
+	uint64_t acc;
+	uint64_t pre_calls, pre_ns;
+	lab_series per_tick; /* the phase's sum in each tick (server) or frame (client, every client's) */
+	lab_series per_call; /* each call; empty for a phase near the clock's grain or one that follows the turns */
+} lab_timed;
+
+typedef struct lab_peer {
+	uint64_t csum[LAB_CPH];  /* the client's phase sums in the frame under way */
+	uint64_t frame_n;        /* the frame under way (fps above 0) */
+	bool frame_open;
+	bool initial;            /* connected by the scenario before any other step: the steady window waits for it */
+	bool has_first;          /* a snapshot was read */
+	bool lvl_wait;           /* a level begun inside the steady window: its first snapshot is awaited */
+	bool pend;               /* (fps above 0) a snapshot taken and not yet read by a frame */
+	uint64_t pend_recv_at;   /* ... the time of the datagram call that completed it */
+	uint64_t pend_input;     /* ... and the newest command it covers */
+	uint64_t recv_at;        /* the client's newest kpnp_client_datagram call */
+	uint64_t recv_transit;   /* ... and the transit of the datagram it took (UINT64_MAX: not known) */
+	uint64_t srecv_at;       /* the server's newest kpnp_server_datagram call about this peer */
+	uint64_t srecv_transit;  /* ... and the transit of that datagram (UINT64_MAX: not known) */
+	uint64_t last_snap_at;   /* the newest snapshot read */
+	uint64_t gap_max, gaps_over;
+	uint64_t events;         /* KPNP_CEV_EVENT events since the last snapshot */
+	uint64_t state_done;     /* the newest command whose time to a state was taken */
+	uint64_t last_cmd;       /* the newest command given */
+	uint64_t cmd_open;       /* ... when the steady window opened: older ones are not the window's */
+	uint64_t made_nobase;    /* the connection's no-base count at the last snapshot made */
+	uint32_t nobase_cid;     /* the connection that count is of */
+	size_t out_next;         /* the first outage of this peer not yet answered */
+} lab_peer;
+
+/* A link's return after an outage of a peer, and how long the client then took. */
+typedef struct lab_outage {
+	uint32_t peer;
+	uint64_t back_at;
+	uint64_t snap_us;  /* to the first complete snapshot; UINT64_MAX: not yet */
+	uint64_t based_us; /* to the first with a base */
+} lab_outage;
+
+typedef struct lab_latency {
+	lab_series send, take, delivery, frame, state, base_age;
+	uint64_t cmd_unmatched, snap_unmatched, send_unmatched; /* lookups whose time had left its ring */
+} lab_latency;
+
+/* Allocation calls of one allocator, by part of the steady window, as of the last tick. */
+typedef struct lab_allocs {
+	uint64_t seen;    /* calls since the mark when last read */
+	uint64_t steady;  /* in the steady window outside a later level start */
+	uint64_t level;   /* during a level start inside the window */
+	uint64_t last_us; /* the tick that saw the last of the steady ones; 0: none */
+} lab_allocs;
+
+typedef struct lab_mem {
+	uint64_t next_us;               /* the next sample */
+	uint64_t gen_seen;              /* the levels begun when last sampled */
+	uint64_t pend_at[LAB_PENDING];  /* the level starts waiting, oldest first */
+	size_t npend;
+	lab_series server_lvl, client_lvl, lvl_at; /* live bytes (server, the most of a client) and when */
+	size_t split_live;              /* the server's live bytes at the sample the split was read */
+	uint64_t split[3];              /* tick store, connections, levels */
+	lab_allocs server;              /* the server's allocation calls */
+	lab_allocs client[ESIM_MAX_PEERS];
+} lab_mem;
+
+struct esim_lab {
+	esim_lab_cfg cfg;
+	bool ready;           /* the series are reserved (the first tick) */
+	bool failed;          /* a series could not be reserved or a file could not be written */
+	bool steady;          /* the steady window is open */
+	bool settled;         /* ... and has ended (the engines stopped) */
+	bool all_first;       /* every initial client has read a snapshot */
+	bool lvl_busy;        /* a level begun inside the window has not yet settled: allocations go to its count */
+	uint64_t steady_at;   /* when the window opens (or opened) */
+	uint64_t steady_end;  /* when it ended */
+	uint64_t lvl_until;   /* lvl_busy ends here (UINT64_MAX: clients still wait for their first snapshot) */
+	uint32_t lvl_waiting; /* clients waiting for their first snapshot of that level */
+	uint32_t clients;     /* the KPNP peers */
+	uint32_t initial;     /* ... connected before the scenario's first other step */
+	uint32_t firsts;
+	uint32_t fps;         /* the highest of the clients' */
+	uint64_t tick_us;     /* the tick in force when the window opened */
+	uint64_t n;           /* esim_lab_tick calls so far: the run's own tick count */
+	uint64_t grain_ns, overhead_ns;
+	uint64_t outage_max_us; /* the scenario's longest outage */
+	FILE *ticks;
+	lab_timed sph[LAB_SPH];
+	lab_timed cph[LAB_CPH];
+	uint64_t interrupted, worst_ns;
+	lab_series visible, changes, events;
+	lab_latency lat;
+	lab_peer peer[ESIM_MAX_PEERS];
+	lab_stamp *cmds;      /* [clients][cmd_cap] */
+	lab_stamp *made;      /* [clients][made_cap] */
+	size_t cmd_cap, made_cap;
+	lab_outage *out;
+	size_t nout;
+	uint64_t closes, nobase, nobase_bytes, enc_bytes;
+	lab_mem mem;
+};
+
+_Static_assert(ESIM_PH_S_EVENTS + 1 == ESIM_PH_C_RECV, "the server's phases come first, then the client's");
+_Static_assert(LAB_SPH == 8u && LAB_CPH == 5u, "the side file's T and F lines name eight and five phases");
+
+/* esim_lab_mem.c: called by esim_lab.c. */
+bool esim_lab_mem_reserve(struct esim_lab *l, uint64_t seconds);
+void esim_lab_mem_free(struct esim_lab *l);
+/* The steady window opened: every allocator counts its calls from here. */
+void esim_lab_mem_steady(esim_world *w);
+/* The "memory" member of the case (nothing without a world). */
+void esim_lab_mem_json(const esim_world *w, lab_json *j);
+/* The server connection of peer: its count of snapshots made with no base, and the bytes the server's encoder has
+   copied so far (white-box); false when the peer has no live connection on the server. */
+bool esim_lab_mem_nobase(const esim_world *w, uint32_t peer, uint64_t *no_base, uint64_t *enc_bytes);
+/* The server's diagnostic counts by code, added to sum[1 .. codes - 1], from its connections that hold memory
+   (white-box; a connection that has ended is no longer counted). */
+void esim_lab_mem_server_diag(const esim_world *w, uint64_t *sum, size_t codes);
+
+#endif /* ESIM_LAB_PRIV_H */

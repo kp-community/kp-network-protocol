@@ -146,14 +146,51 @@ static void end_peer(esim_world *w, const esim_peer *p, esim_rend *e)
 
 /* ---- the checks of the whole run ---- */
 
+/* Whether nothing on the client's links loses or holds back a datagram: no loss, no burst, no bottleneck, no drop
+   rule and no "link" step. On such a link a complete snapshot follows within the history, so a frame never finds
+   its snapshot given up (8.3). */
+static bool unimpaired(const esim_world *w, const esim_peer *p)
+{
+	uint32_t i;
+
+	for (i = 0u; i < 2u; i++) {
+		const sim_link_cfg *l = &p->cfg->link[i];
+
+		if (l->loss_pm != 0u || l->to_bad_pm != 0u || l->rate != 0u || l->queue_bytes != 0u) {
+			return false;
+		}
+	}
+	for (i = 0u; i < w->sc->nsteps; i++) {
+		const esim_step *s = &w->sc->step[i];
+
+		if (s->kind == ESIM_ST_LINK && (s->all != 0u || s->peer == p->index)) {
+			return false;
+		}
+	}
+	return w->sc->ndrops == 0u;
+}
+
+/* Every client is served: it connected and (judging) was shown snapshots it could judge, and its frames found a
+   snapshot to draw wherever its link lost nothing. */
+static void check_served(esim_world *w, const esim_peer *p)
+{
+	const esim_rpeer *rp = &w->repl->peer[p->index];
+
+	if (p->res.c_connected == 0u || (!w->judge_off && (rp->n.judged == 0u || rp->n.fresh == 0u))) {
+		esim_breach(w, "%s: %" PRIu64 " snapshots judged, %" PRIu64 " fresh", p->cfg->name, rp->n.judged, rp->n.fresh);
+	}
+	if (rp->n.read_gone != 0u && unimpaired(w, p)) {
+		esim_breach(w, "%s: %" PRIu64 " frame reads found the snapshot given up on an unimpaired link (8.3)",
+			p->cfg->name, rp->n.read_gone);
+	}
+}
+
 static void check_peer(esim_world *w, const esim_peer *p)
 {
 	const esim_rpeer *rp = &w->repl->peer[p->index];
 	uint32_t bound = w->sc->world.bound;
 
-	if (p->res.c_connected == 0u || (!w->judge_off && (rp->n.judged == 0u || rp->n.fresh == 0u))) {
-		esim_breach(w, "%s: %" PRIu64 " snapshots judged, %" PRIu64 " fresh", p->cfg->name, rp->n.judged, rp->n.fresh);
-	}
+	check_served(w, p);
 	if (rp->counts.held == 0u && rp->counts.made != 0u && rp->n.stepbacks != 0u) {
 		esim_breach(w, "%s: %" PRIu64 " step-backs on a connection that held nothing back", p->cfg->name,
 			rp->n.stepbacks);
@@ -186,6 +223,10 @@ static void trace_peer(esim_world *w, const esim_peer *p)
 		" deep %" PRIu64 " protected %" PRIu64 " streak %" PRIu64 " unsettled %" PRIu64 " g_max %" PRIu64,
 		p->cfg->name, n->judged, n->fresh, n->held, n->stepbacks, n->deep, n->protected_, n->streak_max,
 		n->unsettled, n->g_max);
+	if (p->cfg->fps != 0u) {
+		/* a line of its own, only where frames run, so that the trace of a scenario without frames is as it was */
+		esim_line(w, "end %s frames: read_gone %" PRIu64, p->cfg->name, n->read_gone);
+	}
 	esim_line(w, "end %s events: rel %" PRIu64 "/%" PRIu64 " unrel %" PRIu64 "/%" PRIu64 " refused %" PRIu64
 		" arrived %" PRIu64 " lost %" PRIu64 " cmds %" PRIu64 "/%" PRIu64 " parts %" PRIu64
 		" cap4 %" PRIu64 "/%" PRIu64, p->cfg->name, n->rel_taken, n->rel_sent, n->unrel_taken, n->unrel_sent,

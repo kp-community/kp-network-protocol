@@ -39,10 +39,14 @@ enum { KC_ENTITY = 0, KC_PLAYER = 1, KC_SOUND = 2, KC_USERCMD = 3, KC_CLASSES = 
 #define KC_TABLES 11u
 #define KC_TABLE_MODELS 1u
 #define KC_TABLE_SOUNDS 2u
+#define KC_TABLE_IMAGES 4u
+#define KC_ENTRY_MAX 2047u    /* the longest a table entry can be (the level's own strings) */
 #define KC_MAX_FIELDS 69u     /* the player class has the most fields */
 #define KC_MAX_CLIENTS 64u
 #define KC_MAX_EDICTS 1024u
 #define KC_VIS_BYTES 8u
+#define KC_SCENE_SPEED_MAX 800u /* a play world's fastest speed: a position stays within 16 bits of eighths */
+#define KC_SCENE_TURN_MAX 180u
 
 /* One field of the profile: its declaration (7.2, 7.3) and where it lives in its row (kpnp_field_bind). */
 typedef struct kc_field {
@@ -104,16 +108,19 @@ typedef struct kc_scene {
 	uint32_t players_moving_pm;
 	uint32_t speed;           /* units a second of a mover or a moving player */
 	uint32_t turn_deg;        /* the most a moving player turns in a tick, degrees */
-	uint32_t radius;          /* a client sees the entities within this distance of its player; 0: all present */
-	uint32_t entries;         /* table entries set at the level's begin; 0: the profile's own */
-	uint32_t entry_len;       /* their mean length in bytes, 1 to the table's length */
+	uint32_t radius;          /* a client sees the entities within this distance of its player; 0: all present (the
+	                             world's "visible" must be at least "present", so that no view is cut short) */
+	uint32_t entries;         /* table entries set at the level's begin, at most kc_scene_entries_max(), spread over
+	                             the tables in proportion to their size; 0: none */
+	uint32_t entry_len;       /* their mean length in bytes, 1 to KC_ENTRY_MAX (each entry within its table's) */
 	bool crowd;               /* every player and mover starts in one area of radius 512 */
 } kc_scene;
 
 typedef struct kc_world_config {
 	uint64_t seed;
 	uint32_t clients;   /* 1 to KC_MAX_CLIENTS */
-	uint32_t present;   /* the entities the world keeps, players included, about */
+	uint32_t present;   /* the entities the world keeps, players included, about; a stress world refuses more than
+	                       kc_world_present_max (its random fill and removals would never reach it) */
 	uint32_t visible;   /* the entities each client sees */
 	uint32_t edicts;    /* entity numbers 0 to edicts - 1; at most KC_MAX_EDICTS */
 	kc_scene scene;     /* zero: the stress world */
@@ -167,6 +174,11 @@ typedef struct kc_world {
 	kpnp_class_id class_of[KC_MAX_EDICTS];  /* class 1 for an entity in use, 0 for none */
 	gs_player player[KC_MAX_CLIENTS];
 	uint64_t input[KC_MAX_CLIENTS];
+	uint8_t mover[KC_MAX_EDICTS];           /* play: moves (a player: moves while it plays) */
+	uint8_t animated[KC_MAX_EDICTS];        /* play: advances its frame each tick */
+	uint8_t heading[KC_MAX_EDICTS];         /* play: a mover's direction, 0 to 31 (11.25 degrees each) */
+	uint16_t yaw[KC_MAX_CLIENTS];           /* play: a player's yaw, in 65536ths of a turn */
+	uint32_t churn_acc;                     /* play: the churn owed, in thousandths of an entity */
 	kpnp_entity visible[KC_MAX_CLIENTS][KC_MAX_EDICTS];
 	size_t visible_count[KC_MAX_CLIENTS];
 	uint8_t vis[KC_MAX_CLIENTS][KC_VIS_BYTES];
@@ -176,9 +188,18 @@ typedef struct kc_world {
 kc_world *kc_world_create(const kc_world_config *cfg);
 
 /* The table entries of the world's scene: entry k (0 to entries - 1) as table, index and value; false past the last
-   (and for a stress scene). */
+   (for a stress scene, and when cap is below the entry's length: KC_ENTRY_MAX bytes hold any). The same world gives the same
+   entries on every compiler, and the same entries at every level. */
 bool kc_scene_entry(const kc_world *w, uint32_t k, kpnp_table_id *t, kpnp_table_ix *ix, uint8_t *value, size_t cap,
 	size_t *len);
+/* The most table entries a scene can set: every table's entries, less index 0 of the models, sounds and images,
+   which an engine keeps empty. */
+uint32_t kc_scene_entries_max(void);
+/* The most a stress world of clients players and edicts entity numbers keeps present: the players and 8/9 of the
+   other numbers above 0. Its fill takes free numbers at random and removes one in ten of those it finds in use, so
+   it settles near 10/11 of them and would not end above; 8/9 leaves a margin. A play world fills directly and has
+   no such bound. 0 for a configuration with no room (edicts below clients + 2). */
+uint32_t kc_world_present_max(uint32_t clients, uint32_t edicts);
 void kc_world_destroy(kc_world *w);
 /* The next tick: the game moves, then the staging rows and the clients' views are rebuilt. */
 void kc_world_step(kc_world *w);

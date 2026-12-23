@@ -297,7 +297,7 @@ void esim_send(esim_world *w, esim_peer *p, uint32_t dir, const uint8_t *b, size
 	if (dropped(w, p, dir, b, n)) {
 		esim_line(w, "%s>%s len=%zu %s dropped", dir == 0u ? p->cfg->name : "s", dir == 0u ? "s" : p->cfg->name, n,
 			text);
-		return;
+		return; /* before the lab's count: a lab scene loses datagrams on its links, never by a drop rule */
 	}
 	sim_link_send(&p->link[dir], w->now, n, &o);
 	esim_lab_sent(w, p->index, dir, b, n, &o);
@@ -556,14 +556,15 @@ static kpnp_result probe_client_event(esim_world *w, esim_peer *p, kpnp_client_e
 	return er;
 }
 
-/* A poll before an endpoint's wake time: nothing to send, and no event when its events were all taken. */
-static void probe(esim_world *w)
+/* A poll before an endpoint's wake time: nothing to send, and no event when its events were all taken. With frames
+   (a bit a client, see frames_alone) only those clients are probed: theirs is the only turn. */
+static void probe(esim_world *w, uint64_t frames)
 {
 	uint32_t i;
 	kpnp_server_event sev;
 	kpnp_client_event cev;
 
-	if (kpnp_server_wake(w->s).v > w->now) {
+	if (frames == 0u && kpnp_server_wake(w->s).v > w->now) {
 		if (esim_server_polls(w)) {
 			esim_breach(w, "the server had a datagram before its wake time");
 		}
@@ -575,7 +576,8 @@ static void probe(esim_world *w)
 	for (i = 0u; i < w->sc->npeers; i++) {
 		esim_peer *p = &w->peer[i];
 
-		if (p->c == NULL || !p->asked || p->over || kpnp_client_wake(p->c).v <= w->now) {
+		if (p->c == NULL || !p->asked || p->over || kpnp_client_wake(p->c).v <= w->now ||
+			(frames != 0u && ((frames >> i) & 1u) == 0u)) {
 			continue;
 		}
 		if (esim_client_polls(w, p)) {
@@ -677,6 +679,106 @@ static void turn(esim_world *w)
 	after_turn(w);
 }
 
+/* After the frames of some client engines and nothing else: the turn of those clients alone. A frame's command
+   leaves at the client's poll and the server takes it at its own turn (the datagram's arrival, its wake time, a
+   tick), as an engine's server does; a whole turn after every frame would poll the server and every client at each
+   client's frame. frames holds a bit for each client. */
+static void turn_clients(esim_world *w, uint64_t frames)
+{
+	uint32_t round;
+	uint32_t i;
+
+	retries(w);
+	for (round = 0u; round < 8u; round++) {
+		bool any = false;
+
+		for (i = 0u; i < w->sc->npeers; i++) {
+			esim_peer *p = &w->peer[i];
+
+			if (((frames >> i) & 1u) == 0u) {
+				continue;
+			}
+			any = esim_client_polls(w, p) || any;
+			if (p->c != NULL && p->asked && !p->over) {
+				any = esim_client_events(w, p) || any;
+			}
+		}
+		if (!any) {
+			break;
+		}
+	}
+	for (i = 0u; i < w->sc->npeers; i++) {
+		if (((frames >> i) & 1u) != 0u) {
+			esim_client_pull(&w->peer[i]);
+		}
+	}
+	after_turn(w);
+}
+
+/* Whether an endpoint other than the clients in frames is due now: the server's wake time, another client's, a
+   request to repeat or a protocol 32 packet. Then the turn is a whole one. */
+static bool others_due(const esim_world *w, uint64_t frames)
+{
+	uint32_t i;
+
+	if (kpnp_server_wake(w->s).v <= w->now) {
+		return true;
+	}
+	for (i = 0u; i < w->sc->npeers; i++) {
+		const esim_peer *p = &w->peer[i];
+		bool mine = ((frames >> i) & 1u) != 0u;
+
+		if (!mine && p->c != NULL && p->asked && !p->over && kpnp_client_wake(p->c).v <= w->now) {
+			return true;
+		}
+		if ((p->asked && !p->answered && !p->crashed && p->cfg->retry != 0u && p->retry_at <= w->now) ||
+			esim_p32_wake(p) <= w->now) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* The clients (a bit each) whose frames are all the clock holds for now, when nothing else is due now either; else 0,
+   and the turn is a whole one. The clock's queue is read in place: it is a heap, so every event of now is looked
+   at. */
+static uint64_t frames_alone(const esim_world *w)
+{
+	uint64_t frames = 0u;
+	size_t k;
+
+	_Static_assert(ESIM_MAX_PEERS <= 64u, "a bit for each client");
+	for (k = 0u; k < w->clock.count; k++) {
+		const sim_event *e = &w->clock.heap[k];
+
+		if (e->at > w->now) {
+			continue;
+		}
+		if (e->kind != SIM_EV_APP || e->side == 0u) {
+			return 0u;
+		}
+		frames |= UINT64_C(1) << (e->side - 1u);
+	}
+	return frames != 0u && !others_due(w, frames) ? frames : 0u;
+}
+
+/* The events of the clock queued at now. */
+static void take_clock(esim_world *w)
+{
+	uint64_t at;
+	sim_event e;
+
+	while (sim_clock_peek(&w->clock, &at) && at <= w->now && sim_clock_pop(&w->clock, &e)) {
+		if (e.kind == SIM_EV_ARRIVE) {
+			arrive(w, e.arg);
+		} else if (e.kind == SIM_EV_SCRIPT) {
+			esim_run_step(w, &w->sc->step[e.arg]);
+		} else if (e.kind == SIM_EV_APP) {
+			esim_repl_app(w, e.side);
+		}
+	}
+}
+
 /* The next time anything happens: now only for an event of the clock queued at now. */
 static uint64_t next_time(const esim_world *w)
 {
@@ -712,8 +814,7 @@ static void run(esim_world *w)
 	turn(w);
 	for (;;) {
 		uint64_t t = next_time(w);
-		uint64_t at;
-		sim_event e;
+		uint64_t frames;
 
 		if (t > w->sc->run_until) {
 			break;
@@ -723,17 +824,14 @@ static void run(esim_world *w)
 			break;
 		}
 		w->now = t;
-		probe(w);
-		while (sim_clock_peek(&w->clock, &at) && at <= w->now && sim_clock_pop(&w->clock, &e)) {
-			if (e.kind == SIM_EV_ARRIVE) {
-				arrive(w, e.arg);
-			} else if (e.kind == SIM_EV_SCRIPT) {
-				esim_run_step(w, &w->sc->step[e.arg]);
-			} else if (e.kind == SIM_EV_APP) {
-				esim_repl_tick(w);
-			}
+		frames = frames_alone(w);
+		probe(w, frames);
+		take_clock(w);
+		if (frames != 0u) {
+			turn_clients(w, frames);
+		} else {
+			turn(w);
 		}
-		turn(w);
 	}
 	w->now = w->sc->run_until;
 }

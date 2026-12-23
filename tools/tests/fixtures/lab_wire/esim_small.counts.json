@@ -1,0 +1,63 @@
+{
+ "c2s": {
+  "by_cause": {
+   "ack": 1,
+   "cevent": 0,
+   "close": 0,
+   "input_ack": 8,
+   "input_cmd": 9,
+   "other": 1,
+   "stream": 2
+  },
+  "by_type": {
+   "INPUT": {
+    "bytes": 159,
+    "count": 17
+   },
+   "STREAM": {
+    "bytes": 45,
+    "count": 2
+   },
+   "other": {
+    "bytes": 109,
+    "count": 2
+   }
+  },
+  "bytes": 586,
+  "datagrams": 21,
+  "header": 273
+ },
+ "note": "the run window of kpnp-esim lab, bytes and datagrams of esim_small.txt (every client captured)",
+ "s2c": {
+  "by_cause": {
+   "ack": 2,
+   "close": 0,
+   "other": 1,
+   "snap": 8,
+   "snap_part": 1,
+   "stream": 3,
+   "unit": 0
+  },
+  "by_type": {
+   "EVENT": {
+    "bytes": 18,
+    "count": 1
+   },
+   "SNAP": {
+    "bytes": 4047,
+    "count": 9
+   },
+   "STREAM": {
+    "bytes": 1947,
+    "count": 7
+   },
+   "other": {
+    "bytes": 40,
+    "count": 2
+   }
+  },
+  "bytes": 6248,
+  "datagrams": 15,
+  "header": 196
+ }
+}

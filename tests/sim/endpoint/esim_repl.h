@@ -128,6 +128,7 @@ typedef struct esim_rcount {
 	uint64_t ev_arrived, ev_lost, rel_sent, rel_taken, unrel_sent, unrel_taken, ev_refused;
 	uint64_t cmds_sent, cmds_taken, nobase_after, read, kept_max, above_max, first_based, nover;
 	uint64_t parts_max, cap4, cap4_held, late_after, first_bytes;
+	uint64_t read_gone; /* frame reads that found the newest snapshot given up (8.3: KPNP_E_STATE) */
 } esim_rcount;
 
 /* One peer's side of the world: the server's engine's and the client's engine's. */
@@ -145,6 +146,10 @@ typedef struct esim_rpeer {
 	esim_made made[ESIM_REPL_RING];
 	/* the client's engine */
 	uint64_t level;            /* the serial of its newest LEVEL */
+	kpnp_snap_num newest;      /* the newest snapshot it completed in this level; 0: none (the frame's read) */
+	size_t newest_ents;        /* the entities it holds */
+	uint64_t frame0;           /* the time of its engine's first frame (fps clients) */
+	uint64_t frames;           /* the frames its engine has run */
 	uint64_t ready;            /* the serial of its newest READY: its classes are known */
 	uint64_t c_entered;        /* the serial it sent ENTER for */
 	uint64_t enters_seen;
@@ -251,6 +256,9 @@ kpnp_entity esim_repl_player(const esim_world *w, const esim_peer *p);
 bool esim_repl_reliable(const esim_repl *r, uint64_t t, uint32_t e);
 /* The tick the clock gave: the world steps and the engines act. */
 void esim_repl_tick(esim_world *w);
+/* An event of the application kind: side 0 is the tick, side n a frame of client n - 1 at its fps, which gives the
+   frame's command and reads the newest snapshot in full, and queues the next frame. */
+void esim_repl_app(esim_world *w, uint32_t side);
 /* The bytes live and the most live of a side's allocator, whichever kind it is: the server's (ESIM_LAB_SERVER) or a
    client's, and without "world" the one adapter every side shares. Zero for a peer there is none of. */
 void esim_repl_mem(const esim_world *w, uint32_t peer, size_t *live, size_t *peak);
@@ -272,6 +280,14 @@ void esim_repl_record_made(esim_world *w, esim_peer *p, const kpnp_view *v);
 void esim_repl_judge(esim_world *w, esim_peer *p, const kpnp_client_event *ev);
 /* The client's LEVEL: what it holds is gone. */
 void esim_repl_client_level(esim_world *w, esim_peer *p);
+/* The public read of snapshot n into the read buffer: the library's result, and out as it gave it. The engine's read
+   of each frame and the judge's both go through it; timed, it is the lab's "read" phase. The frame's read is timed;
+   the judge's only for a client without frames (fps 0), whose engine reads nothing else, so that the phase holds one
+   kind of read. */
+kpnp_result esim_repl_read(esim_world *w, const esim_peer *p, kpnp_snap_num n, kpnp_rows_out *out, bool timed);
+/* The frame reads of client peer that found the snapshot given up (8.3's history passed with nothing complete: the
+   engine has nothing to draw); 0 for a peer without frames or outside the world. */
+uint64_t esim_repl_read_gone(const esim_world *w, uint32_t peer);
 /* The 64-bit digest of one row of class cls (its wire values, by the profile's declaration). */
 uint64_t esim_repl_digest_wvals(const kref_class *c, uint32_t cls, const kpnp_wval *v);
 uint64_t esim_repl_digest_map(const kref_class *c, uint32_t cls, const kref_map *m, uint32_t e);

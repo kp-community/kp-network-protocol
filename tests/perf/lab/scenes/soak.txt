@@ -1,0 +1,48 @@
+# soak: two hours of normal play for 16 clients: a change of level every 10 minutes, and every 15 minutes, a minute
+# after the quarter hour so that no leave falls on a change of level, one client leaves (c0, then each newcomer in
+# turn) and a new one joins (r0 to r6 wait to join). It is meant for 16 clients: "conns 24" holds them and the
+# newcomers.
+#
+# A scene template: the runner fills its three placeholders, each alone on its line: the number of clients, one
+# connect line a client (10 ms apart) and the link line of the case. Its clients run frames at 60 a second. The
+# values of the world are first values, to be replaced by those of real play.
+# scene_source: provisional
+scenario: lab-soak
+seed: 10
+
+server: conns 24
+world: play present 300 seed 10 movers 100 animated 60 events 5 churn 10 moving 800 speed 200 turn 15 radius 1500 entries 700 entry_len 24
+{link}
+clients c {clients}: host 1 retry 3s fps 60
+clients r 7: host 100 retry 3s fps 60
+{connect}
+
+at 600s newlevel
+at 1200s newlevel
+at 1800s newlevel
+at 2400s newlevel
+at 3000s newlevel
+at 3600s newlevel
+at 4200s newlevel
+at 4800s newlevel
+at 5400s newlevel
+at 6000s newlevel
+at 6600s newlevel
+at 960s close c0 reason 0
+at 961s connect r0
+at 1860s close r0 reason 0
+at 1861s connect r1
+at 2760s close r1 reason 0
+at 2761s connect r2
+at 3660s close r2 reason 0
+at 3661s connect r3
+at 4560s close r3 reason 0
+at 4561s connect r4
+at 5460s close r4 reason 0
+at 5461s connect r5
+at 6360s close r5 reason 0
+at 6361s connect r6
+
+run until 7200s
+
+hash: pending

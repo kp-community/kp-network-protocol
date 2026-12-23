@@ -147,6 +147,12 @@ void lab_json_summary(lab_json *j, const char *key, const lab_summary *s)
 	lab_json_u64(j, "p90", s->p90);
 	lab_json_u64(j, "p99", s->p99);
 	lab_json_u64(j, "max", s->max);
+	if (s->dropped != 0u) {
+		lab_json_u64(j, "dropped", s->dropped);
+	}
+	if (s->stride > 1u) {
+		lab_json_u64(j, "stride", s->stride);
+	}
 	lab_json_end(j);
 }
 

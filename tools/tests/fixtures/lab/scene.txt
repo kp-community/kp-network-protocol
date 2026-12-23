@@ -1,0 +1,11 @@
+# a scene template
+# scene_source: provisional
+scenario: fixture
+seed: 3
+server: conns {clients}
+world: play present 100 seed 3
+{link}
+clients c {clients}: host 1 fps 60
+{connect}
+
+run until 10s

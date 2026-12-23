@@ -1,0 +1,10 @@
+kpnp-lab-ticks/1 s.tick s.due s.snap s.event_out s.level s.poll s.recv s.events c.recv c.read c.cmd c.poll c.events
+T 0 1000 900 0 10 1 100 0 0 3 2 1
+F 0 0 5 20 3 1 1
+F 1 0 6 22 3 1 1
+T 1 1000 900 0 10 1 200 0 0 3 2 1
+F 0 1 5 21 3 1 1
+F 1 1 6 23 3 1 1
+T 2 1000 900 0 10 1 300 0 0 3 2 1
+F 0 2 5 20 3 1 1
+F 1 2 6 22 3 1 1

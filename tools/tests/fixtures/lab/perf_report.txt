@@ -1,0 +1,10 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+# Overhead  Symbol                       Source File
+# ........  ...........................  ...........
+#
+    40.00%  [.] kpnp_snapenc_encode      kpnp_snapenc.c
+    25.00%  [.] kpnp_tickstore_bind      kpnp_tickstore.c
+    20.00%  [.] memcpy                   [unknown]
+    10.00%  [.] esim_step                esim_world.c
+     5.00%  [.] kpnp_layout_pack         kpnp_layout.c

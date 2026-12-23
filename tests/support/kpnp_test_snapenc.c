@@ -7,6 +7,8 @@
 #include <string.h>
 
 #include "codec/kpnp_rowpack.h"
+#include "conn/kpnp_session_snap_rx.h"
+#include "endpoint/kpnp_endpump.h"
 #include "kpnp/codec/decl.h"
 #include "kpnp_alloc_source.h"
 #include "kpnp_test_alloc.h"
@@ -550,4 +552,97 @@ void kts_dump_snap(kts *t, FILE *f, const kpnp_snapenc_in *in, const kpnp_snapen
 			put_entity(t, f, m, e);
 		}
 	}
+}
+
+/* ---- a client's decoder ---- */
+
+#define SCHEMA_BLOCK 524288u /* room to compile the classic classes in, to measure them */
+
+kpnp_limits kts_client_limits(uint32_t max_entities, uint32_t history, uint32_t max_parts)
+{
+	kpnp_limits l;
+
+	memset(&l, 0, sizeof l);
+	l.size = (uint32_t)sizeof l;
+	l.mtu = 1200u;
+	l.rate = kpnp_rate_of(1000000u);
+	l.window = 65536u;
+	l.max_message = 65536u;
+	l.max_table_bytes = 65536u;
+	l.max_manifest = 4096u;
+	l.max_entities = max_entities;
+	l.max_classes = 256u;
+	l.max_tables = 64u;
+	l.max_table_entries = 65536u;
+	l.history = history;
+	l.max_parts = max_parts;
+	return l;
+}
+
+/* The bytes the classic classes take compiled, measured in an arena of their own; 0 when they cannot be. */
+static size_t classic_schema_bytes(kts *t)
+{
+	uint8_t *block = malloc(SCHEMA_BLOCK);
+	kpnp_arena_config cfg;
+	kpnp_arena a;
+	size_t used = 0u;
+	size_t k;
+	bool ok;
+
+	if (block == NULL) {
+		return 0u;
+	}
+	cfg = kpnp_test_arena_config(0u, 0u, kpnp_mspan_of(block, SCHEMA_BLOCK), NULL);
+	kpnp_test_arena_start(&a);
+	ok = kpnp_arena_init(&a, &cfg) == KPNP_OK;
+	for (k = 0u; ok && k < KC_CLASSES; k++) {
+		const kpnp_class *c = NULL;
+
+		ok = kpnp_class_compile(&t->profile.def[k], &t->profile.env, &a, &c) == KPNP_OK;
+	}
+	if (ok) {
+		used = kpnp_arena_used(&a);
+		kpnp_arena_release(&a);
+	}
+	free(block);
+	return used;
+}
+
+bool kts_decoder_open(kts *t, const kpnp_limits *l, const kpnp_chunk_source *source, kts_decoder *k)
+{
+	kpnp_arena_config ac;
+	kpnp_snapdec_config dc;
+	size_t held;
+
+	k->d = NULL;
+	k->arena_on = false;
+	k->level = kpnp_endpump_level_budget(l, l->max_classes, 0u);
+	k->schema = classic_schema_bytes(t);
+	if (k->schema == 0u) {
+		return false;
+	}
+	held = k->schema + (size_t)(l->max_table_bytes + l->max_manifest) + kpnp_snapdec_fixed_need(l->history);
+	k->budget = kpnp_session_snap_rx_budget(k->level, held);
+	ac = kpnp_test_arena_config(k->level, 0u, kpnp_mspan_of(NULL, 0u), source);
+	kpnp_test_arena_start(k->arena);
+	if (kpnp_arena_init(k->arena, &ac) != KPNP_OK) {
+		return false;
+	}
+	k->arena_on = true;
+	memset(&dc, 0, sizeof dc);
+	dc.level = kpnp_level_serial_of(KTS_SERIAL);
+	dc.max_entities = l->max_entities;
+	dc.history = l->history;
+	dc.max_parts = l->max_parts;
+	dc.budget = k->budget;
+	return kpnp_snapdec_create(k->arena, &dc, &k->d) == KPNP_OK && k->d != NULL;
+}
+
+void kts_decoder_close(kts_decoder *k)
+{
+	if (k->arena_on) {
+		kpnp_arena_release(k->arena);
+		k->arena_on = false;
+	}
+	k->d = NULL;
 }

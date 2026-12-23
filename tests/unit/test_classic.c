@@ -5,7 +5,9 @@
    those of Section 14.3; every binding lies in its row of tests/api/game_shapes.h; a real server and client take the
    declarations and bindings as an engine would give them. The world keeps its shape (state not at the start of the
    record, a staging row, players 1 to the number of clients, rising visible lists, births, removals, events) and
-   its wire values over 100 ticks hash to a fixed value on every compiler. */
+   its wire values over 100 ticks hash to a fixed value on every compiler. The play world: what stands stays, movers
+   move within their speed, each client sees what lies within the radius of its player, the table entries lie within
+   their tables, and its wire values hash to a fixed value on every compiler. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -485,6 +487,368 @@ static void world_wire_values(void)
 	kc_world_destroy(w);
 }
 
+/* ---- the play world ---- */
+
+/* A play world of 8 clients: a third of the entities move, a few animate and fire events, players move and turn. */
+static kc_world_config play_config(void)
+{
+	kc_world_config cfg = {7u, 8u, 150u, 150u, 512u, {0}};
+
+	cfg.scene.kind = KC_SCENE_PLAY;
+	cfg.scene.movers_pm = 300u;
+	cfg.scene.animated_pm = 100u;
+	cfg.scene.event_pm = 20u;
+	cfg.scene.players_moving_pm = 750u;
+	cfg.scene.speed = 200u;
+	cfg.scene.turn_deg = 15u;
+	cfg.scene.radius = 1500u;
+	cfg.scene.entries = 700u;
+	cfg.scene.entry_len = 24u;
+	return cfg;
+}
+
+/* The origin of entity e (its staged row) in eighths of a unit, on axis k. */
+static int64_t eighths(const kc_world *w, uint32_t e, unsigned k)
+{
+	return (int64_t)(w->stage[e].s.origin[k] * 8.0f);
+}
+
+/* The square of the distance between two entities, over the first axes of their origins, in eighths. */
+static int64_t dist2(const kc_world *a, uint32_t ea, const kc_world *b, uint32_t eb, unsigned axes)
+{
+	int64_t sum = 0;
+	unsigned k;
+
+	for (k = 0u; k < axes; k++) {
+		int64_t d = eighths(a, ea, k) - eighths(b, eb, k);
+
+		sum += d * d;
+	}
+	return sum;
+}
+
+/* One tick of movement against the one before: what stands stays, what moves moves within its speed. */
+static uint32_t check_moves(const kc_world *w, const kc_world *before)
+{
+	int64_t step = (int64_t)(w->cfg.scene.speed * 8u / 10u);
+	uint32_t moved = 0u;
+	uint32_t e;
+
+	for (e = 1u; e < w->cfg.edicts; e++) {
+		int64_t d2;
+
+		if (w->class_of[e].v == 0u || before->class_of[e].v == 0u) {
+			continue;
+		}
+		d2 = dist2(w, e, before, e, 2u);
+		TEST_CHECK(d2 <= step * step);
+		TEST_CHECK(eighths(w, e, 2) == eighths(before, e, 2));
+		TEST_CHECK(w->mover[e] != 0u || d2 == 0);
+		moved += d2 != 0 ? 1u : 0u;
+	}
+	return moved;
+}
+
+static void play_movement(void)
+{
+	kc_world_config cfg = play_config();
+	static kc_world before;
+	kc_world *w;
+	uint32_t moved = 0u;
+	unsigned t;
+
+	w = kc_world_create(&cfg);
+	TEST_ASSERT(w != NULL);
+	for (t = 0u; t < 150u; t++) {
+		before = *w;
+		kc_world_step(w);
+		moved += check_moves(w, &before);
+		world_on_step(w);
+	}
+	TEST_CHECK(moved > 0u && w->counts.moves > 0u && w->counts.events > 0u);
+	TEST_CHECK(w->counts.births == 0u && w->counts.removals == 0u);
+	kc_world_destroy(w);
+}
+
+/* Each client sees exactly the entities in use within the radius of its player (all, for radius 0), in rising order. */
+static void check_views(const kc_world *w)
+{
+	int64_t r8 = (int64_t)w->cfg.scene.radius * 8;
+	uint32_t i;
+
+	for (i = 0u; i < w->cfg.clients; i++) {
+		uint32_t me = kc_player_entity(i);
+		uint32_t e;
+		size_t k = 0u;
+
+		for (e = 1u; e < w->cfg.edicts; e++) {
+			bool seen = w->class_of[e].v != 0u && (r8 == 0 || dist2(w, me, w, e, 3u) <= r8 * r8);
+
+			if (seen) {
+				TEST_CHECK(k < w->visible_count[i] && w->visible[i][k].v == e);
+				k++;
+			}
+		}
+		TEST_CHECK(k == w->visible_count[i]);
+	}
+}
+
+static void play_views(void)
+{
+	kc_world_config cfg = play_config();
+	kc_world *w = kc_world_create(&cfg);
+	unsigned t;
+
+	TEST_ASSERT(w != NULL);
+	for (t = 0u; t < 60u; t++) {
+		kc_world_step(w);
+		check_views(w);
+	}
+	TEST_CHECK(w->visible_count[0] > 1u && w->visible_count[0] < entities_in_use(w));
+	kc_world_destroy(w);
+	cfg.scene.radius = 0u;
+	w = kc_world_create(&cfg);
+	TEST_ASSERT(w != NULL);
+	kc_world_step(w);
+	check_views(w);
+	TEST_CHECK(w->visible_count[3] == entities_in_use(w));
+	kc_world_destroy(w);
+}
+
+/* A crowd starts within 512 units of the middle: the players and the movers. */
+static void play_crowd(void)
+{
+	kc_world_config cfg = play_config();
+	kc_world *w;
+	uint32_t e;
+
+	cfg.scene.crowd = true;
+	cfg.scene.movers_pm = 1000u;
+	w = kc_world_create(&cfg);
+	TEST_ASSERT(w != NULL);
+	for (e = 1u; e < cfg.edicts; e++) {
+		int64_t x = eighths(w, e, 0);
+		int64_t y = eighths(w, e, 1);
+
+		TEST_CHECK(w->class_of[e].v == 0u || x * x + y * y <= 4096 * 4096);
+	}
+	kc_world_destroy(w);
+}
+
+/* The entries a world's scene sets: each in its table's range and length, none at index 0 of the models, sounds and
+   images, none holding a zero byte, none twice; the number of tables they fall in. */
+static uint32_t check_entries(const kc_world *w)
+{
+	static uint8_t seen[KC_TABLES + 1u][512];
+	uint8_t value[KC_ENTRY_MAX];
+	uint32_t tables_used = 0u;
+	uint32_t k = 0u;
+	size_t len = 0u;
+	kpnp_table_id t;
+	kpnp_table_ix ix;
+
+	memset(seen, 0, sizeof seen);
+	while (kc_scene_entry(w, k, &t, &ix, value, sizeof value, &len)) {
+		size_t i;
+
+		TEST_ASSERT(t.v >= 1u && t.v <= KC_TABLES);
+		TEST_CHECK(ix.v < g_p.table[t.v - 1u].entries && len >= 1u && len <= g_p.table[t.v - 1u].length);
+		TEST_CHECK(ix.v != 0u || (t.v != KC_TABLE_MODELS && t.v != KC_TABLE_SOUNDS && t.v != KC_TABLE_IMAGES));
+		TEST_CHECK(seen[t.v][ix.v] == 0u);
+		tables_used += seen[t.v][0] == 0u && seen[t.v][1] == 0u ? 1u : 0u;
+		seen[t.v][ix.v] = 1u;
+		for (i = 0u; i < len; i++) {
+			TEST_CHECK(value[i] != 0u);
+		}
+		k++;
+	}
+	TEST_CHECK(k == w->cfg.scene.entries);
+	return tables_used;
+}
+
+/* The scene's table entries, spread over the tables in proportion; as many as the tables can take, and no more. */
+static void play_entries(void)
+{
+	kc_world_config cfg = play_config();
+	kc_world *w = kc_world_create(&cfg);
+	kc_world *stress = kc_world_create(&(kc_world_config){3u, 8u, 200u, 64u, 512u, {0}});
+	uint8_t value[KC_ENTRY_MAX];
+	size_t len = 0u;
+	kpnp_table_id t;
+	kpnp_table_ix ix;
+
+	TEST_ASSERT(w != NULL && stress != NULL);
+	kc_profile_init(&g_p);
+	TEST_CHECK(check_entries(w) == KC_TABLES);
+	TEST_CHECK(!kc_scene_entry(w, 0u, &t, &ix, value, 0u, &len));
+	TEST_CHECK(!kc_scene_entry(stress, 0u, &t, &ix, value, sizeof value, &len));
+	kc_world_destroy(stress);
+	kc_world_destroy(w);
+	cfg.scene.entries = kc_scene_entries_max();
+	w = kc_world_create(&cfg);
+	TEST_ASSERT(w != NULL);
+	TEST_CHECK(check_entries(w) == KC_TABLES);
+	kc_world_destroy(w);
+}
+
+/* A mover that meets the edge of the world turns back and does not leave it. */
+static void play_edge(void)
+{
+	kc_world_config cfg = play_config();
+	kc_world *w;
+	uint32_t e = cfg.clients + 1u;
+
+	cfg.scene.movers_pm = 1000u;
+	w = kc_world_create(&cfg);
+	TEST_ASSERT(w != NULL && w->mover[e] != 0u);
+	w->ent[e].s.origin[0] = 2048.0f;
+	w->heading[e] = 0u; /* towards +x */
+	kc_world_step(w);
+	TEST_CHECK(w->ent[e].s.origin[0] == 2048.0f);
+	TEST_CHECK(w->heading[e] >= 15u && w->heading[e] <= 17u);
+	kc_world_step(w);
+	TEST_CHECK(w->ent[e].s.origin[0] < 2048.0f);
+	kc_world_destroy(w);
+}
+
+/* At the fastest speed every mover and player stays within its step and the world's 16-bit positions. */
+static void play_fastest(void)
+{
+	kc_world_config cfg = play_config();
+	static kc_world before;
+	kc_world *w;
+	unsigned t;
+
+	cfg.scene.speed = KC_SCENE_SPEED_MAX;
+	cfg.scene.movers_pm = 1000u;
+	cfg.scene.players_moving_pm = 1000u;
+	w = kc_world_create(&cfg);
+	TEST_ASSERT(w != NULL);
+	for (t = 0u; t < 200u; t++) {
+		uint32_t i;
+
+		before = *w;
+		kc_world_step(w);
+		(void)check_moves(w, &before);
+		for (i = 0u; i < cfg.clients; i++) {
+			const gs_player *p = &w->player[i];
+			uint32_t e = kc_player_entity(i);
+
+			TEST_CHECK(p->pm_origin[0] == (int16_t)eighths(w, e, 0) && p->pm_origin[1] == (int16_t)eighths(w, e, 1));
+			TEST_CHECK(p->pm_velocity[0] >= -6400 && p->pm_velocity[0] <= 6400);
+		}
+	}
+	TEST_CHECK(w->counts.moves > 0u);
+	kc_world_destroy(w);
+}
+
+/* Births and removals keep the world near its size. */
+static void play_churn(void)
+{
+	kc_world_config cfg = play_config();
+	kc_world *w;
+	unsigned t;
+
+	cfg.scene.churn_pm = 300u;
+	w = kc_world_create(&cfg);
+	TEST_ASSERT(w != NULL);
+	for (t = 0u; t < 100u; t++) {
+		uint32_t n;
+
+		kc_world_step(w);
+		n = entities_in_use(w);
+		TEST_CHECK(n + 2u >= cfg.present && n <= cfg.present + 1u);
+	}
+	TEST_CHECK(w->counts.births > 100u && w->counts.removals > 100u);
+	kc_world_destroy(w);
+}
+
+static void play_refused(void)
+{
+	kc_world_config cfg = play_config();
+
+	cfg.present = cfg.clients - 1u;
+	TEST_CHECK(kc_world_create(&cfg) == NULL);
+	cfg = play_config();
+	cfg.scene.movers_pm = 1001u;
+	TEST_CHECK(kc_world_create(&cfg) == NULL);
+	cfg = play_config();
+	memcpy(&cfg.scene.kind, &(const unsigned){7u}, sizeof cfg.scene.kind);
+	TEST_CHECK(kc_world_create(&cfg) == NULL);
+	cfg = play_config();
+	cfg.scene.entries = 100000u;
+	TEST_CHECK(kc_world_create(&cfg) == NULL);
+	cfg = play_config();
+	cfg.scene.entries = kc_scene_entries_max() + 1u;
+	TEST_CHECK(kc_world_create(&cfg) == NULL);
+	cfg = play_config();
+	cfg.scene.speed = KC_SCENE_SPEED_MAX + 1u;
+	TEST_CHECK(kc_world_create(&cfg) == NULL);
+	cfg = play_config();
+	cfg.scene.turn_deg = KC_SCENE_TURN_MAX + 1u;
+	TEST_CHECK(kc_world_create(&cfg) == NULL);
+	cfg = play_config();
+	cfg.scene.entry_len = KC_ENTRY_MAX + 1u;
+	TEST_CHECK(kc_world_create(&cfg) == NULL);
+	cfg = play_config();
+	cfg.visible = cfg.present - 1u;
+	TEST_CHECK(kc_world_create(&cfg) == NULL);
+}
+
+/* A stress world keeps at most kc_world_present_max present: the players and 8/9 of the other numbers above 0. One
+   more is refused before anything is drawn; the bound itself is filled. */
+static void stress_present_bound(void)
+{
+	kc_world_config cfg = {5u, 1u, 0u, 100u, KC_MAX_EDICTS, {0}};
+	kc_world *w;
+
+	TEST_CHECK(kc_world_present_max(1u, KC_MAX_EDICTS) == 909u);
+	TEST_CHECK(kc_world_present_max(KC_MAX_CLIENTS, KC_MAX_EDICTS) == 916u);
+	TEST_CHECK(kc_world_present_max(2u, 3u) == 0u);
+	cfg.present = kc_world_present_max(1u, KC_MAX_EDICTS) + 1u;
+	TEST_CHECK(kc_world_create(&cfg) == NULL);
+	cfg.present--;
+	w = kc_world_create(&cfg);
+	TEST_CHECK(w != NULL);
+	kc_world_destroy(w);
+}
+
+/* The play world's wire values and each client's view over 100 ticks, with churn, hash to the value pinned here, on
+   every compiler and pointer width. */
+#define PLAY_HASH UINT64_C(0x332E8FD80EB63123)
+
+static void play_hash(void)
+{
+	kc_world_config cfg = play_config();
+	kc_world *w;
+	kref_model *m = kref_model_create(cfg.edicts, KC_MAX_FIELDS);
+	kref_map *map = kref_map_create(cfg.edicts, KC_MAX_FIELDS, 65536u);
+	uint64_t h = UINT64_C(0xCBF29CE484222325);
+	unsigned t;
+
+	cfg.scene.churn_pm = 50u;
+	w = kc_world_create(&cfg);
+	kc_profile_init(&g_p);
+	TEST_ASSERT(w != NULL && m != NULL && map != NULL);
+	TEST_ASSERT(kc_ref_level(&g_p, m, 1u) == KREF_OK);
+	for (t = 0u; t < 100u; t++) {
+		uint32_t i;
+
+		kc_world_step(w);
+		world_on_step(w);
+		TEST_ASSERT(kc_world_wire(w, &g_p, map) == KREF_OK);
+		h = kref_map_hash(m, map, h);
+		for (i = 0u; i < cfg.clients; i++) {
+			TEST_ASSERT(kc_client_wire(w, &g_p, i, map) == KREF_OK);
+			h = kref_map_hash(m, map, h);
+		}
+	}
+	TEST_CHECK_(h == PLAY_HASH, "hash %016llx", (unsigned long long)h);
+	kref_map_destroy(map);
+	kref_model_destroy(m);
+	kc_world_destroy(w);
+}
+
 TEST_LIST = {
 	{"classes_compile", classes_compile},
 	{"registry_agreement", registry_agreement},
@@ -495,5 +859,15 @@ TEST_LIST = {
 	{"world_shape", world_shape},
 	{"world_hash", world_hash},
 	{"world_wire_values", world_wire_values},
+	{"stress_present_bound", stress_present_bound},
+	{"play_movement", play_movement},
+	{"play_views", play_views},
+	{"play_crowd", play_crowd},
+	{"play_entries", play_entries},
+	{"play_edge", play_edge},
+	{"play_fastest", play_fastest},
+	{"play_churn", play_churn},
+	{"play_refused", play_refused},
+	{"play_hash", play_hash},
 	{NULL, NULL}
 };

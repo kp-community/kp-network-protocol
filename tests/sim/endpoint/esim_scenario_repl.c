@@ -67,6 +67,22 @@ static int play_key(kc_scene *sc, const char *k, const char *v, char *err, size_
 	return on <= 1u ? 1 : bad(err, errsize, "crowd", v);
 }
 
+/* Whether a play world's values are within what the world can play, naming the first that is not (kc_world_create
+   keeps its own check). */
+static int play_ok(const esim_world_cfg *wc, char *err, size_t errsize)
+{
+	const kc_scene *sc = &wc->scene;
+	const char *what = NULL;
+
+	what = sc->speed > KC_SCENE_SPEED_MAX ? "speed: at most 800" : what;
+	what = what == NULL && sc->turn_deg > KC_SCENE_TURN_MAX ? "turn: at most 180" : what;
+	what = what == NULL && sc->entries > kc_scene_entries_max() ? "entries: more than the tables hold" : what;
+	what = what == NULL && sc->entry_len > KC_ENTRY_MAX ? "entry_len: at most 2047" : what;
+	what = what == NULL && wc->present >= wc->edicts ? "present: below edicts" : what;
+	what = what == NULL && wc->visible < wc->present ? "visible: at least present (a view is cut by distance)" : what;
+	return what == NULL ? 1 : bad(err, errsize, "world: play", what);
+}
+
 /* One key of the world line. */
 static int world_key(esim_world_cfg *wc, const char *k, const char *v, char *err, size_t errsize)
 {
@@ -125,7 +141,7 @@ static int parse_world(esim_scenario *sc, char **w, int n, char *err, size_t err
 	if (wc->edicts < 3u || wc->edicts > REPL_EDICTS_MAX || wc->present == 0u || wc->visible == 0u) {
 		return bad(err, errsize, "world", "present and visible above 0, edicts 3 to 1024");
 	}
-	return 1;
+	return play ? play_ok(wc, err, errsize) : 1;
 }
 
 /* clients <prefix> <n>: <key> <value> ... */
@@ -216,28 +232,4 @@ int esim_scenario_repl_link(const esim_scenario *sc, esim_step *s, const esim_wo
 		return bad(err, errsize, "loss per mille", w[6]);
 	}
 	return 1;
-}
-
-static bool bottleneck(const sim_link_cfg *l)
-{
-	return l->rate != 0u || l->queue_bytes != 0u;
-}
-
-int esim_scenario_repl_unavailable(const esim_scenario *sc, char *err, size_t errsize)
-{
-	const char *what = sc->world.scene.kind != KC_SCENE_STRESS ? "world: play" : NULL;
-	uint32_t i;
-
-	what = what == NULL && bottleneck(&sc->link) ? "link rate and queue" : what;
-	for (i = 0u; what == NULL && i < sc->npeers; i++) {
-		const esim_peer_cfg *p = &sc->peer[i];
-
-		what = p->fps != 0u ? "client fps" : what;
-		what = what == NULL && (bottleneck(&p->link[0]) || bottleneck(&p->link[1])) ? "link rate and queue" : what;
-	}
-	if (what == NULL) {
-		return 1;
-	}
-	snprintf(err, errsize, "%s: not available in this build", what);
-	return 0;
 }

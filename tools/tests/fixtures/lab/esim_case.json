@@ -1,0 +1,588 @@
+{
+ "schema": "kpnp-lab/1",
+ "run": {
+  "side": "lib",
+  "pointer_bits": 64,
+  "clock_resolution_ns": 100,
+  "clock_overhead_ns": 34,
+  "repeats": 1,
+  "warmup": 0
+ },
+ "cases": [
+  {
+   "scene": "repl-8-level",
+   "clients": 8,
+   "protocol": "kpnp",
+   "seconds": 11,
+   "tick_usec": 100000,
+   "snap_usec": 100000,
+   "fps": 0,
+   "hash": "d7caab5a5254dda8e823bc6c890606b483c34dabc2c44256492cb6219bc40b25",
+   "scene_stats": {
+    "visible_per_snapshot": {
+     "n": 868,
+     "sum": 86800,
+     "min": 100,
+     "median": 100,
+     "p90": 100,
+     "p99": 100,
+     "max": 100
+    },
+    "changes_per_frame": {
+     "n": 116,
+     "sum": 22530,
+     "min": 189,
+     "median": 194,
+     "p90": 197,
+     "p99": 199,
+     "max": 199
+    },
+    "events_per_snapshot": {
+     "n": 868,
+     "sum": 3308,
+     "min": 0,
+     "median": 4,
+     "p90": 7,
+     "p99": 10,
+     "max": 15
+    }
+   },
+   "bytes": {
+    "s2c": {
+     "level": {
+      "total": 284343,
+      "per_second": {
+       "n": 8,
+       "sum": 703940,
+       "min": 59535,
+       "median": 86262,
+       "p90": 117404,
+       "p99": 117404,
+       "max": 117404,
+       "worst_client": 2
+      },
+      "wire_per_second": {
+       "n": 8,
+       "sum": 724218,
+       "min": 61161,
+       "median": 88631,
+       "p90": 120889,
+       "p99": 120889,
+       "max": 120889,
+       "worst_client": 2
+      },
+      "per_snapshot": {
+       "n": 18,
+       "sum": 127010,
+       "min": 3357,
+       "median": 8927,
+       "p90": 10319,
+       "p99": 10523,
+       "max": 10523
+      },
+      "header": 4060,
+      "by_type": {
+       "STREAM": {
+        "count": 66,
+        "bytes": 33229
+       },
+       "EVENT": {
+        "count": 25,
+        "bytes": 976
+       },
+       "SNAP": {
+        "count": 226,
+        "bytes": 246078
+       }
+      }
+     },
+     "steady": {
+      "total": 1392903,
+      "per_second": {
+       "n": 8,
+       "sum": 176312,
+       "min": 20673,
+       "median": 21894,
+       "p90": 23502,
+       "p99": 23502,
+       "max": 23502,
+       "worst_client": 2
+      },
+      "wire_per_second": {
+       "n": 8,
+       "sum": 183568,
+       "min": 21566,
+       "median": 22773,
+       "p90": 24448,
+       "p99": 24448,
+       "max": 24448,
+       "worst_client": 2
+      },
+      "per_snapshot": {
+       "n": 941,
+       "sum": 1395013,
+       "min": 896,
+       "median": 1279,
+       "p90": 1757,
+       "p99": 10079,
+       "max": 10523
+      },
+      "header": 28658,
+      "by_type": {
+       "STREAM": {
+        "count": 905,
+        "bytes": 47560
+       },
+       "EVENT": {
+        "count": 853,
+        "bytes": 27177
+       },
+       "SNAP": {
+        "count": 1514,
+        "bytes": 1289508
+       }
+      }
+     },
+     "run": {
+      "total": 1828018,
+      "per_second": {
+       "n": 8,
+       "sum": 166180,
+       "min": 20007,
+       "median": 20828,
+       "p90": 21302,
+       "p99": 21302,
+       "max": 21302,
+       "worst_client": 2
+      },
+      "wire_per_second": {
+       "n": 8,
+       "sum": 172934,
+       "min": 20847,
+       "median": 21658,
+       "p90": 22157,
+       "p99": 22157,
+       "max": 22157,
+       "worst_client": 2
+      },
+      "per_snapshot": {
+       "n": 1157,
+       "sum": 1803065,
+       "min": 892,
+       "median": 1286,
+       "p90": 1780,
+       "p99": 10049,
+       "max": 10523,
+       "dropped": 3
+      },
+      "header": 37030,
+      "by_type": {
+       "STREAM": {
+        "count": 1145,
+        "bytes": 70143
+       },
+       "EVENT": {
+        "count": 1052,
+        "bytes": 33967
+       },
+       "SNAP": {
+        "count": 1951,
+        "bytes": 1686558
+       },
+       "other": {
+        "count": 16,
+        "bytes": 320
+       }
+      }
+     }
+    },
+    "c2s": {
+     "level": {
+      "total": 2004,
+      "per_second": {
+       "n": 8,
+       "sum": 4911,
+       "min": 495,
+       "median": 599,
+       "p90": 742,
+       "p99": 742,
+       "max": 742,
+       "worst_client": 3
+      },
+      "wire_per_second": {
+       "n": 8,
+       "sum": 11125,
+       "min": 1145,
+       "median": 1355,
+       "p90": 1677,
+       "p99": 1677,
+       "max": 1677,
+       "worst_client": 3
+      },
+      "header": 1274,
+      "by_type": {
+       "STREAM": {
+        "count": 20,
+        "bytes": 140
+       },
+       "INPUT": {
+        "count": 60,
+        "bytes": 590
+       }
+      }
+     },
+     "steady": {
+      "total": 48205,
+      "per_second": {
+       "n": 8,
+       "sum": 6097,
+       "min": 732,
+       "median": 764,
+       "p90": 775,
+       "p99": 775,
+       "max": 775,
+       "worst_client": 1
+      },
+      "wire_per_second": {
+       "n": 8,
+       "sum": 13103,
+       "min": 1601,
+       "median": 1634,
+       "p90": 1665,
+       "p99": 1665,
+       "max": 1665,
+       "worst_client": 1
+      },
+      "header": 27664,
+      "by_type": {
+       "STREAM": {
+        "count": 10,
+        "bytes": 70
+       },
+       "INPUT": {
+        "count": 1811,
+        "bytes": 20471
+       }
+      }
+     },
+     "run": {
+      "total": 61108,
+      "per_second": {
+       "n": 8,
+       "sum": 5552,
+       "min": 670,
+       "median": 698,
+       "p90": 709,
+       "p99": 709,
+       "max": 709,
+       "worst_client": 7
+      },
+      "wire_per_second": {
+       "n": 8,
+       "sum": 11875,
+       "min": 1426,
+       "median": 1479,
+       "p90": 1516,
+       "p99": 1516,
+       "max": 1516,
+       "worst_client": 7
+      },
+      "header": 34594,
+      "by_type": {
+       "STREAM": {
+        "count": 28,
+        "bytes": 444
+       },
+       "INPUT": {
+        "count": 2251,
+        "bytes": 25091
+       },
+       "other": {
+        "count": 17,
+        "bytes": 979
+       }
+      }
+     }
+    }
+   },
+   "datagrams": {
+    "s2c": {
+     "level": {
+      "total": 290,
+      "per_second": {
+       "n": 8,
+       "sum": 720,
+       "min": 58,
+       "median": 86,
+       "p90": 124,
+       "p99": 124,
+       "max": 124,
+       "worst_client": 2
+      },
+      "by_cause": {
+       "close": 0,
+       "snap": 26,
+       "snap_part": 200,
+       "stream": 49,
+       "unit": 1,
+       "ack": 14,
+       "other": 0
+      },
+      "window_us": 3376591,
+      "clients": 8
+     },
+     "steady": {
+      "total": 2047,
+      "per_second": {
+       "n": 8,
+       "sum": 254,
+       "min": 30,
+       "median": 31,
+       "p90": 34,
+       "p99": 34,
+       "max": 34,
+       "worst_client": 7
+      },
+      "by_cause": {
+       "close": 0,
+       "snap": 941,
+       "snap_part": 573,
+       "stream": 435,
+       "unit": 84,
+       "ack": 14,
+       "other": 0
+      },
+      "window_us": 94000000,
+      "clients": 8
+     },
+     "run": {
+      "total": 2653,
+      "per_second": {
+       "n": 8,
+       "sum": 238,
+       "min": 28,
+       "median": 30,
+       "p90": 31,
+       "p99": 31,
+       "max": 31,
+       "worst_client": 6
+      },
+      "by_cause": {
+       "close": 0,
+       "snap": 1165,
+       "snap_part": 786,
+       "stream": 558,
+       "unit": 114,
+       "ack": 22,
+       "other": 8
+      },
+      "window_us": 112000000,
+      "clients": 8
+     }
+    },
+    "c2s": {
+     "level": {
+      "total": 91,
+      "per_second": {
+       "n": 8,
+       "sum": 218,
+       "min": 23,
+       "median": 27,
+       "p90": 33,
+       "p99": 33,
+       "max": 33,
+       "worst_client": 3
+      },
+      "by_cause": {
+       "close": 0,
+       "input_cmd": 36,
+       "input_ack": 24,
+       "stream": 20,
+       "ack": 11,
+       "cevent": 0,
+       "other": 0
+      },
+      "window_us": 3376591,
+      "clients": 8
+     },
+     "steady": {
+      "total": 1976,
+      "per_second": {
+       "n": 8,
+       "sum": 246,
+       "min": 30,
+       "median": 31,
+       "p90": 31,
+       "p99": 31,
+       "max": 31,
+       "worst_client": 0
+      },
+      "by_cause": {
+       "close": 0,
+       "input_cmd": 943,
+       "input_ack": 868,
+       "stream": 10,
+       "ack": 155,
+       "cevent": 0,
+       "other": 0
+      },
+      "window_us": 94000000,
+      "clients": 8
+     },
+     "run": {
+      "total": 2484,
+      "per_second": {
+       "n": 8,
+       "sum": 222,
+       "min": 27,
+       "median": 28,
+       "p90": 28,
+       "p99": 28,
+       "max": 28,
+       "worst_client": 0
+      },
+      "by_cause": {
+       "close": 0,
+       "input_cmd": 1175,
+       "input_ack": 1076,
+       "stream": 28,
+       "ack": 196,
+       "cevent": 0,
+       "other": 9
+      },
+      "window_us": 112000000,
+      "clients": 8
+     }
+    }
+   },
+   "level": {
+    "time_us": {
+     "n": 16,
+     "sum": 3376591,
+     "min": 113854,
+     "median": 163948,
+     "p90": 358159,
+     "p99": 460055,
+     "max": 460055
+    },
+    "to_based_us": {
+     "n": 16,
+     "sum": 4946362,
+     "min": 163625,
+     "median": 260853,
+     "p90": 457232,
+     "p99": 656676,
+     "max": 656676
+    }
+   },
+   "memory": {
+    "server": {
+     "peak": 6846734,
+     "end": 6846734,
+     "per_level": [],
+     "allocs_steady": 106,
+     "allocs_level": 40,
+     "allocs_last_us": 2950000
+    },
+    "client_max": {
+     "peak": 1858103,
+     "end": 1858103,
+     "per_level": [],
+     "allocs_steady": 138,
+     "allocs_level": 40,
+     "allocs_last_us": 2950000
+    },
+    "server_split": {
+     "tick_store": 1545105,
+     "conns": 4899536,
+     "levels": 89727,
+     "live": 6846734
+    }
+   },
+   "latency": {
+    "send_delay_us": {
+     "n": 934,
+     "sum": 5094984,
+     "min": 0,
+     "median": 2580,
+     "p90": 4706,
+     "p99": 100165,
+     "max": 200165
+    },
+    "take_delay_us": {
+     "n": 934,
+     "sum": 0,
+     "min": 0,
+     "median": 0,
+     "p90": 0,
+     "p99": 0,
+     "max": 0
+    },
+    "delivery_delay_us": {
+     "n": 868,
+     "sum": 2492799,
+     "min": 15,
+     "median": 3137,
+     "p90": 4603,
+     "p99": 4960,
+     "max": 4997
+    },
+    "frame_phase_us": {
+     "n": 868,
+     "sum": 0,
+     "min": 0,
+     "median": 0,
+     "p90": 0,
+     "p99": 0,
+     "max": 0
+    },
+    "cmd_to_state_us": {
+     "n": 935,
+     "sum": 84071049,
+     "min": 70015,
+     "median": 73911,
+     "p90": 124156,
+     "p99": 223735,
+     "max": 324940
+    },
+    "base_age": {
+     "n": 859,
+     "sum": 974,
+     "min": 1,
+     "median": 1,
+     "p90": 2,
+     "p99": 2,
+     "max": 4
+    },
+    "cmd_unmatched": 0,
+    "snap_unmatched": 0,
+    "send_unmatched": 0
+   },
+   "link": {
+    "gap_max_ms": 303,
+    "gaps_over_250ms": 2,
+    "recover_ms": [],
+    "recover_based_ms": [],
+    "nobase": 0,
+    "nobase_bytes": 0,
+    "closes": 0,
+    "diag": {
+     "KPNP_DIAG_RTT_NO_SAMPLE": 7
+    },
+    "unrecovered": 0,
+    "read_gone": 0
+   },
+   "judge": {
+    "on": true,
+    "breaches": 0
+   },
+   "refused": {
+    "count": 0,
+    "connectionless": 17,
+    "listed": []
+   },
+   "steady_from_us": 2700000,
+   "steady_us": 11750000
+  }
+ ]
+}

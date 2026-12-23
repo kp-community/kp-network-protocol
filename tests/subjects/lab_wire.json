@@ -1,0 +1,7 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "tools.lab_wire", "case": null, "level": "L2",
+   "covers": ["tool:kpnp_lab_wire"], "presets": "all", "reference": null},
+  {"test": "lab.wire_live", "case": null, "level": "L2",
+   "covers": ["tool:kpnp_lab_wire"], "presets": "all", "reference": null}
+ ]}

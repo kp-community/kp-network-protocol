@@ -2,7 +2,8 @@
 /* lab.support: the lab's shared helpers. The JSON writer (escaping, nesting, commas, and the three ways it fails),
    the series and its summary (nearest rank, empty, one value, a sum that saturates, values dropped when full),
    the counting allocator (calls, releases, live and peak bytes, the mark) and the clock (monotonic, a grain above
-   zero, a thread time that does not run backwards). */
+   zero, a thread time that does not run backwards); and what the writers of a results file share (the file's
+   opening, the interruption rule, the median across repeats tick by tick, the parsing of a number). */
 
 #include <stdint.h>
 #include <stdio.h>
@@ -12,6 +13,7 @@
 #include "lab_alloc.h"
 #include "lab_clock.h"
 #include "lab_json.h"
+#include "lab_run.h"
 #include "lab_stats.h"
 
 #define TMP_NAME "lab_support.tmp"
@@ -90,7 +92,7 @@ static void json_escapes_quotes_backslashes_and_controls(void)
 
 static void fill_summary(lab_json *j)
 {
-	lab_summary s = {3u, 60u, 10u, 20u, 30u, 30u, 30u};
+	lab_summary s = {3u, 60u, 10u, 20u, 30u, 30u, 30u, 0u, 0u};
 
 	lab_json_object(j, NULL);
 	lab_json_summary(j, "time", &s);
@@ -104,6 +106,24 @@ static void json_summary_has_its_seven_members(void)
 	TEST_CHECK(written(fill_summary, text, sizeof text));
 	TEST_CHECK(strcmp(text, "{\"time\":{\"n\":3,\"sum\":60,\"min\":10,\"median\":20,\"p90\":30,\"p99\":30,"
 		"\"max\":30}}\n") == 0);
+}
+
+static void fill_summary_dropped(lab_json *j)
+{
+	lab_summary s = {1u, 5u, 5u, 5u, 5u, 5u, 5u, 2u, 4u};
+
+	lab_json_object(j, NULL);
+	lab_json_summary(j, "t", &s);
+	lab_json_end(j);
+}
+
+static void json_summary_says_what_it_dropped_and_its_stride(void)
+{
+	char text[TEXT_MAX];
+
+	TEST_CHECK(written(fill_summary_dropped, text, sizeof text));
+	TEST_CHECK(strcmp(text, "{\"t\":{\"n\":1,\"sum\":5,\"min\":5,\"median\":5,\"p90\":5,\"p99\":5,\"max\":5,"
+		"\"dropped\":2,\"stride\":4}}\n") == 0);
 }
 
 static void fill_key_in_array(lab_json *j)
@@ -287,6 +307,34 @@ static void series_never_grows_and_counts_what_it_drops(void)
 	lab_series_free(&s);
 }
 
+static void series_with_a_stride_keeps_every_kth_value(void)
+{
+	lab_series s;
+	lab_summary out;
+	uint64_t i;
+
+	memset(&s, 0, sizeof s);
+	TEST_ASSERT(lab_series_reserve_for(&s, 4u, 10u)); /* 10 expected in 4 places: every third, from the first */
+	TEST_CHECK(s.stride == 3u);
+	for (i = 1u; i <= 10u; i++) {
+		lab_series_add(&s, i);
+	}
+	TEST_CHECK(s.n == 4u && s.dropped == 0u && s.v[0] == 1u && s.v[1] == 4u && s.v[2] == 7u && s.v[3] == 10u);
+	lab_series_add(&s, 11u);
+	lab_series_add(&s, 12u);
+	lab_series_add(&s, 13u); /* on the stride, and the series is full */
+	lab_series_summary(&s, &out);
+	TEST_CHECK(out.n == 4u && out.dropped == 1u && out.stride == 3u && out.sum == 22u);
+	lab_series_free(&s);
+	memset(&s, 0, sizeof s);
+	TEST_ASSERT(lab_series_reserve_for(&s, 8u, 8u)); /* the estimate fits: every value */
+	lab_series_add(&s, 1u);
+	lab_series_add(&s, 2u);
+	lab_series_summary(&s, &out);
+	TEST_CHECK(out.n == 2u && out.stride == 0u && out.dropped == 0u);
+	lab_series_free(&s);
+}
+
 static void series_without_room_drops_everything(void)
 {
 	lab_series s;
@@ -394,10 +442,101 @@ static void load_refuses_what_it_cannot_measure(void)
 	}
 }
 
+/* ---- what the writers of a results file share ---- */
+
+static void fill_file_begin(lab_json *j)
+{
+	lab_run_info r = {100u, 77u, UINT32_MAX, 5u, 1u};
+
+	lab_json_file_begin(j, j->f, &r);
+	lab_json_end(j);
+}
+
+static void run_file_opens_with_its_schema_and_run(void)
+{
+	char text[TEXT_MAX];
+	char want[TEXT_MAX];
+
+	(void)snprintf(want, sizeof want, "{\"schema\":\"kpnp-lab/1\",\"run\":{\"side\":\"lib\",\"pointer_bits\":%u,"
+		"\"clock_resolution_ns\":100,\"clock_overhead_ns\":77,\"repeats\":5,\"warmup\":1}}\n",
+		(unsigned)(sizeof(void *) * 8u));
+	TEST_CHECK(written(fill_file_begin, text, sizeof text));
+	TEST_CHECK(strcmp(text, want) == 0);
+	TEST_MSG("wrote %s", text);
+}
+
+static void run_interruption_rule(void)
+{
+	TEST_CHECK(lab_interrupted(200000u, 100000u));
+	TEST_CHECK(!lab_interrupted(110000u, 100000u));   /* 10 us lost: below 50 us */
+	TEST_CHECK(!lab_interrupted(1000000u, 950000u));  /* 50 us lost, but within 10 % */
+	TEST_CHECK(!lab_interrupted(1000u, 2000u));
+}
+
+/* Repeat r's ticks into p, as lab_phase_end would add them. */
+static void phase_of(lab_phase *p, const uint64_t *wall, const uint64_t *flag, size_t n)
+{
+	size_t i;
+
+	lab_phase_clear(p);
+	for (i = 0u; i < n; i++) {
+		lab_series_add(&p->wall, wall[i]);
+		lab_series_add(&p->flag, flag[i]);
+		p->interrupted += flag[i];
+	}
+	p->calls = n;
+}
+
+static void run_repeats_take_the_median_tick_by_tick(void)
+{
+	static const uint64_t wall[3][3] = {{10u, 100u, 30u}, {20u, 50u, 40u}, {30u, 60u, 50u}};
+	static const uint64_t flag[3][3] = {{0u, 1u, 0u}, {1u, 0u, 0u}, {0u, 0u, 0u}};
+	static const uint64_t none[3] = {0u, 0u, 0u};
+	lab_phase p;
+	lab_repeats a;
+	lab_repeats b;
+	lab_summary s;
+	size_t k;
+
+	memset(&p, 0, sizeof p);
+	TEST_ASSERT(lab_phase_reserve(&p, 3u));
+	TEST_ASSERT(lab_repeats_reserve(&a, 3u, 3u) && lab_repeats_reserve(&b, 3u, 3u));
+	for (k = 0u; k < 3u; k++) {
+		phase_of(&p, wall[k], k == 0u ? flag[0] : none, 3u);
+		TEST_CHECK(lab_repeats_take(&a, &p));
+		phase_of(&p, wall[k], flag[k], 3u);
+		TEST_CHECK(lab_repeats_take(&b, &p));
+	}
+	TEST_CHECK(!lab_repeats_take(&a, &p)); /* every repeat taken */
+	TEST_CHECK(lab_repeats_summary(&a, &s));
+	/* tick 0: 20 of 10, 20, 30; tick 1: 50 of 50 and 60 (100 interrupted); tick 2: 40 of 30, 40, 50 */
+	TEST_CHECK(s.n == 3u && s.min == 20u && s.median == 40u && s.max == 50u);
+	TEST_CHECK(a.median[0] == 30u && a.median[1] == 40u && a.p99[2] == 60u);
+	TEST_CHECK(lab_repeats_interrupted(&a, NULL) == 0u); /* 1, 0, 0 */
+	TEST_CHECK(lab_repeats_interrupted(&a, &b) == 1u);   /* 1 (tick 1 in both counts once), 1, 0 */
+	lab_repeats_free(&a);
+	lab_repeats_free(&b);
+	lab_phase_free(&p);
+	TEST_CHECK(!lab_repeats_reserve(&a, 0u, 3u) && !lab_repeats_reserve(&a, LAB_REPEATS_MAX + 1u, 3u));
+}
+
+static void run_parse_takes_decimal_numbers_only(void)
+{
+	uint32_t v = 0u;
+
+	TEST_CHECK(lab_parse_u32("12", 12u, &v) && v == 12u);
+	TEST_CHECK(!lab_parse_u32("13", 12u, &v));
+	TEST_CHECK(!lab_parse_u32("", 12u, &v));
+	TEST_CHECK(!lab_parse_u32("-1", 12u, &v));
+	TEST_CHECK(!lab_parse_u32("1x", 12u, &v));
+	TEST_CHECK(!lab_parse_u32(NULL, 12u, &v));
+}
+
 TEST_LIST = {
 	{ "json_nesting_and_commas", json_nesting_and_commas },
 	{ "json_escapes_quotes_backslashes_and_controls", json_escapes_quotes_backslashes_and_controls },
 	{ "json_summary_has_its_seven_members", json_summary_has_its_seven_members },
+	{ "json_summary_says_what_it_dropped_and_its_stride", json_summary_says_what_it_dropped_and_its_stride },
 	{ "json_failures_are_reported_by_finish", json_failures_are_reported_by_finish },
 	{ "json_depth_up_to_the_limit_is_fine", json_depth_up_to_the_limit_is_fine },
 	{ "series_nearest_rank", series_nearest_rank },
@@ -405,6 +544,7 @@ TEST_LIST = {
 	{ "series_empty_and_single", series_empty_and_single },
 	{ "series_sum_saturates", series_sum_saturates },
 	{ "series_never_grows_and_counts_what_it_drops", series_never_grows_and_counts_what_it_drops },
+	{ "series_with_a_stride_keeps_every_kth_value", series_with_a_stride_keeps_every_kth_value },
 	{ "series_without_room_drops_everything", series_without_room_drops_everything },
 	{ "alloc_counts_live_and_peak_bytes", alloc_counts_live_and_peak_bytes },
 	{ "alloc_mark_restarts_the_count_of_calls", alloc_mark_restarts_the_count_of_calls },
@@ -412,5 +552,9 @@ TEST_LIST = {
 	{ "clock_is_monotonic_and_has_a_grain", clock_is_monotonic_and_has_a_grain },
 	{ "thread_time_does_not_run_backwards", thread_time_does_not_run_backwards },
 	{ "load_refuses_what_it_cannot_measure", load_refuses_what_it_cannot_measure },
+	{ "run_file_opens_with_its_schema_and_run", run_file_opens_with_its_schema_and_run },
+	{ "run_interruption_rule", run_interruption_rule },
+	{ "run_repeats_take_the_median_tick_by_tick", run_repeats_take_the_median_tick_by_tick },
+	{ "run_parse_takes_decimal_numbers_only", run_parse_takes_decimal_numbers_only },
 	{ NULL, NULL }
 };

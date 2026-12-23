@@ -72,11 +72,13 @@
      at <t> lateclass                     the server declares the entity class again under another number and
                                           name, and every fifth entity present takes it
 
-   A client line also takes history, max_parts, mtu and max_entities: the limits its HELLO states (0: the
-   simulator's), and fps (frames a second of the client's engine; 0, the default, keeps one command a tick and no
-   read).
+   A client line of a scenario with "world:" also takes history, max_parts, mtu, max_entities and rate: the limits
+   its HELLO states (0: the simulator's; rate in bytes a second, the rate the server paces to, 5.5), and fps (frames a
+   second of the client's engine, 0 or 4 to 1000: arrived datagrams, poll, one command, a full read of the newest
+   snapshot, poll; 0, the default, keeps one command a tick and no read). Without "world:" fps and rate are
+   refused.
 
-   Lines that describe a measured scene (the lab, esim_lab.h):
+   Lines that describe a measured scene (the lab, esim_lab.h; a play world is the world of kc_scene):
 
      world: play present <n> seed <n> [movers <pm>] [animated <pm>] [events <pm>] [churn <pm>] [moving <pm>]
                                       [speed <u>] [turn <deg>] [radius <u>] [crowd 1] [entries <n>] [entry_len <n>]
@@ -87,9 +89,9 @@
                                           entries set at each level's begin; the keys of "world: classic" that apply
                                           (edicts, baselines, next_tick, read, dump, settle, store) are read too
      link: rate <bytes/s> queue <bytes>   a bottleneck and the bytes it holds (client lines, too, by their own link)
-
-   A scenario that sets what this build gives no effect (a play world, fps, rate or queue) is refused when it is read,
-   with a message, never run as something else. */
+     link: loss <pm> bad_loss <pm> to_bad <pm> to_good <pm>
+                                          bursts: the loss in the good and in the bad state, and the per mille chance
+                                          a datagram changes the state each way */
 
 #ifndef ESIM_SCENARIO_H
 #define ESIM_SCENARIO_H
@@ -156,6 +158,7 @@ typedef struct esim_peer_cfg {
 	uint32_t max_parts;
 	uint32_t mtu;
 	uint32_t max_entities;
+	uint32_t rate;             /* KPNP: the rate its HELLO states, bytes a second; 0: the simulator's */
 	uint32_t fps;              /* KPNP: frames a second of its engine; 0: one command a tick and no read */
 } esim_peer_cfg;
 
@@ -286,9 +289,6 @@ int esim_scenario_repl_line(esim_scenario *sc, const esim_words *lw);
 
 /* The words of "at <t> link ..." after the action, from word 3 on: 1, or 0 with err set. */
 int esim_scenario_repl_link(const esim_scenario *sc, esim_step *s, const esim_words *lw);
-
-/* What a scenario sets that this build gives no effect: 1 when it sets none; else 0 with a message in err. */
-int esim_scenario_repl_unavailable(const esim_scenario *sc, char *err, size_t errsize);
 
 /* The value of a name an expect line may give (a KPNP_CAUSE_* or KPNP_AOUT_* name in lower case, or a
    KPNP_DIAG_* number's name without its prefix): 1 and the value, or 0. */

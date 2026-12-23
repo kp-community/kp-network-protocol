@@ -174,6 +174,7 @@ typedef enum key_kind {
 	K_COUNT,      /* a number */
 	K_TIME,       /* a number or a time */
 	K_PER_MILLE,  /* 0 to 1000 */
+	K_FPS,        /* 0, or 4 to 1000: below 4 a frame's milliseconds pass a command's 250 */
 	K_HOST,       /* 1 to 254: the last byte of 10.0.0.host */
 	K_PORT        /* 1 to 65535 */
 } key_kind;
@@ -193,6 +194,9 @@ typedef struct key_def {
 	_Static_assert(sizeof(((type *)0)->member) == 4u || sizeof(((type *)0)->member) == 8u, #type "." #member)
 
 KEY_SIZE_OK(sim_link_cfg, loss_pm);
+KEY_SIZE_OK(sim_link_cfg, bad_loss_pm);
+KEY_SIZE_OK(sim_link_cfg, to_bad_pm);
+KEY_SIZE_OK(sim_link_cfg, to_good_pm);
 KEY_SIZE_OK(sim_link_cfg, reorder_pm);
 KEY_SIZE_OK(sim_link_cfg, dup_pm);
 KEY_SIZE_OK(sim_link_cfg, delay_us);
@@ -217,10 +221,14 @@ KEY_SIZE_OK(esim_peer_cfg, history);
 KEY_SIZE_OK(esim_peer_cfg, max_parts);
 KEY_SIZE_OK(esim_peer_cfg, mtu);
 KEY_SIZE_OK(esim_peer_cfg, max_entities);
+KEY_SIZE_OK(esim_peer_cfg, rate);
 KEY_SIZE_OK(esim_peer_cfg, fps);
 
 static const key_def LINK_KEYS[] = {
 	KEY("loss", sim_link_cfg, loss_pm, K_PER_MILLE),
+	KEY("bad_loss", sim_link_cfg, bad_loss_pm, K_PER_MILLE),
+	KEY("to_bad", sim_link_cfg, to_bad_pm, K_PER_MILLE),
+	KEY("to_good", sim_link_cfg, to_good_pm, K_PER_MILLE),
 	KEY("reorder", sim_link_cfg, reorder_pm, K_PER_MILLE),
 	KEY("dup", sim_link_cfg, dup_pm, K_PER_MILLE),
 	KEY("delay", sim_link_cfg, delay_us, K_TIME),
@@ -251,7 +259,8 @@ static const key_def PEER_KEYS[] = {
 	KEY("max_parts", esim_peer_cfg, max_parts, K_COUNT),
 	KEY("mtu", esim_peer_cfg, mtu, K_COUNT),
 	KEY("max_entities", esim_peer_cfg, max_entities, K_COUNT),
-	KEY("fps", esim_peer_cfg, fps, K_COUNT)
+	KEY("rate", esim_peer_cfg, rate, K_COUNT),
+	KEY("fps", esim_peer_cfg, fps, K_FPS)
 };
 
 static const key_def *find_key(const key_def *table, size_t n, const char *name)
@@ -271,6 +280,7 @@ static uint64_t key_max(const key_def *k)
 {
 	switch (k->kind) {
 	case K_PER_MILLE:
+	case K_FPS:
 		return 1000u;
 	case K_HOST:
 		return 254u;
@@ -290,7 +300,8 @@ static int set_key(ctx *c, void *base, const key_def *k, const char *v)
 	if (!number(c, v, k->kind == K_TIME, &n)) {
 		return 0;
 	}
-	if (n > key_max(k) || ((k->kind == K_HOST || k->kind == K_PORT) && n == 0u)) {
+	if (n > key_max(k) || ((k->kind == K_HOST || k->kind == K_PORT) && n == 0u) ||
+		(k->kind == K_FPS && n != 0u && n < 4u)) {
 		return fail(c, k->name, v);
 	}
 	if (k->size == sizeof(uint32_t)) {
@@ -760,12 +771,17 @@ static int check(ctx *c)
 	if (c->sc->name[0] == '\0' || c->sc->run_until == 0u || c->sc->npeers == 0u) {
 		return fail(c, "a scenario needs", "scenario:, a peer and run until");
 	}
+	for (i = 0u; c->sc->world.on == 0u && i < c->sc->npeers; i++) {
+		if (c->sc->peer[i].fps != 0u || c->sc->peer[i].rate != 0u) {
+			return fail(c, "fps and rate need a world", c->sc->peer[i].name);
+		}
+	}
 	for (i = 0u; i < c->sc->nsteps; i++) {
 		if (c->sc->step[i].at > c->sc->run_until) {
 			return fail(c, "a step after the end of the run", c->sc->name);
 		}
 	}
-	return esim_scenario_repl_unavailable(c->sc, c->err, c->size);
+	return 1;
 }
 
 int esim_scenario_parse(const char *text, esim_scenario *sc, char *err, size_t errsize)
