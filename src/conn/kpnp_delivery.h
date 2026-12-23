@@ -282,4 +282,8 @@ kpnp_time_us kpnp_delivery_now(const kpnp_delivery *d);
    the object was given (kpnp_delivery_now). */
 kpnp_result kpnp_delivery_stats(const kpnp_delivery *d, kpnp_conn_stats *out);
 
+/* The connection's smoothed and smallest round trip (5.4) into *smoothed and *least; false, with both left
+   unchanged, before the first sample. */
+bool kpnp_delivery_rtt(const kpnp_delivery *d, kpnp_dur_us *smoothed, kpnp_dur_us *least);
+
 #endif /* KPNP_DELIVERY_H */

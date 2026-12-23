@@ -148,18 +148,76 @@ static bool ack_due(const kpnp_session *sess)
 	return has_newest && !(has_told && !kpnp_snap_num_lt(told, newest));
 }
 
-/* Whether commands flow and the next is due within KPNP_CLI_ACK_HOLD_US of now: the two newest were queued a gap
-   apart, the newest less than one and a half gaps ago, and it is not more than the hold to the end of a gap from
-   it. A player who has stopped, and one who commands slower than the hold, are not. */
-static bool next_command_soon(const kpnp_client *c, kpnp_time_us now)
+/* The longest a hold may last at a link with this snapshot interval and round trip: KPNP_CLI_ACK_HOLD_US, or less
+   where the server's next snapshot leaves less room. The server picks the base of a snapshot from the
+   acknowledgements that have reached it, and builds one every interval. An acknowledgement sent as soon as the
+   snapshot is complete reaches it a round trip after the snapshot left; its phase is how far past the latest build
+   that is, and the slack is what remains to the next build. A hold may take the slack less a margin (what the round
+   trip is known to vary by, at least an eighth of the interval: rtt less least) but at most
+   KPNP_CLI_ACK_HOLD_US, and nothing when no more than the margin is left. At a round trip of an interval or more an
+   acknowledgement just past a build (a phase below an eighth of the interval) is sent at once as well, so that a
+   little earlier may make that build. The round trip is read modulo the interval, so the rule holds at every build
+   the acknowledgement can make. It is an estimate: where the round trip varies by more than the margin a hold may
+   still cost a base, and on a link that does not vary the margin gives up rides that would have made it (a round
+   trip of 80 ms at an interval of 100 ms sends six of ten acknowledgements alone). Without the interval
+   (0) the full hold stands. */
+kpnp_dur_us kpnp_cli_hold_room(kpnp_dur_us interval, kpnp_dur_us rtt, kpnp_dur_us least)
+{
+	uint64_t eighth = interval.v / 8u;
+	uint64_t margin = rtt.v > least.v ? rtt.v - least.v : 0u;
+	uint64_t phase;
+	uint64_t slack;
+
+	if (interval.v == 0u) {
+		return kpnp_dur_of(KPNP_CLI_ACK_HOLD_US);
+	}
+	margin = margin > eighth ? margin : eighth;
+	phase = rtt.v % interval.v;
+	slack = interval.v - phase;
+	if ((rtt.v >= interval.v && phase < eighth) || slack <= margin) {
+		return kpnp_dur_of(0u);
+	}
+	slack -= margin;
+	return kpnp_dur_of(slack < KPNP_CLI_ACK_HOLD_US ? slack : KPNP_CLI_ACK_HOLD_US);
+}
+
+/* The limit of this connection's hold (kpnp_cli_hold_room): KPNP_CLI_ACK_HOLD_US without a round trip sample or a
+   "snap_usec" from the server. */
+static kpnp_dur_us hold_limit(const kpnp_client *c)
+{
+	kpnp_dur_us rtt = kpnp_dur_of(0u);
+	kpnp_dur_us least = kpnp_dur_of(0u);
+	kpnp_dur_us interval = kpnp_dur_of(0u);
+
+	if (!kpnp_delivery_rtt(c->conn.d, &rtt, &least) ||
+	    !kpnp_params_peer_snap_sent(kpnp_session_params(c->conn.sess), &interval)) {
+		return kpnp_dur_of(KPNP_CLI_ACK_HOLD_US);
+	}
+	return kpnp_cli_hold_room(interval, rtt, least);
+}
+
+/* Whether commands flow and the next is due within limit of now, and when a hold that begins now ends: the two
+   newest were queued a gap apart (cmd_gap), the newest at cmd_at less than one and a half gaps ago, and it is not
+   more than limit to the end of a gap from it. The hold ends when the command is half a gap late, or at limit,
+   whichever is first: a player who stops at 250 frames a second waits 6 ms, not the whole hold. A player who has
+   stopped, and one who commands slower than limit, are not soon. */
+static bool hold_end(const kpnp_client *c, kpnp_time_us now, kpnp_time_us *end)
 {
 	uint64_t since = kpnp_time_since(now, c->cmd_at).v;
 	uint64_t gap = c->cmd_gap.v;
+	uint64_t limit;
+	uint64_t wait;
 
-	if (gap == 0u) {
+	if (gap == 0u || since >= gap + gap / 2u) {
 		return false;
 	}
-	return since < gap ? gap - since <= KPNP_CLI_ACK_HOLD_US : since - gap < gap / 2u;
+	limit = hold_limit(c).v;
+	if (since < gap && gap - since > limit) {
+		return false;
+	}
+	wait = gap + gap / 2u - since; /* to the command at half a gap late */
+	wait = wait < limit ? wait : limit;
+	return wait != 0u && kpnp_time_add(now, kpnp_dur_of(wait), end);
 }
 
 /* Whether the newest snapshot held was sent with no base: the server sends whole snapshots until it is
@@ -173,9 +231,9 @@ static bool newest_has_no_base(const kpnp_session *sess)
 	       kpnp_snap_num_is_none(snap.base);
 }
 
-/* Whether the acknowledgement waits for a command INPUT at now: the next command is soon, no snapshot with no base
-   is wanted (the server waits for that INPUT), the newest snapshot has a base, and the hold, started at the first
-   poll that found it due with a command soon, is not over. */
+/* Whether the acknowledgement waits for a command INPUT at now: the next command is soon (hold_end), no snapshot with
+   no base is wanted (the server waits for that INPUT), the newest snapshot has a base, and the hold, started at
+   the first poll that found it due with a command soon, is not over. */
 static bool ack_waits(kpnp_client *c, kpnp_time_us now)
 {
 	kpnp_time_us end;
@@ -184,7 +242,7 @@ static bool ack_waits(kpnp_client *c, kpnp_time_us now)
 		return false;
 	}
 	if (!c->ack_held) {
-		if (!next_command_soon(c, now) || !kpnp_time_add(now, kpnp_dur_of(KPNP_CLI_ACK_HOLD_US), &end)) {
+		if (!hold_end(c, now, &end)) {
 			return false;
 		}
 		c->ack_end = end;

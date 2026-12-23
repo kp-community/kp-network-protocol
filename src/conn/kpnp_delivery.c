@@ -447,3 +447,15 @@ kpnp_result kpnp_delivery_stats(const kpnp_delivery *d, kpnp_conn_stats *out)
 	gather_streams(d, &src);
 	return kpnp_stats_fill(out, &src, sizeof src, sizeof src);
 }
+
+bool kpnp_delivery_rtt(const kpnp_delivery *d, kpnp_dur_us *smoothed, kpnp_dur_us *least)
+{
+	const kpnp_ackwin_counts *ac = kpnp_ackwin_counts_of(d->ack);
+
+	if (ac->rtt_samples == 0u) {
+		return false;
+	}
+	*smoothed = ac->rtt_smoothed;
+	*least = ac->rtt_min;
+	return true;
+}
