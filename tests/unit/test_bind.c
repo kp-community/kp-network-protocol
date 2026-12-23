@@ -964,9 +964,117 @@ static void bytes_beyond_param(void)
 	CHECK_R(kpnp_bind_from_row(g_bind, g_row, g_wire), KPNP_E_RANGE);
 }
 
+/* ---- the one judge of a value no client could be sent ---- */
+
+/* One value in the member of a one-field class, and what kpnp_bind_from_row makes of it. bits is the member's value:
+   the pattern of an integer member, the bits of a float member, the length of a BYTES member. entries is the table
+   of an index field. */
+typedef struct judge_case {
+	field_spec field;
+	member_spec member;
+	uint64_t entries;
+	uint64_t bits;
+	kpnp_result want;
+	const char *what;
+} judge_case;
+
+#define JUDGE_EVENT(name, form, enc, param) FS(KPNP_KIND_EVENT, "kp.sound", name, form, enc, param, 0u)
+#define JUDGE_INDEX FS(KPNP_KIND_ENTITY, "kp.entity", "modelindex", 0u, 4u, 1u, 0u)
+#define F32_MEM ((member_spec){KPNP_CT_F32, 0u, 0u})
+#define BYTES_MEM(cap) ((member_spec){KPNP_CT_BYTES, 0u, (cap)})
+
+/* Puts the case's value into the member at OFFSET: the low bytes of an integer, a float's bits, a BYTES length. */
+static void judge_member(const judge_case *c)
+{
+	uint32_t word = (uint32_t)c->bits;
+
+	if (kpnp_ct_is_int(c->member.ctype)) {
+		kpnp_sm_store(g_row + OFFSET, c->member.ctype, c->bits);
+	} else {
+		memcpy(g_row + OFFSET, &word, sizeof word);
+	}
+}
+
+/* Every value fault that does not depend on the client is judged by kpnp_bind_from_row: a value that is not finite,
+   past 64 bits, a BYTES length past its room or the field's greatest length, an index at or beyond its table's
+   entries (0 is none), and a value outside the range the registry states for its field (at the member's scale,
+   rounded toward zero first, and for form 1 as a binary32). */
+static void from_row_judge(void)
+{
+	const judge_case cases[] = {
+		{PLAIN(1u, 0u, 0u), F32_MEM, 0u, 0x3F800000u, KPNP_OK, "form 1, 1.0"},
+		{PLAIN(1u, 0u, 0u), F32_MEM, 0u, 0x7F800000u, KPNP_E_RANGE, "form 1, +inf"},
+		{PLAIN(1u, 0u, 0u), F32_MEM, 0u, 0xFF800000u, KPNP_E_RANGE, "form 1, -inf"},
+		{PLAIN(1u, 0u, 0u), F32_MEM, 0u, 0x7FC00000u, KPNP_E_RANGE, "form 1, NaN"},
+		{PLAIN(0u, 0u, 8u), F32_MEM, 0u, 0x7F800000u, KPNP_E_RANGE, "form 0 real from a float, +inf"},
+		{PLAIN(0u, 1u, 8u), F32_MEM, 0u, 0xFFC00000u, KPNP_E_RANGE, "form 0 real from a float, NaN"},
+		{PLAIN(0u, 1u, 0u), {KPNP_CT_U64, 0u, 0u}, 0u, UINT64_MAX, KPNP_E_RANGE, "past a signed field's 64 bits"},
+		{PLAIN(0u, 0u, 4u), {KPNP_CT_U64, 1u, 0u}, 0u, UINT64_MAX / 4u + 1u, KPNP_E_RANGE, "times 4 past 64 bits"},
+		{PLAIN(0u, 0u, 4u), {KPNP_CT_U64, 1u, 0u}, 0u, UINT64_MAX / 4u, KPNP_OK, "times 4 within 64 bits"},
+		{PLAIN(2u, 0u, 8u), BYTES_MEM(16u), 0u, 8u, KPNP_OK, "bytes at the greatest length"},
+		{PLAIN(2u, 0u, 8u), BYTES_MEM(16u), 0u, 9u, KPNP_E_RANGE, "bytes past the greatest length"},
+		{PLAIN(2u, 0u, 16u), BYTES_MEM(16u), 0u, 17u, KPNP_E_RANGE, "bytes past the room"},
+		{JUDGE_INDEX, {KPNP_CT_U16, 0u, 0u}, 200u, 0u, KPNP_OK, "index 0, none"},
+		{JUDGE_INDEX, {KPNP_CT_U16, 0u, 0u}, 200u, 199u, KPNP_OK, "index at entries - 1"},
+		{JUDGE_INDEX, {KPNP_CT_U16, 0u, 0u}, 200u, 200u, KPNP_E_RANGE, "index at entries"},
+		{JUDGE_INDEX, {KPNP_CT_U16, 0u, 0u}, 200u, 65535u, KPNP_E_RANGE, "index far past entries"},
+		{JUDGE_INDEX, {KPNP_CT_U8, 0u, 0u}, 1u, 1u, KPNP_E_RANGE, "index 1 of a table of one entry"},
+		{JUDGE_INDEX, {KPNP_CT_U8, 0u, 0u}, 0u, 1u, KPNP_E_RANGE, "index 1 of a table of no entry"},
+		{JUDGE_EVENT("channel", 0u, 1u, 0u), {KPNP_CT_I8, 0u, 0u}, 0u, 0xFFu, KPNP_E_RANGE, "channel -1"},
+		{JUDGE_EVENT("channel", 0u, 1u, 0u), {KPNP_CT_I8, 0u, 0u}, 0u, 0u, KPNP_OK, "channel 0, the least"},
+		{JUDGE_EVENT("channel", 0u, 1u, 0u), {KPNP_CT_I8, 0u, 0u}, 0u, 7u, KPNP_OK, "channel 7, the greatest"},
+		{JUDGE_EVENT("channel", 0u, 1u, 0u), {KPNP_CT_I8, 0u, 0u}, 0u, 8u, KPNP_E_RANGE, "channel 8"},
+		{JUDGE_EVENT("volume", 0u, 1u, 255u), {KPNP_CT_I16, 255u, 0u}, 0u, 0xFFFFu, KPNP_E_RANGE, "volume -1/255"},
+		{JUDGE_EVENT("volume", 0u, 1u, 255u), {KPNP_CT_I16, 255u, 0u}, 0u, 0u, KPNP_OK, "volume 0"},
+		{JUDGE_EVENT("volume", 0u, 1u, 255u), {KPNP_CT_I16, 255u, 0u}, 0u, 255u, KPNP_OK, "volume 1"},
+		{JUDGE_EVENT("volume", 0u, 1u, 255u), {KPNP_CT_I16, 255u, 0u}, 0u, 256u, KPNP_E_RANGE, "volume 256/255"},
+		{JUDGE_EVENT("volume", 0u, 1u, 255u), {KPNP_CT_I16, 510u, 0u}, 0u, 511u, KPNP_OK, "volume 511/510, cut to 1"},
+		{JUDGE_EVENT("volume", 0u, 1u, 255u), {KPNP_CT_I16, 510u, 0u}, 0u, 512u, KPNP_E_RANGE, "volume 512/510"},
+		{JUDGE_EVENT("volume", 1u, 0u, 0u), F32_MEM, 0u, 0x00000000u, KPNP_OK, "form 1 volume 0.0"},
+		{JUDGE_EVENT("volume", 1u, 0u, 0u), F32_MEM, 0u, 0x80000000u, KPNP_OK, "form 1 volume -0.0"},
+		{JUDGE_EVENT("volume", 1u, 0u, 0u), F32_MEM, 0u, 0x3F800000u, KPNP_OK, "form 1 volume 1.0"},
+		{JUDGE_EVENT("volume", 1u, 0u, 0u), F32_MEM, 0u, 0x3F800001u, KPNP_E_RANGE, "form 1 volume just above 1"},
+		{JUDGE_EVENT("volume", 1u, 0u, 0u), F32_MEM, 0u, 0xBF000000u, KPNP_E_RANGE, "form 1 volume -0.5"},
+	};
+	size_t i;
+
+	for (i = 0u; i < COUNT_OF(cases); i++) {
+		const judge_case *c = &cases[i];
+
+		setup();
+		if (c->field.enc == 4u) {
+			g_a2.table[1].entries = c->entries;
+		}
+		CHECK_R(bind_one(c->field, c->member), KPNP_OK);
+		TEST_MSG("compile: %s", c->what);
+		judge_member(c);
+		CHECK_R(kpnp_bind_from_row(g_bind, g_row, g_wire), c->want);
+		TEST_MSG("%s", c->what);
+	}
+}
+
+/* An entity number is judged per client, when its record is written: kpnp_bind_from_row passes any that is not
+   negative, whatever the max_entities the binding was compiled with. */
+static void from_row_entity_not_judged(void)
+{
+	setup();
+	set_field(0u, &FS(0u, "", "entity", 0u, 5u, 0u, 0u));
+	compile_class(KPNP_KIND_EVENT, "kp.sound", 1u);
+	{
+		kpnp_bind_elem e = elem_of("entity", mem(KPNP_CT_U16, 0u), OFFSET);
+
+		CHECK_R(bind_with(&e, 1u, false, 0u), KPNP_OK);
+	}
+	kpnp_sm_store(g_row + OFFSET, KPNP_CT_U16, 65535u);
+	CHECK_R(kpnp_bind_from_row(g_bind, g_row, g_wire), KPNP_OK);
+	TEST_CHECK(g_wire[0].v == 65535u);
+}
+
 TEST_LIST = {
 	{"no_fields", no_fields},
 	{"bytes_beyond_param", bytes_beyond_param},
+	{"from_row_judge", from_row_judge},
+	{"from_row_entity_not_judged", from_row_entity_not_judged},
 	{"exact_and_scale", exact_and_scale},
 	{"angle_members", angle_members},
 	{"angle_values", angle_values},

@@ -1,0 +1,27 @@
+# Seed inputs of fuzz_input, one a line in hex: an INPUT body after its serial, read with A.2's "kp.usercmd"
+# (see the top of fuzz_input.c).
+
+# ---- valid ----
+03 0C 03 2C 32 01 C8 01 10 80 01 18 00 80 01  # A.2: snap 3, newest 12, commands 10 to 12
+03 0C 00  # A.2: acknowledges snapshot 3 only
+00 00 00  # nothing at all
+00 01 01 00  # one command with no field
+00 20 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 32 commands
+00 05 02 3C 32 01 80 02 C8 01 34 00 80 02 C8 01  # every field, then msec, angles.y and forwardmove changed
+00 01 01 10 FF FF FF FF FF FF FF FF FF 01  # an angle sent as the largest varint
+00 01 01 20 FF FF FF FF FF FF FF FF FF 01  # forwardmove the most negative
+
+# ---- invalid ----
+-  # empty
+03 0C  # ends in the head
+00 40 21  # count above 32
+00 01 02 00 00  # count above newest
+00 00 00 00  # a byte after count 0
+00 01 01 00 00  # a byte after the last command
+00 02 02 00  # one command short
+00 01 01 01  # head bit 0
+00 01 01 02  # head bit 1
+00 01 01 40  # a head bit beyond the fields
+00 01 01 80 00  # a bit string not in its fewest bytes
+00 01 01 04 80 00  # a varint not in its fewest bytes
+00 01 01 04 FF FF FF FF FF FF FF FF FF 02  # a varint whose tenth byte is above one

@@ -100,6 +100,41 @@ class Steps(unittest.TestCase):
         step = one_step("at 0..9 expect not sent 25")
         self.assertEqual((step["op"], step["type"], step["prefix"]), ("expect_not_sent", 25, None))
 
+    def test_sent_before_a_datagram(self):
+        step = one_step('at 0..9 expect sent 37 x"0C" before datagram: snap number = 1, input = 3, no stream')
+        self.assertEqual((step["type"], step["prefix"]), (37, b"\x0c"))
+        self.assertEqual(step["before"], [("snap", (("number", 1), ("input", 3))), ("no_stream",)])
+        step = one_step("at 0..9 expect sent 37 before datagram: snap")
+        self.assertEqual((step["prefix"], step["before"]), (None, [("snap", ())]))
+        self.assertEqual(one_step("at 9 expect sent 37")["before"], [])
+
+    def test_tick_snapshot_command(self):
+        step = one_step("at 5 tick 7")
+        self.assertEqual((step["op"], step["tick"]), ("tick", 7))
+        self.assertEqual(one_step("at 5 snapshot")["op"], "snapshot")
+        self.assertEqual(one_step("at 5 command")["op"], "command")
+
+    def test_snap_and_input_predicates(self):
+        step = one_step("at 0..9 expect datagram: snap number = 2, base = 1, input snap = 1, snap, no stream")
+        want = [("snap", (("number", 2), ("base", 1))), ("input", (("snap", 1),)), ("snap", ()), ("no_stream",)]
+        self.assertEqual(step["preds"], want)
+        step = one_step("at 0..9 expect no datagram: input level = 2, newest = 3, count = 0")
+        self.assertEqual(step["preds"], [("input", (("level", 2), ("newest", 3), ("count", 0)))])
+        step = one_step("at 0..9 expect at most 0 datagrams: snap level = 1, tick = 4, part = 0, parts = 1")
+        self.assertEqual(step["preds"], [("snap", (("level", 1), ("tick", 4), ("part", 0), ("parts", 1)))])
+
+    def test_snap_and_input_are_session_predicates(self):
+        with self.assertRaises(vf.FormatError) as caught:
+            vf.parse_step("at 0..9 expect datagram: snap number = 1", 1)
+        self.assertIn("not a predicate: 'snap'", caught.exception.message)
+
+    def test_events_of_snapshots_commands_and_events(self):
+        step = one_step("at 9 expect event snapshot: number = 1, tick = 10, entities = 2")
+        self.assertEqual(step["values"], {"number": 1, "tick": 10, "entities": 2})
+        self.assertEqual(one_step("at 9 expect event input: command = 3")["values"], {"command": 3})
+        step = one_step("at 9 expect event event: class = 3, tick = 10, predicted = 0")
+        self.assertEqual(step["values"], {"class": 3, "tick": 10, "predicted": 0})
+
     def test_the_exchange_expects_that_remain(self):
         self.assertEqual(one_step("at 0..9 expect datagram: close 1")["preds"], [("close", 1)])
         self.assertEqual(one_step("at 9 expect ended error 1")["cause"], "error")
@@ -117,6 +152,15 @@ class Steps(unittest.TestCase):
             "at 0 repeat 2 every 5 level": "only a recv step repeats",
             'at 0 send stream 0 9 x"00"': "expected recv or level",
             "at 0 enter": "the line ends too soon",
+            "at 0 tick": "the line ends too soon",
+            "at 0..5 snapshot": "snapshot happens at one time",
+            "at 0 expect datagram: snap number = 1, number = 2": "snap number twice",
+            "at 0 expect datagram: snap colour = 1": "unexpected 'colour'",
+            "at 0 expect datagram: input snap = x": "expected a number",
+            "at 0 expect event snapshot: serial = 1": "an event snapshot has the values number, tick, entities",
+            "at 0 expect not sent 37 before datagram: snap": "expect not sent takes no before",
+            "at 0 expect sent 37 before snap": "expected datagram",
+            "at 0 expect sent 37 after datagram: snap": "expected before",
         }
         for text, wanted in cases.items():
             with self.subTest(text=text):
@@ -165,6 +209,16 @@ class Rules(unittest.TestCase):
         text = svector(steps=["at 0 enter 1"])
         self.assertIn("an enter step is the client's", findings(text)[0])
 
+    def test_tick_and_snapshot_are_the_servers_and_command_the_clients(self):
+        client = "side = client, conn = 0x5E01C2A7"
+        found = findings(svector(setup=client, steps=["at 0 tick 1", "at 0 snapshot", "at 0 command"]))
+        self.assertEqual(len(found), 2)
+        self.assertIn("a tick step is the server's", found[0])
+        self.assertIn("a snapshot step is the server's", found[1])
+        found = findings(svector(steps=["at 0 tick 1", "at 0 snapshot", "at 0 command"]))
+        self.assertEqual(len(found), 1)
+        self.assertIn("a command step is the client's", found[0])
+
     def test_time_order_end_and_names(self):
         text = svector(steps=["at 5 level", "at 4 level"])
         self.assertIn("steps are in time order", findings(text)[0])
@@ -204,7 +258,23 @@ class Json(unittest.TestCase):
         self.assertEqual(out["steps"][3], {"at": 2, "to": 3, "op": "expect_no_event", "kind": "enter", "values": {}})
         self.assertEqual(out["steps"][4], {"at": 3, "op": "expect_sent", "type": 23, "prefix": {"hex": "01"}})
         self.assertEqual(out["steps"][5], {"at": 3, "op": "expect_not_sent", "type": 25})
+        before = one_step("at 3..4 expect sent 37 before datagram: snap number = 1")
+        self.assertEqual(
+            vf.session_step_json(before),
+            {"at": 3, "to": 4, "op": "expect_sent", "type": 37, "before": [{"pred": "snap", "values": {"number": 1}}]},
+        )
         self.assertEqual(out["steps"][6], {"at": 4, "op": "expect_ended", "cause": "open"})
+
+    def test_tick_snapshot_command_and_the_message_predicates(self):
+        steps = ["at 1 tick 7", "at 1 snapshot", "at 1..2 expect datagram: snap number = 1, base = 0, input"]
+        out = vf.session_vector_json(sparse(svector(steps=steps))[0])
+        self.assertEqual(out["steps"][0], {"at": 1, "op": "tick", "tick": 7})
+        self.assertEqual(out["steps"][1], {"at": 1, "op": "snapshot"})
+        preds = [{"pred": "snap", "values": {"number": 1, "base": 0}}, {"pred": "input", "values": {}}]
+        self.assertEqual(out["steps"][2], {"at": 1, "to": 2, "op": "expect_datagram", "preds": preds})
+        client = "side = client, conn = 0x5E01C2A7"
+        out = vf.session_vector_json(sparse(svector(setup=client, steps=["at 1 command"]))[0])
+        self.assertEqual(out["steps"][0], {"at": 1, "op": "command"})
 
 
 class Directory(unittest.TestCase):
@@ -266,6 +336,67 @@ class Reader(unittest.TestCase):
         s = xvec.StreamBytes()
         s.take(0, bytes.fromhex("17"), 1)
         self.assertEqual(s.take(1, bytes.fromhex("0102"), 2), [(23, b"\x02")])
+
+
+def message_dg(*messages):
+    """A datagram of the testee with these (type, body) messages directly in it."""
+    return xvec.read_datagram(bytes.fromhex("40A7C2015E0000") + b"".join(vf.message_bytes(t, b) for t, b in messages))
+
+
+class MessagePredicates(unittest.TestCase):
+    """The `snap` and `input` predicates read the head of a SNAP or INPUT directly in a datagram (8.1, 10)."""
+
+    def test_snap_head(self):
+        self.assertEqual(
+            xvec.snap_values(bytes.fromhex("01 03 01 6E 03 14")),
+            {"level": 1, "number": 3, "base": 2, "tick": 110, "part": 1, "parts": 2, "input": None},
+        )
+        self.assertEqual(xvec.snap_values(bytes.fromhex("01 03 00 6E 01 07 02"))["input"], 7)  # part 0 only
+        self.assertIsNone(xvec.snap_values(bytes.fromhex("01 03 00 6E 01"))["input"])  # part 0 cut short
+        values = xvec.snap_values(bytes.fromhex("01 03 00 6E 00"))
+        self.assertEqual((values["base"], values["part"], values["parts"]), (0, 0, None))
+        self.assertIsNone(xvec.snap_values(bytes.fromhex("01 02 02 69 01"))["base"])  # names no snapshot
+        self.assertIsNone(xvec.snap_values(bytes.fromhex("01 03 01 6E")))  # cut short
+        self.assertIsNone(xvec.snap_values(bytes.fromhex("01 03 01 6E 80 00")))  # not in its fewest bytes
+
+    def test_input_head(self):
+        values = xvec.input_values(bytes.fromhex("01 03 0C 03 2C"))
+        self.assertEqual(values, {"level": 1, "snap": 3, "newest": 12, "count": 3})
+        self.assertIsNone(xvec.input_values(bytes.fromhex("01 03 0C")))
+
+    def test_every_value_in_one_message(self):
+        dg = message_dg((3, bytes.fromhex("01 01 00 0A 01 00 02 02 00")), (5, bytes.fromhex("01 00 01 00")))
+        self.assertTrue(xvec.matches(dg, ("snap", (("number", 1), ("base", 0), ("parts", 1)))))
+        self.assertTrue(xvec.matches(dg, ("snap", ())))
+        self.assertFalse(xvec.matches(dg, ("snap", (("number", 1), ("base", 1)))))
+        self.assertTrue(xvec.matches(dg, ("input", (("snap", 0), ("count", 0)))))
+        self.assertFalse(xvec.matches(dg, ("input", (("count", 1),))))
+        self.assertFalse(xvec.matches(message_dg((5, bytes.fromhex("01"))), ("input", ())))  # cut short: no values
+        two = message_dg((3, bytes.fromhex("01 02 00 0A 00")), (3, bytes.fromhex("01 03 00 0A 01")))
+        self.assertTrue(xvec.matches(two, ("snap", (("number", 3), ("parts", 1)))))
+        self.assertFalse(xvec.matches(two, ("snap", (("number", 2), ("parts", 1)))))
+
+    def test_sent_before_a_datagram_by_datagram_order(self):
+        param = (37, bytes.fromhex("0C"))
+        snap = message_dg((3, bytes.fromhex("01 01 00 0A 01 00 02 02 00")))
+        other = message_dg((5, bytes.fromhex("01 00 01 00")))
+        step = one_step('at 10..20 expect sent 37 x"0C" before datagram: snap number = 1')
+
+        def judge(order, carried_in):
+            run = xvec.Run()
+            run.datagrams = [(10, b"", dg) for dg in order]
+            run.sent = [(10, *param)]
+            run.sent_in = [carried_in]
+            return xvec.evaluate_session([step], run)
+
+        self.assertEqual(judge([other, snap], 0), [])  # in an earlier datagram
+        self.assertEqual(judge([snap], 0), [])  # in the same datagram
+        self.assertIn("by the first datagram", judge([snap, other], 1)[0])  # after the snapshot
+        self.assertIn("no datagram", judge([other], 0)[0])  # no snapshot at all
+
+    def test_shown_in_a_finding(self):
+        self.assertEqual(xvec.show(("snap", (("number", 1), ("base", 0)))), "snap number = 1, base = 0")
+        self.assertEqual(xvec.show(("input", ())), "input")
 
 
 class Check(unittest.TestCase):
@@ -459,6 +590,35 @@ class Driver(unittest.TestCase):
         status, _, err = self.xcheck(self.tree(area=svector(steps=["at 5 level"])))
         self.assertEqual(status, 1)
         self.assertIn("level: error refused", err)
+
+    def test_tick_snapshot_and_command_requests(self):
+        client = "side = client, conn = 0x5E01C2A7"
+        self.xcheck(self.tree(area=svector(steps=["at 10 tick 7", "at 20 snapshot"])))
+        ops = [(op, p) for op, p in self.requests() if op in ("tick", "snapshot")]
+        self.assertEqual(ops, [("tick", {"now": "10", "tick": "7"}), ("snapshot", {"now": "20"})])
+        self.xcheck(self.tree(area=svector(setup=client, steps=["at 30 command"])))
+        self.assertIn(("command", {"now": "30"}), self.requests())
+
+    def test_a_refused_snapshot_or_command_is_no_failure_a_refused_tick_is(self):
+        self.script({"errors": ["snapshot", "command", "tick"]})
+        client = "side = client, conn = 0x5E01C2A7"
+        self.assertEqual(self.xcheck(self.tree(area=svector(steps=["at 5 snapshot"])))[0], 0)
+        self.assertEqual(self.xcheck(self.tree(area=svector(setup=client, steps=["at 5 command"])))[0], 0)
+        status, _, err = self.xcheck(self.tree(area=svector(steps=["at 5 tick 1"])))
+        self.assertEqual(status, 1)
+        self.assertIn("tick: error refused", err)
+
+    def test_snap_predicate_over_the_datagrams(self):
+        snap = "40A7C2015E0100" + vf.message_bytes(3, bytes.fromhex("01 01 00 07 01 00 02 02 00")).hex().upper()
+        self.script({"datagrams": [[0, HELLO_SENT], [5, snap]]})
+        steps = ["at 0..9 expect no datagram: input", "at 5..9 expect datagram: snap number = 1, tick = 7"]
+        status, _, err = self.xcheck(self.tree(area=svector(steps=steps)))
+        self.assertEqual((status, err), (0, ""))
+        status, _, err = self.xcheck(
+            self.tree(area=svector(steps=["at 5..9 expect datagram: snap number = 1, base = 1"]))
+        )
+        self.assertEqual(status, 1)
+        self.assertIn("no datagram from 5 to 9 with snap number = 1, base = 1", err)
 
     def test_pending_and_require_session(self):
         self.script({"unsupported": ["level"]})

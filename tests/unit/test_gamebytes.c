@@ -229,8 +229,28 @@ static void expect_built(const char *text, const char *want)
 	expect_commands(text, strlen(text), want);
 }
 
-/* 10, 16 "cmd", REQ-REG-015, B.45: a "cmd" whose text's first word by the argument split is one of the eight sign-on
-   words, letter case included, is a discarded command (its arg is the whole command); any other text is sent. */
+/* 16 "cmd", REQ-REG-015, B.45: some protocol 32 servers read every byte from 0x80 on as a separator, so "\xff"
+   before "begin" does not hide it: the command is discarded and its arg is the whole command. */
+static void stuffed_signon_after_high_byte(void)
+{
+	static const char text[] = "cmd \xff" "begin";
+	kpnp_stuffed_iter it;
+	kpnp_stuffed_cmd c;
+
+	memset(&it, 0, sizeof it);
+	it.size = (uint32_t)sizeof it;
+	memset(&c, 0, sizeof c);
+	c.size = (uint32_t)sizeof c;
+	TEST_ASSERT(kpnp_stuffed_begin(&it, kpnp_span_of(text, sizeof text - 1u)) == KPNP_OK);
+	TEST_ASSERT(kpnp_stuffed_next(&it, &c) == KPNP_OK);
+	TEST_CHECK(c.action == KPNP_STUFF_DISCARDED && c.arg.n == sizeof text - 1u);
+	TEST_CHECK(c.command.n == 3u && memcmp(c.command.p, "cmd", 3u) == 0);
+	TEST_CHECK(kpnp_stuffed_next(&it, &c) == KPNP_EMPTY);
+}
+
+/* 10, 16 "cmd", REQ-REG-015, B.45: a "cmd" whose text's first word, found with every byte from 0x80 on separating as
+   well (before the word and at its end, not inside double quotes), is one of the eight sign-on words, letter case
+   included, is a discarded command (its arg is the whole command); any other text is sent. */
 static void stuffed_signon_command(void)
 {
 	static const char *const words[] = {"new",      "configstrings", "baselines", "begin",
@@ -280,6 +300,12 @@ static void stuffed_signon_command(void)
 	/* a quoted group is one word, so "begin x" is no sign-on word */
 	CMDS("cmd echo begin", "C[cmd]{echo begin}");
 	CMDS("cmd \"begin x\"", "C[cmd]{\"begin x\"}");
+	/* a quoted "cmd" is the word cmd, and its text is tested as an unquoted one's is */
+	CMDS("\"cmd\" begin", "X[cmd]{\"cmd\" begin}");
+	CMDS("\"cmd\" \"begin\"", "X[cmd]{\"cmd\" \"begin\"}");
+	CMDS("\"cmd\"begin", "X[cmd]{\"cmd\"begin}");
+	CMDS("\"cmd\" say hi", "C[cmd]{say hi}");
+	stuffed_signon_after_high_byte();
 	/* the words the server stuffs on protocol 32 for sign-on and level change are not registered */
 	CMDS("precache 1", "X[precache]{precache 1}");
 	CMDS("changing", "X[changing]{changing}");

@@ -19,6 +19,16 @@ void kpnp_srv_fault(const kpnp_server *s, kpnp_srv_slot *x)
 	kpnp_endpump_fault(&x->conn, KPNP_E_CLOSED, s->now);
 }
 
+void kpnp_srv_close_limits(kpnp_server *s, kpnp_srv_slot *x, kpnp_span text)
+{
+	if (kpnp_delivery_close(x->conn.d, kpnp_close_reason_of(KPNP_CLOSE_LIMITS), text, s->now) == KPNP_OK) {
+		x->close_cause = (uint32_t)KPNP_CAUSE_CANNOT_HOLD;
+	} else {
+		kpnp_srv_fault(s, x);
+	}
+	kpnp_srv_check_end(s, x);
+}
+
 /* ---- the session's events ---- */
 
 /* The connection a pump call serves, for its sink. */
@@ -57,6 +67,10 @@ static void event_in(void *owner, const kpnp_session_event *v)
 		e = kpnp_srv_push(s, x, KPNP_SEV_USERINFO, false);
 		e->ev.u.userinfo.text = kpnp_srv_text(e, v->text);
 		break;
+	case KPNP_SESEV_INPUT:
+	case KPNP_SESEV_CEVENT:
+		kpnp_srv_record_in(s, x, v);
+		break;
 	default:
 		break; /* LEVEL, CLASS and READY are a client's */
 	}
@@ -65,22 +79,25 @@ static void event_in(void *owner, const kpnp_session_event *v)
 void kpnp_srv_drain(kpnp_server *s, kpnp_srv_slot *x)
 {
 	srv_pump q = {s, x};
-	const kpnp_endsink k = {event_in, &q};
+	const kpnp_endsink k = {event_in, &q, &s->ring, &s->store};
 
 	kpnp_endpump_drain(&x->conn, s->now, &k);
+	if (x->conn.backlog) {
+		s->catch_up_due = true; /* events wait in the session for room: next_event takes them */
+	}
 }
 
 void kpnp_srv_feed(kpnp_server *s, kpnp_srv_slot *x)
 {
 	srv_pump q = {s, x};
-	const kpnp_endsink k = {event_in, &q};
+	const kpnp_endsink k = {event_in, &q, &s->ring, &s->store};
 
 	if (x->state != KPNP_SLOT_ACTIVE) {
 		x->conn.backlog = false;
 		return;
 	}
 	/* a protocol error closes this connection only (kpnp_server_datagram), and a server session holds no level */
-	(void)kpnp_endpump_feed(&x->conn, s->now, &s->ring, &k);
+	(void)kpnp_endpump_feed(&x->conn, s->now, &k);
 }
 
 /* ---- the end ---- */
@@ -139,7 +156,7 @@ kpnp_result kpnp_srv_open_conn(kpnp_server *s, kpnp_conn_id c, kpnp_srv_slot **o
 static kpnp_result poll_active(kpnp_server *s, kpnp_srv_slot *x, kpnp_outgoing *out, kpnp_addr *to)
 {
 	srv_pump q = {s, x};
-	const kpnp_endsink k = {event_in, &q};
+	const kpnp_endsink k = {event_in, &q, &s->ring, &s->store};
 	bool tick = kpnp_endring_room(&s->ring) >= KPNP_ENDPUMP_STEP;
 	kpnp_result r = kpnp_endpump_poll(&x->conn, s->now, tick, out, &k);
 
@@ -221,6 +238,19 @@ kpnp_result kpnp_server_close(kpnp_server *s, kpnp_conn_id c, kpnp_close_reason 
 	return res;
 }
 
+/* 4.6: the application's change as the parameter state takes it. The interval is a whole number of the ticks of
+   the connection's level: KPNP_E_STATE before it was sent one, KPNP_E_INVALID for another number (the parameter
+   state judges both); once sent, it stands across levels and against the client's "snap_usec". */
+static void param_update_of(const kpnp_param_change *p, kpnp_param_update *u)
+{
+	memset(u, 0, sizeof *u);
+	u->has_rate = p->has_rate != 0u;
+	u->rate = p->rate;
+	u->has_snap_interval = p->has_snap_interval != 0u;
+	u->snap_interval = p->snap_interval;
+	u->app = true;
+}
+
 /* 4.6 */
 kpnp_result kpnp_server_param(kpnp_server *s, kpnp_conn_id c, const kpnp_param_change *p)
 {
@@ -243,16 +273,10 @@ kpnp_result kpnp_server_param(kpnp_server *s, kpnp_conn_id c, const kpnp_param_c
 	if (!x->connected) {
 		return KPNP_E_STATE;
 	}
-	if (kpnp_delivery_stream_room(x->conn.d, kpnp_stream_id_of(0u)) < KPNP_ENDPUMP_PARAM_ROOM) {
+	if (kpnp_endpump_s0_room(&x->conn) < KPNP_ENDPUMP_PARAM_ROOM) {
 		return KPNP_E_BUFFER;
 	}
-	memset(&u, 0, sizeof u);
-	u.has_rate = p->has_rate != 0u;
-	u.rate = p->rate;
-	/* 4.6: the interval is a whole number of the ticks of the connection's level: KPNP_E_STATE before it was sent
-	   one, KPNP_E_INVALID for another number (the parameter state judges both) */
-	u.has_snap_interval = p->has_snap_interval != 0u;
-	u.snap_interval = p->snap_interval;
+	param_update_of(p, &u);
 	r = kpnp_session_send_param(x->conn.sess, &u, s->now);
 	kpnp_srv_drain(s, x);
 	kpnp_srv_check_end(s, x);

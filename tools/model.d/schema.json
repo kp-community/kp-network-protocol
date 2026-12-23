@@ -1,0 +1,8 @@
+{"component": "schema",
+ "files": ["src/sm/kpnp_schema_impl.h"],
+ "r7_reviewed": [
+  {"function": "kpnp_schema_table_add", "param": "decl", "reason": "a declaration's number in the order the server sent the declarations of a level (7.5, 8.5: what stream 0's acknowledgement covers), the caller's: an ordinal, not a quantity with a unit"},
+  {"function": "kpnp_schema_table_read", "param": "decl", "reason": "a declaration's number in the order the server sent the declarations of a level (7.5, 8.5: what stream 0's acknowledgement covers), the caller's: an ordinal, not a quantity with a unit"},
+  {"function": "kpnp_schema_baseline_add", "param": "decl", "reason": "a declaration's number in the order the server sent the declarations of a level (7.5, 8.5: what stream 0's acknowledgement covers), the caller's: an ordinal, not a quantity with a unit"},
+  {"function": "kpnp_schema_baseline_read", "param": "decl", "reason": "a declaration's number in the order the server sent the declarations of a level (7.5, 8.5: what stream 0's acknowledgement covers), the caller's: an ordinal, not a quantity with a unit"}
+ ]}

@@ -1,0 +1,21 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.server_decl", "case": "batch_holds_every_declaration", "level": "L2", "covers": ["REQ-CLASS-004", "msg:TABLEDEF", "msg:CLASSDEF", "msg:TABLESET", "msg:BASELINE", "api:kpnp_server_tables", "api:kpnp_server_table_set", "api:kpnp_server_baseline", "api:kpnp_server_level"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "after_ready_on_two_connections", "level": "L2", "covers": ["REQ-CLASS-013", "REQ-CLASS-015", "REQ-TABLE-001", "REQ-BASELINE-002", "api:kpnp_server_classes", "api:kpnp_server_table_set", "api:kpnp_server_baseline"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "acked_rises_with_stream0", "level": "L2", "covers": ["REQ-CLASS-015"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "ring_full_late_never_early", "level": "L2", "covers": ["REQ-CLASS-015"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "limits_at_the_level", "level": "L2", "covers": ["REQ-LIMIT-002", "REQ-LIMIT-003", "REQ-LIMIT-004", "close:2", "api:kpnp_server_level"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "limits_after_ready", "level": "L2", "covers": ["REQ-LIMIT-002", "REQ-LIMIT-004", "close:2", "api:kpnp_server_classes", "api:kpnp_server_table_set"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "baseline_beyond_max_entities_left_out", "level": "L2", "covers": ["REQ-BASELINE-002", "REQ-BASELINE-006", "api:kpnp_server_baseline"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "stream0_full_closes_that_one", "level": "L2", "covers": ["close:1", "api:kpnp_server_classes"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "events_waiting_take_a_declaration", "level": "L2", "covers": ["msg:TABLESET", "api:kpnp_server_table_set"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "refusals_change_nothing", "level": "L2", "covers": ["REQ-CLASS-017", "REQ-TABLE-003", "REQ-TABLE-004", "REQ-TABLE-005", "REQ-TABLE-006", "REQ-TABLE-008", "REQ-TABLE-009", "REQ-BASELINE-005", "REQ-BASELINE-007", "tb:TB7", "api:kpnp_server_tables", "api:kpnp_server_table_set", "api:kpnp_server_baseline"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "baseline_far_entity_is_nomem", "level": "L2", "covers": ["api:kpnp_server_baseline"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "no_level_is_state", "level": "L2", "covers": ["api:kpnp_server_tables", "api:kpnp_server_table_set", "api:kpnp_server_baseline"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "numbers_end_at_uint32_max", "level": "L2", "covers": ["api:kpnp_server_tables", "api:kpnp_server_table_set", "api:kpnp_server_baseline", "api:kpnp_server_classes"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "number_memory_for_2048_baselines", "level": "L2", "covers": ["api:kpnp_server_baseline", "type:kpnp_arena"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "superseded_context_answers_nothing", "level": "L2", "covers": ["type:kpnp_rec_ctx", "type:kpnp_table_env", "record:baseline"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "index_field_judged_by_its_table", "level": "L2", "covers": ["REQ-FORM-001", "enc:0/4", "api:kpnp_server_tick"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "sweep_alloc_declare_calls", "level": "L2", "covers": ["port:K2", "api:kpnp_server_tables", "api:kpnp_server_table_set", "api:kpnp_server_baseline", "api:kpnp_server_classes"], "presets": "all", "reference": null},
+  {"test": "unit.server_decl", "case": "numbers_against_a_model", "level": "L2x", "covers": ["REQ-CLASS-015", "api:kpnp_server_classes", "api:kpnp_server_baseline"], "presets": "all", "reference": null}
+ ]}

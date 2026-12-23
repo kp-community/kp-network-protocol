@@ -10,11 +10,12 @@ kpnp/kpnp.h with Python's integers, which have no width to overflow: the verdict
 for an exact field at another scale, an angle the member cannot hold, a narrow member, a pairing), the member's
 value (v * scale / divisor rounded toward zero, an angle moved between its bits and held as the member holds it,
 a binary32 times its scale), and the wire value read back (the member times the divisor over the scale, RANGE past
-64 bits), both for the member the value was put in and for a member that holds the value's low bits. The model is
-written from the header's text, not from the C: the integer over the scale as a binary32 is rounded from the exact
-quotient (Fractions), and not asserted where the C code's binary64 division rounds an operand first (above 2^53).
-Float members and form 2 fields are checked by the verdict only: the values of a float member are the conversions'
-own tests.
+64 bits, for an index at or beyond its table's entries, and for a value outside its registered range), both for
+the member the value was put in and for a member that holds the value's low bits. The model is written from the
+header's text, not from the C: the integer over the scale as a binary32 is rounded from the exact quotient
+(Fractions), and not asserted where the C code's binary64 division rounds an operand first (above 2^53). Float
+members and form 2 fields are checked by the verdict only: the values of a float member are the conversions' own
+tests.
 """
 
 import math
@@ -263,11 +264,21 @@ def from_member(c, x):
         r = x % (1 << scale)
         return OK, (r << (bits - scale) if bits >= scale else r >> (scale - bits))
     if c.enc in (4, 5):
-        return (OK, x) if x >= 0 else (RANGE, None)
+        # an index other than 0 ("none") at or beyond its table's entries reaches no client
+        if x < 0 or (c.enc == 4 and x != 0 and x >= c.entries):
+            return RANGE, None
+        return OK, x
     n = x if scale_of(c) == divisor_of(c) else tdiv(x, divisor_of(c), scale_of(c))
     if c.enc == 0:
-        return (OK, n) if 0 <= n < TWO64 else (RANGE, None)
-    return (OK, n % TWO64) if -(1 << 63) <= n < 1 << 63 else (RANGE, None)
+        res = (OK, n) if 0 <= n < TWO64 else (RANGE, None)
+    else:
+        res = (OK, n % TWO64) if -(1 << 63) <= n < 1 << 63 else (RANGE, None)
+    if res[0] == OK and c.name in RANGES:
+        # a value outside the registered range, min * d to max * d (RFC 7.4), reaches no client either
+        lo, hi = RANGES[c.name]
+        if not lo * divisor_of(c) <= n <= hi * divisor_of(c):
+            return RANGE, None
+    return res
 
 
 def expect(c):

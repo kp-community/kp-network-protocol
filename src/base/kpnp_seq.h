@@ -33,6 +33,11 @@ void kpnp_rx_init(kpnp_rx_window *w);
 /* 5.3, REQ-ACK-002: the first datagram is NEWER. */
 kpnp_rx_class kpnp_rx_classify(const kpnp_rx_window *w, kpnp_seq16 s);
 
+/* 5.3: the extended number of sequence s, as record counts it: the first datagram's 16 bits in the second wrap
+   (65536 plus them) before any is recorded; else the number nearest the highest, the highest itself for a newer
+   one that would pass 2^64-1. It does not change state. */
+kpnp_seq kpnp_rx_extend(const kpnp_rx_window *w, kpnp_seq16 s);
+
 /* 5.3, 5.1: only for a datagram accepted whole (a discarded datagram is not counted, REQ-ACK-007). Recording a
    sequence that classify calls DUPLICATE or TOO_OLD changes nothing. */
 void kpnp_rx_record(kpnp_rx_window *w, kpnp_seq16 s);

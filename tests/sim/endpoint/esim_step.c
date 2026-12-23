@@ -5,6 +5,7 @@
 #include <inttypes.h>
 #include <string.h>
 
+#include "esim_repl.h"
 #include "esim_world.h"
 
 #define FORGE_SEQ 0x1234u
@@ -145,6 +146,10 @@ void esim_run_step(esim_world *w, const esim_step *s)
 		return;
 	case ESIM_ST_FORGE:
 		step_forge(w, p, s);
+		return;
+	case ESIM_ST_LINK:
+	case ESIM_ST_LATECLASS:
+		esim_repl_step(w, s);
 		return;
 	case ESIM_ST_MOVE:
 		p->addr.port = (uint16_t)s->arg;

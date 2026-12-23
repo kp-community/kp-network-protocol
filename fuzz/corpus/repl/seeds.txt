@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Hand-written seeds for fuzz_repl (config | operations; fuzz_repl.c gives the operations).
+00 | 08 00 00 0A 00 00 08 00 00 0A 01 00 08 00 00  # snapshots, an acknowledging INPUT, a command, on a base
+00 | 08 00 00 07 05  # an INPUT acknowledging a snapshot never made: ACK_AHEAD
+00 | 06 02 27 01 01 00 64 01 00 7E 04 C0 0C 50 C0 01 80 80 02 5A 02 03 00 05 86 01 03 08 1F 04 CE 02 02 80 19 A0 01 02 00 00 C0 3F  # A.2's first SNAP body, fuzzed to the client
+00 | 06 00 10 01 03 0C 03 2C 32 01 C8 01 10 80 01 18 00 80 01  # A.2's INPUT body with three commands to the server
+00 | 06 00 04 01 03 0C 00  # A.2's INPUT body that only acknowledges
+00 | 06 04 0F 01 6E 03 1C 01 05 02 03 3E 0C 02 01 01 CB 01  # A.2's EVENT body to the client
+00 | 06 06 08 01 00 05 0C 03 02 6F 6B  # A.2's CEVENT body to the server
+00 | 08 00 08 00 03 03 00 02 00 00 04 00 05 00 07 55 00 00  # parts out of order, twice, lost and changed
+00 | 08 00 00 0D 00 0E 00 0C 08 00 00 0A 00 00  # the next level: entered, acknowledged, its first snapshot
+30 | 08 01 00 08 01 00 0A 00 00  # a small room: the parts that do not fit are forgotten
+00 | 0B 00 0F 03 0B 01 0F 03 00  # commands, held a second
+00 | 08 00 00 0A 00 00 08 00 00 0A 01 00 08 00 00  # the first seed again, others between: the run must be the same
+00 | 08 00 00 0D 00 0E 00 0C 08 00 00 0A 00 00  # the next level again, after a small room and commands

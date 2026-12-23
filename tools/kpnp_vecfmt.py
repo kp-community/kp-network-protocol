@@ -907,9 +907,41 @@ def parse_setup(text, line):
 # ---- the steps ----------------------------------------------------------------------------------------------------
 
 
-def parse_pred(toks):
-    """One predicate of an expect datagram step."""
+# The predicates of a session vector that read the head of a message of the datagram (Sections 8.1 and 10), each with
+# the names of its values: `snap number = 2, base = 1` holds for a datagram with a SNAP of number 2 and base 1.
+MESSAGE_PREDS = {
+    "snap": ("level", "number", "base", "tick", "part", "parts", "input"),
+    "input": ("level", "snap", "newest", "count"),
+}
+
+
+def parse_message_pred(toks, word):
+    """`snap` or `input`, then `<name> = <n>` for any of its names, the second and later after a comma: a comma ends the
+    predicate when the word after it is not one of its names followed by `=`, so that `input snap = 1, snap number =
+    2` is two predicates. (word, ((name, n), ...))."""
+    names = [("word", n) for n in MESSAGE_PREDS[word]]
+    values = []
+    while True:
+        ahead = toks.items[toks.pos : toks.pos + 3]
+        if values:
+            if len(ahead) < 3 or ahead[0][1] != "," or ahead[1] not in names or ahead[2][1] != "=":
+                break
+            toks.take()
+        elif not ahead or ahead[0] not in names:
+            break
+        name = toks.word()
+        if any(name == have for have, _ in values):
+            toks.fault(f"{word} {name} twice")
+        toks.punct("=")
+        values.append((name, toks.uint()))
+    return (word, tuple(values))
+
+
+def parse_pred(toks, session=False):
+    """One predicate of an expect datagram step; with session, also those of MESSAGE_PREDS."""
     word = toks.word()
+    if session and word in MESSAGE_PREDS:
+        return parse_message_pred(toks, word)
     if word in ("ack", "ack_bits", "ack_delay"):
         if toks.accept_punct("="):
             return (word, "=", toks.uint())
@@ -956,10 +988,10 @@ def parse_pred(toks):
     return None
 
 
-def parse_preds(toks):
-    preds = [parse_pred(toks)]
+def parse_preds(toks, session=False):
+    preds = [parse_pred(toks, session)]
     while toks.accept_punct(","):
-        preds.append(parse_pred(toks))
+        preds.append(parse_pred(toks, session))
     return preds
 
 
@@ -1024,20 +1056,20 @@ def parse_hello_step(toks, step):
             break
 
 
-def parse_expect(toks, step):
+def parse_expect(toks, step, session=False):
     what = toks.word("datagram", "no", "at", "delivered", "message", "ended")
     if what == "no":
         toks.word("datagram")
         what = "no_datagram"
     if what == "at":
-        parse_count(toks, step)
+        parse_count(toks, step, session)
         return
     step["op"] = "expect_" + what
     if what in ("datagram", "no_datagram"):
         if what == "datagram" or toks.accept_punct(":"):
             if what == "datagram":
                 toks.punct(":")
-            step["preds"] = parse_preds(toks)
+            step["preds"] = parse_preds(toks, session)
         else:
             step["preds"] = []
         return
@@ -1056,7 +1088,7 @@ def parse_expect(toks, step):
         parse_ended(toks, step)
 
 
-def parse_count(toks, step):
+def parse_count(toks, step, session=False):
     """`expect at most|at least <n> datagrams|bytes[: predicates]`: the datagrams sent in the window that satisfy every
     predicate are counted (bytes: their sizes added); the count is at most or at least n."""
     step["op"] = "expect_count"
@@ -1065,7 +1097,7 @@ def parse_count(toks, step):
     step["unit"] = toks.word("datagrams", "bytes")
     step["preds"] = []
     if toks.accept_punct(":"):
-        step["preds"] = parse_preds(toks)
+        step["preds"] = parse_preds(toks, session)
 
 
 def parse_repeat(toks, step):
@@ -1278,6 +1310,8 @@ def check_xitems(vectors, requirements=None):
 
 def pred_json(pred):
     head = pred[0]
+    if head in MESSAGE_PREDS:
+        return {"pred": head, "values": dict(pred[1])}
     keys = {
         "ack": ("op", "value"),
         "ack_bits": ("op", "value"),
@@ -1545,6 +1579,9 @@ SESSION_EVENTS = {
     "ready": ("serial",),
     "enter": ("serial",),
     "param": ("rate", "snap_usec"),
+    "snapshot": ("number", "tick", "entities"),
+    "input": ("command",),
+    "event": ("class", "tick", "predicted"),
 }
 SESSION_TEXT_VALUES = ("game", "map")  # the event values that are texts; every other value is a number
 # The HELLO values a session setup may state for the testee: those of a delivery setup, and a client's max_entities.
@@ -1617,11 +1654,19 @@ def parse_session_expect(toks, step):
             toks.word("sent")
         step["op"] = "expect_sent" if what == "sent" else "expect_not_sent"
         step["type"] = toks.uint()
-        step["prefix"] = None if toks.done() else toks.hexbytes()
+        step["prefix"] = toks.hexbytes() if toks.peek()[0] == "hex" else None
+        step["before"] = []
+        if not toks.done():
+            toks.word("before")
+            if what == "not":
+                toks.fault("expect not sent takes no before")
+            toks.word("datagram")
+            toks.punct(":")
+            step["before"] = parse_preds(toks, session=True)
         return
     if what in ("delivered", "message"):
         toks.fault(f"expect {what} belongs to the exchange vectors of vectors/delivery")
-    parse_expect(toks, step)
+    parse_expect(toks, step, session=True)
 
 
 def parse_session_step(text, line):
@@ -1636,7 +1681,7 @@ def parse_session_step(text, line):
             toks.fault("a window ends before it begins")
     if toks.accept_word("repeat"):
         step["repeat"] = parse_repeat(toks, step)
-    op = toks.word("recv", "level", "enter", "close", "expect")
+    op = toks.word("recv", "level", "enter", "close", "tick", "snapshot", "command", "expect")
     step["op"] = op
     if op != "expect" and step["to"] != step["at"]:
         toks.fault(f"{op} happens at one time, not in a window")
@@ -1646,6 +1691,8 @@ def parse_session_step(text, line):
         parse_recv(toks, step)
     elif op == "enter":
         step["serial"] = toks.uint()
+    elif op == "tick":
+        step["tick"] = toks.uint()
     elif op == "close":
         step["reason"] = toks.uint()
         step["text"] = toks.string()
@@ -1678,6 +1725,15 @@ def read_session_field(item, key, value, lineno):
     read_xfield(item, key, value, lineno)
 
 
+# The action steps of one side, each with what the other side does not do.
+SERVER_STEPS = {
+    "level": "a client does not start a level",
+    "tick": "a client stores no tick",
+    "snapshot": "a client sends no SNAP",
+}
+CLIENT_STEPS = {"enter": "a server does not send ENTER", "command": "a server sends no INPUT"}
+
+
 def check_session_vector(item, requirements):
     """The rules of vectors/README.md for one session vector; yields (line, message)."""
     yield from check_xvector(item, requirements, "session", "session")
@@ -1687,10 +1743,11 @@ def check_session_vector(item, requirements):
             message = f"own/{name} is a client's (4.5): a server does not state it"
             yield item.field_lines.get("setup", item.line), message
     for step in item.steps:
-        if step["op"] == "level" and side == "client":
-            yield step["line"], "a level step is the server's: a client does not start a level"
-        if step["op"] == "enter" and side == "server":
-            yield step["line"], "an enter step is the client's: a server does not send ENTER"
+        if step["op"] in SERVER_STEPS and side == "client":
+            yield step["line"], f"a {step['op']} step is the server's: {SERVER_STEPS[step['op']]}"
+        if step["op"] in CLIENT_STEPS and side == "server":
+            article = "an" if step["op"] == "enter" else "a"
+            yield step["line"], f"{article} {step['op']} step is the client's: {CLIENT_STEPS[step['op']]}"
 
 
 def check_session_items(vectors, requirements=None):
@@ -1706,9 +1763,20 @@ def check_session_items(vectors, requirements=None):
     return found
 
 
+# The step ops of the session grammar whose JSON is its own; every other is written as in an exchange vector.
+SESSION_STEP_OPS = (
+    *SERVER_STEPS,
+    *CLIENT_STEPS,
+    "expect_event",
+    "expect_no_event",
+    "expect_sent",
+    "expect_not_sent",
+)
+
+
 def session_step_json(step):
     op = step["op"]
-    if op not in ("level", "enter", "expect_event", "expect_no_event", "expect_sent", "expect_not_sent"):
+    if op not in SESSION_STEP_OPS:
         return step_json(step)
     out = {"at": step["at"]}
     if step["to"] != step["at"]:
@@ -1716,6 +1784,8 @@ def session_step_json(step):
     out["op"] = op
     if op == "enter":
         out["serial"] = step["serial"]
+    elif op == "tick":
+        out["tick"] = step["tick"]
     elif op in ("expect_event", "expect_no_event"):
         out["kind"] = step["kind"]
         out["values"] = {k: {"str": v.hex().upper()} if isinstance(v, bytes) else v for k, v in step["values"].items()}
@@ -1723,6 +1793,8 @@ def session_step_json(step):
         out["type"] = step["type"]
         if step["prefix"] is not None:
             out["prefix"] = {"hex": step["prefix"].hex().upper()}
+        if step["before"]:
+            out["before"] = [pred_json(p) for p in step["before"]]
     return out
 
 

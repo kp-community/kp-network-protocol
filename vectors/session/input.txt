@@ -1,0 +1,86 @@
+# Session vectors: INPUT: the commands a client sends and a server takes, before and after ENTER (Sections 10 and
+# 11.1). The connection identifier is 5e01c2a7 (bytes A7 C2 01 5E). The level declares class 1 "kp.player" (kind 2)
+# and class 2 "kp.input" (kind 4), neither with a field, so that a command is a head with no bit set: the byte 00.
+
+vector: input-server-commands-before-enter-ignored
+kind: session
+rfc: 10,11.1
+req: REQ-INPUT-015
+origin: hand
+why: an INPUT with one command that arrives after READY and before ENTER is read and checked, and its command is
+  ignored: the server's game is given no command, neither then nor after the ENTER that follows
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 level
+step: at 100000 recv x"40A7C2015E0100" msg 5 x"01 00 01 01 00" -> accept
+step: at 100000..1000000 expect no event input
+step: at 200000 recv x"41 A7 C2 01 5E 02 00 00 00 00 00 00 00 00" stream 0 5 x"19 01 01" -> accept
+step: at 200000 expect event enter: serial = 1
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: input-server-command-after-enter
+kind: session
+rfc: 10,11.1
+req: REQ-INPUT-003
+origin: hand
+why: an INPUT with commands 1 and 2 after ENTER gives the server's game both, and an INPUT that repeats command 2
+  with command 3 gives it command 3 alone: a server does not apply a command twice, and its next snapshot reports 3,
+  the newest it has applied, in "input"
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 level
+step: at 100000 recv x"41 A7 C2 01 5E 01 00 00 00 00 00 00 00 00" stream 0 5 x"19 01 01" -> accept
+step: at 200000 recv x"41 A7 C2 01 5E 02 00 00 00 00 00 00 00 00" msg 5 x"01 00 02 02 00 00" -> accept
+step: at 200000 expect event input: command = 1
+step: at 200000 expect event input: command = 2
+step: at 250000..1000000 expect no event input: command = 2
+step: at 300000 recv x"41 A7 C2 01 5E 03 00 00 00 00 00 00 00 00" msg 5 x"01 00 03 02 00 00" -> accept
+step: at 300000 expect event input: command = 3
+step: at 400000 tick 1
+step: at 400000 snapshot
+step: at 400000..900000 expect datagram: snap number = 1, input = 3
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: input-client-no-command-before-enter
+kind: session
+rfc: 10,11.1
+req: REQ-INPUT-014
+origin: hand
+why: a command the client's game gives after READY and before ENTER is not sent: the client sends no INPUT with a
+  command until it has sent ENTER
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 17 01 01" -> accept
+step: at 50000..1050000 expect no datagram: input count = 1
+step: at 150000 command
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: input-client-count-0-before-enter
+kind: session
+rfc: 5.6,10,11.1
+origin: hand
+policy: should
+why: a client that is loading a level should keep the connection alive where it can (Section 5.6), and the only INPUT
+  it may send before ENTER has a count of zero: a command its game gives then is answered by an INPUT of the level
+  with a count of zero
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 17 01 01" -> accept
+step: at 150000 command
+step: at 150000..650000 expect datagram: input level = 1, snap = 0, count = 0
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: input-client-command-after-enter
+kind: session
+rfc: 10,11.1
+origin: hand
+why: a command the client's game gives after ENTER is sent in an INPUT as command 1, the newest
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 command
+step: at 150000..650000 expect datagram: input level = 1, newest = 1, count = 1
+step: at 1050000 expect ended open
+end: 1050000

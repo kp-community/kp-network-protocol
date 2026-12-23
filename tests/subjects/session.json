@@ -32,6 +32,7 @@
   {"test": "unit.session", "case": "command_fifo_overflow_releases_head", "level": "L2", "covers": ["REQ-INPUT-008"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "command_rate_cap", "level": "L2", "covers": ["REQ-INPUT-007"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "forbidden_cmd_both_sides", "level": "L2", "covers": ["REQ-INPUT-016"], "presets": "all", "reference": null},
+  {"test": "unit.session", "case": "forbidden_cmd_after_high_byte", "level": "L2", "covers": ["REQ-INPUT-016"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "close_reason_allowed", "level": "L2", "covers": ["close:0", "close:1", "close:2", "close:3", "close:4", "close:5", "close:6", "close:7"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "map_peer_close", "level": "L2", "covers": ["REQ-CLOSE-009"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "drain_contract", "level": "L2", "covers": ["type:kpnp_time_us"], "presets": "all", "reference": null},

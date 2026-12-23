@@ -1211,17 +1211,23 @@ def session_recv(testee, step, t, check):
 
 
 def session_step(testee, step, t, check):
-    """One action step of a session vector at time t. A refused enter (`error`) is an accepted outcome: a side does
-    not send ENTER for a level whose READY it has not read (11.1), and what it sent is judged by the expect steps."""
+    """One action step of a session vector at time t. A refused enter, snapshot or command (`error`) is an accepted
+    outcome: a side does not send ENTER for a level whose READY it has not read (11.1), a server sends no SNAP before
+    ENTER (11.1), a client has no command to send before a level, and what it sent is judged by the expect steps."""
     op = step["op"]
     try:
         if op == "recv":
             session_recv(testee, step, t, check)
         elif op == "level":
             ask_x(testee, "level", t)
+        elif op == "tick":
+            ask_x(testee, "tick", t, [("tick", num(step["tick"]))])
         elif op == "enter":
             with contextlib.suppress(Failed):
                 ask_x(testee, "enter", t, [("serial", num(step["serial"]))])
+        elif op in ("snapshot", "command"):
+            with contextlib.suppress(Failed):
+                ask_x(testee, op, t)
         elif op == "close":
             ask_x(testee, "close", t, [("reason", num(step["reason"])), ("text", vf.Lit("str", step["text"]))])
     except Failed as err:
@@ -1250,6 +1256,7 @@ def execute_session(testee, vec):
         run.events += [(t, kind, values) for kind, values in events_answer(ask_x(testee, "events", t))]
         run.ends.append((t, ended_answer(ask_x(testee, "ended", t))))
     run.sent = list(check.own_stream.messages)
+    run.sent_in = list(check.carried_in)
     run.faults = check.found
     return run
 

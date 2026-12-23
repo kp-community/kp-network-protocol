@@ -9,6 +9,7 @@
   {"test": "unit.delivery_bridge", "case": "rx_was_newest_kept_by_refused_calls", "level": "L2", "covers": ["REQ-DEMUX-003", "REQ-ACK-002"], "presets": "all", "reference": null},
   {"test": "unit.delivery_bridge", "case": "rx_was_newest_wrap_and_window", "level": "L2", "covers": ["REQ-DEMUX-003", "REQ-ACK-002", "REQ-HDR-005"], "presets": "all", "reference": null},
   {"test": "unit.delivery_bridge", "case": "p32_signon_helper", "level": "L2", "covers": ["REQ-REG-015", "REQ-INPUT-016"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_bridge", "case": "p32_signon_high_bytes_separate", "level": "L2", "covers": ["REQ-REG-015", "REQ-INPUT-016"], "presets": "all", "reference": null},
   {"test": "unit.bind_expand", "case": "expand_scalar_and_array", "level": "L2", "covers": ["type:kpnp_field_bind", "type:kpnp_name"], "presets": "all", "reference": null},
   {"test": "unit.bind_expand", "case": "expand_rejects_misuse", "level": "L2", "covers": ["type:kpnp_field_bind", "type:kpnp_class_desc"], "presets": "all", "reference": null},
   {"test": "unit.bind_expand", "case": "expand_element_cap", "level": "L2", "covers": ["type:kpnp_field_bind"], "presets": "all", "reference": null},
@@ -19,5 +20,7 @@
   {"test": "unit.delivery_bridge", "case": "stream_room_counts_whole_messages", "level": "L2", "covers": ["msg:STREAM"], "presets": "all", "reference": null},
   {"test": "unit.delivery_bridge", "case": "finished_after_close_copies", "level": "L2", "covers": ["REQ-CLOSE-006"], "presets": "all", "reference": null},
   {"test": "unit.delivery_bridge", "case": "out_need_follows_peer_mtu", "level": "L2", "covers": ["REQ-HELLO-013"], "presets": "all", "reference": null},
-  {"test": "unit.delivery_bridge", "case": "has_untaken_until_empty", "level": "L2", "covers": ["msg:STREAM"], "presets": "all", "reference": null}
+  {"test": "unit.delivery_bridge", "case": "has_untaken_until_empty", "level": "L2", "covers": ["msg:STREAM"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_bridge", "case": "seq_under_reordering_and_duplicates", "level": "L2", "covers": ["REQ-BASE-005", "REQ-ACK-002"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_bridge", "case": "seq_of_stream_messages_and_shared_datagrams", "level": "L2", "covers": ["REQ-BASE-005", "msg:STREAM"], "presets": "all", "reference": null}
  ]}

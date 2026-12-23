@@ -2,9 +2,10 @@
 # The vector driver and the C testee (vectors/README.md, the pipe protocol):
 #   kpnp-testee     libkpnp behind the pipe protocol: tests/vectors/kpnp_testee.c (the ops and the tables of routes),
 #                   testee_pipe.c (the loop that reads requests and writes answers, which kpnp-dtestee shares),
-#                   testee_lit.c (literals and answers) and one file for each vector area, testee_<area>.c. It links kpnp
-#                   and includes public headers only. testee_rec_ctx.c holds the record half's context (classes, tables,
-#                   baselines, start rows).
+#                   testee_lit.c (literals and answers) and one file for each vector area, testee_<area>.c. It links
+#                   kpnp_internal and includes public headers only, but for the schema of a level (sm/kpnp_schema.h),
+#                   which judges the rules across messages of decl-class. testee_rec_ctx.c holds the record half's
+#                   context (classes, tables, baselines, start rows).
 #   vectors.driver  tools/kpnp_vectors.py against a fake testee written in Python: the path check, every status of the
 #                   protocol, a testee that does not flush, CRLF, the replay of a setup, the assembly of a base, the
 #                   junit file and the other commands (tools/tests/test_kpnp_vectors.py)
@@ -40,7 +41,7 @@ set(kpnp_testee_sources
 	vectors/testee_decl_class.c
 	vectors/testee_payload.c)
 add_executable(kpnp-testee ${kpnp_testee_sources})
-target_link_libraries(kpnp-testee PRIVATE kpnp)
+target_link_libraries(kpnp-testee PRIVATE kpnp_internal)
 target_include_directories(kpnp-testee PRIVATE "${PROJECT_SOURCE_DIR}/tests/vectors")
 target_compile_definitions(kpnp-testee PRIVATE "TV_DRAFT=\"${kpnp_vectors_draft}\"")
 set_target_properties(kpnp-testee PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")

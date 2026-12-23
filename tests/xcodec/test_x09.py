@@ -2216,6 +2216,27 @@ class Draft10Messages(unittest.TestCase):
         self.assertTrue(k.is_signon_command(b'  "begin" now'))
         for text in (b"NEW", b"Begin", b"newx", b"say new", b"", b"// new", b"downloads"):
             self.assertFalse(k.is_signon_command(text), text)
+        for text in (
+            b"\xffbegin 5",
+            b"begin\xff5",
+            b"\x80new",
+            b'\xff"download" x',
+            b"\xa0nextdl2",
+            b'\xff"begin',
+            b"\xff \x80\tbegin",
+        ):
+            self.assertTrue(k.is_signon_command(text), text)
+        for text in (
+            b"say \xffbegin",
+            b"beginx",
+            b"\xff\xff",
+            b"\xff// begin",
+            b"\x7fbegin",
+            b"begin\x7f",
+            b'"begin\xff"',
+            b"\xffBegin",
+        ):
+            self.assertFalse(k.is_signon_command(text), text)
 
     def test_11_1_the_serial_of_ready_is_tested_first(self):
         with self.assertRaises(Ignore):

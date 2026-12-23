@@ -43,6 +43,13 @@ stem is the type's name less kpnp_, or the one "value_type_stems" gives) and the
 (function, param, reason), which are printed with their reasons; a reviewed entry that matches nothing is an R7
 finding (stale), at the entry's line in the model. A file the model lists but that does not exist yet is not a
 finding. Exit status 1 on any finding. Standard library only.
+
+Fragments: every tools/model.d/*.json beside the model (taken in name order) adds to one component the model
+already names: {"component": id, "files": [...], "r7_reviewed": [...]}, nothing else. A fragment is named for the
+area of work it serves, not for its component, so a component may have several. Levels, components, public headers
+and sideways pairs stay in model.json; a fragment that names any other key, or a component the model does not
+name, stops the run as a broken model does. The files and entries it adds are checked with the model's own (a file
+listed twice, a reviewed pair listed twice), and a stale reviewed entry is reported at its line in its fragment.
 """
 
 import argparse
@@ -121,10 +128,11 @@ RULES = ("R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9")  # the stru
 class Model:
     """tools/model.json with the lookups the rules need. Validated when loaded (validate_model)."""
 
-    def __init__(self, data, path="model.json", text=""):
+    def __init__(self, data, path="model.json", text="", reviewed_in=None):
         self.data = data
         self.path = path
         self.text = text
+        self.reviewed_in = reviewed_in or {}  # (function, param) -> (path, text) of the fragment that lists it
         self.levels = {int(k): v for k, v in data["levels"].items()}
         self.components = {c["id"]: c for c in data["components"]}
         self.exact = {}
@@ -184,21 +192,31 @@ class Model:
     def entry_line(self, **fields):
         """The line of the model's text where the entry (an object) holding every key and value of fields begins
         (an r7_reviewed function and param; a local_refs file and text, or path); 1 when not found."""
-        first, *rest = (
-            re.compile(re.escape(json.dumps(k)) + r"\s*:\s*" + re.escape(json.dumps(v))) for k, v in fields.items()
-        )
-        for match in first.finditer(self.text):
-            start = max(self.text.rfind("{", 0, match.start()), 0)
-            end = self.text.find("}", match.end())
-            end = end if end >= 0 else len(self.text)
-            if all(other.search(self.text, start, end) for other in rest):
-                return self.text.count("\n", 0, match.start()) + 1
-        return 1
+        return entry_line_in(self.text, fields)
+
+    def reviewed_at(self, function, param):
+        """(path, line) of an r7_reviewed entry: in the fragment that lists it, else in the model."""
+        path, text = self.reviewed_in.get((function, param), (self.path, self.text))
+        return path, entry_line_in(text, {"function": function, "param": param})
 
     def r7_exempt(self, path, comp):
         if self.flag(comp, "codec") or self.flag(comp, "r7_exempt"):
             return True
         return any(fnmatch.fnmatchcase(path, pattern) for pattern in self.r7_exempt_headers)
+
+
+def entry_line_in(text, fields):
+    """The line of text where the JSON object holding every key and value of fields begins; 1 when not found."""
+    first, *rest = (
+        re.compile(re.escape(json.dumps(k)) + r"\s*:\s*" + re.escape(json.dumps(v))) for k, v in fields.items()
+    )
+    for match in first.finditer(text):
+        start = max(text.rfind("{", 0, match.start()), 0)
+        end = text.find("}", match.end())
+        end = end if end >= 0 else len(text)
+        if all(other.search(text, start, end) for other in rest):
+            return text.count("\n", 0, match.start()) + 1
+    return 1
 
 
 def is_glob(path):
@@ -353,18 +371,84 @@ def validate_model(data):
     return problems
 
 
-def load_model(path):
+FRAGMENT_KEYS = ("component", "files", "r7_reviewed")
+
+
+def read_json(path, what):
+    """(text, data) of a JSON file; a file that cannot be read or parsed stops the run."""
     try:
         with open(path, encoding="utf-8-sig") as f:
             text = f.read()
-        data = json.loads(text)
+        return text, json.loads(text)
     except (OSError, ValueError) as err:
-        raise SystemExit(f"check_model: cannot read the model {path}: {err}") from None
-    problems = validate_model(data)
+        raise SystemExit(f"check_model: cannot read the {what} {path}: {err}") from None
+
+
+def fragment_paths(model_path):
+    """The fragments of a model: model.d/*.json beside it, in name order; none when the folder is missing."""
+    folder = os.path.join(os.path.dirname(os.path.abspath(model_path)), "model.d")
+    if not os.path.isdir(folder):
+        return []
+    return [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if name.endswith(".json")]
+
+
+def validate_fragment(frag, ids):
+    """The problems of one fragment: an object naming a component of ids, adding files (a list of non-empty
+    strings), r7_reviewed entries or both, and naming no other key."""
+    if not isinstance(frag, dict):
+        return ["not a JSON object"]
+    problems = [
+        f"names {key!r}, which a fragment may not (it adds files and r7_reviewed to a component, no more)"
+        for key in frag
+        if key not in FRAGMENT_KEYS
+    ]
+    cid = frag.get("component")
+    if not isinstance(cid, str) or cid not in ids:
+        problems.append(f"component {cid!r} is not a component of the model")
+    files = frag.get("files", [])
+    if not isinstance(files, list) or not all(isinstance(p, str) and p.strip() for p in files):
+        problems.append("files is not a list of paths")
+    if not isinstance(frag.get("r7_reviewed", []), list):
+        problems.append("r7_reviewed is not a list")
+    if not files and not frag.get("r7_reviewed"):
+        problems.append("adds nothing (no files and no r7_reviewed entries)")
+    return problems
+
+
+def merge_fragments(data, model_path):
+    """Adds the fragments of model.d to data, in place. Returns (problems, reviewed_in): the problems as sentences,
+    each naming its fragment, and for every r7_reviewed pair a fragment added, that fragment's (path, text)."""
+    if not isinstance(data, dict) or not isinstance(data.get("components"), list):
+        return [], {}  # the model's own problems are found by validate_model
+    comps = {c.get("id"): c for c in data["components"] if isinstance(c, dict)}
+    problems, reviewed_in = [], {}
+    for path in fragment_paths(model_path):
+        text, frag = read_json(path, "model fragment")
+        found = validate_fragment(frag, comps)
+        if found:
+            name = "model.d/" + os.path.basename(path)
+            problems += [f"fragment {name}: {problem}" for problem in found]
+            continue
+        comps[frag["component"]].setdefault("files", []).extend(frag.get("files", []))
+        entries = frag.get("r7_reviewed", [])
+        if isinstance(data.get("r7_reviewed"), list):
+            data["r7_reviewed"].extend(entries)
+        for entry in entries:
+            if isinstance(entry, dict):
+                reviewed_in.setdefault((entry.get("function"), entry.get("param")), (path, text))
+    return problems, reviewed_in
+
+
+def load_model(path):
+    """The model at path with its fragments (model.d/*.json beside it) added, validated; a broken one stops the
+    run with every problem listed."""
+    text, data = read_json(path, "model")
+    problems, reviewed_in = merge_fragments(data, path)
+    problems += validate_model(data)
     if problems:
         listed = "".join("\n  " + problem for problem in problems)
         raise SystemExit(f"check_model: the model {path} is broken:{listed}")
-    return Model(data, path, text)
+    return Model(data, path, text, reviewed_in)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1164,7 +1248,8 @@ def run(root, model):
     checker.check_value_types()
     for function, param in sorted(set(model.reviewed) - checker.r7_reviewed_used):
         stale = f"r7_reviewed entry {function} / {param} matches no bare-integer parameter (stale)"
-        checker.add("R7", label, model.entry_line(function=function, param=param), stale)
+        path, line = model.reviewed_at(function, param)
+        checker.add("R7", model_label(root, path), line, stale)
     checker.findings.sort(key=lambda f: (f.file, f.line, f.rule, f.message))
     return checker
 

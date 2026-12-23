@@ -75,7 +75,7 @@ typedef struct kpnp_conn_stats {
 	kpnp_dur_us peer_ack_delay_max; /* the greatest "ack delay" the peer sent (255 ms for 255) */
 	kpnp_dur_us paced;              /* time a datagram with messages waited for the rate allowance */
 	kpnp_dur_us window_stalled;     /* time with stream bytes to send and no window or history left */
-	uint64_t direct_dropped;        /* direct messages dropped unsent at their expiry */
+	uint64_t direct_dropped;        /* direct messages dropped unsent: at their expiry, or at a level change (11.2) */
 	uint64_t direct_to_stream;      /* EVENT, LEGACY, GAMEDATA or CEVENT sent on stream 0 for size (5.5) */
 	uint64_t diagnostics;           /* every diagnostic found, count-only codes included */
 	/* kept by the session; zero until a version of the library keeps them */
@@ -85,6 +85,8 @@ typedef struct kpnp_conn_stats {
 	uint64_t snaps_incomplete;      /* snapshots a client never completed (8.4) */
 	uint64_t levels;                /* LEVEL messages sent or received */
 	kpnp_level_serial level;        /* the serial in force */
+	uint64_t events_dropped;        /* events of a record (KPNP_SEV_INPUT, KPNP_SEV_CEVENT, KPNP_CEV_EVENT) still
+	                                   queued when their level ended, dropped untaken */
 } kpnp_conn_stats;
 
 /* ---- diagnostics ----
@@ -144,7 +146,24 @@ enum {
 	KPNP_DIAG_COMMAND_RATE = 45,       /* 10: a COMMAND over the server's per-second limit ignored */
 	/* 4.4: a pending connection received no datagram in the five seconds after its last answer */
 	KPNP_DIAG_PENDING_TIMEOUT = 46,
-	KPNP_DIAG_OWN_FAULT = 47           /* 5.6: this side could not go on for a failure of its own */
+	KPNP_DIAG_OWN_FAULT = 47,          /* 5.6: this side could not go on for a failure of its own */
+	KPNP_DIAG_SNAP_BAD = 48,           /* 8.2: a malformed or invalid record of a SNAP */
+	KPNP_DIAG_SNAP_PARTS = 49,         /* 8.4: parts of one snapshot that do not agree */
+	KPNP_DIAG_SNAP_NO_BASE = 50,       /* 8.3: a SNAP whose base the client does not hold */
+	KPNP_DIAG_SNAP_DROPPED = 51,       /* 8.4: a part of an older snapshot, or an incomplete one given up */
+	KPNP_DIAG_SNAP_NO_ROOM = 52,       /* 8.3: a snapshot the client had no room for, dropped as if lost */
+	KPNP_DIAG_INPUT_BAD = 53,          /* 10: a malformed or invalid INPUT body */
+	KPNP_DIAG_INPUT_OLD = 54,          /* 8.3: the "snap" of an INPUT from an older datagram ignored */
+	KPNP_DIAG_ACK_AHEAD = 55,          /* 8.3: an INPUT acknowledged a snapshot not yet sent */
+	KPNP_DIAG_EVENT_BAD = 56,          /* 9.1: a malformed or invalid EVENT body */
+	KPNP_DIAG_CEVENT_BAD = 57,         /* 9.5: a malformed or invalid CEVENT body */
+	KPNP_DIAG_CEVENT_RATE = 58,        /* 9.5: one or more records of a CEVENT beyond their class's rate discarded */
+	KPNP_DIAG_TABLE_BAD = 59,          /* 7.5: a malformed or invalid TABLEDEF or TABLESET body */
+	KPNP_DIAG_BASELINE_BAD = 60,       /* 8.5: a malformed or invalid BASELINE body */
+	KPNP_DIAG_DECL_LIMIT = 61,         /* 7.6: the server passed a limit the client stated */
+	KPNP_DIAG_UNIT_REFUSED = 62,       /* 9.2: a unit whose first byte 9.2 does not list, not sent */
+	KPNP_DIAG_NOT_ENTERED = 63,        /* 11.1: an unreliable event or unit for a client not yet entered, not sent */
+	KPNP_DIAG_BASE_EVICTED = 64        /* 8.3: a delta base given up at the budget; a snapshot with no base follows */
 };
 
 /* What a diagnostic is (kpnp_diag_info.kind). */
@@ -164,8 +183,8 @@ typedef struct kpnp_diag_info {
 	kpnp_span section;    /* "6.4" */
 	kpnp_span req;        /* "REQ-STREAM-008", or empty */
 	kpnp_span text;       /* a line for a person */
-	kpnp_result code;     /* the result behind it: KPNP_DISCARDED, KPNP_OK, KPNP_E_PROTOCOL, KPNP_E_CLOSED or
-	                         KPNP_E_CANNOT_HOLD */
+	kpnp_result code;     /* the result behind it: KPNP_DISCARDED, KPNP_OK, KPNP_E_PROTOCOL, KPNP_E_CLOSED,
+	                         KPNP_E_CANNOT_HOLD, or KPNP_E_INVALID for a call refused that counts the code */
 	uint32_t kind;        /* a KPNP_DIAGK_* value */
 } kpnp_diag_info;
 

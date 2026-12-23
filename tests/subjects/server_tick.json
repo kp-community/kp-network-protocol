@@ -1,0 +1,20 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.server_tick", "case": "stores_present_rows", "level": "L2", "covers": ["api:kpnp_server_tick", "record:entity", "type:kpnp_rows", "REQ-REG-016", "enc:0/0", "enc:1/0", "enc:2/0"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "tick_numbers", "level": "L2", "covers": ["api:kpnp_server_tick", "type:kpnp_tick"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "refused_tick_keeps_newest", "level": "L2", "covers": ["api:kpnp_server_tick", "REQ-FNAME-031", "enc:1/0", "enc:2/0"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "no_level_is_state", "level": "L2", "covers": ["api:kpnp_server_tick"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "count_fixed_by_first_tick", "level": "L2", "covers": ["api:kpnp_server_tick", "type:kpnp_rows", "tb:TB7"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "entities_from_the_world", "level": "L2", "covers": ["api:kpnp_server_tick", "tb:TB3"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "page_from_the_classes", "level": "L2", "covers": ["api:kpnp_server_tick", "enc:2/0"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "budget_shared_with_level_blocks", "level": "L2", "covers": ["type:kpnp_server_config", "tb:TB3"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "budget_too_small", "level": "L2", "covers": ["type:kpnp_server_config", "api:kpnp_server_tick"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "client_history_begins", "level": "L2", "covers": ["REQ-BASE-001"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "encoder_beside_the_store", "level": "L2", "covers": ["api:kpnp_server_tick", "type:kpnp_server_config"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "hold_back_memory_at_the_default", "level": "L2", "covers": ["type:kpnp_server_config", "tb:TB3"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "hold_back_memory_left_out", "level": "L2", "covers": ["type:kpnp_server_config", "api:kpnp_server_tick"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "least_budget_without_hold_back_memory", "level": "L2", "covers": ["type:kpnp_server_config", "api:kpnp_server_tick"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "hold_back_memory_whole_or_none", "level": "L2", "covers": ["type:kpnp_server_config", "api:kpnp_server_tick"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "hold_back_memory_one_byte_either_side", "level": "L2", "covers": ["type:kpnp_server_config", "api:kpnp_server_tick"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "sweep_alloc_ticks", "level": "L2", "covers": ["port:K2", "api:kpnp_server_tick"], "presets": "all", "reference": null}
+ ]}

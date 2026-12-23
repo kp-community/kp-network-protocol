@@ -1,0 +1,240 @@
+{
+ "schema": 1,
+ "file": "session/event.txt",
+ "vectors": [
+  {
+   "name": "event-client-reliable",
+   "rfc": [
+    "9.1",
+    "11.1"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an EVENT on stream 0 after READY, of level 1 and tick 10, with one record of class 3: the client hands its game the event, before it has sent ENTER",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000158000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0D0303086B702E736F756E640000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100010800560204010A0300"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "expect_event",
+     "kind": "event",
+     "values": {
+      "class": 3,
+      "tick": 10,
+      "predicted": 0
+     }
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "event-client-direct",
+   "rfc": [
+    "9.1"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an EVENT directly in a datagram after ENTER, of level 1 and tick 10, with one record of class 3: the client hands its game the event",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000158000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0D0303086B702E736F756E640000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E01000204010A0300"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "expect_event",
+     "kind": "event",
+     "values": {
+      "class": 3,
+      "tick": 10,
+      "predicted": 0
+     }
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "event-client-class-not-declared",
+   "rfc": [
+    "9.1"
+   ],
+   "req": [
+    "REQ-EVENT-004"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an EVENT record of class 9, which the level has not declared, is a protocol error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000158000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0D0303086B702E736F756E640000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E01000204010A0900"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 150000,
+     "to": 1050000,
+     "op": "expect_no_event",
+     "kind": "event",
+     "values": {}
+    },
+    {
+     "at": 150000,
+     "to": 650000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "event-client-class-not-kind-3",
+   "rfc": [
+    "9.1"
+   ],
+   "req": [
+    "REQ-EVENT-004"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an EVENT record of class 1, which the level declares with kind 2, not 3, is a protocol error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000158000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0D0303086B702E736F756E640000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E01000204010A0100"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 150000,
+     "to": 1050000,
+     "op": "expect_no_event",
+     "kind": "event",
+     "values": {}
+    },
+    {
+     "at": 150000,
+     "to": 650000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    }
+   ],
+   "end": 1050000
+  }
+ ]
+}

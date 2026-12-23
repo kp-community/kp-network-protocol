@@ -1,0 +1,4 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.api_tick", "case": "arguments_checked_first", "level": "L2", "covers": ["api:kpnp_server_tick", "type:kpnp_rows", "tb:TB7"], "presets": "all", "reference": null}
+ ]}

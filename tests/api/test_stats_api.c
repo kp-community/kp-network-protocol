@@ -38,7 +38,7 @@ static void stats_members_are_eight_bytes(void)
 	EIGHT(rtt_latest); EIGHT(rtt_min); EIGHT(rtt_max); EIGHT(rtt_smoothed); EIGHT(rtt_sum); EIGHT(rtt_samples);
 	EIGHT(peer_ack_delay_max); EIGHT(paced); EIGHT(window_stalled); EIGHT(direct_dropped);
 	EIGHT(direct_to_stream); EIGHT(diagnostics); EIGHT(snaps_sent); EIGHT(snaps_dropped); EIGHT(snaps_received);
-	EIGHT(snaps_incomplete); EIGHT(levels); EIGHT(level);
+	EIGHT(snaps_incomplete); EIGHT(levels); EIGHT(level); EIGHT(events_dropped);
 	TEST_CHECK(offsetof(kpnp_conn_stats, opened) == 8u);
 	TEST_CHECK(sizeof(kpnp_conn_stats) % 8u == 0u);
 }
@@ -50,7 +50,7 @@ static void struct_sizes(void)
 	const int wide = sizeof(void *) == 8u;
 
 	TEST_ASSERT(sizeof(void *) == 4u || wide);
-	TEST_CHECK(sizeof(kpnp_conn_stats) == 296u);
+	TEST_CHECK(sizeof(kpnp_conn_stats) == 304u);
 	TEST_CHECK(sizeof(kpnp_conn_summary) == (wide ? 88u : 56u));
 	TEST_CHECK(sizeof(kpnp_ev_closed) == (wide ? 48u : 32u));
 	TEST_CHECK(sizeof(kpnp_ev_diag) == (wide ? 40u : 32u));
@@ -363,6 +363,23 @@ static const struct {
 	CODE(KPNP_DIAG_COMMAND_RATE, KPNP_DIAGK_SURVIVED, KPNP_OK, "10", "REQ-INPUT-007"),
 	CODE(KPNP_DIAG_PENDING_TIMEOUT, KPNP_DIAGK_ENDED, KPNP_E_CLOSED, "4.4", "REQ-XLOSS-002"),
 	CODE(KPNP_DIAG_OWN_FAULT, KPNP_DIAGK_ENDED, KPNP_E_CLOSED, "5.6", ""),
+	CODE(KPNP_DIAG_SNAP_BAD, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "8.2", "REQ-RECORD-002"),
+	CODE(KPNP_DIAG_SNAP_PARTS, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "8.4", "REQ-PART-010"),
+	CODE(KPNP_DIAG_SNAP_NO_BASE, KPNP_DIAGK_COUNT_ONLY, KPNP_OK, "8.3", "REQ-BASE-004"),
+	CODE(KPNP_DIAG_SNAP_DROPPED, KPNP_DIAGK_COUNT_ONLY, KPNP_OK, "8.4", "REQ-PART-004"),
+	CODE(KPNP_DIAG_SNAP_NO_ROOM, KPNP_DIAGK_SURVIVED, KPNP_OK, "8.3", ""),
+	CODE(KPNP_DIAG_INPUT_BAD, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "10", "REQ-INPUT-009"),
+	CODE(KPNP_DIAG_INPUT_OLD, KPNP_DIAGK_COUNT_ONLY, KPNP_OK, "8.3", "REQ-BASE-005"),
+	CODE(KPNP_DIAG_ACK_AHEAD, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "8.3", "REQ-BASE-002"),
+	CODE(KPNP_DIAG_EVENT_BAD, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "9.1", "REQ-EVENT-004"),
+	CODE(KPNP_DIAG_CEVENT_BAD, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "9.5", "REQ-CEVENT-005"),
+	CODE(KPNP_DIAG_CEVENT_RATE, KPNP_DIAGK_SURVIVED, KPNP_OK, "9.5", "REQ-CEVENT-008"),
+	CODE(KPNP_DIAG_TABLE_BAD, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "7.5", "REQ-TABLE-008"),
+	CODE(KPNP_DIAG_BASELINE_BAD, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "8.5", "REQ-BASELINE-004"),
+	CODE(KPNP_DIAG_DECL_LIMIT, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "7.6", "REQ-LIMIT-007"),
+	CODE(KPNP_DIAG_UNIT_REFUSED, KPNP_DIAGK_SURVIVED, KPNP_E_INVALID, "9.2", "REQ-LEGACY-001"),
+	CODE(KPNP_DIAG_NOT_ENTERED, KPNP_DIAGK_COUNT_ONLY, KPNP_OK, "11.1", "REQ-SIGNON-002"),
+	CODE(KPNP_DIAG_BASE_EVICTED, KPNP_DIAGK_COUNT_ONLY, KPNP_OK, "8.3", ""),
 };
 
 static bool span_is(kpnp_span s, const char *text)
@@ -373,7 +390,7 @@ static bool span_is(kpnp_span s, const char *text)
 static void diag_count_is_the_last_code(void)
 {
 	TEST_CHECK(kpnp_diag_count() == COUNT_OF(codes));
-	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_OWN_FAULT);
+	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_BASE_EVICTED);
 	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_LAST);
 }
 

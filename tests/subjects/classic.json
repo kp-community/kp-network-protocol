@@ -1,0 +1,299 @@
+{
+ "schema": 1,
+ "subjects": [
+  {
+   "test": "unit.refmodel",
+   "case": "a2_snapshot1",
+   "level": "L2",
+   "covers": [
+    "msg:SNAP",
+    "msg:CLASSDEF",
+    "msg:TABLEDEF",
+    "msg:BASELINE",
+    "record:entity",
+    "record:player",
+    "record:baseline",
+    "enc:0/0",
+    "enc:0/2",
+    "enc:0/3",
+    "enc:0/4",
+    "enc:1/0",
+    "primitive:bits"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.refmodel",
+   "case": "a2_snapshot2",
+   "level": "L2",
+   "covers": [
+    "msg:SNAP",
+    "record:entity",
+    "record:player"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.refmodel",
+   "case": "a2_snapshot3_parts",
+   "level": "L2",
+   "covers": [
+    "msg:SNAP",
+    "record:entity"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.refmodel",
+   "case": "a2_record_class6",
+   "level": "L2",
+   "covers": [
+    "msg:SNAP",
+    "record:entity",
+    "primitive:bits"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.refmodel",
+   "case": "record_errors",
+   "level": "L2",
+   "covers": [
+    "REQ-RECORD-002",
+    "REQ-RECORD-003",
+    "REQ-RECORD-004",
+    "REQ-RECORD-005",
+    "REQ-RECORD-006",
+    "REQ-RECORD-007",
+    "REQ-RECORD-008",
+    "REQ-RECORD-009",
+    "REQ-RECORD-010",
+    "msg:SNAP",
+    "primitive:varint"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.refmodel",
+   "case": "base_and_parts",
+   "level": "L2",
+   "covers": [
+    "msg:SNAP"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.refmodel",
+   "case": "declaration_errors",
+   "level": "L2",
+   "covers": [
+    "msg:CLASSDEF",
+    "msg:TABLEDEF",
+    "msg:BASELINE",
+    "primitive:string"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.refmodel",
+   "case": "event_not_state",
+   "level": "L2",
+   "covers": [
+    "record:entity",
+    "record:player"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.refmodel",
+   "case": "record_boundaries",
+   "level": "L2",
+   "covers": [
+    "msg:SNAP",
+    "primitive:varint",
+    "primitive:bits",
+    "primitive:text",
+    "enc:0/3"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.refmodel",
+   "case": "declaration_boundaries",
+   "level": "L2",
+   "covers": [
+    "msg:CLASSDEF",
+    "primitive:string"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.refmodel",
+   "case": "chain_pool",
+   "level": "L2",
+   "covers": [
+    "msg:SNAP",
+    "enc:2/0"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.refmodel",
+   "case": "history_keep",
+   "level": "L2",
+   "covers": [
+    "REQ-BASE-003"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.refmodel",
+   "case": "row_wire_values",
+   "level": "L2",
+   "covers": [
+    "enc:0/1",
+    "enc:0/2",
+    "enc:0/3",
+    "enc:1/0",
+    "enc:2/0"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.classic",
+   "case": "classes_compile",
+   "level": "L2",
+   "covers": [
+    "REQ-FNAME-001",
+    "REQ-FNAME-002",
+    "REQ-FNAME-003",
+    "REQ-FNAME-004",
+    "REQ-FNAME-005",
+    "REQ-FNAME-006",
+    "REQ-FNAME-007",
+    "api:kpnp_class_compile",
+    "api:kpnp_class_info"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.classic",
+   "case": "registry_agreement",
+   "level": "L2",
+   "covers": [
+    "REQ-FNAME-001",
+    "REQ-FNAME-002",
+    "REQ-FNAME-003",
+    "REQ-FNAME-004",
+    "REQ-FNAME-005",
+    "REQ-FNAME-006",
+    "REQ-FNAME-007",
+    "REQ-FNAME-018",
+    "REQ-REG-002",
+    "REQ-REG-004",
+    "api:kpnp_reg_name_find",
+    "api:kpnp_reg_type_accepts",
+    "api:kpnp_reg_class_kind"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.classic",
+   "case": "recommended_order",
+   "level": "L2",
+   "covers": [
+    "REQ-CLASS-003",
+    "api:kpnp_reg_order"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.classic",
+   "case": "classic_steps",
+   "level": "L2",
+   "covers": [
+    "type:kpnp_level_desc",
+    "type:kpnp_field_desc"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.classic",
+   "case": "bindings_hold",
+   "level": "L2",
+   "covers": [
+    "type:kpnp_field_bind",
+    "type:kpnp_class_desc",
+    "type:kpnp_class_bind"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.classic",
+   "case": "engine_calls",
+   "level": "L2",
+   "covers": [
+    "api:kpnp_client_bind",
+    "api:kpnp_server_level_begin",
+    "api:kpnp_server_tables",
+    "api:kpnp_server_classes",
+    "api:kpnp_server_tick"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.classic",
+   "case": "world_shape",
+   "level": "L2",
+   "covers": [
+    "type:kpnp_rows",
+    "type:kpnp_view"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.classic",
+   "case": "world_hash",
+   "level": "L2",
+   "covers": [
+    "type:kpnp_rows",
+    "record:entity",
+    "record:player"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.classic",
+   "case": "world_wire_values",
+   "level": "L2",
+   "covers": [
+    "enc:0/2",
+    "record:entity",
+    "record:player"
+   ],
+   "presets": "all",
+   "reference": null
+  }
+ ]
+}

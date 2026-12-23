@@ -69,7 +69,7 @@
   {"test": "unit.server_level", "case": "classes_two_pass_invalid_before_cannot_hold", "level": "L2", "covers": ["api:kpnp_server_classes", "type:kpnp_field_bind"], "presets": "all", "reference": null},
   {"test": "unit.server_level", "case": "classes_atomic_rewind", "level": "L2", "covers": ["api:kpnp_server_classes"], "presets": "all", "reference": null},
   {"test": "unit.server_level", "case": "level_needs_kind2_kind4", "level": "L2", "covers": ["REQ-CLASS-017", "api:kpnp_server_level"], "presets": "all", "reference": null},
-  {"test": "unit.server_level", "case": "level_once_per_conn_state", "level": "L2", "covers": ["api:kpnp_server_level"], "presets": "all", "reference": null},
+  {"test": "unit.server_level", "case": "level_once_per_conn_state", "level": "L2", "covers": ["REQ-CLASS-013", "api:kpnp_server_level"], "presets": "all", "reference": null},
   {"test": "unit.server_level", "case": "level_serial_per_connection", "level": "L2", "covers": ["REQ-LEVEL-007", "msg:LEVEL", "msg:CLASSDEF", "msg:READY"], "presets": "all", "reference": null},
   {"test": "unit.server_level", "case": "level_gamedir_change_invalid", "level": "L2", "covers": ["REQ-LEVEL-004"], "presets": "all", "reference": null},
   {"test": "unit.server_level", "case": "level_limit_closes_reason2", "level": "L2", "covers": ["api:kpnp_server_level", "msg:CLOSE"], "presets": "all", "reference": null},

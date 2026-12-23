@@ -88,11 +88,33 @@ static kpnp_result take_fields(kpnp_reader *r, kpnp_arena *a, kpnp_classdef *d)
 	return res;
 }
 
+kpnp_result kpnp_classdef_take(kpnp_span body, kpnp_arena *a, kpnp_classdef *d)
+{
+	kpnp_reader r;
+	kpnp_arena_mark mark;
+	kpnp_result res;
+
+	if (a == NULL || d == NULL || !kpnp_span_valid(body)) {
+		return KPNP_E_INVALID;
+	}
+	mark = kpnp_arena_mark_now(a);
+	memset(d, 0, sizeof *d);
+	d->size = (uint32_t)sizeof *d;
+	kpnp_reader_init(&r, body);
+	res = take_class_head(&r, d);
+	if (res == KPNP_OK) {
+		res = take_fields(&r, a, d);
+	}
+	if (res != KPNP_OK) {
+		(void)kpnp_arena_rewind(a, mark);
+	}
+	return res;
+}
+
 /* 7.2, 7.3, 7.4, REQ-CLASS-001: unknown flag bits of a field and the rate of a class that is not of kind 5 are read
    and not judged. kpnp_class_compile judges the class; on any error the arena is as it was before the call. */
 kpnp_result kpnp_classdef_read(kpnp_span body, const kpnp_table_env *env, kpnp_arena *a, const kpnp_class **out)
 {
-	kpnp_reader r;
 	kpnp_classdef d;
 	kpnp_arena_mark mark;
 	kpnp_result res;
@@ -105,15 +127,8 @@ kpnp_result kpnp_classdef_read(kpnp_span body, const kpnp_table_env *env, kpnp_a
 		return res;
 	}
 	*out = NULL;
-	memset(&d, 0, sizeof d);
-	d.size = (uint32_t)sizeof d;
-	kpnp_reader_init(&r, body);
-	res = take_class_head(&r, &d);
-	if (res != KPNP_OK) {
-		return res;
-	}
 	mark = kpnp_arena_mark_now(a);
-	res = take_fields(&r, a, &d);
+	res = kpnp_classdef_take(body, a, &d);
 	if (res == KPNP_OK) {
 		res = kpnp_class_compile(&d, env, a, out);
 	}

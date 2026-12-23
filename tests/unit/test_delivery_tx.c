@@ -450,9 +450,13 @@ static void policy_stream_zero_does_not_starve_a_large_direct_message(void)
 	static uint8_t body[1000];
 	ds_dg g;
 	ds_msg m[DS_MSGS];
+	ds_open o;
 
 	memset(body, 3, sizeof body);
-	ds_open_as(KPNP_FROM_SERVER);
+	memset(&o, 0, sizeof o);
+	o.side = KPNP_FROM_SERVER;
+	o.direct_queue = 2048u; /* the part and its entry in the queue */
+	ds_start(&o);
 	ds_hello(0u, 1200u, 10000000u, 65536u, 65536u);
 	TEST_ASSERT(ds_stream(0u, 48u, 8000u, 1u) == KPNP_OK);
 	TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_SNAP), kpnp_span_of(body, sizeof body),
@@ -851,6 +855,381 @@ static void null_arguments_are_invalid(void)
 	TEST_CHECK(kpnp_time_eq(kpnp_delivery_wake(NULL), kpnp_time_never()));
 }
 
+/* ---- the parts of a snapshot, the queue's room and its flush (8.4, 5.5, 11.2) ---- */
+
+/* An EVENT body one byte above what a datagram of mtu 1200 holds. */
+static const uint8_t big_event[1184] = {0};
+
+/* The messages of type `type` in a polled datagram. */
+static size_t count_type(const ds_dg *g, uint64_t type)
+{
+	ds_msg m[DS_MSGS];
+	size_t n = ds_messages(g, m);
+	size_t k = 0u;
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		k += m[i].type == type ? 1u : 0u;
+	}
+	return k;
+}
+
+/* A side of the server with the peer's HELLO given (mtu 1200) and a direct queue of queue bytes. */
+static void open_server(size_t queue)
+{
+	ds_open o;
+
+	memset(&o, 0, sizeof o);
+	o.side = KPNP_FROM_SERVER;
+	o.direct_queue = queue;
+	ds_start(&o);
+	ds_hello(0u, 1200u, 100000u, 65536u, 4096u);
+}
+
+static kpnp_result put_part(size_t n, uint64_t group)
+{
+	uint8_t body[1200];
+
+	memset(body, (int)(group & 0xFFu), n);
+	return kpnp_delivery_direct_part(dl, kpnp_msg_type_of(KPNP_MSG_SNAP), kpnp_span_of(body, n),
+		kpnp_time_of(UINT64_MAX), kpnp_snap_num_of(group));
+}
+
+static void parts_of_one_group_leave_in_two_datagrams(void)
+{
+	static const uint8_t ev[] = {1, 2, 3};
+	ds_dg g;
+
+	open_server(4096u);
+	TEST_ASSERT(ds_stream(0u, 48u, 40u, 1u) == KPNP_OK);
+	TEST_ASSERT(put_part(400u, 7u) == KPNP_OK);
+	TEST_ASSERT(put_part(400u, 7u) == KPNP_OK);
+	TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(ev, sizeof ev),
+		kpnp_time_of(UINT64_MAX)) == KPNP_OK);
+	/* room for both parts and more, yet the second waits: the event behind it keeps its place */
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK);
+	TEST_CHECK(count_type(&g, KPNP_MSG_SNAP) == 1u);
+	TEST_CHECK(count_type(&g, KPNP_MSG_STREAM) >= 1u);
+	TEST_CHECK(count_type(&g, KPNP_MSG_EVENT) == 0u);
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK);
+	TEST_CHECK(count_type(&g, KPNP_MSG_SNAP) == 1u);
+	TEST_CHECK(count_type(&g, KPNP_MSG_EVENT) == 1u);
+	TEST_CHECK(ds_poll(0u, &g) == KPNP_EMPTY);
+}
+
+static void parts_of_two_groups_may_share_a_datagram(void)
+{
+	ds_dg g;
+
+	open_server(4096u);
+	TEST_ASSERT(put_part(300u, 7u) == KPNP_OK);
+	TEST_ASSERT(put_part(300u, 8u) == KPNP_OK);
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK);
+	TEST_CHECK(count_type(&g, KPNP_MSG_SNAP) == 2u);
+}
+
+static void older_groups_unsent_part_gives_way(void)
+{
+	static const uint8_t in[] = {1};
+	ds_dg g;
+	ds_msg m[DS_MSGS];
+
+	TEST_CHECK(kpnp_delivery_parts_replaced(NULL) == 0u);
+	open_server(1024u);
+	TEST_ASSERT(put_part(300u, 1u) == KPNP_OK);
+	TEST_ASSERT(put_part(300u, 1u) == KPNP_OK); /* 664 of 1024 bytes taken */
+	TEST_CHECK(kpnp_delivery_direct_room(dl) == 1024u);
+	/* a message of no group never replaces one */
+	TEST_CHECK(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(in, sizeof in),
+		kpnp_time_of(UINT64_MAX)) == KPNP_OK);
+	/* one part of group 1 would make room, yet both go: the snapshot is no use with a part missing */
+	TEST_CHECK(put_part(400u, 2u) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_parts_replaced(dl) == 2u);
+	TEST_CHECK(dl->counts.direct_dropped == 2u);
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK); /* what is left leaves in order: the event, group 2 */
+	TEST_ASSERT(ds_messages(&g, m) == 2u);
+	TEST_CHECK(m[0].type == KPNP_MSG_EVENT);
+	TEST_CHECK(m[1].type == KPNP_MSG_SNAP && m[1].body.n == 400u && m[1].body.p[0] == 2u);
+}
+
+static void older_groups_give_way_oldest_first_until_room(void)
+{
+	static const uint8_t in[] = {1};
+	ds_dg g;
+	ds_msg m[DS_MSGS];
+
+	open_server(1024u);
+	TEST_ASSERT(put_part(200u, 1u) == KPNP_OK);
+	TEST_ASSERT(put_part(200u, 2u) == KPNP_OK);
+	TEST_ASSERT(put_part(200u, 3u) == KPNP_OK);
+	TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(in, sizeof in),
+		kpnp_time_of(UINT64_MAX)) == KPNP_OK); /* 729 bytes taken */
+	/* 632 bytes needed: group 1 is not enough, groups 1 and 2 are; group 3 stays */
+	TEST_CHECK(put_part(600u, 4u) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_parts_replaced(dl) == 2u && dl->counts.direct_dropped == 2u);
+	/* a part of a group no higher than every waiting one replaces none */
+	TEST_CHECK(put_part(300u, 1u) == KPNP_E_BUFFER);
+	/* nor does a newer one that all the older parts together would not make room for */
+	TEST_CHECK(put_part(1000u, 5u) == KPNP_E_BUFFER);
+	TEST_CHECK(kpnp_delivery_parts_replaced(dl) == 2u && dl->counts.direct_dropped == 2u);
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK);
+	TEST_ASSERT(ds_messages(&g, m) == 3u);
+	TEST_CHECK(m[0].type == KPNP_MSG_SNAP && m[0].body.n == 200u && m[0].body.p[0] == 3u);
+	TEST_CHECK(m[1].type == KPNP_MSG_EVENT);
+	TEST_CHECK(m[2].type == KPNP_MSG_SNAP && m[2].body.n == 600u && m[2].body.p[0] == 4u);
+}
+
+/* A direct message that did not fit beside stream 0 goes first in the next datagram, though a part behind it gave
+   way to a newer one meanwhile. */
+static void deferred_head_stays_first_after_a_give_way(void)
+{
+	static uint8_t ev[1000];
+	ds_dg g;
+	ds_msg m[DS_MSGS];
+	ds_open o;
+
+	memset(&o, 0, sizeof o);
+	o.side = KPNP_FROM_SERVER;
+	o.direct_queue = 2048u;
+	ds_start(&o);
+	ds_hello(0u, 1200u, 10000000u, 65536u, 65536u);
+	TEST_ASSERT(ds_stream(0u, 48u, 8000u, 1u) == KPNP_OK);
+	TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(ev, sizeof ev),
+		kpnp_time_of(UINT64_MAX)) == KPNP_OK);
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK);
+	TEST_CHECK(!ds_has_type(&g, KPNP_MSG_EVENT)); /* stream 0's half came first */
+	TEST_CHECK(dl->tx_direct_first == 1u);
+	TEST_ASSERT(put_part(400u, 1u) == KPNP_OK);
+	TEST_ASSERT(put_part(600u, 2u) == KPNP_OK); /* group 1 gives way; the event is not touched */
+	TEST_CHECK(kpnp_delivery_parts_replaced(dl) == 1u);
+	TEST_CHECK(dl->tx_direct_first == 1u);
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK);
+	TEST_ASSERT(ds_messages(&g, m) >= 1u);
+	TEST_CHECK(m[0].type == KPNP_MSG_EVENT && m[0].body.n == sizeof ev);
+}
+
+/* Whatever the queue holds, a part of a group above every waiting one is taken when its body and entry fit in
+   kpnp_delivery_direct_room. */
+static void part_within_room_is_always_taken(void)
+{
+	static const uint8_t in[600] = {0};
+	static const size_t queues[] = {1024u, 2048u, 4096u};
+	uint32_t x = 12345u;
+	size_t trial;
+
+	for (trial = 0u; trial < 300u; trial++) {
+		size_t ops;
+		size_t room;
+		size_t body;
+		uint64_t group = 1u;
+		ds_dg g;
+
+		x = x * 1103515245u + 12345u;
+		open_server(queues[(x >> 16) % 3u]);
+		for (ops = 0u; ops < 12u; ops++) {
+			size_t n;
+
+			x = x * 1103515245u + 12345u;
+			n = (size_t)((x >> 8) % 600u);
+			switch ((x >> 24) % 4u) {
+			case 0u:
+				(void)kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(in, n),
+					kpnp_time_of(UINT64_MAX));
+				break;
+			case 1u:
+				group++;
+				(void)put_part(n, group);
+				break;
+			case 2u:
+				(void)put_part(n, group);
+				break;
+			default:
+				(void)ds_poll(0u, &g);
+				break;
+			}
+		}
+		room = kpnp_delivery_direct_room(dl);
+		if (room < KPNP_DELIVERY_DIRECT_ENTRY) {
+			continue;
+		}
+		body = room - KPNP_DELIVERY_DIRECT_ENTRY;
+		body = body < kpnp_delivery_direct_max(dl) ? body : kpnp_delivery_direct_max(dl);
+		TEST_CHECK(put_part(body, 100u) == KPNP_OK);
+		TEST_MSG("trial %u: room %u, body %u", (unsigned)trial, (unsigned)room, (unsigned)body);
+	}
+}
+
+/* The largest body direct_max names is queued; one byte more is too large, as kpnp_delivery_direct judges it. */
+static void direct_max_is_the_too_large_limit(void)
+{
+	ds_open o;
+
+	TEST_CHECK(kpnp_delivery_direct_max(NULL) == 0u);
+	memset(&o, 0, sizeof o);
+	o.side = KPNP_FROM_SERVER;
+	o.direct_queue = 4096u;
+	ds_start(&o);
+	/* mtu 576 before the peer's HELLO: 576 - 14 (header) - 1 (type) - 2 (length) */
+	TEST_CHECK(kpnp_delivery_direct_max(dl) == 559u);
+	TEST_CHECK(put_part(560u, 1u) == KPNP_E_INVALID);
+	TEST_CHECK(put_part(559u, 1u) == KPNP_OK);
+	ds_hello(0u, 1200u, 100000u, 65536u, 4096u);
+	TEST_CHECK(kpnp_delivery_direct_max(dl) == 1183u);
+	TEST_CHECK(put_part(1184u, 2u) == KPNP_E_INVALID);
+	TEST_CHECK(put_part(1183u, 2u) == KPNP_OK);
+	/* an EVENT one byte too large goes on stream 0 instead */
+	TEST_CHECK(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(big_event, sizeof big_event),
+		kpnp_time_of(UINT64_MAX)) == KPNP_OK);
+	TEST_CHECK(dl->counts.direct_to_stream == 1u);
+}
+
+static void direct_room_before_and_after_a_poll(void)
+{
+	static const uint8_t body[100] = {0};
+	ds_dg g;
+
+	TEST_CHECK(kpnp_delivery_direct_room(NULL) == 0u);
+	open_server(1024u);
+	TEST_CHECK(kpnp_delivery_direct_room(dl) == 1024u);
+	TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(body, sizeof body),
+		kpnp_time_of(UINT64_MAX)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_direct_room(dl) == 1024u - 100u - KPNP_DELIVERY_DIRECT_ENTRY);
+	TEST_ASSERT(put_part(200u, 4u) == KPNP_OK); /* a waiting part still counts as room: it gives way */
+	TEST_CHECK(kpnp_delivery_direct_room(dl) == 1024u - 100u - KPNP_DELIVERY_DIRECT_ENTRY);
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK);
+	TEST_CHECK(count_type(&g, KPNP_MSG_EVENT) == 1u && count_type(&g, KPNP_MSG_SNAP) == 1u);
+	TEST_CHECK(kpnp_delivery_direct_room(dl) == 1024u);
+	TEST_ASSERT(kpnp_delivery_close(dl, kpnp_close_reason_of(0u), NO_BYTES, AT(0u)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_direct_room(dl) == 0u);
+}
+
+/* 8.4: a message of no group has the free bytes only: the parts of a group give way to a newer group, never to it.
+   A queue full of an older group's parts refuses room to a message of group 0, and the figure says so first. */
+static void group0_room_is_free_bytes_only(void)
+{
+	static const uint8_t body[200] = {0};
+	const size_t free_bytes = 1024u - 2u * (400u + KPNP_DELIVERY_DIRECT_ENTRY);
+
+	TEST_CHECK(kpnp_delivery_direct_room_for(NULL, kpnp_snap_num_of(0u)) == 0u);
+	open_server(1024u);
+	TEST_ASSERT(put_part(400u, 3u) == KPNP_OK);
+	TEST_ASSERT(put_part(400u, 3u) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_direct_room_for(dl, kpnp_snap_num_of(0u)) == free_bytes);
+	TEST_CHECK(kpnp_delivery_direct_room_for(dl, kpnp_snap_num_of(3u)) == free_bytes);
+	TEST_CHECK(kpnp_delivery_direct_room_for(dl, kpnp_snap_num_of(4u)) == 1024u);
+	TEST_CHECK(kpnp_delivery_direct_room(dl) == 1024u);
+	TEST_CHECK(free_bytes < sizeof body + KPNP_DELIVERY_DIRECT_ENTRY);
+	TEST_CHECK(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(body, sizeof body),
+		kpnp_time_of(UINT64_MAX)) == KPNP_E_BUFFER);
+	TEST_CHECK(kpnp_delivery_direct_room_for(dl, kpnp_snap_num_of(0u)) == free_bytes); /* nothing gave way */
+	TEST_ASSERT(kpnp_delivery_close(dl, kpnp_close_reason_of(0u), NO_BYTES, AT(0u)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_direct_room_for(dl, kpnp_snap_num_of(4u)) == 0u);
+}
+
+static void flush_drops_only_unsent_direct_messages(void)
+{
+	ds_dg g;
+
+	TEST_CHECK(kpnp_delivery_direct_flush(NULL) == 0u);
+	open_server(4096u);
+	TEST_ASSERT(put_part(300u, 1u) == KPNP_OK);
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK); /* sent: no longer the queue's */
+	TEST_CHECK(count_type(&g, KPNP_MSG_SNAP) == 1u);
+	TEST_ASSERT(put_part(300u, 2u) == KPNP_OK);
+	TEST_ASSERT(put_part(300u, 2u) == KPNP_OK);
+	TEST_ASSERT(ds_stream(0u, 48u, 20u, 1u) == KPNP_OK);
+	TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(big_event, sizeof big_event),
+		kpnp_time_of(UINT64_MAX)) == KPNP_OK); /* too large: on stream 0, which the flush does not touch */
+	TEST_CHECK(kpnp_delivery_direct_flush(dl) == 2u);
+	TEST_CHECK(dl->counts.direct_dropped == 2u);
+	TEST_CHECK(kpnp_delivery_direct_room(dl) == 4096u);
+	TEST_CHECK(kpnp_delivery_direct_flush(dl) == 0u);
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK);
+	TEST_CHECK(count_type(&g, KPNP_MSG_SNAP) == 0u && count_type(&g, KPNP_MSG_STREAM) >= 1u);
+	TEST_CHECK(ds_covers(&g, 0u, 0u, 22u));
+}
+
+/* ---- the credit of the rate (5.5) ---- */
+
+/* An INPUT of 100 bytes polled at t; the datagram's length. */
+static size_t send_input(uint64_t t)
+{
+	static const uint8_t body[100] = {0};
+	ds_dg g;
+
+	TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_INPUT), kpnp_span_of(body, sizeof body),
+		kpnp_time_of(UINT64_MAX)) == KPNP_OK);
+	TEST_ASSERT(ds_poll(t, &g) == KPNP_OK);
+	return g.n;
+}
+
+static void credit_at_rate_25000(void)
+{
+	ds_dg g;
+	size_t n;
+
+	TEST_CHECK(kpnp_delivery_credit(NULL, AT(0u)) == 0u);
+	ds_open_as(KPNP_FROM_CLIENT);
+	TEST_CHECK(kpnp_delivery_credit(dl, AT(0u)) == 2500u); /* before the HELLO: a tenth of 25000 */
+	ds_hello(0u, 1200u, 25000u, 65536u, 4096u);
+	TEST_CHECK(kpnp_delivery_credit(dl, AT(0u)) == 2500u); /* the larger of 2500 and two datagrams of 1200 */
+	n = send_input(0u);
+	TEST_CHECK(n > 100u && kpnp_delivery_credit(dl, AT(0u)) == 2500u - n);
+	TEST_CHECK(kpnp_delivery_credit(dl, AT(2000u)) == 2500u - n + 50u); /* 25 bytes a millisecond */
+	TEST_CHECK(kpnp_delivery_credit(dl, AT(1000000u)) == 2500u); /* never above the burst */
+	TEST_CHECK(ds_poll(4000u, &g) == KPNP_EMPTY); /* nothing to send; the latest now is 4000 */
+	TEST_CHECK(kpnp_delivery_credit(dl, AT(0u)) == kpnp_delivery_credit(dl, AT(4000u))); /* an earlier now */
+	TEST_ASSERT(kpnp_delivery_close(dl, kpnp_close_reason_of(0u), NO_BYTES, AT(4000u)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_credit(dl, AT(4000u)) == 0u);
+}
+
+/* After the rate has held the sender, a datagram sent later moves the bucket's time on; a now before it neither
+   refills nor wraps the allowance. */
+static void credit_before_the_buckets_time(void)
+{
+	ds_dg g;
+	size_t k;
+	size_t at_send;
+	ds_open o;
+
+	memset(&o, 0, sizeof o);
+	o.side = KPNP_FROM_CLIENT;
+	o.direct_queue = 4096u; /* twenty messages of 100 bytes */
+	ds_start(&o);
+	ds_hello(0u, 576u, 2500u, 65536u, 4096u);
+	for (k = 0u; k < 20u; k++) {
+		static const uint8_t body[100] = {0};
+
+		TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_INPUT), kpnp_span_of(body, sizeof body),
+			kpnp_time_of(UINT64_MAX)) == KPNP_OK);
+	}
+	TEST_CHECK(ds_drain(0u, &g) < 20u); /* the rate held it */
+	TEST_ASSERT(ds_poll(300000u, &g) == KPNP_OK); /* the bucket has refilled past a datagram of the mtu */
+	at_send = kpnp_pacing_allowance(dl->pacing, AT(300000u));
+	TEST_CHECK(kpnp_pacing_allowance(dl->pacing, AT(310000u)) == at_send + 25u); /* 2.5 bytes a millisecond */
+	TEST_CHECK(kpnp_pacing_allowance(dl->pacing, AT(200000u)) == at_send);
+	TEST_CHECK(kpnp_delivery_credit(dl, AT(200000u)) == at_send);
+	TEST_CHECK(kpnp_pacing_allowance(NULL, AT(0u)) == 0u);
+}
+
+static void credit_at_rate_2500(void)
+{
+	size_t n;
+	ds_open o;
+
+	ds_open_as(KPNP_FROM_CLIENT);
+	ds_hello(0u, 576u, 2500u, 65536u, 4096u);
+	TEST_CHECK(kpnp_delivery_credit(dl, AT(0u)) == 1152u); /* two datagrams of 576, above a tenth of 2500 */
+	n = send_input(0u);
+	TEST_CHECK(kpnp_delivery_credit(dl, AT(0u)) == 1152u - n);
+	TEST_CHECK(kpnp_delivery_credit(dl, AT(10000u)) == 1152u - n + 25u); /* 2.5 bytes a millisecond */
+	memset(&o, 0, sizeof o);
+	o.side = KPNP_FROM_CLIENT;
+	o.ignore_rate = 1u;
+	ds_start(&o);
+	TEST_CHECK(kpnp_delivery_credit(dl, AT(0u)) == SIZE_MAX); /* a loopback pair ignores the rate (4.8) */
+}
+
 TEST_LIST = {
 	{"ack_flag_follows_the_first_receive", ack_flag_follows_the_first_receive},
 	{"ack_fields_name_what_was_received", ack_fields_name_what_was_received},
@@ -890,4 +1269,17 @@ TEST_LIST = {
 	{"send_after_the_end_is_refused", send_after_the_end_is_refused},
 	{"time_never_goes_back", time_never_goes_back},
 	{"null_arguments_are_invalid", null_arguments_are_invalid},
+	{"parts_of_one_group_leave_in_two_datagrams", parts_of_one_group_leave_in_two_datagrams},
+	{"parts_of_two_groups_may_share_a_datagram", parts_of_two_groups_may_share_a_datagram},
+	{"older_groups_unsent_part_gives_way", older_groups_unsent_part_gives_way},
+	{"older_groups_give_way_oldest_first_until_room", older_groups_give_way_oldest_first_until_room},
+	{"deferred_head_stays_first_after_a_give_way", deferred_head_stays_first_after_a_give_way},
+	{"part_within_room_is_always_taken", part_within_room_is_always_taken},
+	{"direct_max_is_the_too_large_limit", direct_max_is_the_too_large_limit},
+	{"direct_room_before_and_after_a_poll", direct_room_before_and_after_a_poll},
+	{"group0_room_is_free_bytes_only", group0_room_is_free_bytes_only},
+	{"flush_drops_only_unsent_direct_messages", flush_drops_only_unsent_direct_messages},
+	{"credit_at_rate_25000", credit_at_rate_25000},
+	{"credit_at_rate_2500", credit_at_rate_2500},
+	{"credit_before_the_buckets_time", credit_before_the_buckets_time},
 	{NULL, NULL}};

@@ -3,8 +3,9 @@
    server's declaration of a class (kpnp_server_classes) gives its verdict through the endpoint's expansion of the
    public binding structs. Over every field of the classes of game_shapes.h, bound to each C type at several scales
    (and to a BYTES member of two rooms), with the field exact and not, the server declaring the class alone and
-   kpnp_bind_compile on the same class give the same verdict: held, invalid, or KPNP_E_CANNOT_HOLD. The server
-   declares no table yet, so the index fields (encoding 4) are left out, and a server judges no client's limit. */
+   kpnp_bind_compile on the same class give the same verdict: held, invalid, or KPNP_E_CANNOT_HOLD. The index
+   fields (encoding 4) name the tables of A.2, which the server declares in each level as kpnp_test_a2.h has them
+   (REQ-FNAME-004); a server judges no client's limit. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -91,7 +92,26 @@ static void server_up(void)
 	TEST_ASSERT(kpnp_server_create(&c, &g_server) == KPNP_OK);
 }
 
-/* The server's verdict: the class of the one field d, bound to m at offset 0, declared alone in a new level. */
+/* A.2's tables 1 and 2 declared in the server's level, as kpnp_test_a2.h holds them. */
+static void server_tables(void)
+{
+	static const char *const names[] = {"", "kp.models", "kp.sounds"};
+	kpnp_table_desc t[KPNP_A2_TABLES];
+	size_t i;
+
+	memset(t, 0, sizeof t);
+	for (i = 0u; i < KPNP_A2_TABLES; i++) {
+		t[i].size = (uint32_t)sizeof t[i];
+		t[i].id = g_a2.table[i + 1u].id;
+		t[i].entries = g_a2.table[i + 1u].entries;
+		t[i].length = g_a2.table[i + 1u].length;
+		t[i].name = names[i + 1u];
+	}
+	TEST_ASSERT(kpnp_server_tables(g_server, t, KPNP_A2_TABLES) == KPNP_OK);
+}
+
+/* The server's verdict: the class of the one field d, bound to m at offset 0, declared alone in a new level with
+   A.2's tables. */
 static kpnp_result server_verdict(const shape *s, const kpnp_field_desc *d, const kpnp_field_bind *m)
 {
 	kpnp_field_bind b = *m;
@@ -113,6 +133,7 @@ static kpnp_result server_verdict(const shape *s, const kpnp_field_desc *d, cons
 	c.fields = &f;
 	c.field_count = 1u;
 	TEST_ASSERT(kpnp_server_level_begin(g_server, &g_level) == KPNP_OK);
+	server_tables();
 	return kpnp_server_classes(g_server, &c, 1u);
 }
 
@@ -197,6 +218,7 @@ static void judgements_agree(void)
 	size_t i;
 	size_t j;
 	size_t compiled = 0u;
+	size_t indexed = 0u;
 
 	kpnp_a2_init(&g_a2);
 	server_up();
@@ -206,9 +228,10 @@ static void judgements_agree(void)
 			kpnp_field_desc d = shapes[i].descs[j];
 			uint64_t flags;
 
-			if (b->count != 1u || (d.form == GS_FORM_INT && d.enc == GS_ENC_INDEX)) {
+			if (b->count != 1u) {
 				continue;
 			}
+			indexed += d.form == GS_FORM_INT && d.enc == GS_ENC_INDEX ? 1u : 0u;
 			for (flags = 0u; flags <= KPNP_FIELD_EXACT; flags++) {
 				const kpnp_class *cls = NULL;
 
@@ -222,6 +245,7 @@ static void judgements_agree(void)
 		}
 	}
 	TEST_CHECK_(compiled > 100u, "%u fields compiled", (unsigned)compiled);
+	TEST_CHECK_(indexed >= 2u, "%u index fields", (unsigned)indexed);
 	kpnp_server_destroy(g_server);
 	g_server = NULL;
 }

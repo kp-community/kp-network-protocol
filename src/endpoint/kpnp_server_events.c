@@ -8,8 +8,17 @@
    only when kpnp_endring_room (capacity - n_slots - message events waiting) is at least one step, and one step
    gives at most KPNP_ENDPUMP_STEP - 2 events; so message events number at most capacity - n_slots. Together at
    most the capacity. A connection's messages wait in its delivery while there is no room for a step
-   (back-pressure): next_event hands them up as the caller takes events, so no message event is lost. A
-   DIAGNOSTIC event is pushed only while the room is at least one, so it keeps the same bound. The diagnostic that
+   (back-pressure): next_event hands them up as the caller takes events, so no message event is lost. The pump
+   hands the sink an event only while the room is at least one and the store has the bytes of the largest event
+   (kpnp_endpump.h, Room), so the events a cursor gives from one message, which can be more than a step, keep the
+   bound too; the ones that find no room wait in the session. A DIAGNOSTIC event is pushed only while the room is
+   at least one, so it keeps the same bound.
+
+   Records. An event of a record (INPUT, CEVENT) keeps the record's bytes in the store, which gives them back in
+   ring order, and becomes the caller's row only at next_event, in the scratch row of the level arena, through the
+   binding of its class. A level begun resets that arena: the events of a record of the level before are dropped
+   there (their entry's kind 0, stepped over by next_event) and counted on their connection, and so is one that
+   arrives for a level that has ended, or whose record its binding cannot turn into a row. The diagnostic that
    ends a connection takes no entry: next_event gives it from the slot when it reaches that connection's CLOSED
    event, which it gives at the next call (kpnp_endpump.h).
 
@@ -26,7 +35,14 @@
 void kpnp_srv_slot_unmem(kpnp_server *s, kpnp_srv_slot *x)
 {
 	kpnp_endmem_layout l = {s->conn_budget};
+	size_t i;
 
+	for (i = 0u; i < 2u; i++) {
+		if (x->lvl[i].has_block) {
+			kpnp_arena_release(&x->lvl[i].block);
+			x->lvl[i].has_block = false;
+		}
+	}
 	if (!x->has_mem) {
 		return;
 	}
@@ -122,6 +138,113 @@ kpnp_srv_event *kpnp_srv_push(kpnp_server *s, const kpnp_srv_slot *x, uint32_t k
 	return e;
 }
 
+/* ---- the events of a record ---- */
+
+void kpnp_srv_record_in(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_event *v)
+{
+	kpnp_srv_event *e;
+	kpnp_endev_ref bytes;
+	bool input = v->kind == KPNP_SESEV_INPUT;
+
+	/* a level that has ended (its classes are gone), or a record larger than any message the server takes */
+	if (x->level_gen != s->level_gen || !kpnp_endevents_put(&s->store, v->record, &bytes)) {
+		x->conn.events_dropped++;
+		return;
+	}
+	e = kpnp_srv_push(s, x, input ? KPNP_SEV_INPUT : KPNP_SEV_CEVENT, false);
+	e->record = true;
+	e->shape = input ? KPNP_SHAPE_COMMAND : KPNP_SHAPE_CEVENT;
+	e->from = (size_t)(x - s->slot);
+	e->gen = s->level_gen;
+	e->bytes = bytes;
+	if (input) {
+		e->ev.u.input.cmd = v->cmd;
+	} else {
+		e->ev.u.cevent.after = v->after;
+	}
+}
+
+/* An event of a record that will not be given: kind 0, counted on its connection. */
+static void record_drop(kpnp_server *s, kpnp_srv_event *e)
+{
+	s->slot[e->from].conn.events_dropped++;
+	e->ev.kind = 0u;
+}
+
+void kpnp_srv_drop_records(kpnp_server *s)
+{
+	size_t i;
+
+	for (i = 0u; i < s->ring.n; i++) {
+		kpnp_srv_event *e = &s->ev[(s->ring.head + i) % s->ring.cap];
+
+		if (e->record && e->ev.kind != 0u && e->gen != s->level_gen) {
+			record_drop(s, e);
+		}
+	}
+}
+
+/* The record of e as the caller's row of its class (e->ev's row and class set): KPNP_OK, or a result that drops
+   it. */
+static kpnp_result record_row(kpnp_server *s, kpnp_srv_event *e)
+{
+	const kpnp_srv_slot *x = &s->slot[e->from];
+	kpnp_endev_conv cv;
+	const kpnp_srv_class *k;
+	kpnp_class_id id = kpnp_class_id_of(0u);
+	kpnp_span row = kpnp_span_of(NULL, 0u);
+	kpnp_result r;
+
+	cv.ctx = &x->lvl[x->lvl_cur].ctx;
+	cv.shape = e->shape;
+	cv.wire = s->wire;
+	cv.row = kpnp_mspan_of(s->row, s->row_cap);
+	r = kpnp_endevents_read(&cv, kpnp_endevents_at(&s->store, e->bytes), &id);
+	k = r == KPNP_OK ? kpnp_srv_class_of(s, id) : NULL;
+	if (k == NULL) {
+		return r == KPNP_OK ? KPNP_E_RANGE : r;
+	}
+	r = kpnp_endevents_bind(&cv, k->binding, k->row_size, &row);
+	if (r != KPNP_OK) {
+		return r;
+	}
+	if (e->ev.kind == KPNP_SEV_INPUT) {
+		e->ev.u.input.row = row;
+	} else {
+		e->ev.u.cevent.row = row;
+		e->ev.u.cevent.cls = id;
+	}
+	return KPNP_OK;
+}
+
+/* Takes the oldest entry off the ring, with its bytes; the bytes stay where they are until a later call puts
+   others there. */
+static void ring_pop(kpnp_server *s, const kpnp_srv_event *e)
+{
+	kpnp_endring_pop(&s->ring, e->slot != SIZE_MAX);
+	if (e->record) {
+		kpnp_endevents_pop(&s->store, e->bytes);
+	}
+}
+
+/* The oldest entry that is given: entries dropped before are taken off, and so is an event of a record whose row
+   cannot be made, which is dropped now. NULL when none is left. */
+static kpnp_srv_event *front_given(kpnp_server *s)
+{
+	while (s->ring.n != 0u) {
+		kpnp_srv_event *e = &s->ev[kpnp_endring_front(&s->ring)];
+
+		if (e->record && e->ev.kind != 0u && record_row(s, e) != KPNP_OK) {
+			record_drop(s, e);
+		}
+		if (e->ev.kind != 0u) {
+			return e;
+		}
+		ring_pop(s, e);
+	}
+	return NULL;
+}
+
 /* Every text an event carries fits its entry: the readers of COMMAND, USERINFO and CLOSE and the caller's checks
    bound them by these maxima. */
 _Static_assert(KPNP_SRV_TEXT > KPNP_COMMAND_TEXT_MAX && KPNP_SRV_TEXT > KPNP_USERINFO_MAX &&
@@ -200,7 +323,7 @@ static bool ending_diag(kpnp_server *s, const kpnp_srv_event *e, kpnp_server_eve
 /* Library interface; no section of the RFC applies. */
 kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *ev)
 {
-	const kpnp_srv_event *e;
+	kpnp_srv_event *e;
 	uint32_t size;
 	kpnp_result r;
 
@@ -213,17 +336,17 @@ kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *ev)
 	}
 	kpnp_srv_settle(s);
 	catch_up(s);
-	if (s->ring.n == 0u) {
+	e = front_given(s);
+	if (e == NULL) {
 		return KPNP_EMPTY;
 	}
-	e = &s->ev[kpnp_endring_front(&s->ring)];
 	size = ev->size;
 	memset(ev, 0, size);
 	if (ending_diag(s, e, ev)) {
 		ev->size = size;
 		return KPNP_OK; /* the CLOSED event at the next call */
 	}
-	kpnp_endring_pop(&s->ring, e->slot != SIZE_MAX);
+	ring_pop(s, e);
 	*ev = e->ev;
 	ev->size = size;
 	s->handed = e->slot;

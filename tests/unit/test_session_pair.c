@@ -95,7 +95,7 @@ static void stale_level_one(void)
 	TEST_CHECK(g_pair.client.ev_n == 0u && g_pair.server.ev_n == 0u);
 	/* of the current level: not discarded */
 	TEST_CHECK(kpnp_test_session_pair_recv(&g_pair, &g_pair.server, KPNP_PLACE_D, ty(KPNP_MSG_INPUT),
-		prefixed(&o, 2u)) == KPNP_OK);
+		kpnp_span_of("\x02\x00\x00\x00", 4u)) == KPNP_OK); /* an INPUT with no command (10) */
 	TEST_CHECK(kpnp_test_pair_diags(&g_pair.server, KPNP_DIAG_STALE_LEVEL) == 2u);
 }
 

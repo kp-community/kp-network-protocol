@@ -23,10 +23,11 @@
      - each LEVEL sent or taken has the serial after the last (REQ-LEVEL-007) and the same game directory
        (REQ-LEVEL-004); the server sends READY only for the serial of the LEVEL it sent last (11.1); the client
        sends ENTER only for a serial whose READY event it gave (REQ-SIGNON-003);
-     - the client gives READY only for the serial of its latest LEVEL event, and LEVEL, CLASS and READY are a
-       client's events; the server gives ENTER only for a serial it sent READY for (REQ-SIGNON-007), and ENTER,
-       COMMAND and USERINFO are a server's; CONNECTED at most once; no call queues more than KPNP_SESSION_EVENTS
-       events;
+     - the client gives READY only for the serial of its latest LEVEL event, and LEVEL, CLASS, TABLE, TABLE_SET,
+       BASELINE and READY are a client's events, the declarations only after a LEVEL; the server gives ENTER only
+       for a serial it sent READY for (REQ-SIGNON-007), and ENTER, COMMAND and USERINFO are a server's; the events
+       of a message of a level (INPUT and CEVENT a server's, SNAPSHOT, EVENT and GAME_BYTES a client's) come only
+       after a LEVEL; CONNECTED at most once; no call queues more than KPNP_SESSION_EVENTS events;
      - send_level refuses every set it must (no class of kind 4 or two of them, a class number twice, more
        classes or a player than the client's HELLO stated, a wrong serial or game directory: REQ-CLASS-017, 7.6), with
        KPNP_E_INVALID for a set of another size, a NULL level or class_at; a refusal of send_level, and any call
@@ -448,6 +449,9 @@ static void check_event(side *x, const kpnp_session_event *e)
 		x->level_serial = e->serial.v;
 		break;
 	case KPNP_SESEV_CLASS:
+	case KPNP_SESEV_TABLE:
+	case KPNP_SESEV_TABLE_SET:
+	case KPNP_SESEV_BASELINE:
 		CHECK(client && x->level_serial != 0u);
 		break;
 	case KPNP_SESEV_READY:
@@ -460,6 +464,15 @@ static void check_event(side *x, const kpnp_session_event *e)
 	case KPNP_SESEV_COMMAND:
 	case KPNP_SESEV_USERINFO:
 		CHECK(!client);
+		break;
+	case KPNP_SESEV_INPUT:
+	case KPNP_SESEV_CEVENT:
+		CHECK(!client && x->level_serial != 0u);
+		break;
+	case KPNP_SESEV_SNAPSHOT:
+	case KPNP_SESEV_EVENT:
+	case KPNP_SESEV_GAME_BYTES:
+		CHECK(client && x->level_serial != 0u);
 		break;
 	default:
 		CHECK(false);

@@ -1,0 +1,8 @@
+{"component": "session",
+ "files": ["src/conn/kpnp_session_events_impl.h", "src/conn/kpnp_session_events_tx.c"],
+ "r7_reviewed": [
+  {"function": "kpnp_session_events_cevent_start", "param": "count",
+   "reason": "a count of the records a released CEVENT gives (9.5)"},
+  {"function": "kpnp_session_events_kind", "param": "kind",
+   "reason": "a KPNP_KIND_* class kind as kpnp_classdef carries it, a uint64_t member of a public struct"}
+ ]}

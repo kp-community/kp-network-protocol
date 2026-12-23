@@ -1,0 +1,15 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.endevents", "case": "largest_from_limits", "level": "L2", "covers": ["param:mtu", "param:window", "param:max_message"], "presets": "all", "reference": null},
+  {"test": "unit.endevents", "case": "store_ring_order_and_front", "level": "L2", "covers": ["type:kpnp_span"], "presets": "all", "reference": null},
+  {"test": "unit.endevents", "case": "record_converted_at_next_event", "level": "L2", "covers": ["msg:INPUT", "msg:CEVENT", "record:input", "record:client_event", "api:kpnp_server_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.endevents", "case": "level_change_drops_queued_records", "level": "L2", "covers": ["type:kpnp_conn_stats", "api:kpnp_server_level_begin", "api:kpnp_server_conn_stats"], "presets": "all", "reference": null},
+  {"test": "unit.endevents", "case": "unreadable_record_dropped", "level": "L2", "covers": ["type:kpnp_conn_stats", "record:input", "record:client_event"], "presets": "all", "reference": null},
+  {"test": "unit.endevents", "case": "full_store_holds_events_back", "level": "L2", "covers": ["msg:COMMAND", "api:kpnp_server_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.endevents", "case": "send_room_from_delivery", "level": "L2", "covers": ["msg:SNAP", "param:mtu"], "presets": "all", "reference": null},
+  {"test": "unit.endevents", "case": "decl_acked_follows_delivery", "level": "L2", "covers": ["msg:LEVEL", "msg:CLASSDEF", "type:kpnp_stream_off"], "presets": "all", "reference": null},
+  {"test": "unit.endevents", "case": "oversize_direct_counts_in_s0", "level": "L2", "covers": ["REQ-CLASS-015", "msg:EVENT", "type:kpnp_stream_off"], "presets": "all", "reference": null},
+  {"test": "unit.endevents", "case": "client_events_of_bytes", "level": "L2", "covers": ["msg:LEGACY", "msg:TABLEDEF", "msg:EVENT", "api:kpnp_client_next_event", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
+  {"test": "unit.repl_join", "case": "classic_world_against_the_model", "level": "L2x", "covers": ["REQ-SNAP-001", "msg:SNAP", "record:entity", "record:player", "api:kpnp_server_snapshot", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.repl_join", "case": "late_class_held_back_until_acknowledged", "level": "L2", "covers": ["REQ-CLASS-015", "api:kpnp_server_classes", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null}
+ ]}

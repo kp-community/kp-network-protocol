@@ -214,6 +214,11 @@ kpnp_rx_class kpnp_ackwin_classify(const kpnp_ackwin *w, kpnp_seq16 s)
 	return w == NULL ? KPNP_RX_NEWER : kpnp_rx_classify(&w->rx, s);
 }
 
+kpnp_seq kpnp_ackwin_extend(const kpnp_ackwin *w, kpnp_seq16 s)
+{
+	return w == NULL ? kpnp_seq_of(0u) : kpnp_rx_extend(&w->rx, s);
+}
+
 /* The distance below the highest of an older sequence. */
 static uint64_t reorder_distance(const kpnp_ackwin *w, kpnp_seq16 s)
 {

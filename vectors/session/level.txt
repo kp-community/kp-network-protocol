@@ -167,3 +167,32 @@ step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 22 A0
 step: at 50000 expect event level: serial = 1
 step: at 1050000 expect ended open
 end: 1050000
+
+vector: level-change-then-restart
+kind: session
+rfc: A.1,6.5,10,11.1,11.2,11.3
+req: REQ-LCHANGE-001 REQ-INPUT-014
+origin: hand
+why: the exchange of Appendix A.1, a level change and then a server restart, at the client: snapshot 1 of level 1;
+  LEVEL 2 with its classes and READY 2; a late SNAP of level 1 with no base, discarded by its serial (level 2
+  declares the same class 1, so only the serial tells it apart); a command while loading, not sent as a command
+  before ENTER 2; snapshot 3 of level 2 with no base; and CLOSE with reason 6, after which the client sends nothing
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 3 x"01 01 00 0A 01 00 02 02 00" -> accept
+step: at 150000 expect event snapshot: number = 1, tick = 10, entities = 0
+step: at 250000 recv x"40A7C2015E0200" stream 0 71 x"0B 1E 02 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 17 01 02" -> accept
+step: at 250000 expect event level: serial = 2
+step: at 250000 expect event ready: serial = 2
+step: at 300000 recv x"40A7C2015E0300" msg 3 x"01 02 00 14 01 00 02 02 00" -> accept
+step: at 300000..1050000 expect no event snapshot: number = 2
+step: at 350000 command
+step: at 350000..449999 expect no datagram: input level = 2, count = 1
+step: at 450000 enter 2
+step: at 550000 recv x"40A7C2015E0400" msg 3 x"02 03 00 0A 01 00 02 02 00" -> accept
+step: at 550000 expect event snapshot: number = 3, tick = 10, entities = 0
+step: at 650000 recv x"40A7C2015E0500" close 6 "" -> accept
+step: at 950000 expect sent 25 x"02"
+step: at 1050000 expect ended peer 6
+end: 1050000

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_snapdec (tools/check.py passes it with -dict): the bytes the part rules turn on.
+level_one="\x01"
+pf_only="\x01"
+pf_first="\x00"
+pf_second_last="\x03"
+pf_third="\x04"
+head_ref="\x02"
+head_remove="\x01"
+head_none="\x00"
+ref_zero="\x02"
+ref_baseline="\x03"
+ref_player="\x04"
+vis_none="\x00"
+step_big="\xFF\xFF\xFF\xFF\x0F"
+varint_max="\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01"

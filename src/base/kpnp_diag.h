@@ -12,7 +12,7 @@
 #include "kpnp/diag.h"
 
 /* The greatest code this library knows: kpnp_diag_count(), as a constant for arrays indexed by code. */
-#define KPNP_DIAG_LAST KPNP_DIAG_OWN_FAULT
+#define KPNP_DIAG_LAST KPNP_DIAG_BASE_EVICTED
 
 /* Whether a code becomes an event: every kind but KPNP_DIAGK_COUNT_ONLY; false for an unknown code. */
 bool kpnp_diag_is_event(uint32_t diag);

@@ -10,13 +10,14 @@
        member holds its field's value, and otherwise KPNP_E_CANNOT_HOLD; a held row has each member as the member's C
        type reads it (an integer as the number, an angle as its low bits, a float as the number divided by the
        field's divisor to a float's precision, a form 1 value as its bits, a form 2 value as a length and bytes);
-     - the row is read back (kpnp_bind_from_row): KPNP_E_RANGE exactly when a form 1 member is not a finite number
-       or a float member holds a number the 64 bits of the wire cannot, else KPNP_OK, and each value is the one the
-       record gave (an angle: modulo its turn, within a unit; a number in a float: the same when it is below 2^24
-       and the divisor is a power of two, else to a float's precision, within a unit when the divisor is not);
-     - the record written again from the row it gave (its own start, its own head) is accepted (KPNP_OK), except
-       when a float member changed a value of a field with a registered range to one outside it (KPNP_E_INVALID),
-       and written it reads as the same record with the same values.
+     - the row is read back (kpnp_bind_from_row): KPNP_E_RANGE exactly when a form 1 member is not a finite number,
+       a float member holds a number the 64 bits of the wire cannot, or a float member holds a value of a field with
+       a registered range that, cut toward zero, lies outside it (the judge refuses what no client could be sent),
+       else KPNP_OK, and each value is the one the record gave (an angle: modulo its turn, within a unit; a number
+       in a float: the same when it is below 2^24 and the divisor is a power of two, else to a float's precision,
+       within a unit when the divisor is not);
+     - the record written again from the row it gave (its own start, its own head) is accepted (KPNP_OK), and
+       written it reads as the same record with the same values.
    The oracles read the members with the C types themselves, not with the library's helpers. The same entry point is
    linked into the libFuzzer binary fuzz_bind_rec (clang-fuzz) and into the smoke test every preset runs
    (fuzz_smoke_main.c). */
@@ -329,8 +330,29 @@ static void check_value(const field_view *v, const kpnp_wval *was, const kpnp_wv
 	}
 }
 
+/* Whether the whole number n (a form 1 value: the number itself) lies outside the field's registered range, min * d
+   to max * d. */
+static bool outside_range(const field_view *v, double n)
+{
+	const kpnp_lfield *f = v->f;
+	double d = f->form == 0u ? (double)kpnp_lfield_divisor(f) : 1.0;
+
+	if (!kpnp_lfield_ranged(f)) {
+		return false;
+	}
+	return (f->reg->has_min != 0u && n < (double)f->reg->min * d) ||
+	       (f->reg->has_max != 0u && n > (double)f->reg->max * d);
+}
+
+/* n cut toward zero, for n that the 64 bits of the wire hold. */
+static double cut(double n)
+{
+	return n >= 0.0 ? (double)(uint64_t)n : -(double)(uint64_t)(-n);
+}
+
 /* Whether reading the member back is refused: a form 1 value that is not finite (the exponent all ones), a number
-   in a float that the signed or unsigned 64 bits of the wire cannot hold. */
+   in a float that the signed or unsigned 64 bits of the wire cannot hold, and a value a float member holds that
+   lies outside its field's registered range (form 0: the number times the divisor, cut toward zero). */
 static bool read_back_refused(const field_view *v, const uint8_t *row)
 {
 	const uint8_t *p = row + v->m->offset;
@@ -340,32 +362,19 @@ static bool read_back_refused(const field_view *v, const uint8_t *row)
 
 	if (v->f->form == 1u) {
 		memcpy(&bits, p, sizeof bits);
-		return ((bits >> FLOAT_MANTISSA_BITS) & FLOAT_EXPONENT_ALL_ONES) == FLOAT_EXPONENT_ALL_ONES;
+		memcpy(&x, p, sizeof x);
+		return ((bits >> FLOAT_MANTISSA_BITS) & FLOAT_EXPONENT_ALL_ONES) == FLOAT_EXPONENT_ALL_ONES ||
+		       outside_range(v, (double)x);
 	}
 	if (v->f->form != 0u || !is_float(v->m->ctype) || is_angle(v)) {
 		return false;
 	}
 	memcpy(&x, p, sizeof x);
 	n = (double)x * (double)kpnp_lfield_divisor(v->f);
-	if (wire_is_signed(v->f)) {
-		return n >= TWO_POW_63 || n < -TWO_POW_63;
+	if (wire_is_signed(v->f) ? n >= TWO_POW_63 || n < -TWO_POW_63 : n < -0.5 || n >= TWO_POW_64) {
+		return true;
 	}
-	return n < -0.5 || n >= TWO_POW_64;
-}
-
-/* Whether the field has a registered range and a float member changed its value to one outside it. */
-static bool left_range(const field_view *v, const kpnp_wval *was, const kpnp_wval *back)
-{
-	const kpnp_lfield *f = v->f;
-	double d = (double)kpnp_lfield_divisor(f);
-	double x;
-
-	if (!is_float(v->m->ctype) || !kpnp_lfield_ranged(f) || was->v == back->v) {
-		return false;
-	}
-	x = wire_real(v, back->v);
-	return (f->reg->has_min != 0u && x < (double)f->reg->min * d) ||
-	       (f->reg->has_max != 0u && x > (double)f->reg->max * d);
+	return outside_range(v, cut(n));
 }
 
 /* The record written from the row the game's row gave and read again: the same record, and each value the same. */
@@ -377,20 +386,13 @@ static void check_rewrite(const shape_pick *p, uint32_t prev, const kpnp_record 
 	kpnp_wval row2[KPNP_CLASS_MAX_FIELDS];
 	const kpnp_wval *start;
 	kpnp_result res;
-	bool left = false;
 	size_t len;
 	size_t used;
 	size_t i;
 
-	for (i = 0u; i < cls->field_count; i++) {
-		left = left || left_range(&views[i], &was[i], &back[i]);
-	}
 	CHECK(kpnp_rec_start_row(&g_st.env.ctx, rec, g_st.env.command, &start) == KPNP_OK);
 	res = kpnp_record_write(rec, cls, start, back, kpnp_mspan_of(out, sizeof out), &len);
-	CHECK(res == (left ? KPNP_E_INVALID : KPNP_OK));
-	if (left) {
-		return;
-	}
+	CHECK(res == KPNP_OK); /* a value outside a registered range was refused when it was read back */
 	CHECK(rec_read(&g_st.env, p, prev, kpnp_span_of(out, len), &rec2, row2, &used) == KPNP_OK && used == len);
 	CHECK(rec_same(rec, &rec2));
 	for (i = 0u; i < cls->field_count; i++) {

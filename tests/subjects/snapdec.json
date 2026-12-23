@@ -1,0 +1,21 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.snapdec", "case": "create_refusals", "level": "L2", "covers": ["type:kpnp_arena"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "a2_snapshots_match_the_reference", "level": "L2x", "covers": ["msg:SNAP", "record:entity", "record:player", "REQ-PART-003", "REQ-BASE-003"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "record_errors_refused_with_the_reference", "level": "L2x", "covers": ["REQ-RECORD-002", "REQ-RECORD-003", "REQ-RECORD-004", "REQ-RECORD-005", "REQ-RECORD-006", "REQ-RECORD-007", "REQ-RECORD-008", "REQ-RECORD-009", "REQ-RECORD-010", "REQ-CLASS-016"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "part_errors_refused_with_the_reference", "level": "L2x", "covers": ["REQ-PART-010", "REQ-PART-011", "REQ-PART-012", "REQ-PART-013"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "discards_have_no_effect", "level": "L2x", "covers": ["REQ-BASE-004", "REQ-PART-004", "msg:SNAP"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "newer_part_gives_up_incomplete", "level": "L2", "covers": ["REQ-PART-004", "REQ-PART-003"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "history_window", "level": "L2", "covers": ["REQ-BASE-003", "type:kpnp_snap_num"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "pool_shares_and_releases", "level": "L2", "covers": ["REQ-BASE-003", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "no_room_drops_as_lost", "level": "L2", "covers": ["REQ-BASE-003", "type:kpnp_arena"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "older_snapshot_cut_after_number", "level": "L2x", "covers": ["REQ-PART-004", "msg:SNAP"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "repeat_after_base_released_is_no_base", "level": "L2", "covers": ["REQ-BASE-004", "REQ-PART-011"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "empty_part_between_two", "level": "L2x", "covers": ["REQ-PART-003", "REQ-PART-013"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "window_released_before_records", "level": "L2", "covers": ["REQ-BASE-003"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "non_finite_values", "level": "L2x", "covers": ["enc:1/0", "record:player", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "classic_world_against_the_reference", "level": "L2x", "covers": ["record:entity", "record:player", "enc:0/1", "enc:0/2", "enc:0/3", "enc:0/4", "enc:1/0", "enc:2/0", "REQ-PART-003", "REQ-PART-004", "REQ-REG-016"], "presets": "all", "reference": null},
+  {"test": "unit.snapdec", "case": "allocation_sweep", "level": "L1", "covers": ["port:K2"], "presets": "all", "reference": null},
+  {"test": "fuzz.snapdec.smoke", "case": null, "level": "L1", "covers": ["msg:SNAP", "REQ-PART-010", "REQ-RECORD-008"], "presets": "all", "reference": null},
+  {"test": "fuzz.snapdec.smoke", "case": null, "level": "L2x", "covers": ["record:entity", "record:player", "REQ-BASE-004"], "presets": "all", "reference": null}
+ ]}

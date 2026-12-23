@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_events (tools/check.py passes it with -dict): the classes of the level and heads
+# of their records.
+class_boom="\x03"
+class_say="\x05"
+class_many="\x06"
+class_quiet="\x07"
+head_n="\x04"
+head_cmd_n="\x06"
+head_blob="\x08"
+head_all="\x1C"
+entity_max="\xFF\x0F"
+varint_max="\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01"

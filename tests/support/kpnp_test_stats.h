@@ -53,8 +53,10 @@
 #define KPNP_TEST_STATS_ONE(name, is_time) + 1u
 #define KPNP_TEST_STAT_COUNT (0u KPNP_TEST_STATS_FIELDS(KPNP_TEST_STATS_ONE))
 
-_Static_assert(8u + KPNP_TEST_STAT_COUNT * sizeof(uint64_t) == sizeof(kpnp_conn_stats),
-	"kpnp_conn_stats size matches KPNP_TEST_STATS_FIELDS");
+_Static_assert(8u + KPNP_TEST_STAT_COUNT * sizeof(uint64_t) == offsetof(kpnp_conn_stats, events_dropped),
+	"KPNP_TEST_STATS_FIELDS lists every kpnp_conn_stats member up to level");
+_Static_assert(offsetof(kpnp_conn_stats, events_dropped) + sizeof(uint64_t) == sizeof(kpnp_conn_stats),
+	"events_dropped is the last kpnp_conn_stats member");
 _Static_assert(offsetof(kpnp_conn_stats, snaps_sent) == 8u + KPNP_TEST_DELIVERY_STAT_COUNT * sizeof(uint64_t),
 	"delivery stats precede snaps_sent in kpnp_conn_stats");
 

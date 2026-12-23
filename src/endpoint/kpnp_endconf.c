@@ -13,10 +13,13 @@
 /* A connection's arena is fixed over one block (no chunk records): what the alignment of its blocks besides the
    session's (delivery's, its receive copy, its CONNECTED storage) can take, with room to spare. */
 #define ARENA_SLACK ((size_t)1024u)
-/* The sender's policy (conn/kpnp_delivery.h): stream 1's queue, the direct queue and the history. */
+/* The sender's policy (conn/kpnp_delivery.h): stream 1's queue and the history. */
 #define S1_QUEUE ((size_t)16384u)
-#define DIRECT_QUEUE ((size_t)8192u)
 #define HISTORY ((size_t)64u)
+/* 8.4: the direct queue holds the parts of two snapshots with a base (the one going out and the next, to which the
+   older gives way), four parts each, a part a body of at most the largest mtu (the peer's, which is not known
+   when the queue is made) with delivery's entry beside it. */
+#define DIRECT_QUEUE ((size_t)8u * ((size_t)KPNP_MTU_MAX + KPNP_DELIVERY_DIRECT_ENTRY))
 #define KEEPALIVE_US UINT64_C(1000000)  /* 5.6: a datagram a second */
 #define IDLE_US UINT64_C(30000000)      /* 5.6: no giving up before 30 s of silence */
 #define CLOSE_GAP_US UINT64_C(50000)

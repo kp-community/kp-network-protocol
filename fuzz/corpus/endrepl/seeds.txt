@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Hand-written seeds for fuzz_endrepl (config | operations; fuzz_endrepl.c gives the operations).
+00 | 07 01 00 07 01 00 07 01 00  # three ticks, each with its snapshot, carried in clean rounds
+00 | 09 01 09 00 0A 03 0A 01 0A 03 00 07 01 00  # EVENTs reliable and not, numbered LEGACY units reliable and not
+00 | 07 01 07 01 01 02 03 02 02 00 00 04 01 00 07 01 00  # given out of order, given twice, the oldest, one lost
+00 | 07 01 01 05 00 10 FF 00 05 01 08 00 00 00 07 01 00  # a datagram with a byte changed, one cut short
+00 | 07 01 00 0C 4C 00 00 07 01 00 00  # a level change, entered at READY, and its first snapshot
+00 | 07 01 00 0D 00 00 0E 4C 07 01 00  # a restart (reason 6) and a reconnect
+00 | 0F 0A 0F 0A 10 00 10 01 10 02 10 05 10 03 00  # commands and console texts, a sign-on word behind 0x80 bytes
+00 | 0B 0A 00 0B 03 05 00 07 01 00  # a baseline and a table entry declared mid-level
+00 | 11 00 00  # the client leaves (reason 0)
+00 | 06 05 00 06 05 00  # a minute of silence: both sides give up
+05 | 07 01 00 07 01 00 07 01 00  # mtu 576 and max_parts 2: snapshots of several parts
+0E | 07 01 01 02 01 00 07 01 00  # mtu 900 and max_parts 4, a part held back by order
+00 | 0A 04 09 00 00  # a reliable unit whose first byte is 9: reason 0
+00 | 0A 04 0A 00 00  # a reliable unit whose first byte is 10: reason 6
+00 | 0A 5C 0D 63 6D 64 20 80 62 65 67 69 6E 00 00  # a stuffed "cmd" text whose word begin follows a byte 0x80
+00 | 0A 0E 04 0A 00  # a GAMEDATA unit sent reliably
+00 | 0D 01 05 00 09 2E 00 00 00  # a restart whose CLOSE has its reason byte changed to 40: read as 1 (REQ-CLOSE-009)
+00 | 0A 2F 0A 6F 0A 3F 0A 67 00  # stuffed texts: a quoted "cmd" begin and cmd "begin" refused, cmd say hi sent
+09 | 0A 19 19 19 19 19 19 19 19 19 19 19 71 19 19 19 19 19 19 19 19 19 19 19 19 19 19 19 19 19 19 19 19 19 19 19 19 19 7F 19 19 19 19 5C 0D 63 0A 2F 6D 00 00 00 00 00 00 00 00 00 00 0A  # mtu 576, max_parts 2: an unreliable unit held to be joined, then ticks fill the direct queue: dropped at the flush

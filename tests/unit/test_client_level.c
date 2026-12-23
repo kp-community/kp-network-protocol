@@ -424,19 +424,61 @@ static void class_field_bound_empty_state(void)
 	TEST_CHECK(ch_destroy(&g));
 }
 
-/* kpnp/kpnp.h, Classes: the client keeps no tables, so a CLASSDEF with an index field closes the connection as a
-   protocol error, KPNP_DIAG_CLASS_BAD. Once a client keeps the tables a level declares, this changes. */
-static void class_index_field_closes_until_tables(void)
+/* A TABLEDEF of table id with entries entries, values of up to 16 bytes, from the played server. */
+static kpnp_result send_table(uint32_t id, uint64_t entries)
+{
+	uint8_t body[64];
+	size_t len = 0u;
+	kpnp_tabledef t;
+
+	memset(&t, 0, sizeof t);
+	t.size = (uint32_t)sizeof t;
+	t.id = kpnp_table_id_of(id);
+	t.entries = entries;
+	t.length = 16u;
+	t.name.len = 9u;
+	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): a counted text, its length beside it, no zero needed */
+	memcpy(t.name.text, "my.models", 9u);
+	TEST_ASSERT(kpnp_tabledef_write(&t, kpnp_mspan_of(body, sizeof body), &len) == KPNP_OK);
+	return ch_send(&g, KPNP_MSG_TABLEDEF, body, len);
+}
+
+/* kpnp/kpnp.h, Classes and Narrow members; 7.3, 7.5, REQ-FORM-005: the client keeps the tables of a level, so a
+   CLASSDEF with an index field into a table declared before it is held, bound to a member its entries fit; one
+   whose table's entries - 1 does not fit the member (300 entries, a U8) is declared unbound, the connection kept;
+   one into a table the level has not declared closes the connection as a protocol error, KPNP_DIAG_CLASS_BAD. */
+static void class_index_field_held(void)
 {
 	kpnp_fielddef fd = field("Model");
+	kpnp_field_bind f[2];
+	kpnp_class_bind b[2];
 	size_t before = 0u;
 
+	f[0] = member("Model", false);
+	f[1] = member("Model", false);
+	f[1].ctype = KPNP_CT_U8;
+	b[0] = binding(KPNP_KIND_PLAYER, "kp.player", &f[0], 1u, 4u);
+	b[1] = binding(KPNP_KIND_ENTITY, NULL, &f[1], 1u, 4u);
 	fd.enc = 4u; /* an index into table 1 */
 	fd.param = 1u;
-	connected();
+	ch_config(&g);
+	TEST_ASSERT(ch_create(&g) == KPNP_OK);
+	TEST_ASSERT(kpnp_client_bind(g.c, b, 2u) == KPNP_OK);
+	TEST_ASSERT(ch_connected(&g) == KPNP_OK);
 	TEST_CHECK(ch_send_level(&g, 1u, "main", "m1", "Level") == KPNP_OK);
-	TEST_CHECK(ch_send_class(&g, 1u, KPNP_KIND_PLAYER, "kp.player", &fd, 1u) == KPNP_E_PROTOCOL);
-	TEST_CHECK(closed_with(KPNP_CAUSE_PROTOCOL, &before) && before == 1u); /* the LEVEL */
+	TEST_CHECK(send_table(1u, 4u) == KPNP_OK);
+	TEST_CHECK(ch_send_class(&g, 1u, KPNP_KIND_PLAYER, "kp.player", &fd, 1u) == KPNP_OK);
+	TEST_CHECK(next_is(KPNP_CEV_LEVEL) && next_is(KPNP_CEV_TABLE));
+	TEST_CHECK(g.ev.u.table.id.v == 1u && g.ev.u.table.entries == 4u);
+	TEST_CHECK(next_is(KPNP_CEV_CLASS) && g.ev.u.cls.bound == 1u);
+	TEST_CHECK(send_table(2u, 300u) == KPNP_OK);
+	fd.param = 2u; /* 299 does not fit a U8 */
+	TEST_CHECK(ch_send_class(&g, 2u, KPNP_KIND_ENTITY, "my.wide", &fd, 1u) == KPNP_OK);
+	TEST_CHECK(next_is(KPNP_CEV_TABLE) && next_is(KPNP_CEV_CLASS) && g.ev.u.cls.bound == 0u);
+	TEST_CHECK(!kpnp_endpump_closing(&g.c->conn));
+	fd.param = 9u; /* table 9 is not declared */
+	TEST_CHECK(ch_send_class(&g, 3u, KPNP_KIND_ENTITY, "my.thing", &fd, 1u) == KPNP_E_PROTOCOL);
+	TEST_CHECK(closed_with(KPNP_CAUSE_PROTOCOL, &before));
 	TEST_CHECK(g.c->sum.sum.close_diag == KPNP_DIAG_CLASS_BAD);
 	TEST_CHECK(ch_destroy(&g));
 }
@@ -676,7 +718,7 @@ TEST_LIST = {
 	{"level_serial_skip_proto", level_serial_skip_proto},
 	{"level_gamedir_proto", level_gamedir_proto},
 	{"class_field_bound_empty_state", class_field_bound_empty_state},
-	{"class_index_field_closes_until_tables", class_index_field_closes_until_tables},
+	{"class_index_field_held", class_index_field_held},
 	{"bind_cannot_hold_class_bound0", bind_cannot_hold_class_bound0},
 	{"ready_without_kind2_kind4_proto", ready_without_kind2_kind4_proto},
 	{"ready_other_serial_ignored", ready_other_serial_ignored},

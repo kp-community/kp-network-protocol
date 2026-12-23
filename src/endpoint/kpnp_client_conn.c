@@ -14,16 +14,16 @@
 
 void kpnp_cli_drain(kpnp_client *c)
 {
-	const kpnp_endsink k = {kpnp_cli_sink, c};
+	const kpnp_endsink k = {kpnp_cli_sink, c, &c->ring, &c->store};
 
 	kpnp_endpump_drain(&c->conn, c->now, &k);
 }
 
 kpnp_result kpnp_cli_feed(kpnp_client *c)
 {
-	const kpnp_endsink k = {kpnp_cli_sink, c};
+	const kpnp_endsink k = {kpnp_cli_sink, c, &c->ring, &c->store};
 
-	return kpnp_endpump_feed(&c->conn, c->now, &c->ring, &k);
+	return kpnp_endpump_feed(&c->conn, c->now, &k);
 }
 
 /* kpnp/diag.h: a diagnostic that does not end the connection, as KPNP_CEV_DIAGNOSTIC. */
@@ -148,12 +148,13 @@ kpnp_result kpnp_client_datagram(kpnp_client *c, kpnp_span d, kpnp_time_us now)
 /* 5.5 */
 kpnp_result kpnp_client_poll(kpnp_client *c, kpnp_time_us now, kpnp_outgoing *out)
 {
-	const kpnp_endsink k = {kpnp_cli_sink, c};
+	kpnp_endsink k;
 	kpnp_result r;
 
 	if (c == NULL || out == NULL) {
 		return KPNP_E_INVALID;
 	}
+	k = (kpnp_endsink){kpnp_cli_sink, c, &c->ring, &c->store};
 	r = kpnp_args_outgoing(out);
 	if (r == KPNP_OK) {
 		r = kpnp_cli_call_ok(c, now);
@@ -166,6 +167,7 @@ kpnp_result kpnp_client_poll(kpnp_client *c, kpnp_time_us now, kpnp_outgoing *ou
 	if (c->state != KPNP_CLI_KPNP) {
 		return KPNP_EMPTY;
 	}
+	kpnp_cli_snap_poll(c, c->now); /* 8.3: an INPUT for a snapshot no INPUT has named, before the datagram */
 	r = kpnp_endpump_poll(&c->conn, c->now, kpnp_endring_room(&c->ring) >= KPNP_ENDPUMP_STEP, out, &k);
 	kpnp_cli_check_end(c); /* an ending that is due is queued, short buffer or not */
 	return r;

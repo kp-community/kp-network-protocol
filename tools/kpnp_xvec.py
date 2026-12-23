@@ -5,7 +5,8 @@ The reader decodes a datagram's header, its framing and the bodies of STREAM and
 trusts the testee to describe its own datagrams. The checker has three parts:
 
     read_datagram(data)         the header and messages of one datagram (Sections 5.1, 6.1, 6.2, 6.4, 5.6)
-    matches(datagram, pred)     one predicate of an `expect datagram` step over a decoded datagram
+    matches(datagram, pred)     one predicate of an `expect datagram` step over a decoded datagram (a session vector's
+                                `snap` and `input` read the head of a SNAP or INPUT body, Sections 8.1 and 10)
     AlwaysOn                    the rules every datagram a testee sends must keep, whatever the vector asserts
     evaluate(steps, run)        the `expect` steps of a vector over what a run recorded, by meaning and within windows
 
@@ -146,6 +147,66 @@ def compare(have, op, want):
     return have == want if op == "=" else have <= want
 
 
+SNAP_TYPE = 3
+INPUT_TYPE = 5
+
+
+def read_heads(body, count):
+    """The first count varints of a body, or None when they are not all whole and in their fewest bytes."""
+    out = []
+    pos = 0
+    try:
+        for _ in range(count):
+            value, pos = read_varint(body, pos)
+            out.append(value)
+    except Malformed:
+        return None
+    return out
+
+
+def snap_values(body):
+    """The head of a SNAP body (Section 8.1) by the names of the `snap` predicate: level, number, base (the number of
+    the base, 0 for none, None for a "base" not below the number, which names no snapshot), tick, part, parts (part + 1
+    for the part marked last, else None) and input (the "input" field of part 0, else None); None when the head is
+    not whole."""
+    head = read_heads(body, 5)
+    if head is None:
+        return None
+    level, number, back, tick, pf = head
+    base = 0 if back == 0 else (number - back if back < number else None)
+    part = pf >> 1
+    with_input = read_heads(body, 6) if part == 0 else None
+    return {
+        "level": level,
+        "number": number,
+        "base": base,
+        "tick": tick,
+        "part": part,
+        "parts": part + 1 if pf & 1 else None,
+        "input": with_input[5] if with_input is not None else None,
+    }
+
+
+def input_values(body):
+    """The head of an INPUT body (Section 10) by the names of the `input` predicate: level, snap, newest, count; None
+    when it is not whole."""
+    head = read_heads(body, 4)
+    return None if head is None else dict(zip(("level", "snap", "newest", "count"), head, strict=True))
+
+
+MESSAGE_PREDS = {"snap": (SNAP_TYPE, snap_values), "input": (INPUT_TYPE, input_values)}
+
+
+def message_matches(dg, kind, wanted):
+    """Whether a message of the predicate's type in dg has every value wanted, a tuple of (name, value)."""
+    mtype, read = MESSAGE_PREDS[kind]
+    for m in dg.messages:
+        values = read(m.body) if m.type == mtype else None
+        if values is not None and all(values[name] == value for name, value in wanted):
+            return True
+    return False
+
+
 def matches(dg, pred):
     """Whether the decoded datagram dg satisfies one predicate of the parser's step form (kpnp_vecfmt.parse_pred)."""
     kind = pred[0]
@@ -171,6 +232,8 @@ def matches(dg, pred):
         return not dg.streams
     if kind == "no_message":
         return not dg.messages
+    if kind in MESSAGE_PREDS:
+        return message_matches(dg, kind, pred[1])
     raise ValueError(f"not a predicate: {pred!r}")
 
 
@@ -297,6 +360,7 @@ class Run:
         self.faults = []  # the always-on rules broken, and anything else the driver found
         self.events = []  # session vectors: (time, kind, {name: value}) of every event the testee gave
         self.sent = []  # session vectors: (time, type, body) of every message of the testee's stream 0
+        self.sent_in = []  # session vectors: for each of sent, the index in datagrams of the datagram that carried it
 
     def delivered(self, stream, by):
         return b"".join(r.delivered.get(stream, b"") for r in self.recvs if r.time <= by)
@@ -308,6 +372,8 @@ class Run:
 
 
 def show(pred):
+    if pred[0] in MESSAGE_PREDS:
+        return f"{pred[0]} " + ", ".join(f"{k} = {v}" for k, v in pred[1]) if pred[1] else pred[0]
     return " ".join(str(w) for w in pred)
 
 
@@ -513,6 +579,8 @@ class SessionCheck:
         self.first = True
         self.read = 0  # the messages of the testee's stream 0 judged so far
         self.broken_told = False
+        self.datagrams = 0  # the datagrams the testee has sent
+        self.carried_in = []  # for each message of own_stream, the index of the datagram that made it whole
 
     def received(self, when, outcome, data):
         """A datagram fed to the side, with the outcome the testee gave; the peer's HELLO, once whole in an accepted
@@ -535,6 +603,8 @@ class SessionCheck:
 
     def sent(self, when, data):
         """Checks one datagram the testee sent; returns its Datagram (None when it does not parse)."""
+        index = self.datagrams
+        self.datagrams += 1
         dg = self.always.sent(when, data)
         if dg is None:
             return None
@@ -548,6 +618,7 @@ class SessionCheck:
             if stream != 0:
                 continue
             for mtype, _ in self.own_stream.take(offset, payload, when):
+                self.carried_in.append(index)
                 self.judge(when, mtype, "S0")
                 self.order(when, mtype)
             if self.own_stream.broken and not self.broken_told:
@@ -607,15 +678,36 @@ def expect_event(step, run):
     return None
 
 
+def expect_sent_before(step, run, what):
+    """`expect sent ... before datagram: <predicates>`: a datagram that satisfies the predicates is sent in the window,
+    and the message is on stream 0 in a datagram no later than the first of them (the message may come before the
+    window)."""
+
+    def named(item):
+        when, _, dg = item
+        return in_window(step, when) and dg is not None and matches_all(dg, step["before"])
+
+    first = next((i for i, item in enumerate(run.datagrams) if named(item)), None)
+    if first is None:
+        return f"no datagram as the step's before names {window_text(step)}"
+    prefix = step["prefix"] or b""
+    for (_, mtype, body), index in zip(run.sent, run.sent_in, strict=True):
+        if mtype == step["type"] and body.startswith(prefix) and index <= first:
+            return None
+    return f"no {what} on stream 0 by the first datagram as the step's before names {window_text(step)}"
+
+
 def expect_sent(step, run):
     prefix = step["prefix"] or b""
+    what = f"message type {step['type']}" + (f" beginning {prefix.hex().upper()}" if prefix else "")
+    if step.get("before"):
+        return expect_sent_before(step, run, what)
 
     def hit(message):
         when, mtype, body = message
         return in_window(step, when) and mtype == step["type"] and body.startswith(prefix)
 
     found = [m for m in run.sent if hit(m)]
-    what = f"message type {step['type']}" + (f" beginning {prefix.hex().upper()}" if prefix else "")
     if step["op"] == "expect_sent" and not found:
         return f"no {what} sent on stream 0 {window_text(step)}"
     if step["op"] == "expect_not_sent" and found:

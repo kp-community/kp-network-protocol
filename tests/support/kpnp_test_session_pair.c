@@ -305,6 +305,14 @@ static kpnp_result class_at(void *user, size_t i, const kpnp_class **out)
 	return KPNP_OK;
 }
 
+static kpnp_result table_at(void *user, size_t i, kpnp_tabledef *out)
+{
+	const kpnp_test_pair_level *l = user;
+
+	*out = l->tables[i];
+	return KPNP_OK;
+}
+
 static kpnp_result no_table(void *user, kpnp_table_id id, kpnp_tabledef *out)
 {
 	(void)user;
@@ -334,6 +342,7 @@ void kpnp_test_pair_level_init(kpnp_test_pair_level *l, uint64_t serial, const c
 	l->level.title = cstr("Level");
 	(void)kpnp_gamedir_parse(cstr(game), &l->level.game);
 	(void)kpnp_name_from_cstr("kp.pmove", &l->level.movement);
+	l->tables = NULL;
 	memset(&l->set, 0, sizeof l->set);
 	l->set.size = (uint32_t)sizeof l->set;
 	l->set.level = &l->level;
@@ -354,6 +363,22 @@ kpnp_result kpnp_test_pair_level_classdef(kpnp_test_pair_level *l, const kpnp_cl
 		l->set.class_count++;
 	}
 	return r;
+}
+
+kpnp_result kpnp_test_pair_level_compiled(kpnp_test_pair_level *l, const kpnp_class *c)
+{
+	if (l->set.class_count >= KPNP_TEST_PAIR_CLASSES) {
+		return KPNP_E_LIMIT;
+	}
+	l->classes[l->set.class_count++] = c;
+	return KPNP_OK;
+}
+
+void kpnp_test_pair_level_tables(kpnp_test_pair_level *l, const kpnp_tabledef *t, size_t n)
+{
+	l->tables = t;
+	l->set.table_count = n;
+	l->set.table_at = n != 0u ? table_at : NULL;
 }
 
 kpnp_result kpnp_test_pair_level_class(kpnp_test_pair_level *l, uint32_t id, uint64_t kind, const char *name)

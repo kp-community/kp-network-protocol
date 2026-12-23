@@ -1,51 +1,23 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Private struct layout for conn/kpnp_session.h, and what its four source files share: kpnp_session.c (create,
-   start, the rings, the tick, sends of PARAM and ENTER, close reasons, accessors), kpnp_session_rx.c (the receive
-   dispatch, HELLO, PARAM, READY, ENTER and the level-prefixed messages), kpnp_session_level.c (a client's LEVEL,
-   CLASSDEF and MANIFEST, a server's level batch, bindings) and kpnp_session_hold.c (COMMAND and USERINFO, and the
-   wake time of the messages a server holds). */
+/* Private struct layout for conn/kpnp_session.h, and what its core source files share: kpnp_session.c (create,
+   start, the rings, the tick, sends of PARAM and ENTER, close reasons, accessors, the replication half's need and
+   creation), kpnp_session_rx.c (the receive dispatch, HELLO, PARAM, READY, ENTER and the level prefix),
+   kpnp_session_level.c (a client's LEVEL and MANIFEST, a server's level batch) and kpnp_session_hold.c (COMMAND
+   and USERINFO, and the wake time of the messages a server holds). The replication areas (kpnp_session_repl.h)
+   include it to reach their own struct. */
 
 #ifndef KPNP_SESSION_IMPL_H
 #define KPNP_SESSION_IMPL_H
 
 #include "conn/kpnp_session.h"
+#include "conn/kpnp_session_repl.h"
 
 #define KPNP_SESSION_ACTIONS 8u
-#define KPNP_SESSION_HOLD_SLOTS (KPNP_SESSION_HOLD + 1u) /* the slot a release frees is reused only by a later call */
-#define KPNP_SESSION_HOLD_TEXT 1024u                 /* > KPNP_COMMAND_TEXT_MAX and KPNP_USERINFO_MAX */
 #define KPNP_SESSION_BODY_CLIENT KPNP_HELLO_BODY_MAX
 #define KPNP_SESSION_BODY_SERVER 32768u              /* >= the largest CLASSDEF (255 x 104 + 102 = 26622) */
 #define KPNP_SESSION_MAP_BYTES (KPNP_MAP_MAX + 1u)
 #define KPNP_SESSION_TITLE_BYTES (KPNP_TITLE_MAX + 1u)
 #define KPNP_SESSION_MOVE_ID_BYTES (KPNP_MOVE_ID_MAX + 1u)
-
-_Static_assert(KPNP_SESSION_HOLD_TEXT >= KPNP_COMMAND_TEXT_MAX && KPNP_SESSION_HOLD_TEXT >= KPNP_USERINFO_MAX,
-	"a hold slot takes the longest COMMAND and USERINFO text");
-
-/* 7.2: what tells the classes of one level apart: number, kind (KPNP_KIND_NONE for one this document does not
-   define, 7.2: a CLASSDEF may carry any kind) and name. */
-typedef struct kpnp_session_class_key {
-	kpnp_class_id id;
-	kpnp_class_kind kind;
-	kpnp_name name;
-} kpnp_session_class_key;
-
-/* A class a client read for the current level, in level_arena, in declaration order. */
-typedef struct kpnp_session_class {
-	struct kpnp_session_class *next;
-	const kpnp_class *cls;
-	const kpnp_binding *binding; /* NULL when no binding holds the class */
-	kpnp_session_class_key key;
-} kpnp_session_class;
-
-/* A COMMAND or USERINFO a server holds until it may act on it (10). */
-typedef struct kpnp_session_hold {
-	kpnp_session_ev_kind kind;
-	kpnp_cmd_num after;
-	kpnp_time_us arrival;
-	size_t len;
-	uint8_t text[KPNP_SESSION_HOLD_TEXT];
-} kpnp_session_hold;
 
 /* A server's level being sent: the caller's set with the peer's limits, and where the writer is in it. */
 typedef struct kpnp_session_batch {
@@ -77,23 +49,15 @@ struct kpnp_session {
 	kpnp_session_action act_lost;     /* where an action goes when its ring is full; never read */
 	kpnp_session_event ev_lost;       /* the same for an event */
 	kpnp_session_batch batch;
+	kpnp_stream_off s0_end;           /* the stream-0 bytes of every SEND_S0 action taken, each framed (6.2) */
+	struct kpnp_session_srv *srv;     /* the replication half: a server's, and cli NULL, */
+	struct kpnp_session_cli *cli;     /* or a client's, and srv NULL (kpnp_session_repl.h) */
 	kpnp_level level;                 /* the client's current level; its spans point at the three arrays below */
 	uint8_t map[KPNP_SESSION_MAP_BYTES];
 	uint8_t title[KPNP_SESSION_TITLE_BYTES];
 	uint8_t move_id[KPNP_SESSION_MOVE_ID_BYTES];
-	const kpnp_session_class_bind *binds;
-	size_t bind_n;
-	kpnp_session_class *first;        /* level_arena */
-	kpnp_session_class *last;
-	size_t class_n;
 	uint64_t manifest_total;          /* MANIFEST bytes of the current level (REQ-MANIFEST-008) */
-	kpnp_session_hold *hold;          /* server only: KPNP_SESSION_HOLD_SLOTS slots in conn_arena */
-	uint32_t hold_head;
-	uint32_t hold_n;
-	kpnp_cmd_num applied;
-	kpnp_time_us rate_at[KPNP_SESSION_CMD_PER_SEC]; /* the latest COMMAND admissions, oldest at rate_head */
-	uint32_t rate_head;
-	uint32_t rate_n;
+	struct kpnp_session_hold *hold;   /* server only: the hold queue (kpnp_session_hold.h); NULL on a client */
 };
 
 /* ---- kpnp_session.c ---- */
@@ -105,6 +69,11 @@ bool kpnp_session_waiting(const kpnp_session *s);
    KPNP_E_CLOSED when dead, KPNP_E_STATE before start or while something waits. It changes nothing: the call sets
    the session's now once it has passed its own refusals. */
 kpnp_result kpnp_session_gate(const kpnp_session *s, kpnp_time_us now);
+
+/* The gate of a server's send of a declaration or a snapshot (see Draining): as kpnp_session_gate, but KPNP_E_STATE
+   only before start, while an action or the level's batch waits, or while a snapshot's parts are being given;
+   events, and messages whose events are being given, may wait. */
+kpnp_result kpnp_session_gate_send(const kpnp_session *s, kpnp_time_us now);
 
 /* Queues an action of kind with the type t (has_msg_type true). The ring always has room (see Draining); were it
    full, the action would be lost and the session dead, nothing queued overwritten. */
@@ -133,22 +102,27 @@ typedef kpnp_result (*kpnp_session_rx_fn)(kpnp_session *s, kpnp_msg_type t, kpnp
 /* ---- kpnp_session_level.c ---- */
 
 kpnp_result kpnp_session_rx_level(kpnp_session *s, kpnp_msg_type t, kpnp_span body);
-kpnp_result kpnp_session_rx_classdef(kpnp_session *s, kpnp_msg_type t, kpnp_span body);
 kpnp_result kpnp_session_rx_manifest(kpnp_session *s, kpnp_msg_type t, kpnp_span body);
 
 /* The next body of a server's level batch as an action in *out: KPNP_OK, or KPNP_E_STATE when no batch is on. A
    body the writer refuses ends the batch and leaves the session dead: KPNP_E_CLOSED. */
 kpnp_result kpnp_session_batch_next(kpnp_session *s, kpnp_session_action *out);
 
-/* ---- kpnp_session_hold.c ---- */
+/* ---- kpnp_session.c: the replication half ---- */
 
-/* A server's hold queue, taken from conn_arena. */
-kpnp_result kpnp_session_hold_create(kpnp_session *s);
+/* Every area's struct, in conn_arena, within kpnp_session_repl_need. */
+kpnp_result kpnp_session_repl_create(kpnp_session *s);
 
-kpnp_result kpnp_session_rx_command(kpnp_session *s, kpnp_msg_type t, kpnp_span body);
-kpnp_result kpnp_session_rx_userinfo(kpnp_session *s, kpnp_msg_type t, kpnp_span body);
+/* Every area of the session's side begins the level serial (see kpnp_session_repl.h): the decl area first, which
+   on a server takes the block given for the level that the others then take their state from; on a client they
+   take it from level_arena. */
+void kpnp_session_repl_on_level(kpnp_session *s, kpnp_level_serial serial);
 
-/* 10, REQ-INPUT-008: releases, in order, the held messages whose wait is over at the session's now. */
-void kpnp_session_hold_release(kpnp_session *s);
+/* The next event an area gives from a cursor over a message (after the ring's): KPNP_OK, or KPNP_E_STATE when
+   none waits. */
+kpnp_result kpnp_session_repl_next_event(kpnp_session *s, kpnp_session_event *out);
+
+/* Whether an area has an event or an action waiting (see Draining). */
+bool kpnp_session_repl_waiting(const kpnp_session *s);
 
 #endif /* KPNP_SESSION_IMPL_H */

@@ -955,6 +955,104 @@ class BrokenModel(ModelCheckCase):
         self.assert_refused(lambda d: d["spdx"].pop(""), "no default licence")
 
 
+class Fragments(ModelCheckCase):
+    """model.d/*.json beside the model adds files and r7_reviewed entries to a component the model names, and
+    nothing else."""
+
+    def fragment(self, name, data):
+        """Writes data as the fragment model.d/NAME beside the case's model; its path."""
+        path = os.path.join(self.tmp, "model.d", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(data if isinstance(data, str) else json.dumps(data, indent=2))
+        return path
+
+    def assert_refused(self, text):
+        with self.assertRaises(SystemExit) as caught:
+            self.check()
+        self.assertIn(text, str(caught.exception))
+
+    def test_two_fragments_add_files_to_one_component(self):
+        self.write("src/base/kpnp_extra.c", SPDX_GPL + "static const int kpnp_extra_x = 1;\n")
+        self.write("src/base/kpnp_more.c", SPDX_GPL + "static const int kpnp_more_x = 1;\n")
+        self.assert_breach("R0", "src/base/kpnp_more.c")
+        self.fragment("names-extra.json", {"component": "names", "files": ["src/base/kpnp_extra.c"]})
+        self.assert_breach("R0", "src/base/kpnp_more.c")
+        self.fragment("names-more.json", {"component": "names", "files": ["src/base/kpnp_more.c"]})
+        self.assert_clean()
+
+    def test_fragment_file_takes_its_component_level(self):
+        self.fragment("header-extra.json", {"component": "header", "files": ["src/codec/kpnp_header.h"]})
+        self.append("src/base/kpnp_bytes.c", '#include "codec/kpnp_header.h"\n')
+        self.assert_breach("R1", "kpnp_bytes.c:")
+
+    def test_listed_file_not_yet_written_is_no_finding(self):
+        self.fragment("names-later.json", {"component": "names", "files": ["src/base/kpnp_later.c"]})
+        self.assert_clean()
+
+    def test_fragment_naming_a_level_is_refused(self):
+        self.fragment("x.json", {"component": "names", "level": 3, "files": ["src/base/kpnp_later.c"]})
+        self.assert_refused("fragment model.d/x.json: names 'level', which a fragment may not")
+
+    def test_fragment_naming_a_sideways_edge_is_refused(self):
+        self.fragment("x.json", {"component": "names", "allowed_sideways": [["names", "bytes"]], "files": ["a.c"]})
+        self.assert_refused("names 'allowed_sideways', which a fragment may not")
+
+    def test_fragment_of_an_unknown_component_is_refused(self):
+        self.fragment("x.json", {"component": "nosuch", "files": ["src/base/kpnp_later.c"]})
+        self.assert_refused("fragment model.d/x.json: component 'nosuch' is not a component of the model")
+
+    def test_fragment_adding_nothing_is_refused(self):
+        self.fragment("x.json", {"component": "names"})
+        self.assert_refused("adds nothing")
+
+    def test_fragment_files_not_paths_is_refused(self):
+        self.fragment("x.json", {"component": "names", "files": "src/base/kpnp_later.c"})
+        self.assert_refused("files is not a list of paths")
+
+    def test_fragment_not_an_object_is_refused(self):
+        self.fragment("x.json", [])
+        self.assert_refused("fragment model.d/x.json: not a JSON object")
+
+    def test_fragment_not_json_is_refused(self):
+        self.fragment("x.json", "{ not json")
+        self.assert_refused("cannot read the model fragment")
+
+    def test_file_in_the_model_and_a_fragment_is_refused(self):
+        self.fragment("x.json", {"component": "names", "files": ["src/base/kpnp_bytes.c"]})
+        self.assert_refused("src/base/kpnp_bytes.c is listed by names and bytes")
+
+    def test_reviewed_pair_in_the_model_and_a_fragment_is_refused(self):
+        entry = {"function": "kpnp_names_len", "param": "n", "reason": "a count"}
+        self.fragment("x.json", {"component": "names", "r7_reviewed": [entry]})
+        model = self.model_with(lambda d: d.__setitem__("r7_reviewed", [dict(entry)]))
+        with self.assertRaises(SystemExit) as caught:
+            self.check("--model", model)
+        self.assertIn("(kpnp_names_len / n): listed twice", str(caught.exception))
+
+    def test_reviewed_entry_of_a_fragment_is_counted(self):
+        self.append("src/base/kpnp_names.h", "void kpnp_names_len(uint8_t n);\n")
+        entry = {"function": "kpnp_names_len", "param": "n", "reason": "a count"}
+        self.fragment("names.json", {"component": "names", "r7_reviewed": [entry]})
+        out = self.assert_clean()
+        self.assertIn("  reviewed (not listed): 1\n    kpnp_names_len / n: a count\n", out)
+
+    def test_stale_reviewed_entry_is_a_finding_at_its_line_in_the_fragment(self):
+        self.append("src/base/kpnp_names.h", "void kpnp_names_len(uint8_t n);\n")
+        entries = [
+            {"function": "kpnp_names_len", "param": "n", "reason": "a count"},
+            {"function": "kpnp_names_len", "param": "m", "reason": "a count"},
+        ]
+        path = self.fragment("names.json", {"component": "names", "r7_reviewed": entries})
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().split("\n")
+        stale = [n for n, line in enumerate(lines, 1) if '"param": "m"' in line]
+        self.assertEqual(len(stale), 1)
+        out = self.assert_breach("R7", "kpnp_names_len / m")
+        where = os.path.join("model.d", "names.json")
+        self.assertIn(f"{where}:{stale[0] - 1} r7_reviewed entry kpnp_names_len / m", out)
+
+
 class GitPointers(unittest.TestCase):
     """KPNP_GIT_DIR and KPNP_GIT_WORK_TREE reach git for the one checkout they name, and for no other."""
 

@@ -1,0 +1,5 @@
+{"component": "server",
+ "files": ["src/endpoint/kpnp_server_decl.c"],
+ "r7_reviewed": [
+  {"function": "kpnp_srv_decl_set", "param": "max_entities", "reason": "a client's max_entities as its HELLO states it (4.5, 7.6), a varint of the registry's range carried as uint64_t as kpnp_param_limits carries it"}
+ ]}

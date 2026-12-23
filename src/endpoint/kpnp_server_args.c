@@ -231,7 +231,20 @@ kpnp_result kpnp_srv_check_rows(const kpnp_rows *w)
 	return KPNP_OK;
 }
 
-/* 8.1: a client's view. */
+/* 8.1: the entity numbers of a view in strictly rising order (kpnp/kpnp.h, kpnp_view). */
+static bool visible_rising(const kpnp_entity *e, size_t n)
+{
+	size_t i;
+
+	for (i = 1u; i < n; i++) {
+		if (e[i].v <= e[i - 1u].v) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* 8.1: a client's view; visible in rising order (what the client can hold is judged with the connection). */
 kpnp_result kpnp_srv_check_view(const kpnp_view *v)
 {
 	kpnp_result r = kpnp_check_size(v->size, sizeof *v, sizeof *v);
@@ -244,7 +257,7 @@ kpnp_result kpnp_srv_check_view(const kpnp_view *v)
 	    (v->visible == NULL && v->visible_count != 0u)) {
 		return KPNP_E_INVALID;
 	}
-	return KPNP_OK;
+	return visible_rising(v->visible, v->visible_count) ? KPNP_OK : KPNP_E_INVALID;
 }
 
 /* 9.1: the row may be NULL (a class whose row size is 0); the library checks that against the class. */

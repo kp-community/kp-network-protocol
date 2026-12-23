@@ -64,12 +64,17 @@ typedef struct kpnp_delivery_end_info {
 	kpnp_time_us when;
 } kpnp_delivery_end_info;
 
-/* One message for the session (6.5): its type, its place, the stream for S0 and S1 (zero for D), and its body. */
+/* One message for the session (6.5): its type, its place, the stream for S0 and S1 (zero for D), its body, and
+   the sequence of the datagram it came in (5.3): for a stream message, the datagram whose STREAM message made it
+   whole. seq is the header's 16 bits extended past the wrap as the receive window counts them: the first datagram
+   received is numbered in the second wrap (65536 plus its 16 bits), and of two datagrams received the newer has the
+   greater number. Messages of one datagram share it; their order is the order kpnp_delivery_next gives them. */
 typedef struct kpnp_delivery_msg {
 	kpnp_msg_type type;
 	kpnp_reg_place place;
 	kpnp_stream_id stream;
 	kpnp_span body;
+	kpnp_seq seq;
 } kpnp_delivery_msg;
 
 /* A diagnostic found (kpnp/diag.h), for the endpoint's event: diag is a KPNP_DIAG_* code, code the result behind
@@ -132,10 +137,53 @@ bool kpnp_delivery_has_untaken(const kpnp_delivery *d);
    and STREAM or CLOSE, which delivery writes itself. */
 kpnp_result kpnp_delivery_stream(kpnp_delivery *d, kpnp_stream_id s, kpnp_msg_type t, kpnp_span body);
 
-/* 5.5: one message for the next datagrams, dropped (and counted) if still unsent at expires. An EVENT, LEGACY,
-   GAMEDATA or CEVENT too large for a datagram of the peer's mtu goes on stream 0 instead (REQ-RATE-006 names the
-   server's three; 6.5 lets CEVENT travel in S0 as well); any other message too large is KPNP_E_INVALID. */
+/* 5.5: one message for the next datagrams, dropped (and counted) if still unsent at expires. A body above the
+   largest a datagram of the peer's mtu holds (kpnp_delivery_direct_max for a type of one byte) is too large: an
+   EVENT, LEGACY, GAMEDATA or CEVENT too large goes on stream 0 instead (REQ-RATE-006 names the server's three; 6.5
+   lets CEVENT travel in S0 as well); any other message too large is KPNP_E_INVALID. KPNP_E_BUFFER when the direct
+   queue has no room for it. The same as kpnp_delivery_direct_part with group 0. */
 kpnp_result kpnp_delivery_direct(kpnp_delivery *d, kpnp_msg_type t, kpnp_span body, kpnp_time_us expires);
+
+/* 8.4, REQ-PART-001: kpnp_delivery_direct for one part of the snapshot numbered group (its group, above zero).
+   Two messages of one non-zero group never go in one datagram; a message of another group or of none may go beside
+   each. When the queue has no room, the snapshots of non-zero groups below group give way, oldest first, as many as
+   it needs, each with every waiting part of it (a snapshot with a part missing is never used, 8.4); each part is
+   counted as a direct message dropped and in kpnp_delivery_parts_replaced. When even all of them would not make
+   room, KPNP_E_BUFFER and nothing changes. Group 0 is a message of no group, which neither waits
+   for nor replaces another. */
+kpnp_result kpnp_delivery_direct_part(kpnp_delivery *d, kpnp_msg_type t, kpnp_span body, kpnp_time_us expires,
+	kpnp_snap_num group);
+
+/* The bytes of the direct queue each waiting message takes besides its body. */
+#define KPNP_DELIVERY_DIRECT_ENTRY 32u
+
+/* 5.5, 8.4: the largest body of a type of one byte (every core type) that kpnp_delivery_direct queues at the
+   peer's mtu as it holds now (576 before its HELLO): a larger one is too large for it. A type of a longer varint
+   takes that many bytes less. Zero for NULL. */
+size_t kpnp_delivery_direct_max(const kpnp_delivery *d);
+
+/* The bytes the direct queue takes now for messages of a group above every waiting one: its free bytes and those
+   of the waiting messages of non-zero groups, which give way. Each message takes its body and
+   KPNP_DELIVERY_DIRECT_ENTRY. Zero for NULL and once the connection is closing or has ended. */
+size_t kpnp_delivery_direct_room(const kpnp_delivery *d);
+
+/* The bytes the direct queue takes now for a message of group (kpnp_delivery_direct_part): its free bytes and, for a
+   non-zero group, those of the waiting messages of non-zero groups below it, which give way. Group 0, a message of
+   no group, has the free bytes only. Zero for NULL and once the connection is closing or has ended. */
+size_t kpnp_delivery_direct_room_for(const kpnp_delivery *d, kpnp_snap_num group);
+
+/* 11.2: every direct message still waiting is dropped and counted as a direct message dropped; the messages
+   already sent, and those that went on stream 0, are not touched. Returns how many were dropped; zero for NULL. */
+size_t kpnp_delivery_direct_flush(kpnp_delivery *d);
+
+/* 5.5: the bytes of datagrams with messages the rate allows at now: the whole allowance, which may be more than one
+   datagram's. A now before the latest given counts as the latest. Zero for NULL and once the connection is closing
+   or has ended; SIZE_MAX with the rate ignored (4.8). */
+size_t kpnp_delivery_credit(const kpnp_delivery *d, kpnp_time_us now);
+
+/* How many waiting messages of a group have given way to a newer group's (kpnp_delivery_direct_part) since the
+   object was created. Zero for NULL. */
+uint64_t kpnp_delivery_parts_replaced(const kpnp_delivery *d);
 
 /* 4.5, 4.6: what the session learnt from the peer's HELLO and PARAM: mtu, rate, window, max_message, ack_delay.
    Until it is called the limits of 4.5 hold (REQ-HELLO-013: mtu 576, no stream byte at offset 4096 or more, 25000

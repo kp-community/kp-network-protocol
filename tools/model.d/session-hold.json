@@ -1,0 +1,7 @@
+{"component": "session", "files": ["src/conn/kpnp_session_hold.h"],
+ "r7_reviewed": [
+  {"function": "kpnp_session_hold_cevent", "param": "count",
+   "reason": "a count of the records a held CEVENT gives (9.5)"},
+  {"function": "kpnp_session_hold_cevent_now", "param": "count",
+   "reason": "a count of the records a CEVENT given at once gives (9.5)"}
+ ]}

@@ -1,0 +1,5 @@
+{"component": "session",
+ "files": ["src/conn/kpnp_session_decl.h", "src/conn/kpnp_session_decl_tx.c"],
+ "r7_reviewed": [
+  {"function": "kpnp_session_decl_set_batch", "param": "batch_max", "reason": "the highest declaration number of a level batch, numbered for the whole server's level in the order of its declare calls (7.2, 7.5, 8.5): an ordinal, not a quantity with a unit"}
+ ]}

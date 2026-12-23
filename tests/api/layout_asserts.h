@@ -483,7 +483,8 @@ _Static_assert(offsetof(kpnp_conn_stats, snaps_received) == offsetof(kpnp_conn_s
 _Static_assert(offsetof(kpnp_conn_stats, snaps_incomplete) == offsetof(kpnp_conn_stats, snaps_received) + KPNP_LAYOUT_SIZE(kpnp_conn_stats, snaps_received), "kpnp_conn_stats: snaps_incomplete follows snaps_received");
 _Static_assert(offsetof(kpnp_conn_stats, levels) == offsetof(kpnp_conn_stats, snaps_incomplete) + KPNP_LAYOUT_SIZE(kpnp_conn_stats, snaps_incomplete), "kpnp_conn_stats: levels follows snaps_incomplete");
 _Static_assert(offsetof(kpnp_conn_stats, level) == offsetof(kpnp_conn_stats, levels) + KPNP_LAYOUT_SIZE(kpnp_conn_stats, levels), "kpnp_conn_stats: level follows levels");
-KPNP_LAYOUT_ENDS_AT(kpnp_conn_stats, level);
+_Static_assert(offsetof(kpnp_conn_stats, events_dropped) == offsetof(kpnp_conn_stats, level) + KPNP_LAYOUT_SIZE(kpnp_conn_stats, level), "kpnp_conn_stats: events_dropped follows level");
+KPNP_LAYOUT_ENDS_AT(kpnp_conn_stats, events_dropped);
 /* kpnp_diag_info (include/kpnp/diag.h) */
 _Static_assert(offsetof(kpnp_diag_info, size) == 0u, "kpnp_diag_info: size is the first member");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_diag_info, size) == 4u, "kpnp_diag_info: size is 32 bits");
@@ -927,9 +928,11 @@ _Static_assert(KPNP_LAYOUT_SIZE(kpnp_client_event, u.ready) == offsetof(kpnp_cli
 _Static_assert(offsetof(kpnp_client_event, u.snapshot.tick) == offsetof(kpnp_client_event, u.snapshot.number) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot.number), "kpnp_client_event: u.snapshot.tick follows u.snapshot.number");
 _Static_assert(offsetof(kpnp_client_event, u.snapshot.input_applied) == offsetof(kpnp_client_event, u.snapshot.tick) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot.tick), "kpnp_client_event: u.snapshot.input_applied follows u.snapshot.tick");
 _Static_assert(offsetof(kpnp_client_event, u.snapshot.vis) == offsetof(kpnp_client_event, u.snapshot.input_applied) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot.input_applied), "kpnp_client_event: u.snapshot.vis follows u.snapshot.input_applied");
-_Static_assert(offsetof(kpnp_client_event, u.snapshot.player_class) == offsetof(kpnp_client_event, u.snapshot.vis) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot.vis), "kpnp_client_event: u.snapshot.player_class follows u.snapshot.vis");
-_Static_assert(offsetof(kpnp_client_event, u.snapshot.pad) == offsetof(kpnp_client_event, u.snapshot.player_class) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot.player_class), "kpnp_client_event: u.snapshot.pad follows u.snapshot.player_class");
-_Static_assert(KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot) == offsetof(kpnp_client_event, u.snapshot.pad) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot.pad) - offsetof(kpnp_client_event, u.snapshot), "kpnp_client_event: u.snapshot ends where u.snapshot.pad ends");
+_Static_assert(offsetof(kpnp_client_event, u.snapshot.entities) == offsetof(kpnp_client_event, u.snapshot.vis) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot.vis), "kpnp_client_event: u.snapshot.entities follows u.snapshot.vis");
+_Static_assert(offsetof(kpnp_client_event, u.snapshot.pad) == offsetof(kpnp_client_event, u.snapshot.entities) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot.entities), "kpnp_client_event: u.snapshot.pad follows u.snapshot.entities");
+_Static_assert(offsetof(kpnp_client_event, u.snapshot.player_class) == offsetof(kpnp_client_event, u.snapshot.pad) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot.pad), "kpnp_client_event: u.snapshot.player_class follows u.snapshot.pad");
+_Static_assert(offsetof(kpnp_client_event, u.snapshot.pad_end) == offsetof(kpnp_client_event, u.snapshot.player_class) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot.player_class), "kpnp_client_event: u.snapshot.pad_end follows u.snapshot.player_class");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot) == offsetof(kpnp_client_event, u.snapshot.pad_end) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.snapshot.pad_end) - offsetof(kpnp_client_event, u.snapshot), "kpnp_client_event: u.snapshot ends where u.snapshot.pad_end ends");
 _Static_assert(offsetof(kpnp_client_event, u.event.predicted) == offsetof(kpnp_client_event, u.event.tick) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.event.tick), "kpnp_client_event: u.event.predicted follows u.event.tick");
 _Static_assert(offsetof(kpnp_client_event, u.event.row) == offsetof(kpnp_client_event, u.event.predicted) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.event.predicted), "kpnp_client_event: u.event.row follows u.event.predicted");
 _Static_assert(offsetof(kpnp_client_event, u.event.cls) == offsetof(kpnp_client_event, u.event.row) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.event.row), "kpnp_client_event: u.event.cls follows u.event.row");

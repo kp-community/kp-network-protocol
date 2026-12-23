@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 kpnp_add_test(NAME unit.api SOURCES api/test_api.c api/api_real.c LABELS "unit;api" LINK kpnp_test_support)
+# unit.api_<area>: the public calls of one replication area, from their stubs on (each area's own file)
+foreach(area IN ITEMS input schema tick snapenc snapdec events gamebytes)
+	kpnp_add_test(NAME unit.api_${area} SOURCES api/test_api_${area}.c LABELS "unit;api")
+endforeach()
 foreach(header IN ITEMS kpnp.h ports.h codec.h codec/prim.h codec/header.h codec/frame.h codec/gamebytes.h
 		codec/negotiate.h codec/control.h codec/class.h codec/record.h codec/decl.h codec/payload.h codec/demofmt.h)
 	kpnp_add_header_check(HEADER kpnp/${header})

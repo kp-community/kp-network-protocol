@@ -28,11 +28,12 @@
 #define KPNP_TEST_PAIR_TICK UINT64_C(100000)
 
 /* A level a server sends (kpnp_session_send_level): its LEVEL, its files and its classes, compiled into the
-   level's own arena, and the set over them. */
+   level's own arena (or by the caller), its tables (the caller's), and the set over them. */
 typedef struct kpnp_test_pair_level {
 	kpnp_arena arena;
 	uint8_t mem[1u << 15];
 	const kpnp_class *classes[KPNP_TEST_PAIR_CLASSES];
+	const kpnp_tabledef *tables;
 	kpnp_manifest_item files[KPNP_TEST_PAIR_FILES];
 	kpnp_level level;
 	kpnp_decl_set set;
@@ -127,6 +128,14 @@ void kpnp_test_pair_level_init(kpnp_test_pair_level *l, uint64_t serial, const c
 
 /* Adds the class d declares (compiled with no table). */
 kpnp_result kpnp_test_pair_level_classdef(kpnp_test_pair_level *l, const kpnp_classdef *d);
+
+/* Adds a class the caller compiled (with the tables it names), which outlives the level: a level of a game's
+   classes, such as the classic profile's, whose server is given the same classes as its context
+   (kpnp_session_set_level_ctx). */
+kpnp_result kpnp_test_pair_level_compiled(kpnp_test_pair_level *l, const kpnp_class *c);
+
+/* The level's tables: the n of t (the caller's, which outlive the level), declared before its classes. */
+void kpnp_test_pair_level_tables(kpnp_test_pair_level *l, const kpnp_tabledef *t, size_t n);
 
 /* Adds a class without fields. */
 kpnp_result kpnp_test_pair_level_class(kpnp_test_pair_level *l, uint32_t id, uint64_t kind, const char *name);

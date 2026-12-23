@@ -9,5 +9,16 @@
   {"test": "esim.connect_refusal", "case": null, "level": "L2", "covers": ["REQ-FALLBACK-004", "REQ-FALLBACK-005", "REQ-FALLBACK-006", "REQ-FALLBACK-010", "REQ-FALLBACK-011", "REQ-FALLBACK-012", "REQ-FALLBACK-013", "REQ-FALLBACK-014", "REQ-FALLBACK-015", "REQ-FALLBACK-016", "REQ-FALLBACK-017", "REQ-FALLBACK-018"], "presets": "all", "reference": null},
   {"test": "esim.connect_cancel_and_quarantine", "case": null, "level": "L2", "covers": ["REQ-ANSWER-002", "REQ-CLOSE-008", "REQ-XLOSS-003", "api:kpnp_server_cancel"], "presets": "all", "reference": null},
   {"test": "esim.connect_server_close", "case": null, "level": "L2", "covers": ["REQ-CLOSE-006", "REQ-CLOSE-017", "REQ-CLOSE-018", "api:kpnp_server_close"], "presets": "all", "reference": null},
- {"test": "esim.connect_extensions", "case": null, "level": "L2", "covers": ["REQ-EXT-005", "REQ-EXT-008", "type:kpnp_ext_info"], "presets": "all", "reference": null}
+ {"test": "esim.connect_extensions", "case": null, "level": "L2", "covers": ["REQ-EXT-005", "REQ-EXT-008", "type:kpnp_ext_info"], "presets": "all", "reference": null},
+ {"test": "esim.repl_1_clean", "case": null, "level": "L2", "covers": ["REQ-INPUT-003", "REQ-REG-016", "api:kpnp_server_tick", "api:kpnp_server_snapshot", "api:kpnp_server_snapshot_due", "api:kpnp_server_send_event", "api:kpnp_client_snapshot_read", "api:kpnp_client_command"], "presets": "all", "reference": null},
+ {"test": "esim.repl_8_loss_5", "case": null, "level": "L2", "covers": ["REQ-PART-003", "REQ-INPUT-003", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+ {"test": "esim.repl_8_holdback", "case": null, "level": "L2", "covers": ["REQ-PART-007", "REQ-PART-008"], "presets": "all", "reference": null},
+ {"test": "esim.repl_64_clean", "case": null, "level": "L2", "covers": ["REQ-INPUT-003", "api:kpnp_server_snapshot"], "presets": "all", "reference": null},
+ {"test": "esim.repl_64_loss_20", "case": null, "level": "L2", "covers": ["REQ-PART-003"], "presets": "all", "reference": null},
+ {"test": "esim.repl_8_loss_50", "case": null, "level": "L2", "covers": ["REQ-PART-003"], "presets": "all", "reference": null},
+ {"test": "esim.repl_8_outage", "case": null, "level": "L2", "covers": ["REQ-BASE-001"], "presets": "all", "reference": null},
+ {"test": "esim.repl_8_level", "case": null, "level": "L2", "covers": ["REQ-BASE-001", "REQ-INPUT-003"], "presets": "all", "reference": null},
+ {"test": "esim.repl_8_lateclass", "case": null, "level": "L2", "covers": ["api:kpnp_server_classes"], "presets": "all", "reference": null},
+ {"test": "esim.repl_8_baselines", "case": null, "level": "L2", "covers": ["record:baseline", "api:kpnp_server_baseline"], "presets": "all", "reference": null},
+ {"test": "esim.repl_8_limits", "case": null, "level": "L2", "covers": ["tb:TB3", "REQ-PART-002", "REQ-PART-008", "REQ-BASE-001", "REQ-BASE-003"], "presets": "all", "reference": null}
  ]}

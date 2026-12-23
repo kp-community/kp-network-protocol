@@ -148,24 +148,41 @@ static bool model_cmd_too_long(kpnp_span whole, kpnp_span word)
 	return t.n > KPNP_COMMAND_TEXT_MAX && !(t.n >= 2u && t.p[0] == '/' && t.p[1] == '/');
 }
 
-/* 16 "cmd", B.45: whether the first word of the text by the argument split is one of the eight sign-on words of
-   Section 10, letter case included. */
+/* 16 "cmd", B.45, REQ-INPUT-016: some protocol 32 servers read every byte from 0x80 on as a separator. */
+static bool is_signon_sep(uint8_t b)
+{
+	return is_sep(b) || b >= 0x80u;
+}
+
+/* 16 "cmd", B.45: whether the first word of the text, by the argument split with every byte from 0x80 on a separator
+   as well, is one of the eight sign-on words of Section 10, letter case included. */
 static bool model_cmd_signon(kpnp_span whole, kpnp_span word)
 {
 	static const char *const words[] = {"new",      "configstrings", "baselines", "begin",
 	                                    "download", "nextdl",        "download5", "nextdl2"};
 	kpnp_span t = model_cmd_text(whole, word);
-	kpnp_split_iter it;
-	kpnp_span first;
+	size_t at = 0u;
+	size_t n = 0u;
 	size_t i;
 
-	it.size = (uint32_t)sizeof it;
-	it.pad = 0u;
-	if (kpnp_split_begin(&it, t) != KPNP_OK || kpnp_split_next(&it, &first) != KPNP_OK) {
+	while (at < t.n && is_signon_sep(t.p[at])) {
+		at++;
+	}
+	if (at == t.n || (t.n - at >= 2u && t.p[at] == '/' && t.p[at + 1u] == '/')) {
 		return false;
 	}
+	if (t.p[at] == '"') {
+		at++;
+		while (at + n < t.n && t.p[at + n] != '"') {
+			n++;
+		}
+	} else {
+		while (at + n < t.n && !is_signon_sep(t.p[at + n])) {
+			n++;
+		}
+	}
 	for (i = 0u; i < COUNT_OF(words); i++) {
-		if (first.n == strlen(words[i]) && memcmp(first.p, words[i], first.n) == 0) {
+		if (n == strlen(words[i]) && memcmp(t.p + at, words[i], n) == 0) {
 			return true;
 		}
 	}

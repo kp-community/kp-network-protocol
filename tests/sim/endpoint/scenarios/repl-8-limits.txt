@@ -1,0 +1,45 @@
+# repl-8-limits: eight clients on clean links that state the limits at their edges (4.5, 7.6): a history of 1024
+# and of 16, one part and 255 parts, the smallest and a common mtu, and a max_entities below the world's highest
+# entity number, whose view the engine cuts and which is never sent an entity at or above it. The client of history
+# 1024 keeps more than 32 snapshots (8.3). The acknowledgements of the clients of history 1024 and 16 are lost for
+# three and a half seconds, and the server never uses a base more than the client's history, or 32, below (8.3).
+scenario: repl-8-limits
+seed: 11
+
+server: conns 8
+world: classic present 300 visible 120 seed 11 dump 1
+link: delay 20ms
+client c0: host 1 history 1024
+client c1: host 2 max_parts 1
+client c2: host 3 max_parts 255
+client c3: host 4 mtu 576
+client c4: host 5 mtu 1200
+client c5: host 6 max_entities 300
+client c6: host 7 history 16
+client c7: host 8 mtu 576 max_parts 4
+
+at 0 connect c0
+at 0 connect c1
+at 0 connect c2
+at 0 connect c3
+at 0 connect c4
+at 0 connect c5
+at 0 connect c6
+at 0 connect c7
+at 2s link c0 c>s loss 1000
+at 2s link c6 c>s loss 1000
+at 5500ms link c0 c>s loss 0
+at 5500ms link c6 c>s loss 0
+
+run until 7s
+
+expect world c_closed = 0
+expect world judged_min > 40
+expect world fresh_min > 0
+expect world kept_max > 32
+expect world g_max <= 32
+expect world no_base > 0
+expect world above_max = 0
+expect world rel_missing = 0
+
+hash: 98a7c1d9f6b0cf25fb31b585a4235abdff1a4976583c70945b569ddd216e4fa7

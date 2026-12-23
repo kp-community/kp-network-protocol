@@ -8,6 +8,7 @@
 
 #include "conn/kpnp_delivery_impl.h"
 #include "endpoint/kpnp_client_impl.h"
+#include "esim_repl.h"
 #include "esim_world.h"
 
 static void client_ext_base(esim_peer *p, const kpnp_ev_hello *h)
@@ -95,6 +96,7 @@ void esim_client_event(esim_world *w, esim_peer *p, const kpnp_client_event *ev)
 {
 	w->events++;
 	client_event_kind(w, p, ev);
+	esim_repl_client_event(w, p, ev);
 	p->c_last_kind = ev->kind;
 	p->c_last_diag = ev->kind == KPNP_CEV_DIAGNOSTIC ? ev->u.diagnostic.diag : 0u;
 }
@@ -222,6 +224,7 @@ void esim_client_datagram(esim_world *w, esim_peer *p, const uint8_t *b, size_t 
 		esim_line(w, "%s drops len=%zu", p->cfg->name, n);
 		return;
 	}
+	esim_repl_client_datagram(w, p, b, n);
 	r = kpnp_client_datagram(p->c, kpnp_span_of(b, n), kpnp_time_of(w->now));
 	p->res.c_datagrams += r == KPNP_OK ? 1u : 0u;
 	p->c_got_close = p->c_got_close || (r == KPNP_OK && esim_has_close(b, n));

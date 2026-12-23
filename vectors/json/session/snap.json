@@ -1,0 +1,1137 @@
+{
+ "schema": 1,
+ "file": "session/snap.txt",
+ "vectors": [
+  {
+   "name": "snap-server-none-before-enter",
+   "rfc": [
+    "11.1"
+   ],
+   "req": [
+    "REQ-SIGNON-002"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a server whose client has acknowledged the level's declarations but has not sent ENTER sends no SNAP for that level, whatever its game asks",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "to": 1000000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "snap",
+       "values": {}
+      }
+     ]
+    },
+    {
+     "at": 0,
+     "op": "level"
+    },
+    {
+     "at": 100000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E010000000000000000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 200000,
+     "op": "tick",
+     "tick": 1
+    },
+    {
+     "at": 200000,
+     "op": "snapshot"
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "snap-server-first-after-enter",
+   "rfc": [
+    "4.6",
+    "8.1",
+    "8.3",
+    "11.1"
+   ],
+   "req": [
+    "REQ-PARAM-004"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "after ENTER the server sends snapshot 1 with no base, in one part, of the tick its game stored; a PARAM with \"snap_usec\" is on stream 0 in that datagram or an earlier one, since the server sends one before the first snapshot of a connection",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "level"
+    },
+    {
+     "at": 100000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E01000000000000000001050005190101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "expect_event",
+     "kind": "enter",
+     "values": {
+      "serial": 1
+     }
+    },
+    {
+     "at": 200000,
+     "op": "tick",
+     "tick": 7
+    },
+    {
+     "at": 200000,
+     "op": "snapshot"
+    },
+    {
+     "at": 200000,
+     "to": 700000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "snap",
+       "values": {
+        "level": 1,
+        "number": 1,
+        "base": 0,
+        "tick": 7,
+        "part": 0,
+        "parts": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 200000,
+     "to": 700000,
+     "op": "expect_sent",
+     "type": 37,
+     "prefix": {
+      "hex": "0C"
+     },
+     "before": [
+      {
+       "pred": "snap",
+       "values": {
+        "number": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "snap-server-base-acknowledged",
+   "rfc": [
+    "8.3",
+    "10"
+   ],
+   "req": [
+    "REQ-BASE-001"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a server uses as base only a snapshot the client has named in an INPUT: snapshot 2, made before any INPUT, has no base; snapshot 3, made after an INPUT that acknowledges 1, never has base 2, which the client has not named (base 1 or no base are both allowed)",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "level"
+    },
+    {
+     "at": 100000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E01000000000000000001050005190101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 200000,
+     "op": "tick",
+     "tick": 1
+    },
+    {
+     "at": 200000,
+     "op": "snapshot"
+    },
+    {
+     "at": 200000,
+     "to": 700000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "snap",
+       "values": {
+        "number": 1,
+        "base": 0
+       }
+      }
+     ]
+    },
+    {
+     "at": 300000,
+     "op": "tick",
+     "tick": 2
+    },
+    {
+     "at": 300000,
+     "op": "snapshot"
+    },
+    {
+     "at": 300000,
+     "to": 800000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "snap",
+       "values": {
+        "number": 2,
+        "base": 0
+       }
+      }
+     ]
+    },
+    {
+     "at": 400000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E02000000000000000005050101010100"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 400000,
+     "op": "expect_event",
+     "kind": "input",
+     "values": {
+      "command": 1
+     }
+    },
+    {
+     "at": 500000,
+     "op": "tick",
+     "tick": 3
+    },
+    {
+     "at": 500000,
+     "op": "snapshot"
+    },
+    {
+     "at": 500000,
+     "to": 1000000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "snap",
+       "values": {
+        "number": 3
+       }
+      }
+     ]
+    },
+    {
+     "at": 500000,
+     "to": 1000000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "snap",
+       "values": {
+        "number": 3,
+        "base": 2
+       }
+      }
+     ]
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "snap-server-input-snap-above-sent",
+   "rfc": [
+    "8.3",
+    "10"
+   ],
+   "req": [
+    "REQ-BASE-002"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an INPUT whose \"snap\" is 2 when the newest snapshot the server has sent is 1 is a protocol error",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "level"
+    },
+    {
+     "at": 100000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E01000000000000000001050005190101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 200000,
+     "op": "tick",
+     "tick": 1
+    },
+    {
+     "at": 200000,
+     "op": "snapshot"
+    },
+    {
+     "at": 200000,
+     "to": 700000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "snap",
+       "values": {
+        "number": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 300000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E020000000000000000050401020000"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 300000,
+     "to": 800000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "snap-client-one-part",
+   "rfc": [
+    "8.1",
+    "8.3"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "why": "snapshot 1 of one part, with no base, tick 10, the player record and entity 5, is complete: the client shows it and acknowledges it in an INPUT",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000159000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0E0301096B702E656E746974790000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100030C0101000A0100020200050206"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "expect_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 1,
+      "tick": 10,
+      "entities": 1
+     }
+    },
+    {
+     "at": 150000,
+     "to": 650000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "level": 1,
+        "snap": 1,
+        "count": 0
+       }
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "snap-client-two-parts",
+   "rfc": [
+    "8.4"
+   ],
+   "req": [
+    "REQ-PART-003"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "snapshot 1 in two parts in two datagrams, part 0 with entity 5 and part 1, the last, with entity 9: the client neither shows nor acknowledges it while part 1 is missing, and does both once it has come",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000159000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0E0301096B702E656E746974790000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100030C0101000A0000020200050206"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "to": 249999,
+     "op": "expect_no_event",
+     "kind": "snapshot",
+     "values": {}
+    },
+    {
+     "at": 150000,
+     "to": 249999,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "snap": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 250000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E020003080101000A03090206"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 250000,
+     "op": "expect_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 1,
+      "tick": 10,
+      "entities": 2
+     }
+    },
+    {
+     "at": 250000,
+     "to": 750000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "snap": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "snap-client-two-parts-last-first",
+   "rfc": [
+    "8.4"
+   ],
+   "req": [
+    "REQ-PART-003"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "the parts of a snapshot can arrive in any order: part 1, the last, before part 0; the snapshot is complete, shown and acknowledged only once part 0 has come",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000159000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0E0301096B702E656E746974790000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E010003080101000A03090206"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "to": 249999,
+     "op": "expect_no_event",
+     "kind": "snapshot",
+     "values": {}
+    },
+    {
+     "at": 150000,
+     "to": 249999,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "snap": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 250000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0200030C0101000A0000020200050206"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 250000,
+     "op": "expect_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 1,
+      "tick": 10,
+      "entities": 2
+     }
+    },
+    {
+     "at": 250000,
+     "to": 750000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "snap": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "snap-client-part-missing",
+   "rfc": [
+    "8.4"
+   ],
+   "req": [
+    "REQ-PART-003"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "part 0 of a snapshot of two parts, and part 1 never: the client neither shows nor acknowledges the snapshot",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000159000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0E0301096B702E656E746974790000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100030C0101000A0000020200050206"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "to": 1050000,
+     "op": "expect_no_event",
+     "kind": "snapshot",
+     "values": {}
+    },
+    {
+     "at": 150000,
+     "to": 1050000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "snap": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "snap-client-datagram-again",
+   "rfc": [
+    "5.3",
+    "8.4"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "why": "the datagram of a snapshot's one part arrives twice with the same sequence: the second is discarded, and changes nothing",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000159000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0E0301096B702E656E746974790000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100030C0101000A0100020200050206"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "expect_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 1
+     }
+    },
+    {
+     "at": 250000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100030C0101000A0100020200050206"
+     },
+     "outcome": "discard"
+    },
+    {
+     "at": 250000,
+     "to": 1050000,
+     "op": "expect_no_event",
+     "kind": "snapshot",
+     "values": {}
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "snap-client-part-again",
+   "rfc": [
+    "8.4"
+   ],
+   "req": [
+    "REQ-PART-011"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "the one part of snapshot 1 arrives again in a later datagram once the snapshot is complete: it is the second of two parts with the same part number, a protocol error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000159000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0E0301096B702E656E746974790000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100030C0101000A0100020200050206"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "expect_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 1
+     }
+    },
+    {
+     "at": 250000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0200030C0101000A0100020200050206"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 250000,
+     "to": 750000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "snap-client-part-again-incomplete",
+   "rfc": [
+    "8.4"
+   ],
+   "req": [
+    "REQ-PART-011"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "part 0 of a snapshot of two parts arrives, then part 0 again in a later datagram while part 1 is missing: two parts with the same part number, a protocol error",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000159000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0E0301096B702E656E746974790000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100030C0101000A0000020200050206"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "to": 249999,
+     "op": "expect_no_event",
+     "kind": "snapshot",
+     "values": {}
+    },
+    {
+     "at": 250000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0200030C0101000A0000020200050206"
+     },
+     "outcome": "close 1"
+    },
+    {
+     "at": 250000,
+     "to": 1050000,
+     "op": "expect_no_event",
+     "kind": "snapshot",
+     "values": {}
+    },
+    {
+     "at": 250000,
+     "to": 750000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "close",
+       "reason": 1
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "error",
+     "reason": 1
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "snap-client-base-not-held",
+   "rfc": [
+    "8.3"
+   ],
+   "req": [
+    "REQ-BASE-004"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "after snapshot 1, snapshot 3 against base 2, which the client never received: the client discards it, does not show it and does not acknowledge it, and keeps acknowledging snapshot 1, the newest it holds",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000159000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0E0301096B702E656E746974790000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100030C0101000A0100020200050206"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "expect_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 1
+     }
+    },
+    {
+     "at": 250000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E020003080103011E01000000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 250000,
+     "to": 1050000,
+     "op": "expect_no_event",
+     "kind": "snapshot",
+     "values": {}
+    },
+    {
+     "at": 250000,
+     "to": 1050000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "snap": 3
+       }
+      }
+     ]
+    },
+    {
+     "at": 300000,
+     "op": "command"
+    },
+    {
+     "at": 300000,
+     "to": 800000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "snap": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "snap-client-acknowledges-newest",
+   "rfc": [
+    "8.3"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "why": "after snapshot 1, snapshot 2 against base 1, in which the player and entity 5 are as the base has them: the client shows it, entity 5 included, and acknowledges 2, the newest it holds complete",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000159000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E70757400000D0E0301096B702E656E746974790000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100030C0101000A0100020200050206"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "expect_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 1
+     }
+    },
+    {
+     "at": 250000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E020003080102011401000000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 250000,
+     "op": "expect_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 2,
+      "tick": 20,
+      "entities": 1
+     }
+    },
+    {
+     "at": 250000,
+     "to": 750000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "snap": 2
+       }
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  }
+ ]
+}

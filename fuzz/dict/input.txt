@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_input (tools/check.py passes it with -dict): heads of kp.usercmd commands and the
+# varints that bound an INPUT's count.
+head_none="\x00"
+head_msec="\x04"
+head_angle="\x10"
+head_all="\x3C"
+count_max="\x20"
+count_over="\x21"
+varint_max="\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01"

@@ -1,0 +1,22 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.level_change", "case": "waiting_direct_messages_dropped", "level": "L2", "covers": ["api:kpnp_server_level", "type:kpnp_conn_stats", "msg:SNAP", "msg:EVENT", "api:kpnp_server_game_bytes"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "refused_level_drops_nothing", "level": "L2", "covers": ["api:kpnp_server_level", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "reliable_event_goes_before_the_level", "level": "L2", "covers": ["api:kpnp_server_level", "api:kpnp_server_send_event", "msg:EVENT"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "sweep_alloc_second_level", "level": "L2", "covers": ["port:K2", "api:kpnp_server_level"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "old_level_datagram_discarded", "level": "L2", "covers": ["REQ-LCHANGE-001", "msg:SNAP"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "first_snapshot_no_base_higher_number", "level": "L2", "covers": ["REQ-BASE-001", "api:kpnp_server_snapshot"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "commands_run_on_first_input_acks_nothing", "level": "L2", "covers": ["api:kpnp_client_command", "msg:INPUT"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "history_and_ages_begin_again", "level": "L2", "covers": ["api:kpnp_server_snapshot"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "param_when_the_tick_changes", "level": "L2", "covers": ["REQ-PARAM-004", "msg:PARAM", "param:snap_usec"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "no_param_for_the_same_tick", "level": "L2", "covers": ["REQ-PARAM-004", "msg:PARAM"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "param_given_not_sent_again", "level": "L2", "covers": ["api:kpnp_server_param", "msg:PARAM"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "level_sent_before_enter", "level": "L2", "covers": ["api:kpnp_server_level", "api:kpnp_client_enter"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "old_snapshot_not_read", "level": "L2", "covers": ["REQ-LEVEL-006", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "incomplete_snapshot_counted", "level": "L2", "covers": ["REQ-LEVEL-006", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "built_snapshot_not_counted", "level": "L2", "covers": ["REQ-LEVEL-006", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "complete_snapshots_not_counted", "level": "L2", "covers": ["type:kpnp_conn_stats"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "old_record_events_dropped", "level": "L2", "covers": ["REQ-LEVEL-006", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "restart_and_connect_again", "level": "L2", "covers": ["close:6", "api:kpnp_server_close", "api:kpnp_client_connect_word"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "legacy_reconnect_unit", "level": "L2", "covers": ["close:6", "api:kpnp_server_game_bytes"], "presets": "all", "reference": null}
+ ]}

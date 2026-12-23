@@ -1,0 +1,33 @@
+# repl-8-lateclass: eight clients on links that lose 5 %; the server declares the entity class again under another
+# number after READY and moves every entity whose number is a multiple of five to it. Until a client has
+# acknowledged the class, such an entity is shown as its base had it, or not at all; after, it is shown with its
+# new class within the bound and g snapshots of the client's CLASS event.
+scenario: repl-8-lateclass
+seed: 9
+
+server: conns 8
+world: classic present 200 visible 100 seed 9 dump 1
+link: delay 20ms jitter 5ms loss 50
+clients c 8: host 1 retry 500ms
+at 0 connect c0
+at 0 connect c1
+at 0 connect c2
+at 0 connect c3
+at 0 connect c4
+at 0 connect c5
+at 0 connect c6
+at 0 connect c7
+at 3s lateclass
+
+bound: 6
+
+run until 10s
+
+expect world c_closed = 0
+expect world judged_min > 40
+expect world fresh_min > 0
+expect world late_unshown = 0
+expect world late_shown <= 9
+expect world rel_missing = 0
+
+hash: 0a13495768b45a5f59c275f136f7084c1bb6ee3683919d0b8765bb541260403c

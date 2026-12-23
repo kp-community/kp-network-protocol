@@ -1,0 +1,4 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.api_schema", "case": "declare_calls", "level": "L2", "covers": ["api:kpnp_server_tables", "api:kpnp_server_table_set", "api:kpnp_server_baseline"], "presets": "all", "reference": null}
+ ]}

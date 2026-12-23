@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Bindings over compiled classes (kpnp_bind.h): the judgement of a declared field against the member that holds it
    (kpnp/kpnp.h, kpnp_field_bind: scale, angles, float members, narrow members) when the binding is compiled, and
-   the conversion of a field's value between the wire row and the caller's row. The integer arithmetic is in
+   the conversion of a field's value between the wire row and the caller's row. The conversion from the caller's
+   row is also the one judge of a value no client could be sent (kpnp_bind_from_row). The integer arithmetic is in
    kpnp_wide.h and the float members' in kpnp_conv.h. */
 
 #include "codec/kpnp_bind.h"
@@ -14,6 +15,7 @@
 #include "base/kpnp_wide.h"
 #include "codec/kpnp_conv.h"
 #include "codec/kpnp_layout.h"
+#include "kpnp/registry.h"
 
 #define F32_BYTES sizeof(uint32_t)
 #define ANGLE_ENCODING 3u
@@ -497,9 +499,27 @@ static kpnp_result get_value(const bind_field *b, const uint8_t *src, uint64_t *
 	}
 }
 
+/* 7.3, 7.4: a value the field cannot carry to any client, judged as the record writer judges it: an index (0 is
+   none) at or beyond its table's entries, and a value outside the range the registry states for the field (form 0
+   as a whole number at its divisor, form 1 as a binary32). An entity number is judged per client, by the writer. */
+static kpnp_result value_carried(const kpnp_lfield *f, uint64_t v)
+{
+	bool in_range = true;
+
+	if (f->form == 0u && f->enc == 4u && v != 0u && v >= f->table_entries) {
+		return KPNP_E_RANGE;
+	}
+	if (kpnp_lfield_ranged(f)) {
+		in_range = f->form == 0u ? kpnp_reg_in_range_int(f->reg, f->enc, v, kpnp_lfield_divisor(f))
+		                         : kpnp_reg_in_range_real(f->reg, kpnp_f32_from_bits((uint32_t)v));
+	}
+	return in_range ? KPNP_OK : KPNP_E_RANGE;
+}
+
 static kpnp_result get_one(const bind_field *b, const uint8_t *row, kpnp_wval *w)
 {
 	const uint8_t *src = row + b->offset;
+	kpnp_result r;
 
 	if (b->mode == MODE_NONE) {
 		return KPNP_OK;
@@ -509,7 +529,8 @@ static kpnp_result get_one(const bind_field *b, const uint8_t *row, kpnp_wval *w
 	if (b->mode == MODE_BYTES) {
 		return get_bytes(b, src, w);
 	}
-	return get_value(b, src, &w->v);
+	r = get_value(b, src, &w->v);
+	return r == KPNP_OK ? value_carried(b->f, w->v) : r;
 }
 
 kpnp_result kpnp_bind_from_row(const kpnp_binding *b, const void *row, kpnp_wval *wire)

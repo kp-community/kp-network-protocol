@@ -1,0 +1,5 @@
+{"component": "snapdec",
+ "files": [],
+ "r7_reviewed": [
+  {"function": "kpnp_snapdec_fixed_need", "param": "history", "reason": "a client's \"history\" as its HELLO states it (4.5, 8.3), a varint the limits hold in 32 bits, as the decoder's configuration takes it"}
+ ]}

@@ -1,0 +1,24 @@
+# Seed inputs of fuzz_events, one a line in hex: a byte choosing the path (00 a client's EVENT, 01 a server's
+# CEVENT), then the body after its serial (see the top of fuzz_events.c).
+
+# ---- valid ----
+00 09  # an EVENT of tick 9 with no record
+00 09 03 04 01  # MYMOD_boom, MYMOD_n 1
+00 09 03 04 01 07 04 02 03 06 04 05  # MYMOD_boom, MYMOD_quiet stepped over, MYMOD_boom with cmd 4
+00 05 03 1C 01 FF 0F 02 61 62  # MYMOD_boom with every field, entity 2047
+01 00  # a CEVENT after 0 with no record
+01 00 05 04 07  # MYMOD_say, MYMOD_n 7
+01 02 05 0C 01 02 61 62 06 04 03  # MYMOD_say after 2, then MYMOD_many
+01 00 05 04 01 05 04 02 05 04 03 05 04 04 05 04 05 05 04 06 05 04 07 05 04 08 05 04 09 05 04 0A 05 04 0B 05 04 0C 05 04 0D 05 04 0E 05 04 0F 05 04 10 05 04 11 05 04 12  # 18 records of MYMOD_say: two beyond its allowance
+
+# ---- invalid ----
+00  # an EVENT that ends before its tick
+00 09 09 00  # a class not declared
+00 09 05 00  # a client event class in an EVENT
+00 09 03 01  # head bit 0
+00 09 03 20 00  # a head bit beyond the fields
+00 09 03 08 80 10  # MYMOD_who 2048, at the client's max_entities
+00 09 03 04  # cut in its value
+01 00 03 00  # an event class in a CEVENT
+01 00 05 02 01  # head bit 1 in a client event record
+01 00 05 08 F9 0A  # a blob longer than its greatest length

@@ -1,0 +1,355 @@
+{
+ "schema": 1,
+ "file": "session/input.txt",
+ "vectors": [
+  {
+   "name": "input-server-commands-before-enter-ignored",
+   "rfc": [
+    "10",
+    "11.1"
+   ],
+   "req": [
+    "REQ-INPUT-015"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an INPUT with one command that arrives after READY and before ENTER is read and checked, and its command is ignored: the server's game is given no command, neither then nor after the ENTER that follows",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "level"
+    },
+    {
+     "at": 100000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E010005050100010100"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "to": 1000000,
+     "op": "expect_no_event",
+     "kind": "input",
+     "values": {}
+    },
+    {
+     "at": 200000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E02000000000000000001050005190101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 200000,
+     "op": "expect_event",
+     "kind": "enter",
+     "values": {
+      "serial": 1
+     }
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "input-server-command-after-enter",
+   "rfc": [
+    "10",
+    "11.1"
+   ],
+   "req": [
+    "REQ-INPUT-003"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "an INPUT with commands 1 and 2 after ENTER gives the server's game both, and an INPUT that repeats command 2 with command 3 gives it command 3 alone: a server does not apply a command twice, and its next snapshot reports 3, the newest it has applied, in \"input\"",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "level"
+    },
+    {
+     "at": 100000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E01000000000000000001050005190101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 200000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E0200000000000000000506010002020000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 200000,
+     "op": "expect_event",
+     "kind": "input",
+     "values": {
+      "command": 1
+     }
+    },
+    {
+     "at": 200000,
+     "op": "expect_event",
+     "kind": "input",
+     "values": {
+      "command": 2
+     }
+    },
+    {
+     "at": 250000,
+     "to": 1000000,
+     "op": "expect_no_event",
+     "kind": "input",
+     "values": {
+      "command": 2
+     }
+    },
+    {
+     "at": 300000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E0300000000000000000506010003020000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 300000,
+     "op": "expect_event",
+     "kind": "input",
+     "values": {
+      "command": 3
+     }
+    },
+    {
+     "at": 400000,
+     "op": "tick",
+     "tick": 1
+    },
+    {
+     "at": 400000,
+     "op": "snapshot"
+    },
+    {
+     "at": 400000,
+     "to": 900000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "snap",
+       "values": {
+        "number": 1,
+        "input": 3
+       }
+      }
+     ]
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
+   "name": "input-client-no-command-before-enter",
+   "rfc": [
+    "10",
+    "11.1"
+   ],
+   "req": [
+    "REQ-INPUT-014"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a command the client's game gives after READY and before ENTER is not sent: the client sends no INPUT with a command until it has sent ENTER",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000149000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E7075740000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 50000,
+     "to": 1050000,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "count": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 150000,
+     "op": "command"
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "input-client-count-0-before-enter",
+   "rfc": [
+    "5.6",
+    "10",
+    "11.1"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "policy": [
+    "should"
+   ],
+   "why": "a client that is loading a level should keep the connection alive where it can (Section 5.6), and the only INPUT it may send before ENTER has a count of zero: a command its game gives then is answered by an INPUT of the level with a count of zero",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000149000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E7075740000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "command"
+    },
+    {
+     "at": 150000,
+     "to": 650000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "level": 1,
+        "snap": 0,
+        "count": 0
+       }
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  },
+  {
+   "name": "input-client-command-after-enter",
+   "rfc": [
+    "10",
+    "11.1"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a command the client's game gives after ENTER is sent in an INPUT as command 1, the newest",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000149000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E7075740000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "command"
+    },
+    {
+     "at": 150000,
+     "to": 650000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "level": 1,
+        "newest": 1,
+        "count": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1050000
+  }
+ ]
+}

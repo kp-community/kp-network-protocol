@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The client endpoint (kpnp/kpnp.h): create and destroy, the sizes a configuration selects, the connection's
-   objects, and the calls of the later stages, which check their arguments, size members and pads and then return
-   KPNP_E_NOT_IMPLEMENTED without looking at the client. The rest is in the files kpnp_client_impl.h names. */
+   objects, the statistics, and the calls of the later stages that no replication area holds (the files and the
+   demo), which check their arguments, size members and pads and then return KPNP_E_NOT_IMPLEMENTED without
+   looking at the client. The rest is in the files kpnp_client_impl.h names. */
 
 #include <string.h>
 
 #include "base/kpnp_arith.h"
 #include "base/kpnp_diag.h"
+#include "conn/kpnp_session_snap_rx.h"
 #include "endpoint/kpnp_client_impl.h"
 #include "endpoint/kpnp_endargs.h"
 
@@ -154,7 +156,9 @@ kpnp_result kpnp_cli_open(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver chose
 	if (r == KPNP_OK) {
 		/* the HELLO into stream 0, for the next poll: the session takes its bindings with nothing waiting */
 		kpnp_cli_drain(c);
+		kpnp_session_snap_rx_set_budget(c->conn.sess, c->level_budget); /* the snapshots' share of the level arena */
 		r = kpnp_session_set_binds(c->conn.sess, c->binds, c->bind_n);
+		memset(&c->input, 0, sizeof c->input); /* 10: no input binding before the connection's first level */
 	}
 	if (r != KPNP_OK) {
 		kpnp_arena_reset(&c->conn_arena);
@@ -170,15 +174,21 @@ kpnp_result kpnp_cli_open(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver chose
 typedef struct block_plan {
 	kpnp_endmem_layout l;
 	size_t ring;
+	size_t largest; /* the largest event's bytes (kpnp_endevents.h) */
+	size_t store;
+	size_t wire;
 	kpnp_endoffers_in in; /* the configuration's offers */
 	kpnp_endoffers offers;
 } block_plan;
 
-static void block_plan_of(const kpnp_client_config *cfg, const kpnp_param_ext *ext, block_plan *p)
+static void block_plan_of(const kpnp_client_config *cfg, const kpnp_param_ext *ext, const judged *j, block_plan *p)
 {
 	memset(p, 0, sizeof *p);
 	(void)kpnp_endmem_place(&p->l, 1u, sizeof(kpnp_client), _Alignof(kpnp_client));
 	p->ring = kpnp_endmem_place(&p->l, KPNP_CLI_RING, sizeof(kpnp_cli_event), _Alignof(kpnp_cli_event));
+	p->largest = kpnp_endevents_largest(&j->own_d);
+	p->store = kpnp_endmem_place(&p->l, kpnp_endevents_bytes(p->largest), 1u, 1u);
+	p->wire = kpnp_endmem_place(&p->l, KPNP_CLASS_MAX_FIELDS, sizeof(kpnp_wval), _Alignof(kpnp_wval));
 	p->in.ext = ext;
 	p->in.n = cfg->ext_count;
 	p->in.software = cfg->software;
@@ -199,6 +209,8 @@ static void client_init(kpnp_client *c, const kpnp_client_config *cfg, const jud
 	c->ev = kpnp_endmem_at(c, p->ring);
 	c->ring.cap = KPNP_CLI_RING;
 	c->ring.reserve = 1u; /* the CLOSED event's */
+	kpnp_endevents_init(&c->store, kpnp_endmem_at(c, p->store), p->largest);
+	c->wire = kpnp_endmem_at(c, p->wire);
 }
 
 /* The connection's block with its fixed arena, and the level arena; on failure none of them is held. */
@@ -245,15 +257,15 @@ kpnp_result kpnp_client_create(const kpnp_client_config *cfg, kpnp_client **out)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	block_plan_of(cfg, ext, &plan);
+	block_plan_of(cfg, ext, &j, &plan);
 	c = kpnp_endmem_block(cfg->alloc, &plan.l);
 	if (c == NULL) {
 		return KPNP_E_NOMEM;
 	}
 	client_init(c, cfg, &j, &plan);
 	c->offer.software = kpnp_endpump_offers_copy(c, &plan.offers, &plan.in, &c->offer.ext);
-	r = client_arenas(c, kpnp_endpump_level_budget(cfg->limits, (size_t)cfg->limits->max_classes,
-		cfg->level_arena_budget));
+	c->level_budget = kpnp_endpump_level_budget(cfg->limits, (size_t)cfg->limits->max_classes, cfg->level_arena_budget);
+	r = client_arenas(c, c->level_budget);
 	if (r != KPNP_OK) {
 		kpnp_endmem_free(cfg->alloc, c, &plan.l);
 		return r;
@@ -282,41 +294,7 @@ void kpnp_client_destroy(kpnp_client *c)
 	kpnp_endmem_free(&alloc, c, &block);
 }
 
-/* ---- the calls of the later stages ---- */
-
-/* 9.5: the row may be NULL (a class whose row size is 0); the library checks that against the class. */
-static kpnp_result check_cevent_out(const kpnp_cevent_out *e)
-{
-	kpnp_result r = kpnp_check_size(e->size, sizeof *e, sizeof *e);
-
-	if (r != KPNP_OK) {
-		return r;
-	}
-	if (!kpnp_arg_class(e->cls) || !kpnp_arg_flag(e->reliable) || !kpnp_arg_pad_zero(&e->pad, sizeof e->pad)) {
-		return KPNP_E_INVALID;
-	}
-	return KPNP_OK;
-}
-
-/* 10: the row may be NULL (an input class whose row size is 0); the library checks that against the class. */
-kpnp_result kpnp_client_command(kpnp_client *c, const void *cmd_row, kpnp_time_us now, kpnp_cmd_num *num)
-{
-	(void)cmd_row;
-	(void)now;
-	if (c == NULL || num == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return KPNP_E_NOT_IMPLEMENTED;
-}
-
-/* 9.5 */
-kpnp_result kpnp_client_cevent(kpnp_client *c, const kpnp_cevent_out *e)
-{
-	if (c == NULL || e == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(check_cevent_out(e));
-}
+/* ---- the calls of the later stages outside replication ---- */
 
 /* 12.2, 12.3 */
 kpnp_result kpnp_client_file_answer(kpnp_client *c, const kpnp_file_answer *a)
@@ -376,15 +354,6 @@ kpnp_result kpnp_client_conn_stats(const kpnp_client *c, kpnp_conn_stats *out)
 	default:
 		return KPNP_E_STATE; /* before the accepting answer there is no connection */
 	}
-}
-
-/* 8.1 */
-kpnp_result kpnp_client_snapshot_read(const kpnp_client *c, kpnp_snap_num n, kpnp_rows_out *out)
-{
-	if (c == NULL || out == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(kpnp_args_snapshot_read(n, out));
 }
 
 /* 13 */

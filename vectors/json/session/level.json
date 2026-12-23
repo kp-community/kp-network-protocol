@@ -648,6 +648,167 @@
     }
    ],
    "end": 1050000
+  },
+  {
+   "name": "level-change-then-restart",
+   "rfc": [
+    "A.1",
+    "6.5",
+    "10",
+    "11.1",
+    "11.2",
+    "11.3"
+   ],
+   "req": [
+    "REQ-LCHANGE-001",
+    "REQ-INPUT-014"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "the exchange of Appendix A.1, a level change and then a server restart, at the client: snapshot 1 of level 1; LEVEL 2 with its classes and READY 2; a late SNAP of level 1 with no base, discarded by its serial (level 2 declares the same class 1, so only the serial tells it apart); a command while loading, not sent as a command before ENTER 2; snapshot 3 of level 2 with no base; and CLOSE with reason 6, after which the client sends nothing",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 50000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E00000149000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E7075740000170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 100000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 150000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E010003090101000A0100020200"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 150000,
+     "op": "expect_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 1,
+      "tick": 10,
+      "entities": 0
+     }
+    },
+    {
+     "at": 250000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0200014400470B1E0202A08D0601046D61696E026D31054C6576656C086B702E706D6F7665000D0E0102096B702E706C6179657200000D0D0204086B702E696E7075740000170102"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 250000,
+     "op": "expect_event",
+     "kind": "level",
+     "values": {
+      "serial": 2
+     }
+    },
+    {
+     "at": 250000,
+     "op": "expect_event",
+     "kind": "ready",
+     "values": {
+      "serial": 2
+     }
+    },
+    {
+     "at": 300000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E03000309010200140100020200"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 300000,
+     "to": 1050000,
+     "op": "expect_no_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 2
+     }
+    },
+    {
+     "at": 350000,
+     "op": "command"
+    },
+    {
+     "at": 350000,
+     "to": 449999,
+     "op": "expect_no_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "level": 2,
+        "count": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 450000,
+     "op": "enter",
+     "serial": 2
+    },
+    {
+     "at": 550000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E040003090203000A0100020200"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 550000,
+     "op": "expect_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 3,
+      "tick": 10,
+      "entities": 0
+     }
+    },
+    {
+     "at": 650000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0500070106"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 950000,
+     "op": "expect_sent",
+     "type": 25,
+     "prefix": {
+      "hex": "02"
+     }
+    },
+    {
+     "at": 1050000,
+     "op": "expect_ended",
+     "cause": "peer",
+     "reason": 6
+    }
+   ],
+   "end": 1050000
   }
  ]
 }

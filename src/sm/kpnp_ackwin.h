@@ -101,6 +101,10 @@ void kpnp_ackwin_peer_ack_delay(kpnp_ackwin *w, kpnp_dur_us d);
 /* 5.3, REQ-ACK-002: whether a datagram of this sequence is accepted; it does not change state. */
 kpnp_rx_class kpnp_ackwin_classify(const kpnp_ackwin *w, kpnp_seq16 s);
 
+/* 5.3: the extended number of sequence s as the receive window counts it (kpnp_rx_extend), asked before the
+   datagram is recorded; it does not change state. */
+kpnp_seq kpnp_ackwin_extend(const kpnp_ackwin *w, kpnp_seq16 s);
+
 /* 5.3, REQ-ACK-007: a datagram accepted whole (5.1, 6.2) is recorded at now. asks_ack: the datagram holds a STREAM
    message. A sequence that classify calls DUPLICATE or TOO_OLD changes nothing but the count of that discard, so
    delivery calls it twice in its receive order: for a datagram that classify discards (its discard counts), and

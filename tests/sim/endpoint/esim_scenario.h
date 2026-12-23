@@ -44,8 +44,36 @@
      run until <t>
      expect <name> <fact> =|>=|<=|>|< <value>
                                           a fact of the peer (esim_world.h lists them); the value a number, a time
-                                          or a name (a cause, an answer kind)
-     hash: <64 hex digits>|pending */
+                                          or a name (a cause, an answer kind); the name "world" takes a fact of
+                                          the synthetic world (esim_repl.h lists them)
+     hash: <64 hex digits>|pending
+
+   The synthetic world (esim_repl.h), for replication:
+
+     world: classic present <n> visible <n> seed <n> [<key> <value> ...]
+                                          the server begins each level as a classic module does (the profile's
+                                          tables and classes) and replicates a seeded world of that profile to
+                                          every client, which binds the profile's classes. Keys: edicts (entity
+                                          numbers, at most 1024), baselines (entities 1 to n are given a
+                                          baseline at each level's begin), next_tick (time: the tick of every
+                                          level after the first), events (sound EVENTs a client and a tick, at
+                                          most), read (the first n clients are judged on their public read too),
+                                          dump 1 (client 0's chain of the first level is written for the second
+                                          codec), settle (time: the engines stop ticking this long before the
+                                          end, so that what was sent can arrive), store (the server's
+                                          tick_store_budget; 0, the default: the library's)
+     clients <prefix> <n>: <key> <value> ...
+                                          n kpnp_clients prefix0 to prefix<n-1>, on hosts from the given host up;
+                                          the keys of a client line
+     bound: <n>                           the hold-back bound in snapshots (asserted on the largest streak)
+     at <t> link <name>|all c>s|s>c loss <n>
+                                          the loss of that direction of the peer's link (or of every peer's)
+                                          from now on, per mille
+     at <t> lateclass                     the server declares the entity class again under another number and
+                                          name, and every fifth entity present takes it
+
+   A client line also takes history, max_parts, mtu and max_entities: the limits its HELLO states (0: the
+   simulator's). */
 
 #ifndef ESIM_SCENARIO_H
 #define ESIM_SCENARIO_H
@@ -56,10 +84,10 @@
 #include "sim_link.h"
 #include "sim_text.h"
 
-#define ESIM_MAX_PEERS 8u
-#define ESIM_MAX_STEPS 48u
+#define ESIM_MAX_PEERS 64u
+#define ESIM_MAX_STEPS 96u
 #define ESIM_MAX_DROPS 24u
-#define ESIM_MAX_EXPECTS 64u
+#define ESIM_MAX_EXPECTS 96u
 #define ESIM_MAX_EXT 4u
 #define ESIM_MAX_CIDS 8u
 #define ESIM_NAME_BYTES 64u
@@ -67,6 +95,8 @@
 #define ESIM_TEXT_BYTES 256u
 #define ESIM_HASH_BYTES SIM_HASH_TEXT_BYTES
 #define ESIM_FACT_BYTES 40u
+/* An expect line on the world rather than a peer. */
+#define ESIM_PEER_WORLD UINT32_MAX
 
 typedef enum esim_peer_kind {
 	ESIM_PEER_KPNP,
@@ -105,6 +135,10 @@ typedef struct esim_peer_cfg {
 	esim_ext_list ext;
 	char line[ESIM_TEXT_BYTES]; /* P32: the request line after FF FF FF FF (a line feed is added) */
 	sim_link_cfg link[2];      /* [0] c>s, [1] s>c */
+	uint32_t history;          /* KPNP: the limits its HELLO states; 0: the simulator's */
+	uint32_t max_parts;
+	uint32_t mtu;
+	uint32_t max_entities;
 } esim_peer_cfg;
 
 /* The trace shows a step by its number, so a number keeps its meaning (1 is no longer used). */
@@ -120,7 +154,9 @@ typedef enum esim_step_kind {
 	ESIM_ST_CANCEL = 9,
 	ESIM_ST_MOVE = 10,
 	ESIM_ST_CRASH = 11,
-	ESIM_ST_FORGE = 12
+	ESIM_ST_FORGE = 12,
+	ESIM_ST_LINK = 13,
+	ESIM_ST_LATECLASS = 14
 } esim_step_kind;
 
 /* What kpnp_server_datagram gives a forged datagram. */
@@ -133,12 +169,14 @@ typedef struct esim_step {
 	uint64_t at;
 	esim_step_kind kind;
 	uint32_t peer;
-	uint64_t arg;               /* rate, reason, port */
+	uint64_t arg;               /* rate, reason, port, loss */
 	uint32_t ext_rel;           /* close: arg counts from the base of the first extension with a block */
 	uint32_t host;              /* forge: 0 for the peer's own */
 	uint32_t port;              /* forge: 0 for the peer's own */
 	uint32_t cid;               /* forge: the identifier when has_cid */
 	uint32_t has_cid;
+	uint32_t dir;               /* link: 0 c>s, 1 s>c */
+	uint32_t all;               /* link: every peer's, not the peer's alone */
 	esim_forge_want want;
 	char text[ESIM_WORD_BYTES];
 } esim_step;
@@ -165,6 +203,23 @@ typedef struct esim_expect {
 	uint64_t value;
 } esim_expect;
 
+/* The synthetic world: on is 0 without a "world:" line. */
+typedef struct esim_world_cfg {
+	uint32_t on;
+	uint32_t present;
+	uint32_t visible;
+	uint32_t edicts;
+	uint32_t baselines;
+	uint32_t events;
+	uint32_t read;
+	uint32_t dump;
+	uint32_t bound;
+	uint64_t seed;
+	uint64_t next_tick;
+	uint64_t settle;
+	uint64_t store;
+} esim_world_cfg;
+
 typedef struct esim_scenario {
 	char name[ESIM_NAME_BYTES];
 	uint64_t seed;
@@ -179,6 +234,7 @@ typedef struct esim_scenario {
 	esim_expect expect[ESIM_MAX_EXPECTS];
 	uint32_t nexpects;
 	uint64_t run_until;
+	esim_world_cfg world;
 	char hash[ESIM_HASH_BYTES]; /* empty: none, or pending */
 } esim_scenario;
 
@@ -187,6 +243,30 @@ int esim_scenario_parse(const char *text, esim_scenario *sc, char *err, size_t e
 
 /* Reads and parses a file. */
 int esim_scenario_load(const char *path, esim_scenario *sc, char *err, size_t errsize);
+
+/* ---- shared by the scenario readers (esim_scenario_repl.c) ---- */
+
+/* A key of a client line and its value into p: 1, or 0 with err set. */
+int esim_peer_key(esim_peer_cfg *p, const char *k, const char *v, char *err, size_t errsize);
+
+/* A new KPNP client named name in sc, with the defaults of a client line (index its place): the client, or NULL
+   with err set when sc has no room or the name is too long. */
+esim_peer_cfg *esim_peer_add(esim_scenario *sc, const char *name, char *err, size_t errsize);
+
+/* A line cut into words, and where its reader says what is wrong. */
+typedef struct esim_words {
+	char **w;
+	int n;
+	char *err;
+	size_t errsize;
+} esim_words;
+
+/* The lines of the synthetic world (world:, clients, bound:): 1 when read, 0 with err set, -1 when the line is
+   none of them. */
+int esim_scenario_repl_line(esim_scenario *sc, const esim_words *lw);
+
+/* The words of "at <t> link ..." after the action, from word 3 on: 1, or 0 with err set. */
+int esim_scenario_repl_link(const esim_scenario *sc, esim_step *s, const esim_words *lw);
 
 /* The value of a name an expect line may give (a KPNP_CAUSE_* or KPNP_AOUT_* name in lower case, or a
    KPNP_DIAG_* number's name without its prefix): 1 and the value, or 0. */

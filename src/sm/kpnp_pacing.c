@@ -209,6 +209,20 @@ bool kpnp_pacing_may_send(kpnp_pacing *p, size_t len, kpnp_time_us now, kpnp_tim
 	return ok;
 }
 
+size_t kpnp_pacing_allowance(const kpnp_pacing *p, kpnp_time_us now)
+{
+	uint64_t bytes;
+
+	if (p == NULL) {
+		return 0u;
+	}
+	if (p->cfg.ignore_rate != 0u) {
+		return SIZE_MAX;
+	}
+	bytes = level_at(p, now) / PACING_UNITS;
+	return bytes < (uint64_t)SIZE_MAX ? (size_t)bytes : SIZE_MAX;
+}
+
 bool kpnp_pacing_may_send_empty(const kpnp_pacing *p)
 {
 	return p != NULL && p->counts.empty_sent < p->received;

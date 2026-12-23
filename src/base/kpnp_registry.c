@@ -7,6 +7,7 @@
 
 #include "base/kpnp_count.h"
 #include "base/kpnp_encoding.h"
+#include "base/kpnp_registry.h"
 #include "kpnp/registry.h"
 
 /* 7.4: what a type's declaration asks of the param */
@@ -333,8 +334,7 @@ static uint8_t ascii_lower(uint8_t c)
 	return c >= (uint8_t)'A' && c <= (uint8_t)'Z' ? (uint8_t)(c + ('a' - 'A')) : c;
 }
 
-/* Whether the bytes of word are the text of s, with ASCII letters compared without regard to case. */
-static bool word_is(kpnp_span word, const char *s)
+bool kpnp_reg_word_is(kpnp_span word, const char *s)
 {
 	size_t n = strlen(s);
 
@@ -356,7 +356,7 @@ const kpnp_reg_name *kpnp_reg_stuff_word_find(kpnp_span word)
 		return NULL;
 	}
 	for (size_t i = 0; i < COUNT_OF(names); i++) {
-		if (names[i].what == (uint32_t)KPNP_NAME_STUFF_WORD && word_is(word, names[i].name)) {
+		if (names[i].what == (uint32_t)KPNP_NAME_STUFF_WORD && kpnp_reg_word_is(word, names[i].name)) {
 			return &names[i];
 		}
 	}

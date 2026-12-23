@@ -65,10 +65,13 @@ bool kpnp_binding_holds(const kpnp_binding *b, size_t i);
 kpnp_result kpnp_bind_to_row(const kpnp_binding *b, const kpnp_wval *wire, void *row);
 
 /* The caller's row into a wire row, for each field the binding holds (the entries of the others are not touched).
-   An angle is given as 0 to 2^bits - 1. KPNP_E_RANGE: a value that is not finite, whose integer does not fit the
-   field's 64 bits (an unsigned field: a negative value too), or a length behind a BYTES member above its room or
-   above the field's greatest length. A
-   BYTES value's span points into the row. */
+   An angle is given as 0 to 2^bits - 1. This is the one judge of a value that no client could be sent, whoever
+   gives the row (a tick, a player row, an event, a baseline): KPNP_E_RANGE for a value that is not finite, whose
+   integer does not fit the field's 64 bits (an unsigned field: a negative value too), an index (other than 0) at or
+   beyond its table's entries, a value outside the range the registry states for its field (7.4, as the record
+   writer judges it), or a length behind a BYTES member above its room or above the field's greatest length. An
+   entity number at or above a client's max_entities is that client's, and is judged when its record is written.
+   The wire row is then unspecified. A BYTES value's span points into the row. */
 kpnp_result kpnp_bind_from_row(const kpnp_binding *b, const void *row, kpnp_wval *wire);
 
 #endif /* KPNP_BIND_H */

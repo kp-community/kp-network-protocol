@@ -66,6 +66,7 @@ typedef struct kpnp_param_update {
 	bool has_snap_interval;
 	kpnp_rate rate;
 	kpnp_dur_us snap_interval;
+	bool app; /* written by a server for its application (kpnp_server_param): its interval stands across levels */
 } kpnp_param_update;
 
 typedef struct kpnp_params kpnp_params;
@@ -108,7 +109,9 @@ kpnp_result kpnp_params_on_hello(kpnp_params *p, kpnp_arena *a, kpnp_span body, 
 
 /* 4.6: processes a peer PARAM body; fills *out with the values as read (a client's view of the server's interval
    rounded up to whole ticks once the tick length is known). KPNP_E_STATE before the peer's HELLO; a body the PARAM
-   reader refuses is a protocol error (KPNP_DIAG_PARAM_BAD). */
+   reader refuses is a protocol error (KPNP_DIAG_PARAM_BAD). On a server, a client's "snap_usec" that, in whole
+   ticks of the level, differs from the interval sent makes a PARAM due unless the application set the interval
+   (REQ-PARAM-004). */
 kpnp_result kpnp_params_on_param(kpnp_params *p, kpnp_span body, kpnp_param_update *out, uint32_t *diag);
 
 /* 4.6: encodes a local PARAM change into out. KPNP_E_INVALID for a change with nothing in it, a value the PARAM
@@ -138,6 +141,15 @@ bool kpnp_params_ext_owns(const kpnp_params *p, uint64_t number);
 
 /* 4.6, REQ-PARAM-004: whether a server must send a PARAM with "snap_usec" (cleared when it writes one). */
 bool kpnp_params_snap_usec_due(const kpnp_params *p);
+
+/* 4.6: a server's "snap_usec" as it last sent it, a whole number of ticks of the level it was sent in; zero before
+   the first, and on a client. */
+kpnp_dur_us kpnp_params_snap_interval_sent(const kpnp_params *p);
+
+/* 4.6: the interval a server's application set (the last PARAM written with app), zero when it set none: it then
+   stands, taken up to whole ticks at a level of another tick length, and a client's "snap_usec" no longer changes
+   the interval. */
+kpnp_dur_us kpnp_params_snap_app(const kpnp_params *p);
 
 /* 12.4: number of well-formed HASHFETCH base URLs the server gave (at most KPNP_HASHFETCH_URLS_MAX). */
 size_t kpnp_params_http_url_count(const kpnp_params *p);

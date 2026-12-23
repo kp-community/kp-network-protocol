@@ -1,0 +1,24 @@
+# repl-8-loss-50: eight clients on links that lose half of the datagrams. The property only: every snapshot a
+# client completes is the tick's or its base's, entity by entity; evictions are counted.
+scenario: repl-8-loss-50
+seed: 6
+
+server: conns 8
+world: classic present 60 visible 20 seed 6 settle 3s dump 1
+link: delay 20ms jitter 5ms loss 500
+clients c 8: host 1 retry 300ms
+at 0 connect c0
+at 0 connect c1
+at 0 connect c2
+at 0 connect c3
+at 0 connect c4
+at 0 connect c5
+at 0 connect c6
+at 0 connect c7
+
+run until 12s
+
+expect world judged_min > 2
+expect world fresh_min > 0
+
+hash: d5e6267d3de5ea71b6097c8753d86e1bb5bd156efd870a4b2e96496660762537

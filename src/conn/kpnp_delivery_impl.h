@@ -57,6 +57,8 @@ typedef struct kpnp_delivery_counts {
 	uint64_t bytes_received;
 	uint64_t direct_dropped;
 	uint64_t direct_to_stream;
+	uint64_t parts_replaced;       /* direct messages of a group that gave way to a newer group's (also dropped);
+	                                  read by the session, so counted under KPNP_STATS_OFF too */
 	uint64_t diagnostics;
 	kpnp_dur_us window_stalled;
 } kpnp_delivery_counts;
@@ -99,6 +101,7 @@ struct kpnp_delivery {
 	uint64_t rx_extra[2];          /* messages of each stream made whole after rx_steps was full */
 	uint64_t rx_received;          /* received datagrams: drives ack header and wake even under KPNP_STATS_OFF */
 	uint32_t rx_was_newest;        /* 1 when the last received datagram had a strictly newer sequence (5.2, 5.3) */
+	kpnp_seq rx_seq;               /* the extended sequence of the datagram received last (kpnp_delivery_msg.seq) */
 	uint32_t rx_peer_close;        /* 1 when the peer's CLOSE ended the connection: a protocol error the session
 	                                  finds in a message before it, which the endpoint hands up after, still wins
 	                                  (REQ-CLOSE-016) */
@@ -148,9 +151,14 @@ void kpnp_delivery_compose(kpnp_delivery *d, kpnp_delivery_build *b);
 /* 5.6, the sender's policy: the keep-alive's content, one PAD; false when it does not fit. */
 bool kpnp_delivery_put_pad(kpnp_delivery_build *b);
 
-/* 5.5: queues a direct message (KPNP_E_BUFFER when the queue has no room), drops those whose time passed at now
-   (counted), and gives the time after which the earliest waiting one is dropped (kpnp_time_never() for none). */
-kpnp_result kpnp_delivery_direct_put(kpnp_delivery *d, kpnp_msg_type t, kpnp_span body, kpnp_time_us expires);
+/* 5.5: the largest body of type t a datagram of the peer's mtu holds beside the 14-byte header. */
+size_t kpnp_delivery_body_max(const kpnp_delivery *d, kpnp_msg_type t);
+
+/* 5.5, 8.4: queues a direct message of group (0 for none; KPNP_E_BUFFER when the queue has no room, after the
+   waiting messages of lower non-zero groups have given way to a non-zero group), drops those whose time passed at
+   now (counted), and gives the time after which the earliest waiting one is dropped (kpnp_time_never() for none). */
+kpnp_result kpnp_delivery_direct_put(kpnp_delivery *d, kpnp_msg_type t, kpnp_span body, kpnp_time_us expires,
+	kpnp_snap_num group);
 void kpnp_delivery_direct_expire(kpnp_delivery *d, kpnp_time_us now);
 kpnp_time_us kpnp_delivery_direct_wake(const kpnp_delivery *d);
 /* The bytes the waiting direct messages take in a datagram. */

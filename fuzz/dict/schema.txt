@@ -1,0 +1,14 @@
+# The libFuzzer dictionary of fuzz_schema (tools/check.py passes it with -dict): the ops and the words the
+# declarations turn on.
+op_classdef="\x00"
+op_tabledef="\x01"
+op_tableset="\x02"
+op_baseline="\x03"
+name_tab="\x07TST_tab"
+name_entity="\x05TST_e"
+name_field="\x05TST_v"
+field_plain="\x05TST_v\x00\x00\x00\x00"
+field_index="\x05TST_i\x00\x04\x01\x00"
+kind_entity="\x01"
+kind_input="\x04"
+head_field0="\x04"

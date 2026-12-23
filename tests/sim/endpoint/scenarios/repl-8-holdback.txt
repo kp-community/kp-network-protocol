@@ -1,0 +1,39 @@
+# repl-8-holdback: eight clients on clean links that state the smallest mtu, each seeing more of the world than
+# four parts of a snapshot with a base can carry: the server holds records back (8.4) and every client shows some
+# entities as their base had them for a streak of snapshots, never longer than the bound. A step-back after a run
+# of at least g fresh snapshots is at most g - 1 deep. g is 2 here (a round trip of 120 ms at a snapshot every
+# 100 ms), so an entity held back is taken again within the bound and g - 1 snapshots: 35.
+scenario: repl-8-holdback
+seed: 3
+
+server: conns 8
+world: classic present 500 visible 300 seed 3 dump 1
+link: delay 60ms
+clients c 8: host 1 mtu 576
+
+at 0 connect c0
+at 0 connect c1
+at 0 connect c2
+at 0 connect c3
+at 0 connect c4
+at 0 connect c5
+at 0 connect c6
+at 0 connect c7
+
+bound: 34
+
+run until 7s
+
+expect world c_closed = 0
+expect world judged_min > 40
+expect world held > 0
+expect world streak >= 2
+expect world deep = 0
+expect world unranked = 0
+expect world unsettled <= 35
+expect world evictions = 0
+expect world rel_missing = 0
+expect world cmds_missing = 0
+expect world no_room = 0
+
+hash: d1f059bbc5070a0714767a64db3687edddb9323dbc8646b65b0998abb7aac095

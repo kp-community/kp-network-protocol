@@ -5,12 +5,13 @@
 #include <inttypes.h>
 #include <string.h>
 
+#include "esim_repl.h"
 #include "esim_world.h"
 #include "sim_dg.h"
 
 void esim_server_level(esim_world *w, esim_peer *p)
 {
-	kpnp_result r = kpnp_server_level(w->s, p->cid, kpnp_entity_of(1u));
+	kpnp_result r = kpnp_server_level(w->s, p->cid, esim_repl_player(w, p));
 
 	esim_line(w, "s level %s r=%d", p->cfg->name, (int)r);
 	p->level_due = r == KPNP_E_BUFFER;
@@ -109,6 +110,7 @@ void esim_server_event(esim_world *w, const kpnp_server_event *ev)
 		server_end(w, p, ev->u.replaced.summary);
 	} else {
 		server_simple(w, p, ev);
+		esim_repl_server_event(w, p, ev);
 	}
 	w->s_last_kind = ev->kind;
 	w->s_last_diag = ev->kind == KPNP_SEV_DIAGNOSTIC ? ev->u.diagnostic.diag : 0u;

@@ -1,12 +1,21 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Per-connection session state above delivery (4.5, 4.6, 5.6, 11.1): creation, start, the action and event rings,
-   the tick, the sends of PARAM and ENTER, close reasons and accessors. */
+   the tick, the sends of PARAM and ENTER, close reasons and accessors, and the replication half's need, creation
+   and the hooks every area of a side shares. */
 
 #include "conn/kpnp_session_impl.h"
 
 #include <string.h>
 
 #include "base/kpnp_arith.h"
+#include "base/kpnp_bytes.h"
+#include "conn/kpnp_session_decl.h"
+#include "conn/kpnp_session_events.h"
+#include "conn/kpnp_session_gamebytes.h"
+#include "conn/kpnp_session_hold.h"
+#include "conn/kpnp_session_input.h"
+#include "conn/kpnp_session_snap_rx.h"
+#include "conn/kpnp_session_snap_tx.h"
 #include "kpnp/codec/payload.h"
 
 /* ---- the rings ---- */
@@ -35,7 +44,7 @@ static void ring_overflow(kpnp_session *s)
 
 bool kpnp_session_waiting(const kpnp_session *s)
 {
-	return s->act_n > 0u || s->ev_n > 0u || s->batch.on;
+	return s->act_n > 0u || s->ev_n > 0u || s->batch.on || kpnp_session_repl_waiting(s);
 }
 
 kpnp_result kpnp_session_gate(const kpnp_session *s, kpnp_time_us now)
@@ -47,6 +56,20 @@ kpnp_result kpnp_session_gate(const kpnp_session *s, kpnp_time_us now)
 		return KPNP_E_CLOSED;
 	}
 	if (!s->started || kpnp_session_waiting(s)) {
+		return KPNP_E_STATE;
+	}
+	return KPNP_OK;
+}
+
+kpnp_result kpnp_session_gate_send(const kpnp_session *s, kpnp_time_us now)
+{
+	if (s == NULL || kpnp_time_lt(now, s->now)) {
+		return KPNP_E_INVALID;
+	}
+	if (s->dead) {
+		return KPNP_E_CLOSED;
+	}
+	if (!s->started || s->act_n > 0u || s->batch.on || kpnp_session_snap_tx_waiting(s)) {
 		return KPNP_E_STATE;
 	}
 	return KPNP_OK;
@@ -115,18 +138,48 @@ kpnp_mspan kpnp_session_scratch(const kpnp_session *s)
 	return kpnp_mspan_of(s->scratch, s->scratch_cap);
 }
 
-kpnp_result kpnp_session_next_action(kpnp_session *s, kpnp_session_action *out)
+/* The stream-0 bytes of a message, framed (6.2), counted at the end of what this side has sent. */
+static void s0_count(kpnp_session *s, const kpnp_session_action *a)
 {
-	if (s == NULL || out == NULL) {
+	s->s0_end = kpnp_stream_off_of(s->s0_end.v + kpnp_framed_size(a->msg_type, a->body.n));
+}
+
+kpnp_result kpnp_session_note_direct_on_s0(kpnp_session *s, const kpnp_session_action *a)
+{
+	if (s == NULL || a == NULL || a->kind != KPNP_SACT_SEND_DIRECT) {
 		return KPNP_E_INVALID;
 	}
+	s0_count(s, a);
+	return KPNP_OK;
+}
+
+/* The ring's actions first, then the level batch's bodies, then a snapshot's parts. */
+static kpnp_result action_take(kpnp_session *s, kpnp_session_action *out)
+{
+	kpnp_result r;
+
 	if (s->act_n == 0u) {
-		return kpnp_session_batch_next(s, out);
+		r = kpnp_session_batch_next(s, out);
+		return r == KPNP_E_STATE ? kpnp_session_snap_tx_next(s, out) : r;
 	}
 	*out = s->act[s->act_head];
 	s->act_head = (s->act_head + 1u) % KPNP_SESSION_ACTIONS;
 	s->act_n--;
 	return KPNP_OK;
+}
+
+kpnp_result kpnp_session_next_action(kpnp_session *s, kpnp_session_action *out)
+{
+	kpnp_result r;
+
+	if (s == NULL || out == NULL) {
+		return KPNP_E_INVALID;
+	}
+	r = action_take(s, out);
+	if (r == KPNP_OK && out->kind == KPNP_SACT_SEND_S0) {
+		s0_count(s, out);
+	}
+	return r;
 }
 
 kpnp_result kpnp_session_next_event(kpnp_session *s, kpnp_session_event *out)
@@ -135,7 +188,7 @@ kpnp_result kpnp_session_next_event(kpnp_session *s, kpnp_session_event *out)
 		return KPNP_E_INVALID;
 	}
 	if (s->ev_n == 0u) {
-		return KPNP_E_STATE;
+		return kpnp_session_repl_next_event(s, out);
 	}
 	*out = s->ev[s->ev_head];
 	s->ev_head = (s->ev_head + 1u) % KPNP_SESSION_EVENTS;
@@ -145,8 +198,8 @@ kpnp_result kpnp_session_next_event(kpnp_session *s, kpnp_session_event *out)
 
 /* ---- creation ---- */
 
-/* What create takes, in its order: the session, params (with the peer's HELLO), signon, the scratch and on a
-   server the hold queue, each with its worst padding. */
+/* What create takes, in its order: the session, params (with the peer's HELLO), signon, the scratch, on a server
+   the hold queue with its texts, and the replication half, each with its worst padding. */
 size_t kpnp_session_need(const kpnp_params_config *cfg)
 {
 	size_t n;
@@ -156,11 +209,12 @@ size_t kpnp_session_need(const kpnp_params_config *cfg)
 	}
 	n = kpnp_size_add(sizeof(kpnp_session) + _Alignof(kpnp_session) - 1u, kpnp_params_need(cfg));
 	n = kpnp_size_add(n, kpnp_signon_need());
+	n = kpnp_size_add(n, kpnp_session_repl_need(cfg));
 	if (cfg->side != KPNP_FROM_SERVER) {
 		return kpnp_size_add(n, KPNP_SESSION_BODY_CLIENT);
 	}
 	n = kpnp_size_add(n, KPNP_SESSION_BODY_SERVER);
-	return kpnp_size_add(n, KPNP_SESSION_HOLD_SLOTS * sizeof(kpnp_session_hold) + _Alignof(kpnp_session_hold) - 1u);
+	return kpnp_size_add(n, kpnp_session_hold_need(cfg));
 }
 
 /* The parts in conn_arena after the session itself. */
@@ -177,8 +231,11 @@ static kpnp_result session_parts(kpnp_session *s, const kpnp_params_config *cfg)
 		r = kpnp_arena_alloc(s->conn_arena, s->scratch_cap, 1u, &p);
 		s->scratch = p;
 	}
-	if (r == KPNP_OK && cfg->side == KPNP_FROM_SERVER) {
+	if (r == KPNP_OK) {
 		r = kpnp_session_hold_create(s);
+	}
+	if (r == KPNP_OK) {
+		r = kpnp_session_repl_create(s);
 	}
 	return r;
 }
@@ -242,6 +299,108 @@ kpnp_result kpnp_session_start(kpnp_session *s, kpnp_time_us now)
 	s->now = now;
 	s->started = true;
 	return KPNP_OK;
+}
+
+/* ---- the replication half ---- */
+
+size_t kpnp_session_repl_need(const kpnp_params_config *cfg)
+{
+	size_t n;
+
+	if (cfg == NULL) {
+		return SIZE_MAX;
+	}
+	if (cfg->side == KPNP_FROM_SERVER) {
+		n = sizeof(struct kpnp_session_srv) + _Alignof(struct kpnp_session_srv) - 1u;
+		n = kpnp_size_add(n, kpnp_session_snap_tx_need(cfg));
+	} else {
+		n = sizeof(struct kpnp_session_cli) + _Alignof(struct kpnp_session_cli) - 1u;
+		n = kpnp_size_add(n, kpnp_session_snap_rx_need(cfg));
+	}
+	n = kpnp_size_add(n, kpnp_session_input_need(cfg));
+	n = kpnp_size_add(n, kpnp_session_decl_need(cfg));
+	n = kpnp_size_add(n, kpnp_session_events_need(cfg));
+	return kpnp_size_add(n, kpnp_session_gamebytes_need(cfg));
+}
+
+/* The side's struct of areas, empty. */
+static kpnp_result repl_half(kpnp_session *s)
+{
+	void *p = NULL;
+	kpnp_result r;
+
+	if (s->side == KPNP_FROM_SERVER) {
+		r = kpnp_arena_alloc(s->conn_arena, sizeof *s->srv, _Alignof(struct kpnp_session_srv), &p);
+		if (r == KPNP_OK) {
+			s->srv = p;
+			memset(s->srv, 0, sizeof *s->srv);
+		}
+		return r;
+	}
+	r = kpnp_arena_alloc(s->conn_arena, sizeof *s->cli, _Alignof(struct kpnp_session_cli), &p);
+	if (r == KPNP_OK) {
+		s->cli = p;
+		memset(s->cli, 0, sizeof *s->cli);
+	}
+	return r;
+}
+
+kpnp_result kpnp_session_repl_create(kpnp_session *s)
+{
+	kpnp_result r = repl_half(s);
+
+	if (r == KPNP_OK) {
+		r = kpnp_session_input_create(s);
+	}
+	if (r == KPNP_OK) {
+		r = kpnp_session_decl_create(s);
+	}
+	if (r == KPNP_OK) {
+		r = s->srv != NULL ? kpnp_session_snap_tx_create(s) : kpnp_session_snap_rx_create(s);
+	}
+	if (r == KPNP_OK) {
+		r = kpnp_session_events_create(s);
+	}
+	if (r == KPNP_OK) {
+		r = kpnp_session_gamebytes_create(s);
+	}
+	return r;
+}
+
+void kpnp_session_repl_on_level(kpnp_session *s, kpnp_level_serial serial)
+{
+	kpnp_arena *level;
+
+	kpnp_session_decl_on_level(s, serial, s->srv != NULL ? NULL : s->level_arena);
+	level = s->srv != NULL ? kpnp_session_decl_block(s) : s->level_arena;
+	kpnp_session_input_on_level(s, serial, level);
+	if (s->srv != NULL) {
+		kpnp_session_snap_tx_on_level(s, serial, level);
+	} else {
+		kpnp_session_snap_rx_on_level(s, serial, level);
+	}
+	kpnp_session_events_on_level(s, serial, level);
+	kpnp_session_gamebytes_on_level(s, serial, level);
+}
+
+kpnp_result kpnp_session_repl_next_event(kpnp_session *s, kpnp_session_event *out)
+{
+	/* a CEVENT the input area's cursor released goes before that INPUT's later commands */
+	kpnp_result r = kpnp_session_events_next_event(s, out);
+
+	if (r == KPNP_E_STATE) {
+		r = kpnp_session_input_next_event(s, out);
+	}
+	if (r == KPNP_E_STATE) {
+		r = kpnp_session_gamebytes_next_event(s, out);
+	}
+	return r;
+}
+
+bool kpnp_session_repl_waiting(const kpnp_session *s)
+{
+	return kpnp_session_input_waiting(s) || kpnp_session_events_waiting(s) || kpnp_session_gamebytes_waiting(s) ||
+	       kpnp_session_snap_tx_waiting(s);
 }
 
 /* ---- the tick ---- */
@@ -335,6 +494,11 @@ void kpnp_session_fill_stats(const kpnp_session *s, kpnp_conn_stats *st)
 	}
 	st->levels = kpnp_signon_levels_count(s->signon);
 	st->level = kpnp_signon_serial(s->signon);
+	if (s->srv != NULL) {
+		kpnp_session_snap_tx_stats(s, st);
+	} else {
+		kpnp_session_snap_rx_stats(s, st);
+	}
 }
 
 const kpnp_params *kpnp_session_params(const kpnp_session *s)

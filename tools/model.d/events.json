@@ -1,0 +1,15 @@
+{"component": "events",
+ "r7_reviewed": [
+  {"function": "kpnp_events_cursor_begin", "param": "shape",
+   "reason": "a KPNP_SHAPE_* record shape as kpnp_record carries it, a uint32_t member of a public struct"},
+  {"function": "kpnp_events_cursor_records", "param": "shape",
+   "reason": "a KPNP_SHAPE_* record shape as kpnp_record carries it, a uint32_t member of a public struct"},
+  {"function": "kpnp_events_window_allows", "param": "rate",
+   "reason": "a client event class's rate as its CLASSDEF states it (7.2, 9.5): records a second, a count"},
+  {"function": "kpnp_events_allowance_full", "param": "rate",
+   "reason": "a client event class's rate as its CLASSDEF states it (7.2, 9.5): records a second, a count"},
+  {"function": "kpnp_events_allowance_take", "param": "rate",
+   "reason": "a client event class's rate as its CLASSDEF states it (7.2, 9.5): records a second, a count"},
+  {"function": "kpnp_events_refs_ok", "param": "max_entities",
+   "reason": "a HELLO parameter as 4.5 gives it: a varint in the range of the registry"}
+ ]}

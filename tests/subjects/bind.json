@@ -25,6 +25,8 @@
   {"test": "unit.bind", "case": "a2_classes", "level": "L2", "covers": ["REQ-FNAME-010", "type:kpnp_field_bind"], "presets": "all", "reference": null},
   {"test": "unit.wide", "case": "range_ends", "level": "L2", "covers": ["type:kpnp_field_bind"], "presets": "all", "reference": null},
   {"test": "unit.bind", "case": "no_fields", "level": "L2", "covers": ["type:kpnp_field_bind"], "presets": "all", "reference": null},
+  {"test": "unit.bind", "case": "from_row_judge", "level": "L2", "covers": ["REQ-FORM-001", "REQ-FNAME-024", "REQ-FNAME-025", "REQ-FNAME-026", "type:kpnp_field_bind", "enc:0/0", "enc:0/1", "enc:0/4", "enc:1/0", "enc:2/0"], "presets": "all", "reference": null},
+  {"test": "unit.bind", "case": "from_row_entity_not_judged", "level": "L2", "covers": ["REQ-FORM-002", "type:kpnp_field_bind", "enc:0/5"], "presets": "all", "reference": null},
   {"test": "unit.bind", "case": "bytes_beyond_param", "level": "L2", "covers": ["type:kpnp_field_bind", "enc:2/0"], "presets": "all", "reference": null},
   {"test": "unit.bind_args", "case": "judgements_agree", "level": "L2", "covers": ["REQ-FNAME-010", "type:kpnp_field_bind", "api:kpnp_server_classes"], "presets": "all", "reference": null},
   {"test": "py.bind_cross", "case": null, "level": "L2x", "covers": ["REQ-FNAME-010", "type:kpnp_field_bind", "enc:0/0", "enc:0/1", "enc:0/2", "enc:0/3", "enc:0/4", "enc:0/5", "enc:1/0"], "presets": "all", "reference": null},

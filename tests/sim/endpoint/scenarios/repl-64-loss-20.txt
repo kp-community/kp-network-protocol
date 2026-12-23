@@ -1,0 +1,83 @@
+# repl-64-loss-20: sixty-four clients on links that lose 20 % of the datagrams and reorder some. Every snapshot a
+# client completes is judged; the streaks and step-backs are printed (a varying budget has no bound asserted).
+scenario: repl-64-loss-20
+seed: 5
+
+server: conns 64
+world: classic present 300 visible 80 seed 5 dump 1
+link: delay 20ms jitter 5ms loss 200 reorder 50 reorder_delay 30ms
+clients c 64: host 1 retry 500ms
+at 0 connect c0
+at 0 connect c1
+at 0 connect c2
+at 0 connect c3
+at 0 connect c4
+at 0 connect c5
+at 0 connect c6
+at 0 connect c7
+at 0 connect c8
+at 0 connect c9
+at 0 connect c10
+at 0 connect c11
+at 0 connect c12
+at 0 connect c13
+at 0 connect c14
+at 0 connect c15
+at 0 connect c16
+at 0 connect c17
+at 0 connect c18
+at 0 connect c19
+at 0 connect c20
+at 0 connect c21
+at 0 connect c22
+at 0 connect c23
+at 0 connect c24
+at 0 connect c25
+at 0 connect c26
+at 0 connect c27
+at 0 connect c28
+at 0 connect c29
+at 0 connect c30
+at 0 connect c31
+at 0 connect c32
+at 0 connect c33
+at 0 connect c34
+at 0 connect c35
+at 0 connect c36
+at 0 connect c37
+at 0 connect c38
+at 0 connect c39
+at 0 connect c40
+at 0 connect c41
+at 0 connect c42
+at 0 connect c43
+at 0 connect c44
+at 0 connect c45
+at 0 connect c46
+at 0 connect c47
+at 0 connect c48
+at 0 connect c49
+at 0 connect c50
+at 0 connect c51
+at 0 connect c52
+at 0 connect c53
+at 0 connect c54
+at 0 connect c55
+at 0 connect c56
+at 0 connect c57
+at 0 connect c58
+at 0 connect c59
+at 0 connect c60
+at 0 connect c61
+at 0 connect c62
+at 0 connect c63
+
+run until 6s
+
+expect world c_closed = 0
+expect world judged_min > 5
+expect world fresh_min > 0
+expect world rel_missing = 0
+expect world no_room = 0
+
+hash: 9cf89e3ea3e85b82e7a009526deed145e165b35b6f6049f2348155251be2d135

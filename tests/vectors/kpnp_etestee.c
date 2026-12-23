@@ -31,11 +31,22 @@ static const char connect_line[] = "connect 32 27901 12345 \"\\name\\vector\" kp
 enum side { SIDE_NONE, SIDE_CLIENT, SIDE_SERVER };
 
 /* The kinds of event the pipe names, and their words. */
-typedef enum tv_kind { EV_HELLO, EV_LEVEL, EV_CLASS, EV_READY, EV_ENTER, EV_PARAM } tv_kind;
+typedef enum tv_kind {
+	EV_HELLO,
+	EV_LEVEL,
+	EV_CLASS,
+	EV_READY,
+	EV_ENTER,
+	EV_PARAM,
+	EV_SNAPSHOT,
+	EV_INPUT,
+	EV_EVENT
+} tv_kind;
 
-static const char *const KIND_WORDS[] = {"hello", "level", "class", "ready", "enter", "param"};
+static const char *const KIND_WORDS[] = {"hello", "level", "class", "ready", "enter", "param", "snapshot", "input",
+                                         "event"};
 
-_Static_assert(sizeof KIND_WORDS / sizeof KIND_WORDS[0] == (size_t)EV_PARAM + 1u, "a word for every event kind");
+_Static_assert(sizeof KIND_WORDS / sizeof KIND_WORDS[0] == (size_t)EV_EVENT + 1u, "a word for every event kind");
 
 /* One event as the pipe writes it: its kind and the values it names. */
 typedef struct tv_event {
@@ -48,6 +59,10 @@ typedef struct tv_event {
 	uint64_t cls_kind;
 	uint64_t rate;
 	uint64_t snap_usec;
+	uint64_t number; /* a snapshot's number, or the number of a command */
+	uint64_t tick;
+	uint64_t entities;
+	uint64_t predicted;
 	bool has_rate;
 	bool has_snap;
 	char game[KPNP_GAMEDIR_MAX + 1u];
@@ -77,6 +92,7 @@ struct tv_ctx {
 	kpnp_limits lim;
 	kpnp_allocator alloc;
 	kpnp_random random;
+	kpnp_cmd_num applied; /* the newest command the server's game has applied: its input events taken */
 	tv_event events[EVENTS_MAX];
 	size_t n_events;
 	bool events_lost; /* more than EVENTS_MAX since the last `events`: that op answers an error */
@@ -209,6 +225,20 @@ static void on_param(tv_ctx *c, const kpnp_ev_param *p)
 	}
 }
 
+/* A command the server took: the game applies it as it takes its event (kpnp.h, the order of events), and it goes into
+   the "input" of the snapshots made after it. */
+static void ev_input(tv_ctx *c, kpnp_cmd_num cmd)
+{
+	tv_event *e = event_add(c, EV_INPUT);
+
+	if (e != NULL) {
+		e->number = cmd.v;
+	}
+	if (cmd.v > c->applied.v) {
+		c->applied = cmd;
+	}
+}
+
 static void on_server_event(tv_ctx *c, const kpnp_server_event *ev)
 {
 	tv_event *e;
@@ -222,6 +252,9 @@ static void on_server_event(tv_ctx *c, const kpnp_server_event *ev)
 		if (e != NULL) {
 			e->serial = ev->u.enter.serial.v;
 		}
+		break;
+	case KPNP_SEV_INPUT:
+		ev_input(c, ev->u.input.cmd);
 		break;
 	case KPNP_SEV_PARAM:
 		on_param(c, &ev->u.param);
@@ -256,6 +289,30 @@ static void on_level(tv_ctx *c, const kpnp_client_event *ev)
 	e->map_n = n;
 }
 
+/* A snapshot complete and held, and an event: the values the pipe names. The testee reads no rows: it binds no field
+   (client_bind). */
+static void ev_snapshot(tv_ctx *c, const kpnp_client_event *ev)
+{
+	tv_event *e = event_add(c, EV_SNAPSHOT);
+
+	if (e != NULL) {
+		e->number = ev->u.snapshot.number.v;
+		e->tick = ev->u.snapshot.tick.v;
+		e->entities = ev->u.snapshot.entities;
+	}
+}
+
+static void ev_event(tv_ctx *c, const kpnp_client_event *ev)
+{
+	tv_event *e = event_add(c, EV_EVENT);
+
+	if (e != NULL) {
+		e->cls = ev->u.event.cls.v;
+		e->tick = ev->u.event.tick.v;
+		e->predicted = ev->u.event.predicted.v;
+	}
+}
+
 static void on_client_event(tv_ctx *c, const kpnp_client_event *ev)
 {
 	tv_event *e;
@@ -279,6 +336,12 @@ static void on_client_event(tv_ctx *c, const kpnp_client_event *ev)
 		if (e != NULL) {
 			e->serial = ev->u.ready.serial.v;
 		}
+		break;
+	case KPNP_CEV_SNAPSHOT:
+		ev_snapshot(c, ev);
+		break;
+	case KPNP_CEV_EVENT:
+		ev_event(c, ev);
 		break;
 	case KPNP_CEV_PARAM:
 		on_param(c, &ev->u.param);
@@ -460,6 +523,22 @@ static kpnp_result server_open(tv_ctx *c, uint64_t now, const char **why)
 	return res;
 }
 
+/* The client's bindings: every class of kinds 1 to 4 held, with no field bound. A class with no binding gives no
+   event of its rows and cannot carry a command (kpnp_client_command), so the testee holds them all; it binds no field
+   because the pipe names no value of a row. */
+static kpnp_result client_bind(kpnp_client *cli)
+{
+	kpnp_class_bind b[4];
+	size_t i;
+
+	memset(b, 0, sizeof b);
+	for (i = 0u; i < TV_COUNT(b); i++) {
+		b[i].size = (uint32_t)sizeof b[i];
+		b[i].kind = (uint64_t)KPNP_KIND_ENTITY + i;
+	}
+	return kpnp_client_bind(cli, b, TV_COUNT(b));
+}
+
 /* The client's side: the word for a request, then the accept-line of version 1 and the setup's identifier. */
 static kpnp_result client_open(tv_ctx *c, uint64_t now, const char **why)
 {
@@ -483,6 +562,9 @@ static kpnp_result client_open(tv_ctx *c, uint64_t now, const char **why)
 	memset(&word, 0, sizeof word);
 	word.size = (uint32_t)sizeof word;
 	res = kpnp_client_create(&cfg, &c->cli);
+	if (res == KPNP_OK) {
+		res = client_bind(c->cli);
+	}
 	if (res == KPNP_OK) {
 		res = kpnp_client_connect_word(c->cli, CLIENT_REQUEST_LEN, &word);
 	}
@@ -536,6 +618,7 @@ static int op_open(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
 	memset(&c->end, 0, sizeof c->end);
 	c->n_events = 0u;
 	c->events_lost = false;
+	c->applied = kpnp_cmd_num_of(0u);
 	c->want_conn = (uint32_t)conn;
 	c->conn = kpnp_conn_id_of((uint32_t)conn);
 	if (!limits_of(c, r, side == SIDE_CLIENT)) {
@@ -672,6 +755,66 @@ static int op_enter(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
 	return res == KPNP_OK ? TV_OK : tv_errf(outcome, "enter: %s", kpnp_result_name(res));
 }
 
+/* ---- tick, snapshot, command ---- */
+
+/* tick: the server's game stores a tick of that number with no entity (the player is the view's, op_snapshot). */
+static int op_tick(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
+{
+	uint64_t t = 0u;
+	kpnp_rows world;
+	kpnp_result res;
+
+	(void)o;
+	if (c->side != SIDE_SERVER || !tv_get_u(r, "tick", &t)) {
+		return tv_errf(outcome, "tick: a server and tick");
+	}
+	memset(&world, 0, sizeof world);
+	world.size = (uint32_t)sizeof world;
+	res = kpnp_server_tick(c->srv, kpnp_tick_of(t), &world);
+	drain(c);
+	return res == KPNP_OK ? TV_OK : tv_errf(outcome, "tick: %s", kpnp_result_name(res));
+}
+
+/* snapshot: the server's game asks a snapshot of the newest tick for the connection: the player of the level's class
+   of kind 2, which has no field, no area bits and no entity, with the newest command the game has applied. A
+   refusal is `error`. */
+static int op_snapshot(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
+{
+	kpnp_view v;
+	kpnp_result res;
+
+	(void)r;
+	(void)o;
+	if (c->side != SIDE_SERVER) {
+		return tv_errf(outcome, "snapshot: a server");
+	}
+	memset(&v, 0, sizeof v);
+	v.size = (uint32_t)sizeof v;
+	v.player_class = kpnp_class_id_of(1u);
+	v.input_applied = c->applied;
+	v.vis = kpnp_span_of(NULL, 0u);
+	res = kpnp_server_snapshot(c->srv, c->conn, &v);
+	drain(c);
+	return res == KPNP_OK ? TV_OK : tv_errf(outcome, "snapshot: %s", kpnp_result_name(res));
+}
+
+/* command: the client's game gives one movement command, a row of the input class, which has no field. A refusal is
+   `error`. */
+static int op_command(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
+{
+	uint64_t now = 0u;
+	kpnp_cmd_num num = kpnp_cmd_num_of(0u);
+	kpnp_result res;
+
+	(void)o;
+	if (c->side != SIDE_CLIENT || !tv_get_u(r, "now", &now)) {
+		return tv_errf(outcome, "command: a client and now");
+	}
+	res = kpnp_client_command(c->cli, NULL, kpnp_time_of(now), &num);
+	drain(c);
+	return res == KPNP_OK ? TV_OK : tv_errf(outcome, "command: %s", kpnp_result_name(res));
+}
+
 /* The text of a close step as the C string the close functions take: false when it is longer than 5.6 allows or
    holds a zero byte, which such a string cannot carry. An absent text is empty. */
 static bool close_text(const tv_req *r, char text[KPNP_CLOSE_TEXT_MAX + 1u], kpnp_span *t)
@@ -749,6 +892,22 @@ static int op_poll(tv_ctx *c, const tv_req *r, tv_out *o, const char **outcome)
 	return TV_OK;
 }
 
+/* The values of the events of snapshots, commands and events. */
+static void put_repl(tv_out *o, unsigned i, const tv_event *e)
+{
+	if (e->kind == EV_SNAPSHOT) {
+		tv_put_uintf(o, e->number, "event/%u/number", i);
+		tv_put_uintf(o, e->tick, "event/%u/tick", i);
+		tv_put_uintf(o, e->entities, "event/%u/entities", i);
+	} else if (e->kind == EV_INPUT) {
+		tv_put_uintf(o, e->number, "event/%u/command", i);
+	} else {
+		tv_put_uintf(o, e->cls, "event/%u/class", i);
+		tv_put_uintf(o, e->tick, "event/%u/tick", i);
+		tv_put_uintf(o, e->predicted, "event/%u/predicted", i);
+	}
+}
+
 static void put_event(tv_out *o, unsigned i, const tv_event *e)
 {
 	const char *word = KIND_WORDS[e->kind];
@@ -778,6 +937,11 @@ static void put_event(tv_out *o, unsigned i, const tv_event *e)
 		if (e->has_snap) {
 			tv_put_uintf(o, e->snap_usec, "event/%u/snap_usec", i);
 		}
+		break;
+	case EV_SNAPSHOT:
+	case EV_INPUT:
+	case EV_EVENT:
+		put_repl(o, i, e);
 		break;
 	case EV_HELLO:
 		break;
@@ -852,6 +1016,9 @@ static const struct {
 	{"level", op_level},
 	{"enter", op_enter},
 	{"close", op_close},
+	{"tick", op_tick},
+	{"snapshot", op_snapshot},
+	{"command", op_command},
 	{"poll", op_poll},
 	{"events", op_events},
 	{"ended", op_ended},

@@ -1,0 +1,13 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "perf.snap_cost", "case": "late_acks_within_the_bound", "level": "L2", "covers": ["record:entity"], "presets": "all", "reference": null},
+  {"test": "perf.snap_cost", "case": "late_acks_shared_work_is_one_a_base", "level": "L2", "covers": ["record:entity"], "presets": "all", "reference": null},
+  {"test": "perf.snap_cost", "case": "ranked_at_the_mtu_figures", "level": "L2", "covers": ["record:entity", "REQ-PART-007"], "presets": "all", "reference": null},
+  {"test": "perf.snap_cost", "case": "baselines_shared_and_used", "level": "L2", "covers": ["record:baseline", "record:entity"], "presets": "all", "reference": null},
+  {"test": "perf.snap_cost", "case": "wide_world_within_the_bound", "level": "L2", "covers": ["record:entity"], "presets": "all", "reference": null},
+  {"test": "perf.tick_pages", "case": "classic_store_at_64_connections", "level": "L2", "covers": ["api:kpnp_server_tick", "type:kpnp_server_config"], "presets": "all", "reference": null},
+  {"test": "perf.tick_pages", "case": "page_for_a_field_of_65535", "level": "L2", "covers": ["api:kpnp_server_tick", "enc:2/0"], "presets": "all", "reference": null},
+  {"test": "perf.tick_pages", "case": "tick_of_8192_rows", "level": "L2", "covers": ["api:kpnp_server_tick", "tb:TB3"], "presets": "all", "reference": null},
+  {"test": "perf.client_pool", "case": "long_level_pool_stays_flat", "level": "L2", "covers": ["REQ-BASE-003"], "presets": "all", "reference": null},
+  {"test": "perf.client_pool", "case": "wide_pool_within_the_budget", "level": "L2", "covers": ["REQ-BASE-003"], "presets": "all", "reference": null}
+ ]}

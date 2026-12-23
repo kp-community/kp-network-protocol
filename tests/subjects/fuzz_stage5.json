@@ -1,0 +1,7 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "fuzz.repl.smoke", "case": null, "level": "L1", "covers": ["tb:TB1", "tb:TB2", "REQ-BASE-002", "REQ-BASE-004", "REQ-INPUT-003", "REQ-TERM-001"], "presets": "all", "reference": null},
+  {"test": "fuzz.endrepl.smoke", "case": null, "level": "L1", "covers": ["tb:TB1", "tb:TB2", "REQ-CLOSE-009", "REQ-INPUT-003", "REQ-INPUT-016", "REQ-LEGACY-003", "REQ-TERM-001"], "presets": "all", "reference": null},
+  {"test": "unit.repl_sweep", "case": "sweep_alloc_repl_life", "level": "L2", "covers": ["tb:TB7", "port:K2", "api:kpnp_server_tick", "api:kpnp_server_snapshot", "api:kpnp_server_baseline", "api:kpnp_server_level", "api:kpnp_client_datagram"], "presets": "all", "reference": null},
+  {"test": "unit.repl_sweep", "case": "k2_running_level_takes_nothing", "level": "L2", "covers": ["tb:TB7", "port:K2", "api:kpnp_server_snapshot", "api:kpnp_client_snapshot_read", "api:kpnp_server_tick", "api:kpnp_server_level"], "presets": "all", "reference": null}
+ ]}

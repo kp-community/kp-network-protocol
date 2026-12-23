@@ -3,15 +3,26 @@
    later stages), kpnp_server_args.c (the argument checks), kpnp_server_front.c (connect requests, pending
    connections, identifiers and the quarantine), kpnp_server_demux.c (the tests of 5.2 and a pending connection's
    first datagram), kpnp_server_conn.c (a connection's drive over the shared pump of kpnp_endpump.h, its end,
-   poll, close and param), kpnp_server_events.c (the event ring, next_event, wake and the slots) and
-   kpnp_server_level.c (the level, its classes, and a level sent to a connection).
+   poll, close and param), kpnp_server_events.c (the event ring with its bytes, next_event, wake and the slots),
+   kpnp_server_level.c (the level and its classes), kpnp_server_level_conn.c (a level sent to a connection with
+   its replication context, and the level before dropped from its direct queue), and the calls of the replication
+   areas, each in a file of its own: kpnp_server_decl.c (tables, entries and baselines, the declaration numbers of
+   the level, the client's limits, and a declaration sent to the connections that have the level),
+   kpnp_server_tick.c (the ticks and the tick store), kpnp_server_snap.c (the snapshots),
+   kpnp_server_send.c (events) and kpnp_server_bytes.c (the game's bytes).
 
    Memory. One block from the allocator at create holds the struct, the slots, the quarantine, the event ring and
    the scratch a class is built in. The level arena (level_arena_budget, from the allocator in chunks) holds the
-   classes of the current level. A connection takes one block of conn_arena_budget bytes, a fixed arena over it
+   declarations of the current level (its schema, sm/kpnp_schema.h, which keeps the values set too, and the
+   classes' bindings), their numbers and the scratch row a record is turned into. The event ring's bytes
+   (kpnp_endevents.h) are in the block. A connection takes one block of conn_arena_budget bytes, a fixed arena over it
    (delivery, session, its receive copy and what its CONNECTED event points to), when it is promoted, at the first
    datagram it receives, so a forged connect request costs a pending slot and no more (4.2). Its slot gives the
-   arena back when the caller has taken the event that ends it.
+   arena back when the caller has taken the event that ends it. Each level sent to a connection gives its session
+   a level block (kpnp_session_level_block), an arena over chunks from the allocator of block_budget bytes
+   (kpnp_srv_level_block); a slot has two, the one of the level its session is on and the one of the level being
+   sent, since a level the session refuses leaves it on the one before. The tick store (kpnp_server_tick.c) has an
+   arena of its own, made at the first tick; tick_store_budget holds it and every connection's two level blocks.
 
    Order. Every non-const call checks its arguments, then refuses a now earlier than the server's (one time for the
    whole server), then releases the slot whose ending event the caller took last, then looks up the connection.
@@ -27,12 +38,17 @@
 #include "codec/kpnp_bind.h"
 #include "conn/kpnp_delivery.h"
 #include "conn/kpnp_session.h"
+#include "conn/kpnp_session_decl.h"
 #include "endpoint/kpnp_endmem.h"
 #include "endpoint/kpnp_endpump.h"
 #include "kpnp/arena.h"
 #include "kpnp/codec/negotiate.h"
+#include "kpnp/codec/record.h"
 #include "kpnp/kpnp.h"
 #include "sm/kpnp_params.h"
+#include "sm/kpnp_schema.h"
+#include "sm/kpnp_snapenc.h"
+#include "sm/kpnp_tickstore.h"
 
 /* 4.2: draws of a fresh identifier before the server gives up with KPNP_E_RANDOM. */
 #define KPNP_SRV_CID_DRAWS 16u
@@ -40,6 +56,8 @@
 #define KPNP_SRV_RING_SPARE 8u
 /* The text an event carries inline: a COMMAND's (the longest), a USERINFO's, a CLOSE's. */
 #define KPNP_SRV_TEXT (KPNP_COMMAND_TEXT_MAX + 1u)
+/* A connection's level block when tick_store_budget is 0 (the library default), and the most it is otherwise. */
+#define KPNP_SRV_LEVEL_BLOCK ((size_t)65536u)
 
 typedef enum kpnp_srv_state {
 	KPNP_SLOT_FREE = 0,
@@ -47,6 +65,18 @@ typedef enum kpnp_srv_state {
 	KPNP_SLOT_ACTIVE,   /* promoted: it has its arena, delivery and session */
 	KPNP_SLOT_ENDED     /* its ending event is queued or taken; the id is dead to every call */
 } kpnp_srv_state;
+
+/* The replication context of one level a connection is sent (7.2, 7.5, 8.5): the classes, tables and baselines its
+   session reads records through, which answer for that level only (gen, the server's level_gen when it was sent;
+   a level begun since leaves them with no class, no table and no baseline), and its level block. */
+typedef struct kpnp_srv_lvl {
+	const kpnp_server *s;
+	uint64_t gen;
+	kpnp_rec_ctx ctx;
+	kpnp_table_env tables;
+	kpnp_arena block;
+	bool has_block;             /* block is started over the server's chunk source */
+} kpnp_srv_lvl;
 
 typedef struct kpnp_srv_slot {
 	kpnp_srv_state state;
@@ -62,6 +92,8 @@ typedef struct kpnp_srv_slot {
 	uint8_t *block;             /* conn_budget bytes from the allocator: conn_arena's one fixed block */
 	bool connected;             /* its CONNECTED event is queued */
 	uint64_t level_gen;         /* the server's level_gen when this connection was sent its level; 0: none */
+	kpnp_srv_lvl lvl[2];        /* lvl[lvl_cur]: the level its session is on; the other: the next one sent */
+	unsigned lvl_cur;
 	uint32_t close_cause;       /* the KPNP_CAUSE_* of this side's close when it is not delivery's; 0: delivery's */
 	kpnp_arena conn_arena;
 	kpnp_arena level_arena;     /* a server session never uses it: a fixed arena over no memory */
@@ -69,7 +101,8 @@ typedef struct kpnp_srv_slot {
 	kpnp_endsum sum;            /* ENDED: what its ending event points to */
 } kpnp_srv_slot;
 
-/* A class of the current level, in the level arena, in the order it was declared. */
+/* A class of the current level, in the level arena, in the order it was declared: the binding index over the
+   schema's classes (cls and binding are the schema's). */
 typedef struct kpnp_srv_class {
 	struct kpnp_srv_class *next;
 	const kpnp_class *cls;
@@ -91,10 +124,17 @@ typedef struct kpnp_srv_quar {
 } kpnp_srv_quar;
 
 /* An event waiting in the ring, with its text inline. slot is the slot an ending event releases once taken
-   (SIZE_MAX: none). */
+   (SIZE_MAX: none). An event of a record (INPUT, CEVENT) holds the record's bytes in the store (bytes), read as
+   shape for the level gen of the connection in slot from; its row is made when it is given. kind 0: an event
+   dropped untaken, which next_event steps over. */
 typedef struct kpnp_srv_event {
 	kpnp_server_event ev;
 	size_t slot;
+	bool record;
+	uint32_t shape;
+	size_t from;
+	uint64_t gen;
+	kpnp_endev_ref bytes;
 	uint8_t text[KPNP_SRV_TEXT];
 } kpnp_srv_event;
 
@@ -121,10 +161,15 @@ struct kpnp_server {
 	size_t quar_cap;
 	kpnp_srv_event *ev;              /* the event ring's entries */
 	kpnp_endring ring;               /* its counters; its reserve is n_slots, one ending event a slot */
+	kpnp_endevents store;            /* the bytes of its events of a record, in the block */
+	kpnp_wval *wire;                 /* KPNP_CLASS_MAX_FIELDS, in the block: a record read at next_event */
+	uint8_t *row;                    /* row_cap bytes in the level arena: the row it is turned into */
+	size_t row_cap;
+	size_t block_budget;             /* a connection's level block */
 	size_t handed;                   /* the slot whose ending event was taken last, or SIZE_MAX */
 	bool catch_up_due;               /* a connection may have messages or diagnostics waiting for room */
 	kpnp_time_us now;
-	kpnp_arena level_arena;          /* the classes of the current level */
+	kpnp_arena level_arena;          /* the declarations of the current level */
 	bool have_level;
 	uint64_t level_gen;              /* raised by every level begun */
 	bool level_sent;                 /* a connection was sent the current level */
@@ -137,10 +182,25 @@ struct kpnp_server {
 	size_t class_n;
 	size_t kind2;                    /* classes of kind 2 */
 	size_t kind4;                    /* classes of kind 4: 0 or 1 */
-	const kpnp_srv_class *at;        /* where kpnp_decl_set's class_at last looked, and its index */
-	size_t at_i;
+	kpnp_schema *schema;             /* in level_arena: the level's declarations, taken with its first; or NULL */
+	uint32_t decl_n;                 /* the level's newest declaration number; its LEVEL is 1 */
+	uint32_t *class_decl;            /* in level_arena: the number of each class by class id, class_decl_n of them */
+	size_t class_decl_n;
+	uint32_t *base_decl;             /* in level_arena: the number of each entity's baseline, base_decl_n of them */
+	size_t base_decl_n;
 	kpnp_bind_elem *el;              /* KPNP_CLASS_MAX_FIELDS each, in the block: one class being declared */
 	kpnp_fielddef *fd;
+	size_t tick_budget;              /* tick_store_budget as configured; 0: the library default */
+	kpnp_arena tick_arena;           /* the tick store's own, started with it (tick_on) */
+	bool tick_on;
+	kpnp_tickstore *ts;              /* in tick_arena; NULL before the first tick */
+	kpnp_snapenc *enc;               /* in tick_arena beside ts; NULL with it */
+	kpnp_mspan snap_out;             /* in tick_arena: the parts of the snapshot being made, 8 x KPNP_MTU_MAX */
+	uint64_t ts_level;               /* the level_gen whose ticks it holds */
+	size_t ts_entities;              /* the entity numbers it was made for */
+	size_t ts_page;                  /* its page */
+	bool ts_fixed;                   /* a tick of the level is stored, and ts_count is the level's count */
+	size_t ts_count;                 /* kpnp_rows.count of the level's first stored tick */
 };
 
 /* ---- kpnp_server.c ---- */
@@ -161,6 +221,102 @@ kpnp_result kpnp_srv_check_rows(const kpnp_rows *w);
 kpnp_result kpnp_srv_check_view(const kpnp_view *v);
 kpnp_result kpnp_srv_check_event_out(const kpnp_event_out *e);
 kpnp_result kpnp_srv_check_game_bytes(const kpnp_game_bytes *g);
+
+/* ---- kpnp_server_level.c ---- */
+
+/* The class of the current level numbered id, or NULL. */
+const kpnp_srv_class *kpnp_srv_class_of(const kpnp_server *s, kpnp_class_id id);
+
+/* ---- kpnp_server_decl.c ---- */
+
+/* 7.2, 8.5: the declaration number of each class (by class id) and of each entity's baseline (by entity number) of
+   the current level, numbered for the whole server from 1 at each kpnp_server_level_begin, in the order the
+   declare calls took them; 0: none. Valid until the next declare call or level. A declaration is acknowledged by a
+   connection when its number is not 0 and at most kpnp_session_decl_acked. Both NULL (counts 0) while the server
+   keeps none (the level batch only): a declaration is then acknowledged when kpnp_session_decl_acked is above 0. */
+typedef struct kpnp_srv_decl_nums {
+	const uint32_t *class_decl;
+	size_t class_count;
+	const uint32_t *baseline_decl;
+	size_t baseline_count;
+} kpnp_srv_decl_nums;
+
+/* The declaration numbers of the current level into *out: the LEVEL is 1, each declaration the next number; the
+   arrays grow by doubling, the classes' to 65536 entries at most, the baselines' to above the highest entity
+   given one. Both NULL before the level's first class. */
+void kpnp_srv_decl_nums_of(const kpnp_server *s, kpnp_srv_decl_nums *out);
+
+/* Whether n more declarations can be numbered in the current level (the last number is UINT32_MAX). */
+bool kpnp_srv_decl_left(const kpnp_server *s, size_t n);
+
+/* The level's schema, taken with its first declaration: KPNP_E_NOMEM when level_arena_budget cannot hold it. It
+   judges the rules across declarations; each connection's limits are kpnp_srv_limits_need's. */
+kpnp_result kpnp_srv_schema(kpnp_server *s);
+
+/* Grows *nums (*n entries, from the level arena, by doubling from 16) to hold index i; the old entries are copied
+   and the old array is left in the arena. KPNP_E_NOMEM, with both as they were, when it does not fit. */
+kpnp_result kpnp_srv_decl_hold(kpnp_server *s, uint32_t **nums, size_t *n, size_t i);
+
+/* 7.6: the limit of a connection the level's declarations would pass, and what they need of it. */
+typedef struct kpnp_srv_need {
+	const char *what;               /* "classes", "tables", "table entries", "table bytes"; NULL: none named */
+	uint64_t needed;
+	uint64_t limit;
+} kpnp_srv_need;
+
+/* The level's classes, tables, entries and value bytes (all of them: every connection that has the level was given
+   every declaration) against the limits peer states (NULL: none known): KPNP_OK, or KPNP_E_LIMIT with the first
+   limit passed in *need (always set). */
+kpnp_result kpnp_srv_limits_need(const kpnp_server *s, const kpnp_param_limits *peer, kpnp_srv_need *need);
+
+/* 5.6, 7.6: kpnp_srv_close_limits with the text saying what need names, or for one that names none that the
+   level needs more than the client's limits. */
+void kpnp_srv_close_need(kpnp_server *s, kpnp_srv_slot *x, const kpnp_srv_need *need);
+
+/* 7.2, 7.5, 8.5: d, a declaration the current level has taken, to every connection that has the level (in index
+   order), each on its stream 0 after its READY: a connection whose limits the level now passes is closed with
+   reason 2, as is one whose max_message the body passes; one whose stream 0 cannot take the body now is closed
+   for a fault of this side (reason 1, KPNP_CAUSE_FAULT); a baseline at or above a connection's max_entities is not
+   sent to it (8.5: a baseline is optional). The connections given it are drained. */
+void kpnp_srv_decl_to_conns(kpnp_server *s, const kpnp_session_decl_out *d);
+
+/* A kpnp_decl_set's accessors over the declarations of the current level, for one connection: where each walks
+   (the writer asks for each list in order, so a walk goes on from the index asked for last), and the
+   connection's max_entities, at or above which a baseline is left out of its batch (8.5). */
+typedef struct kpnp_srv_set {
+	kpnp_server *s;
+	uint64_t max_entities;
+	const kpnp_srv_class *at;
+	size_t at_i;
+	kpnp_schema_cursor tables;
+	size_t tables_i;
+	kpnp_schema_cursor values;
+	size_t values_i;
+	kpnp_schema_cursor baselines;
+	size_t baselines_i;
+} kpnp_srv_set;
+
+/* The level's declarations as *set for a connection of max_entities (its level left NULL for the caller), over u,
+   which lives as long as set is used. */
+void kpnp_srv_decl_set(kpnp_server *s, kpnp_srv_set *u, uint64_t max_entities, kpnp_decl_set *set);
+
+/* ---- kpnp_server_tick.c ---- */
+
+/* A connection's level block for a tick_store_budget (0: the default) and max_connections: two a connection are
+   taken from the budget, and the tick store has the rest (kpnp_server_tick.c, "The budget"). */
+size_t kpnp_srv_level_block(size_t tick_store_budget, size_t max_connections);
+
+/* The tick store when it holds the ticks of the current level (the first kpnp_server_tick of a level resets it),
+   else NULL: no tick of this level has been stored. */
+kpnp_tickstore *kpnp_srv_ticks(kpnp_server *s);
+
+/* Begins slot x's history in the tick store for the current level, at most min(history, 32) snapshots kept
+   (kpnp_tickstore_client_reset): for a connection's first snapshot of a level. KPNP_E_STATE when no tick of the
+   current level is stored. */
+kpnp_result kpnp_srv_tick_client(kpnp_server *s, const kpnp_srv_slot *x, uint32_t history);
+
+/* Gives back the tick store's memory (kpnp_server_destroy); the next tick makes it again. */
+void kpnp_srv_tick_release(kpnp_server *s);
 
 /* ---- kpnp_server_front.c ---- */
 
@@ -192,6 +348,11 @@ kpnp_result kpnp_srv_open_conn(kpnp_server *s, kpnp_conn_id c, kpnp_srv_slot **o
 /* A refusal or a dead session that only this server can have caused: the connection closes with reason 1. A
    connection already closing is left as it is. */
 void kpnp_srv_fault(const kpnp_server *s, kpnp_srv_slot *x);
+
+/* 5.6, 7.6: the client's limits cannot hold what this side would send: x closes with reason 2
+   (KPNP_CAUSE_CANNOT_HOLD) and the CLOSE text text, or with reason 1 when the CLOSE cannot be queued (a fault of
+   this side). */
+void kpnp_srv_close_limits(kpnp_server *s, kpnp_srv_slot *x, kpnp_span text);
 
 /* Takes every action and event the connection's session has waiting (the session's draining rule). A session
    found dead without a protocol error of the peer's (a level batch that could not be written to its end) is a
@@ -237,6 +398,15 @@ void kpnp_srv_slot_unmem(kpnp_server *s, kpnp_srv_slot *x);
 /* Queues an event of kind for slot x (conn is its id); the entry, zeroed but for kind, conn and slot. Ending
    events take the entry held for the slot. */
 kpnp_srv_event *kpnp_srv_push(kpnp_server *s, const kpnp_srv_slot *x, uint32_t kind, bool ending);
+
+/* 9.5, 10: an event of the session that carries a record (INPUT, CEVENT), for slot x: queued with the record's
+   bytes in the store, or dropped and counted (events_dropped) when the level it belongs to has ended. The pump
+   calls the sink only while the ring and the store have room. */
+void kpnp_srv_record_in(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_event *v);
+
+/* kpnp/kpnp.h, "The end of a level": the events of a record of every level before the current one are dropped
+   untaken and counted on their connections. */
+void kpnp_srv_drop_records(kpnp_server *s);
 
 /* t as the text of ring entry e: copied into its inline text (the text maxima fit, see kpnp_server_events.c). */
 kpnp_span kpnp_srv_text(kpnp_srv_event *e, kpnp_span t);

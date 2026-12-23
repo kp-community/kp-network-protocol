@@ -1,0 +1,6 @@
+{"component": "session",
+ "files": [],
+ "r7_reviewed": [
+  {"function": "kpnp_session_snap_tx_due", "param": "interval", "reason": "the snapshot interval in ticks of the level (4.6): a count of ticks, compared with the distance of two kpnp_tick values"},
+  {"function": "kpnp_session_snap_tx_note_dropped", "param": "n", "reason": "a count of the parts delivery's queue dropped for a newer snapshot (8.4), added to snaps_dropped"}
+ ]}

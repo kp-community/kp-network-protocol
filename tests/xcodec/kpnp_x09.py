@@ -305,13 +305,18 @@ def _is_sep(b):
     return 0x01 <= b <= 0x20
 
 
-def _split(line):
-    """The argument split of 4.1.1 -> [(argument, start, end)]."""
+def _is_signon_sep(b):
+    """10: some protocol 32 servers read every byte from 0x80 on as a separator."""
+    return _is_sep(b) or b >= 0x80
+
+
+def _split(line, is_sep=_is_sep):
+    """The argument split of 4.1.1 -> [(argument, start, end)]; is_sep names the separator bytes."""
     line = bytes(line)
     out = []
     i, n = 0, len(line)
     while True:
-        while i < n and _is_sep(line[i]):
+        while i < n and is_sep(line[i]):
             i += 1
         if i >= n or line[i : i + 2] == b"//":
             break
@@ -324,7 +329,7 @@ def _split(line):
             i = j + 1
         else:
             j = i
-            while j < n and not _is_sep(line[j]):
+            while j < n and not is_sep(line[j]):
                 j += 1
             out.append((line[i:j], i, j))
             i = j
@@ -2478,9 +2483,10 @@ SIGNON_WORDS = frozenset(
 
 def is_signon_command(text):
     """True when a console command is a sign-on command of protocol 32 that a client does not send (10): its
-    first word by the argument split is one of the named words exactly, letter case included."""
-    words = split_arguments(text)
-    return bool(words) and words[0] in SIGNON_WORDS
+    first word by the argument split, with every byte from 0x80 on a separator as well, is one of the named words,
+    letter case included."""
+    words = _split(text, _is_signon_sep)
+    return bool(words) and words[0][0] in SIGNON_WORDS
 
 
 def stuffed_commands(text):

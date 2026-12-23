@@ -6,8 +6,8 @@
    member in its row. The calls refuse broken bindings with KPNP_E_INVALID and declarations a binding cannot hold
    with KPNP_E_CANNOT_HOLD. The server's declarations go to a real server (api_real_server), each in a level of its
    own, and the client's bindings to a fresh real client (api_real_client_fresh); the calls not built yet answer
-   API_PASSED (api_test.h). The conversion of a value between the wire and a
-   row belongs to the decoder and is not tested here. */
+   API_PASSED (api_test.h), and those of the replication areas, on a real server or client, their real result. The
+   conversion of a value between the wire and a row belongs to the decoder and is not tested here. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -509,57 +509,50 @@ static void reset(world *w)
 static const kpnp_level_desc g_level = {sizeof(kpnp_level_desc), 0u, 0u, {100000u}, "main", "m1", "Level", "kp.pmove",
 	{NULL, 0u}};
 
-/* n classes declared by a real server in a level of their own. */
-static kpnp_result declare(const kpnp_class_desc *cd, size_t n)
+/* n classes declared by a real server in a level of their own, after the tables the index fields name (7.4, 7.5:
+   256 entries of up to 63 bytes each) when with_tables. */
+static kpnp_result declare_in(const kpnp_class_desc *cd, size_t n, bool with_tables)
 {
 	kpnp_server *s = api_real_server();
-	kpnp_result r;
+	kpnp_table_desc t[COUNT_OF(tables)];
+	kpnp_result r = KPNP_OK;
+	size_t i;
 
 	TEST_ASSERT(s != NULL && kpnp_server_level_begin(s, &g_level) == KPNP_OK);
-	r = kpnp_server_classes(s, cd, n);
+	memset(t, 0, sizeof t);
+	for (i = 0u; i < COUNT_OF(tables); i++) {
+		t[i].size = (uint32_t)sizeof t[i];
+		t[i].id = kpnp_table_id_of((uint32_t)tables[i].number);
+		t[i].entries = 256u;
+		t[i].length = 63u;
+		t[i].name = tables[i].name;
+	}
+	if (with_tables) {
+		r = kpnp_server_tables(s, t, COUNT_OF(tables));
+	}
+	if (r == KPNP_OK) {
+		r = kpnp_server_classes(s, cd, n);
+	}
 	api_real_server_end();
 	return r;
 }
 
-/* The world as the server declares it. The server declares no table yet (kpnp_server_tables), and a field that
-   names one is refused as a misuse (kpnp_field_bind, Classes), so the index fields (form 0, encoding 4) are left
-   out of its declarations; a description whose count is broken is passed on as it is. */
-static kpnp_class_desc g_cd[SHAPES];
-static kpnp_field_desc g_fd[SHAPES][MAX_BINDS];
-
-static void server_copy(const world *w, size_t k)
+static kpnp_result declare(const kpnp_class_desc *cd, size_t n)
 {
-	size_t n = 0u;
-	size_t i;
-
-	g_cd[k] = w->cd[k];
-	if (w->cd[k].field_count > shapes[k].count) {
-		return;
-	}
-	for (i = 0u; i < w->cd[k].field_count; i++) {
-		if (w->fd[k][i].form != GS_FORM_INT || w->fd[k][i].enc != GS_ENC_INDEX) {
-			g_fd[k][n++] = w->fd[k][i];
-		}
-	}
-	g_cd[k].fields = g_fd[k];
-	g_cd[k].field_count = n;
+	return declare_in(cd, n, true);
 }
 
+/* The world as the server declares it, its index fields (form 0, encoding 4) with the tables they name
+   (REQ-FNAME-004); a description whose count is broken is passed on as it is. */
 static kpnp_result server(const world *w)
 {
-	size_t k;
-
-	for (k = 0u; k < COUNT_OF(shapes); k++) {
-		server_copy(w, k);
-	}
-	return declare(g_cd, COUNT_OF(shapes));
+	return declare(w->cd, COUNT_OF(shapes));
 }
 
 /* Class k of the world alone, as server() declares it. */
 static kpnp_result server_one(const world *w, size_t k)
 {
-	server_copy(w, k);
-	return declare(&g_cd[k], 1u);
+	return declare(&w->cd[k], 1u);
 }
 
 /* n bindings given to a fresh real client: a kind and class name is bound once in a client. */
@@ -857,13 +850,15 @@ static void narrow_members(void)
 	w.fb[SOUND][i].scale = 32u; /* 0 to 224 is beyond a signed byte */
 	EXPECT(server(&w), KPNP_E_CANNOT_HOLD);
 	reset(&w);
-	EXPECT(declare(w.cd, COUNT_OF(shapes)), KPNP_E_INVALID); /* index fields, and no table declared */
+	EXPECT(declare_in(w.cd, COUNT_OF(shapes), false), KPNP_E_INVALID); /* index fields, and no table declared */
+	EXPECT(declare(w.cd, COUNT_OF(shapes)), KPNP_OK);
 }
 
 /* ---- rows, a view, events and a snapshot read through the same shapes ---- */
 
 /* Entity i of a tick is at base + i * stride, for rows of the plain state and for the state inside a longer record
-   of the game (base at the first state, stride the record's size). */
+   of the game (base at the first state, stride the record's size). The rows pass the call's checks; a real server
+   with no level then refuses the tick with KPNP_E_STATE. */
 static void rows_of_a_tick(void)
 {
 	gs_entity plain[4];
@@ -883,21 +878,26 @@ static void rows_of_a_tick(void)
 	w.stride = sizeof(gs_entity);
 	w.class_of = cls;
 	w.count = 4u;
-	PASSES(kpnp_server_tick(api_server(), kpnp_tick_of(1u), &w));
+	api_real_server_end(); /* a fresh server, with no level */
+	EXPECT(kpnp_server_tick(api_real_server(), kpnp_tick_of(1u), &w), KPNP_E_STATE);
 	w.base = &edicts[0].s;
 	w.stride = sizeof(gs_edict);
-	PASSES(kpnp_server_tick(api_server(), kpnp_tick_of(2u), &w));
+	EXPECT(kpnp_server_tick(api_real_server(), kpnp_tick_of(2u), &w), KPNP_E_STATE);
 	w.count = 0u;
 	w.base = NULL;
-	PASSES(kpnp_server_tick(api_server(), kpnp_tick_of(3u), &w));
+	EXPECT(kpnp_server_tick(api_real_server(), kpnp_tick_of(3u), &w), KPNP_E_STATE);
+	api_real_server_end();
 }
 
+/* A view, an event, a baseline and a snapshot read through the same shapes pass the calls' checks: on a real server
+   with no connection and no level begun, and a real client waiting for its answer, each call gives its real
+   result: KPNP_E_CLOSED for the connection the server does not have, KPNP_E_STATE for a baseline before a level
+   and for a snapshot the client does not hold. */
 static void the_view_the_events_and_the_snapshot(void)
 {
 	static const uint8_t vis_bytes[2] = {0x0Fu, 0x01u};
 	gs_player player;
 	gs_sound snd;
-	gs_usercmd cmd;
 	gs_entity ents[2];
 	kpnp_class_id cls[2];
 	kpnp_entity visible[2];
@@ -905,11 +905,9 @@ static void the_view_the_events_and_the_snapshot(void)
 	kpnp_view v;
 	kpnp_event_out ev;
 	kpnp_rows_out out;
-	kpnp_cmd_num num;
 
 	memset(&player, 0, sizeof player);
 	memset(&snd, 0, sizeof snd);
-	memset(&cmd, 0, sizeof cmd);
 	memset(ents, 0, sizeof ents);
 	visible[0] = kpnp_entity_of(2u);
 	visible[1] = kpnp_entity_of(5u);
@@ -921,14 +919,15 @@ static void the_view_the_events_and_the_snapshot(void)
 	v.vis = kpnp_span_of(vis_bytes, sizeof vis_bytes);
 	v.visible = visible;
 	v.visible_count = 2u;
-	PASSES(kpnp_server_snapshot(api_server(), kpnp_conn_id_of(1u), &v));
+	EXPECT(kpnp_server_snapshot(api_real_server(), kpnp_conn_id_of(1u), &v), KPNP_E_CLOSED);
 	memset(&ev, 0, sizeof ev);
 	ev.size = sizeof ev;
 	ev.cls = kpnp_class_id_of(3u);
 	ev.row = &snd;
-	PASSES(kpnp_server_send_event(api_server(), kpnp_conn_id_of(1u), &ev));
-	PASSES(kpnp_server_baseline(api_server(), kpnp_entity_of(5u), kpnp_class_id_of(1u), &ents[0]));
-	PASSES(kpnp_client_command(api_client(), &cmd, kpnp_time_of(1u), &num));
+	EXPECT(kpnp_server_send_event(api_real_server(), kpnp_conn_id_of(1u), &ev), KPNP_E_CLOSED);
+	EXPECT(kpnp_server_baseline(api_real_server(), kpnp_entity_of(5u), kpnp_class_id_of(1u), &ents[0]), KPNP_E_STATE);
+	api_real_server_end();
+	/* kpnp_client_command reads its row through the client's binding: unit.client_input gives it one */
 	memset(&out, 0, sizeof out);
 	out.size = sizeof out;
 	out.player_row = &player;
@@ -937,7 +936,9 @@ static void the_view_the_events_and_the_snapshot(void)
 	out.rows = ents;
 	out.row_stride = sizeof ents[0];
 	out.capacity = COUNT_OF(ents);
-	PASSES(kpnp_client_snapshot_read(api_client(), kpnp_snap_num_of(1u), &out)); /* a demo player's client too */
+	/* a demo player's client too */
+	EXPECT(kpnp_client_snapshot_read(api_real_client(), kpnp_snap_num_of(1u), &out), KPNP_E_STATE);
+	api_real_client_end();
 }
 
 TEST_LIST = {

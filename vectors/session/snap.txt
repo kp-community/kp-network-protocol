@@ -1,0 +1,245 @@
+# Session vectors: SNAP: when a server sends one, its base, its parts, and what a client makes of them (Sections 8.1,
+# 8.3, 8.4 and 11.1). The connection identifier is 5e01c2a7 (bytes A7 C2 01 5E). A server vector's client
+# acknowledges the server's datagram 0 (header 41, ack 0); a server whose level needs more datagrams sends the rest
+# again, which no vector forbids.
+# A client vector's level declares class 1 "kp.player" (kind 2), class 2 "kp.input" (kind 4) and class 3
+# "kp.entity" (kind 1), none with a field, so that a player record is a head and a "ref" and an entity record a step,
+# a head and a "ref".
+
+vector: snap-server-none-before-enter
+kind: session
+rfc: 11.1
+req: REQ-SIGNON-002
+origin: hand
+why: a server whose client has acknowledged the level's declarations but has not sent ENTER sends no SNAP for that
+  level, whatever its game asks
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0..1000000 expect no datagram: snap
+step: at 0 level
+step: at 100000 recv x"41 A7 C2 01 5E 01 00 00 00 00 00 00 00 00" -> accept
+step: at 200000 tick 1
+step: at 200000 snapshot
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: snap-server-first-after-enter
+kind: session
+rfc: 4.6,8.1,8.3,11.1
+req: REQ-PARAM-004
+origin: hand
+why: after ENTER the server sends snapshot 1 with no base, in one part, of the tick its game stored; a PARAM with
+  "snap_usec" is on stream 0 in that datagram or an earlier one, since the server sends one before the first
+  snapshot of a connection
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 level
+step: at 100000 recv x"41 A7 C2 01 5E 01 00 00 00 00 00 00 00 00" stream 0 5 x"19 01 01" -> accept
+step: at 100000 expect event enter: serial = 1
+step: at 200000 tick 7
+step: at 200000 snapshot
+step: at 200000..700000 expect datagram: snap level = 1, number = 1, base = 0, tick = 7, part = 0, parts = 1
+step: at 200000..700000 expect sent 37 x"0C" before datagram: snap number = 1
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: snap-server-base-acknowledged
+kind: session
+rfc: 8.3,10
+req: REQ-BASE-001
+origin: hand
+why: a server uses as base only a snapshot the client has named in an INPUT: snapshot 2, made before any INPUT, has no
+  base; snapshot 3, made after an INPUT that acknowledges 1, never has base 2, which the client has not named (base
+  1 or no base are both allowed)
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 level
+step: at 100000 recv x"41 A7 C2 01 5E 01 00 00 00 00 00 00 00 00" stream 0 5 x"19 01 01" -> accept
+step: at 200000 tick 1
+step: at 200000 snapshot
+step: at 200000..700000 expect datagram: snap number = 1, base = 0
+step: at 300000 tick 2
+step: at 300000 snapshot
+step: at 300000..800000 expect datagram: snap number = 2, base = 0
+step: at 400000 recv x"41 A7 C2 01 5E 02 00 00 00 00 00 00 00 00" msg 5 x"01 01 01 01 00" -> accept
+step: at 400000 expect event input: command = 1
+step: at 500000 tick 3
+step: at 500000 snapshot
+step: at 500000..1000000 expect datagram: snap number = 3
+step: at 500000..1000000 expect no datagram: snap number = 3, base = 2
+step: at 1000000 expect ended open
+end: 1000000
+
+vector: snap-server-input-snap-above-sent
+kind: session
+rfc: 8.3,10
+req: REQ-BASE-002
+origin: hand
+why: an INPUT whose "snap" is 2 when the newest snapshot the server has sent is 1 is a protocol error
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 0 level
+step: at 100000 recv x"41 A7 C2 01 5E 01 00 00 00 00 00 00 00 00" stream 0 5 x"19 01 01" -> accept
+step: at 200000 tick 1
+step: at 200000 snapshot
+step: at 200000..700000 expect datagram: snap number = 1
+step: at 300000 recv x"41 A7 C2 01 5E 02 00 00 00 00 00 00 00 00" msg 5 x"01 02 00 00" -> close 1
+step: at 300000..800000 expect datagram: close 1
+step: at 1000000 expect ended error 1
+end: 1000000
+
+vector: snap-client-one-part
+kind: session
+rfc: 8.1,8.3
+origin: hand
+why: snapshot 1 of one part, with no base, tick 10, the player record and entity 5, is complete: the client shows it
+  and acknowledges it in an INPUT
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0E 03 01 09 6B 70 2E 65 6E 74 69 74 79 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 3 x"01 01 00 0A 01 00 02 02 00 05 02 06" -> accept
+step: at 150000 expect event snapshot: number = 1, tick = 10, entities = 1
+step: at 150000..650000 expect datagram: input level = 1, snap = 1, count = 0
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: snap-client-two-parts
+kind: session
+rfc: 8.4
+req: REQ-PART-003
+origin: hand
+why: snapshot 1 in two parts in two datagrams, part 0 with entity 5 and part 1, the last, with entity 9: the client
+  neither shows nor acknowledges it while part 1 is missing, and does both once it has come
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0E 03 01 09 6B 70 2E 65 6E 74 69 74 79 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 3 x"01 01 00 0A 00 00 02 02 00 05 02 06" -> accept
+step: at 150000..249999 expect no event snapshot
+step: at 150000..249999 expect no datagram: input snap = 1
+step: at 250000 recv x"40A7C2015E0200" msg 3 x"01 01 00 0A 03 09 02 06" -> accept
+step: at 250000 expect event snapshot: number = 1, tick = 10, entities = 2
+step: at 250000..750000 expect datagram: input snap = 1
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: snap-client-two-parts-last-first
+kind: session
+rfc: 8.4
+req: REQ-PART-003
+origin: hand
+why: the parts of a snapshot can arrive in any order: part 1, the last, before part 0; the snapshot is complete, shown
+  and acknowledged only once part 0 has come
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0E 03 01 09 6B 70 2E 65 6E 74 69 74 79 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 3 x"01 01 00 0A 03 09 02 06" -> accept
+step: at 150000..249999 expect no event snapshot
+step: at 150000..249999 expect no datagram: input snap = 1
+step: at 250000 recv x"40A7C2015E0200" msg 3 x"01 01 00 0A 00 00 02 02 00 05 02 06" -> accept
+step: at 250000 expect event snapshot: number = 1, tick = 10, entities = 2
+step: at 250000..750000 expect datagram: input snap = 1
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: snap-client-part-missing
+kind: session
+rfc: 8.4
+req: REQ-PART-003
+origin: hand
+why: part 0 of a snapshot of two parts, and part 1 never: the client neither shows nor acknowledges the snapshot
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0E 03 01 09 6B 70 2E 65 6E 74 69 74 79 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 3 x"01 01 00 0A 00 00 02 02 00 05 02 06" -> accept
+step: at 150000..1050000 expect no event snapshot
+step: at 150000..1050000 expect no datagram: input snap = 1
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: snap-client-datagram-again
+kind: session
+rfc: 5.3,8.4
+origin: hand
+why: the datagram of a snapshot's one part arrives twice with the same sequence: the second is discarded, and changes
+  nothing
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0E 03 01 09 6B 70 2E 65 6E 74 69 74 79 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 3 x"01 01 00 0A 01 00 02 02 00 05 02 06" -> accept
+step: at 150000 expect event snapshot: number = 1
+step: at 250000 recv x"40A7C2015E0100" msg 3 x"01 01 00 0A 01 00 02 02 00 05 02 06" -> discard
+step: at 250000..1050000 expect no event snapshot
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: snap-client-part-again
+kind: session
+rfc: 8.4
+req: REQ-PART-011
+origin: hand
+why: the one part of snapshot 1 arrives again in a later datagram once the snapshot is complete: it is the second of
+  two parts with the same part number, a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0E 03 01 09 6B 70 2E 65 6E 74 69 74 79 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 3 x"01 01 00 0A 01 00 02 02 00 05 02 06" -> accept
+step: at 150000 expect event snapshot: number = 1
+step: at 250000 recv x"40A7C2015E0200" msg 3 x"01 01 00 0A 01 00 02 02 00 05 02 06" -> close 1
+step: at 250000..750000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: snap-client-part-again-incomplete
+kind: session
+rfc: 8.4
+req: REQ-PART-011
+origin: hand
+why: part 0 of a snapshot of two parts arrives, then part 0 again in a later datagram while part 1 is missing: two
+  parts with the same part number, a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0E 03 01 09 6B 70 2E 65 6E 74 69 74 79 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 3 x"01 01 00 0A 00 00 02 02 00 05 02 06" -> accept
+step: at 150000..249999 expect no event snapshot
+step: at 250000 recv x"40A7C2015E0200" msg 3 x"01 01 00 0A 00 00 02 02 00 05 02 06" -> close 1
+step: at 250000..1050000 expect no event snapshot
+step: at 250000..750000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: snap-client-base-not-held
+kind: session
+rfc: 8.3
+req: REQ-BASE-004
+origin: hand
+why: after snapshot 1, snapshot 3 against base 2, which the client never received: the client discards it, does not
+  show it and does not acknowledge it, and keeps acknowledging snapshot 1, the newest it holds
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0E 03 01 09 6B 70 2E 65 6E 74 69 74 79 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 3 x"01 01 00 0A 01 00 02 02 00 05 02 06" -> accept
+step: at 150000 expect event snapshot: number = 1
+step: at 250000 recv x"40A7C2015E0200" msg 3 x"01 03 01 1E 01 00 00 00" -> accept
+step: at 250000..1050000 expect no event snapshot
+step: at 250000..1050000 expect no datagram: input snap = 3
+step: at 300000 command
+step: at 300000..800000 expect datagram: input snap = 1
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: snap-client-acknowledges-newest
+kind: session
+rfc: 8.3
+origin: hand
+why: after snapshot 1, snapshot 2 against base 1, in which the player and entity 5 are as the base has them: the
+  client shows it, entity 5 included, and acknowledges 2, the newest it holds complete
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0E 03 01 09 6B 70 2E 65 6E 74 69 74 79 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 3 x"01 01 00 0A 01 00 02 02 00 05 02 06" -> accept
+step: at 150000 expect event snapshot: number = 1
+step: at 250000 recv x"40A7C2015E0200" msg 3 x"01 02 01 14 01 00 00 00" -> accept
+step: at 250000 expect event snapshot: number = 2, tick = 20, entities = 1
+step: at 250000..750000 expect datagram: input snap = 2
+step: at 1050000 expect ended open
+end: 1050000

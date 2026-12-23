@@ -1,0 +1,9 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.rowpack", "case": "layout_of_the_classic_classes", "level": "L2", "covers": ["enc:0/1", "enc:1/0", "enc:2/0", "REQ-REG-016"], "presets": "all", "reference": null},
+  {"test": "unit.rowpack", "case": "pack_unpack_identity", "level": "L2", "covers": ["enc:0/0", "enc:0/3", "enc:1/0", "enc:2/0", "record:entity", "record:player"], "presets": "all", "reference": null},
+  {"test": "unit.rowpack", "case": "equal_values_equal_bytes", "level": "L2", "covers": ["enc:0/0", "enc:1/0", "enc:2/0", "record:entity", "record:player"], "presets": "all", "reference": null},
+  {"test": "unit.rowpack", "case": "event_never_packed", "level": "L2", "covers": ["REQ-REG-016", "REQ-REG-019"], "presets": "all", "reference": null},
+  {"test": "unit.rowpack", "case": "sizes", "level": "L2", "covers": ["enc:2/0"], "presets": "all", "reference": null},
+  {"test": "unit.rowpack", "case": "refusals", "level": "L2", "covers": ["enc:2/0"], "presets": "all", "reference": null}
+ ]}

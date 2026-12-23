@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.delivery_bridge: delivery helpers used by the session and endpoints (protocol_error, note_survived, now,
-   diag_counts, rx_was_newest, stream_room, finished, out_need) and the shared kpnp_cmd_is_p32_signon helper. */
+   diag_counts, rx_was_newest, stream_room, finished, out_need, the sequence of a message handed up) and the shared
+   kpnp_cmd_is_p32_signon helper. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -311,6 +312,29 @@ static void p32_signon_helper(void)
 	}
 }
 
+/* REQ-INPUT-016, REQ-REG-015, B.45: some protocol 32 servers read every byte from 0x80 on as a separator, before the
+   first word and at its end; "//", the quotes of a quoted word and the letter case are kept from 4.1.1. 0x7F is no
+   separator, and a byte from 0x80 on inside double quotes is part of the word. */
+static void p32_signon_high_bytes_separate(void)
+{
+	static const char *const blocked[] = {
+		("\xff" "begin 5"), ("begin" "\xff" "5"), ("\x80" "new"), ("\xff" "\"download\" x"), ("\xa0" "nextdl2"),
+		"\xff\"begin", "\xff \x80\tbegin"
+	};
+	static const char *const allowed[] = {
+		("say \xff" "begin"), "Begin", "beginx", "", "// begin", "\xff\xff", "\xff// begin", ("\x7f" "begin"),
+		"begin\x7f", "\"begin\xff\"", ("\xff" "Begin")
+	};
+	size_t i;
+
+	for (i = 0u; i < COUNT_OF(blocked); i++) {
+		TEST_CHECK_(kpnp_cmd_is_p32_signon(text_span(blocked[i])), "blocked case %u", (unsigned)i);
+	}
+	for (i = 0u; i < COUNT_OF(allowed); i++) {
+		TEST_CHECK_(!kpnp_cmd_is_p32_signon(text_span(allowed[i])), "allowed case %u", (unsigned)i);
+	}
+}
+
 /* A queue of 16384 bytes per stream: a message takes its type, its length and its body; the room comes back when
    the bytes are acknowledged, and is zero once the connection closes. */
 static void stream_room_counts_whole_messages(void)
@@ -388,6 +412,72 @@ static void has_untaken_until_empty(void)
 	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_EMPTY && !kpnp_delivery_has_untaken(dl));
 }
 
+/* ---- the datagram's sequence on each message (5.3) ---- */
+
+/* The client's datagram numbered seq holding one INPUT of body {b}, given at t; the sequence of the message it
+   hands up, or UINT64_MAX when it hands up none. */
+static uint64_t input_seq(uint64_t t, uint16_t seq, uint8_t b, kpnp_result *res)
+{
+	kpnp_delivery_msg m;
+	kpnp_dg d;
+
+	kpnp_dg_start(&d, DS_CONN, seq);
+	kpnp_dg_msg(&d, KPNP_MSG_INPUT, &b, 1u);
+	*res = kpnp_delivery_datagram(dl, kpnp_dg_span(&d), AT(t));
+	if (kpnp_delivery_next(dl, &m) != KPNP_OK) {
+		return UINT64_MAX;
+	}
+	TEST_CHECK(m.type.v == KPNP_MSG_INPUT && m.body.n == 1u && m.body.p[0] == b);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_EMPTY);
+	return m.seq.v;
+}
+
+static void seq_under_reordering_and_duplicates(void)
+{
+	kpnp_result res = KPNP_OK;
+
+	ds_open_as(KPNP_FROM_SERVER);
+	TEST_CHECK(input_seq(10u, 10u, 1u, &res) == 0x1000Au && res == KPNP_OK); /* the first: in the second wrap */
+	TEST_CHECK(input_seq(20u, 12u, 2u, &res) == 0x1000Cu && res == KPNP_OK);
+	TEST_CHECK(input_seq(30u, 11u, 3u, &res) == 0x1000Bu && res == KPNP_OK); /* reordered: below the newest */
+	TEST_CHECK(input_seq(40u, 12u, 4u, &res) == UINT64_MAX && res == KPNP_DISCARDED); /* a duplicate */
+	TEST_CHECK(input_seq(50u, 11u, 5u, &res) == UINT64_MAX && res == KPNP_DISCARDED);
+	TEST_CHECK(input_seq(60u, 13u, 6u, &res) == 0x1000Du && res == KPNP_OK);
+	/* past the wrap of the 16 bits, and a late one from before it */
+	TEST_CHECK(input_seq(70u, 32000u, 7u, &res) == 0x10000u + 32000u && res == KPNP_OK);
+	TEST_CHECK(input_seq(75u, 60000u, 7u, &res) == 0x10000u + 60000u && res == KPNP_OK);
+	TEST_CHECK(input_seq(80u, 65530u, 8u, &res) == 0x10000u + 65530u && res == KPNP_OK);
+	TEST_CHECK(input_seq(90u, 3u, 9u, &res) == 0x20003u && res == KPNP_OK);
+	TEST_CHECK(input_seq(100u, 65534u, 10u, &res) == 0x10000u + 65534u && res == KPNP_OK);
+	TEST_CHECK(input_seq(110u, 4u, 11u, &res) == 0x20004u && res == KPNP_OK);
+}
+
+/* The messages of one datagram share its sequence; a stream message carries the sequence of the datagram whose
+   STREAM message made it whole, whichever datagram brought its first bytes. */
+static void seq_of_stream_messages_and_shared_datagrams(void)
+{
+	uint8_t framed[16];
+	size_t n = kpnp_dg_frame(framed, KPNP_MSG_HELLO, "\x01\x01\x01", 3u);
+	kpnp_delivery_msg m;
+	kpnp_dg d;
+	uint8_t b = 7u;
+
+	ds_open_as(KPNP_FROM_SERVER);
+	kpnp_dg_start(&d, DS_CONN, 5u);
+	kpnp_dg_stream(&d, 0u, 0u, framed, 2u); /* the HELLO's first two bytes */
+	kpnp_dg_msg(&d, KPNP_MSG_INPUT, &b, 1u);
+	kpnp_dg_msg(&d, KPNP_MSG_INPUT, &b, 1u);
+	TEST_ASSERT(kpnp_delivery_datagram(dl, kpnp_dg_span(&d), AT(1u)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_OK && m.type.v == KPNP_MSG_INPUT && m.seq.v == 0x10005u);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_OK && m.type.v == KPNP_MSG_INPUT && m.seq.v == 0x10005u);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_EMPTY);
+	kpnp_dg_start(&d, DS_CONN, 7u);
+	kpnp_dg_stream(&d, 0u, 2u, framed + 2u, n - 2u); /* the rest, two datagrams later */
+	TEST_ASSERT(kpnp_delivery_datagram(dl, kpnp_dg_span(&d), AT(2u)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_OK && m.type.v == KPNP_MSG_HELLO && m.seq.v == 0x10007u);
+	TEST_CHECK(kpnp_delivery_next(dl, &m) == KPNP_EMPTY);
+}
+
 TEST_LIST = {
 	{"protocol_error_closes_and_sends_three", protocol_error_closes_and_sends_three},
 	{"close_texts_kept_to_255_bytes", close_texts_kept_to_255_bytes},
@@ -398,9 +488,12 @@ TEST_LIST = {
 	{"rx_was_newest_kept_by_refused_calls", rx_was_newest_kept_by_refused_calls},
 	{"rx_was_newest_wrap_and_window", rx_was_newest_wrap_and_window},
 	{"p32_signon_helper", p32_signon_helper},
+	{"p32_signon_high_bytes_separate", p32_signon_high_bytes_separate},
 	{"stream_room_counts_whole_messages", stream_room_counts_whole_messages},
 	{"finished_after_close_copies", finished_after_close_copies},
 	{"out_need_follows_peer_mtu", out_need_follows_peer_mtu},
 	{"has_untaken_until_empty", has_untaken_until_empty},
+	{"seq_under_reordering_and_duplicates", seq_under_reordering_and_duplicates},
+	{"seq_of_stream_messages_and_shared_datagrams", seq_of_stream_messages_and_shared_datagrams},
 	{NULL, NULL}
 };

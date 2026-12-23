@@ -1,0 +1,732 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* unit.client_snap: a client's snapshots (8.1, 8.3, 16) through its public calls, the server played by hand
+   (client_harness.h) and its SNAP bodies written with the codec's writers: the KPNP_CEV_SNAPSHOT event and
+   kpnp_client_snapshot_read through the caller's bindings, the "event" a snapshot carried, the read's refusals,
+   a value its member cannot hold and an entity of a class with no binding, the window a snapshot can be read in,
+   a read with no player row or a player of no binding, two snapshots completed in one datagram, the INPUT a poll
+   sends to acknowledge a snapshot no INPUT has named and one the direct queue had no room for, a snapshot with no
+   base the level arena cannot hold (the connection closed for this side's own fault) and the budget the session
+   is given, and the allocation sweep of a level's first SNAP. */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "acutest.h"
+#include "base/kpnp_arith.h"
+#include "base/kpnp_bytes.h"
+#include "client_harness.h"
+#include "conn/kpnp_session_input.h"
+#include "endpoint/kpnp_client_impl.h"
+#include "kpnp/codec/payload.h"
+#include "kpnp/diag.h"
+#include "kpnp_test_arena.h"
+#include "kpnp_test_dgram.h"
+#include "kpnp_test_result.h"
+#include "sm/kpnp_snapdec.h"
+
+#define FIELDS 3u
+#define ROWS 4u
+#define SERIAL 1u
+#define CID kpnp_conn_id_of(CH_CID)
+
+/* The caller's rows: the player's, and an entity's of "kp.entity". */
+typedef struct player_row {
+	uint32_t count;
+} player_row;
+
+typedef struct ent_row {
+	uint8_t count;
+	uint8_t pad[3];
+	int32_t event;
+} ent_row;
+
+static ch g;
+static uint8_t g_cls_mem[16384];
+static kpnp_arena g_cls_arena;
+static const kpnp_class *g_cls[5]; /* by class number: 1 player, 2 input, 3 "kp.entity", 4 "kp.other" */
+static kpnp_fielddef g_fd[FIELDS];
+static uint8_t g_body[2048];
+static kpnp_span g_vis; /* the area bits write_snap writes */
+
+/* ---- the level and its classes ---- */
+
+static kpnp_fielddef field(const char *name, uint64_t enc)
+{
+	kpnp_fielddef f;
+
+	memset(&f, 0, sizeof f);
+	f.size = (uint32_t)sizeof f;
+	f.enc = enc;
+	f.name.len = (uint8_t)strlen(name);
+	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): a counted text, its length beside it, no zero needed */
+	memcpy(f.name.text, name, f.name.len);
+	return f;
+}
+
+static kpnp_classdef classdef(uint32_t id, uint64_t kind, const char *name, size_t n)
+{
+	kpnp_classdef d;
+
+	memset(&d, 0, sizeof d);
+	d.size = (uint32_t)sizeof d;
+	d.id = kpnp_class_id_of(id);
+	d.kind = kind;
+	d.fields = n != 0u ? g_fd : NULL;
+	d.field_count = n;
+	d.name.len = (uint8_t)strlen(name);
+	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): a counted text, its length beside it, no zero needed */
+	memcpy(d.name.text, name, d.name.len);
+	return d;
+}
+
+static kpnp_result no_table(void *user, kpnp_table_id id, kpnp_tabledef *out)
+{
+	(void)user;
+	(void)id;
+	(void)out;
+	return KPNP_EMPTY;
+}
+
+/* The classes of the level: "kp.player" (1: "Count"), "kp.input" (2), "kp.entity" (3: "Count", "event", "Owner")
+   and "kp.other" (4: the same fields), compiled here for the writers. "Owner" is an entity number (encoding 5) that
+   no binding names. */
+static void classes_compile(void)
+{
+	static const struct {
+		uint32_t id;
+		uint64_t kind;
+		const char *name;
+		size_t fields;
+	} cl[] = {{1u, KPNP_KIND_PLAYER, "kp.player", 1u}, {2u, KPNP_KIND_INPUT, "kp.input", 0u},
+	          {3u, KPNP_KIND_ENTITY, "kp.entity", FIELDS}, {4u, KPNP_KIND_ENTITY, "kp.other", FIELDS}};
+	kpnp_arena_config a = kpnp_test_arena_config(0u, 0u, kpnp_mspan_of(g_cls_mem, sizeof g_cls_mem), NULL);
+	kpnp_table_env env;
+	size_t i;
+
+	g_fd[0] = field("Count", 0u);
+	g_fd[1] = field("event", 1u);
+	g_fd[2] = field("Owner", 5u);
+	memset(&env, 0, sizeof env);
+	env.size = (uint32_t)sizeof env;
+	env.table_of = no_table;
+	kpnp_test_arena_start(&g_cls_arena);
+	TEST_ASSERT(kpnp_arena_init(&g_cls_arena, &a) == KPNP_OK);
+	for (i = 0u; i < 4u; i++) {
+		kpnp_classdef d = classdef(cl[i].id, cl[i].kind, cl[i].name, cl[i].fields);
+
+		CHECK_R(kpnp_class_compile(&d, &env, &g_cls_arena, &g_cls[cl[i].id]), KPNP_OK);
+	}
+}
+
+/* The caller's bindings: "kp.player" (Count as U32), kind 4 of any name (no member), "kp.entity" (Count as U8 at 0,
+   event as I32 at 4); none for "kp.other". */
+static void bind_all(void)
+{
+	static kpnp_field_bind pm[1];
+	static kpnp_field_bind em[2];
+	kpnp_class_bind b[3];
+
+	memset(pm, 0, sizeof pm);
+	memset(em, 0, sizeof em);
+	memset(b, 0, sizeof b);
+	pm[0].size = em[0].size = em[1].size = (uint32_t)sizeof pm[0];
+	pm[0].ctype = KPNP_CT_U32;
+	pm[0].name = "Count";
+	pm[0].count = 1u;
+	em[0].ctype = KPNP_CT_U8;
+	em[0].name = "Count";
+	em[0].count = 1u;
+	em[1].ctype = KPNP_CT_I32;
+	em[1].name = "event";
+	em[1].offset = offsetof(ent_row, event);
+	em[1].count = 1u;
+	b[0].size = b[1].size = b[2].size = (uint32_t)sizeof b[0];
+	b[0].kind = KPNP_KIND_PLAYER;
+	b[0].class_name = "kp.player";
+	b[0].fields = pm;
+	b[0].field_count = 1u;
+	b[0].row_size = sizeof(player_row);
+	b[1].kind = KPNP_KIND_INPUT;
+	b[2].kind = KPNP_KIND_ENTITY;
+	b[2].class_name = "kp.entity";
+	b[2].fields = em;
+	b[2].field_count = 2u;
+	b[2].row_size = sizeof(ent_row);
+	CHECK_R(kpnp_client_bind(g.c, b, 3u), KPNP_OK);
+}
+
+/* The sign-on of level serial: LEVEL, the four classes, READY; its events taken. */
+static void signon(uint64_t serial)
+{
+	CHECK_R(ch_send_level(&g, serial, "main", "m1", "Level"), KPNP_OK);
+	CHECK_R(ch_send_class(&g, 1u, KPNP_KIND_PLAYER, "kp.player", g_fd, 1u), KPNP_OK);
+	CHECK_R(ch_send_class(&g, 2u, KPNP_KIND_INPUT, "kp.input", NULL, 0u), KPNP_OK);
+	CHECK_R(ch_send_class(&g, 3u, KPNP_KIND_ENTITY, "kp.entity", g_fd, FIELDS), KPNP_OK);
+	CHECK_R(ch_send_class(&g, 4u, KPNP_KIND_ENTITY, "kp.other", g_fd, FIELDS), KPNP_OK);
+	CHECK_R(ch_send_ready(&g, serial), KPNP_OK);
+	(void)ch_drain(&g, 0u);
+}
+
+/* A client of the harness's configuration (the caller may have changed it), connected, bound and signed on to level
+   SERIAL. */
+static void open_client(void)
+{
+	classes_compile();
+	TEST_ASSERT(ch_create(&g) == KPNP_OK);
+	bind_all(); /* before the connect word */
+	TEST_ASSERT(ch_connected(&g) == KPNP_OK);
+	signon(SERIAL);
+}
+
+static void open_default(void)
+{
+	ch_config(&g);
+	open_client();
+}
+
+static void close_client(void)
+{
+	TEST_CHECK(ch_destroy(&g));
+	kpnp_arena_release(&g_cls_arena);
+}
+
+/* ---- SNAP bodies ---- */
+
+/* A record of a snapshot: entity (0: the player) of class cls with Count, event and Owner (a player has Count
+   alone), from zero, or from the base when base is set (the player's only, whose Count was base_count). */
+typedef struct rec_in {
+	uint32_t entity;
+	uint32_t cls;
+	uint64_t count;
+	int64_t event;
+	uint64_t owner;
+	bool base;
+	uint64_t base_count;
+} rec_in;
+
+static rec_in rec(uint32_t entity, uint32_t cls, uint64_t count, int64_t event)
+{
+	rec_in r;
+
+	memset(&r, 0, sizeof r);
+	r.entity = entity;
+	r.cls = cls;
+	r.count = count;
+	r.event = event;
+	return r;
+}
+
+static void rec_of(const rec_in *r, kpnp_record *rec, kpnp_wval *row, kpnp_wval *start)
+{
+	kpnp_bits head;
+
+	memset(row, 0, FIELDS * sizeof row[0]);
+	memset(start, 0, FIELDS * sizeof start[0]);
+	row[0].v = r->count;
+	row[1].v = (uint64_t)r->event;
+	row[2].v = r->owner;
+	start[0].v = r->base_count;
+	memset(rec, 0, sizeof *rec);
+	rec->size = (uint32_t)sizeof *rec;
+	rec->shape = r->entity == 0u ? KPNP_SHAPE_PLAYER : KPNP_SHAPE_ENTITY;
+	rec->entity = kpnp_entity_of(r->entity);
+	rec->class_id = kpnp_class_id_of(r->cls);
+	if (!r->base) {
+		rec->ref = 2u * r->cls;
+		kpnp_bits_set(&rec->head, 1u);
+	}
+	memset(&head, 0, sizeof head);
+	CHECK_R(kpnp_record_diff(rec, g_cls[r->cls], r->base ? start : NULL, row, &head), KPNP_OK);
+	if (!r->base) {
+		kpnp_bits_set(&head, 1u);
+	}
+	rec->head = head;
+}
+
+/* A SNAP of level SERIAL in one part: number on the snapshot base_back before it (0: none), tick 40 + number,
+   input 2 + number, the area bits g_vis, the n records of r (the player's first, then rising entities); its length
+   in g_body. */
+static size_t write_snap(uint64_t number, uint64_t base_back, const rec_in *r, size_t n)
+{
+	kpnp_body_writer bw;
+	kpnp_snap_head h;
+	size_t i;
+
+	memset(&h, 0, sizeof h);
+	h.size = (uint32_t)sizeof h;
+	h.level = kpnp_level_serial_of(SERIAL);
+	h.number = kpnp_snap_num_of(number);
+	h.base_back = kpnp_snap_num_of(base_back);
+	h.tick = kpnp_tick_of(40u + number);
+	h.input = kpnp_cmd_num_of(2u + number);
+	memset(&bw, 0, sizeof bw);
+	bw.size = (uint32_t)sizeof bw;
+	CHECK_R(kpnp_body_writer_init(&bw, kpnp_mspan_of(g_body, sizeof g_body)), KPNP_OK);
+	CHECK_R(kpnp_snap_write_head(&bw, &h), KPNP_OK);
+	for (i = 0u; i < n; i++) {
+		kpnp_record rec;
+		kpnp_wval row[FIELDS];
+		kpnp_wval start[FIELDS];
+
+		rec_of(&r[i], &rec, row, start);
+		if (i == 0u) {
+			CHECK_R(kpnp_snap_write_player(&bw, &rec, g_cls[r[i].cls], r[i].base ? start : NULL, row), KPNP_OK);
+			CHECK_R(kpnp_snap_write_vis(&bw, g_vis), KPNP_OK);
+		} else {
+			CHECK_R(kpnp_body_write_record(&bw, &rec, g_cls[r[i].cls], NULL, row), KPNP_OK);
+		}
+	}
+	CHECK_R(kpnp_snap_mark_last(&bw), KPNP_OK);
+	return bw.len;
+}
+
+/* The SNAP in the played server's next datagram, a direct message; the client's result. */
+static kpnp_result send_snap(uint64_t number, uint64_t base_back, const rec_in *r, size_t n)
+{
+	static kpnp_dg d;
+	size_t len = write_snap(number, base_back, r, n);
+
+	kpnp_dg_start(&d, g.cid, g.seq++);
+	kpnp_dg_msg(&d, KPNP_MSG_SNAP, g_body, len);
+	return ch_dgram(&g, kpnp_dg_span(&d));
+}
+
+/* Snapshot number with no base: the player's Count 7, entity 3 ("kp.entity", Count 10, event 5) and entity 8
+   (Count 20, no event). */
+static kpnp_result send_snap1(uint64_t number)
+{
+	const rec_in r[3] = {rec(0u, 1u, 7u, 0), rec(3u, 3u, 10u, 5), rec(8u, 3u, 20u, 0)};
+
+	return send_snap(number, 0u, r, 3u);
+}
+
+/* The rows of snapshot n read into the arrays: the read's result. */
+typedef struct read_out {
+	player_row player;
+	ent_row rows[ROWS];
+	kpnp_entity ents[ROWS];
+	kpnp_class_id cls[ROWS];
+	kpnp_rows_out out;
+} read_out;
+
+static void read_init(read_out *o, size_t capacity, size_t stride)
+{
+	memset(o, 0, sizeof *o);
+	memset(o->rows, 0xAB, sizeof o->rows);
+	o->out.size = (uint32_t)sizeof o->out;
+	o->out.player_row = &o->player;
+	o->out.entities = o->ents;
+	o->out.class_of = o->cls;
+	o->out.rows = o->rows;
+	o->out.row_stride = stride;
+	o->out.capacity = capacity;
+}
+
+static kpnp_result read_snap(uint64_t n, read_out *o)
+{
+	read_init(o, ROWS, sizeof(ent_row));
+	return kpnp_client_snapshot_read(g.c, kpnp_snap_num_of(n), &o->out);
+}
+
+/* The next event is of kind (diagnostics stepped over). */
+static bool next_is(uint32_t kind)
+{
+	return ch_next(&g) == KPNP_OK && g.ev.kind == kind;
+}
+
+/* ---- the event and the read ---- */
+
+/* Snapshot 1's event (send_snap1) is the next, and its rows read as they were sent. */
+static void check_snap1(void)
+{
+	read_out o;
+
+	TEST_ASSERT(next_is(KPNP_CEV_SNAPSHOT));
+	TEST_CHECK(g.ev.u.snapshot.number.v == 1u && g.ev.u.snapshot.tick.v == 41u);
+	TEST_CHECK(g.ev.u.snapshot.input_applied.v == 3u && g.ev.u.snapshot.entities == 2u);
+	TEST_CHECK(g.ev.u.snapshot.player_class.v == 1u && g.ev.u.snapshot.vis.n == 0u);
+	CHECK_R(read_snap(1u, &o), KPNP_OK);
+	TEST_CHECK(o.out.count == 2u && o.out.player_class.v == 1u && o.player.count == 7u);
+	TEST_CHECK(o.ents[0].v == 3u && o.cls[0].v == 3u && o.rows[0].count == 10u && o.rows[0].event == 5);
+	TEST_CHECK(o.ents[1].v == 8u && o.cls[1].v == 3u && o.rows[1].count == 20u && o.rows[1].event == 0);
+}
+
+/* 8.1, 16: the SNAPSHOT event gives the snapshot's number, tick, input, entities and player class; the read gives
+   the rows through the bindings, an entity's "event" as the snapshot carried it; a snapshot on a base shares the
+   rows it does not change, with "event" 0 for an entity it has no record of. The datagram that completed it brings
+   a poll at once (the INPUT that acknowledges it). */
+static void snapshot_event_and_read(void)
+{
+	rec_in r2[1];
+	kpnp_conn_stats st;
+	read_out o;
+
+	r2[0] = rec(0u, 1u, 9u, 0);
+	r2[0].base = true;
+	r2[0].base_count = 7u;
+	open_default();
+	CHECK_R(send_snap1(1u), KPNP_OK);
+	TEST_CHECK(!kpnp_time_lt(g.now, kpnp_client_wake(g.c)));
+	check_snap1();
+	CHECK_R(send_snap(2u, 1u, r2, 1u), KPNP_OK);
+	TEST_ASSERT(next_is(KPNP_CEV_SNAPSHOT));
+	TEST_CHECK(g.ev.u.snapshot.number.v == 2u && g.ev.u.snapshot.entities == 2u);
+	CHECK_R(read_snap(2u, &o), KPNP_OK);
+	TEST_CHECK(o.out.count == 2u && o.player.count == 9u);
+	TEST_CHECK(o.ents[0].v == 3u && o.rows[0].count == 10u && o.rows[0].event == 0); /* no record of it in 2 */
+	CHECK_R(read_snap(1u, &o), KPNP_OK); /* still held: within the history */
+	TEST_CHECK(o.rows[0].event == 5);
+	memset(&st, 0, sizeof st);
+	st.size = (uint32_t)sizeof st;
+	CHECK_R(kpnp_client_conn_stats(g.c, &st), KPNP_OK);
+	TEST_CHECK(st.snaps_received == 2u && st.snaps_incomplete == 0u);
+	close_client();
+}
+
+/* 8.1, kpnp/kpnp.h: the read's refusals: more entities than the capacity (KPNP_E_BUFFER with the count needed, no
+   row written), a binding's row larger than the stride (KPNP_E_INVALID, nothing written), a snapshot not held
+   (KPNP_E_STATE), and the arguments. */
+static void read_refusals(void)
+{
+	read_out o;
+
+	open_default();
+	CHECK_R(send_snap1(1u), KPNP_OK);
+	read_init(&o, 1u, sizeof(ent_row));
+	CHECK_R(kpnp_client_snapshot_read(g.c, kpnp_snap_num_of(1u), &o.out), KPNP_E_BUFFER);
+	TEST_CHECK(o.out.count == 2u && o.rows[0].count == 0xABu && o.player.count == 0u);
+	read_init(&o, ROWS, sizeof(ent_row) - 1u);
+	CHECK_R(kpnp_client_snapshot_read(g.c, kpnp_snap_num_of(1u), &o.out), KPNP_E_INVALID);
+	TEST_CHECK(o.rows[0].count == 0xABu && o.player.count == 0u && o.ents[0].v == 0u);
+	CHECK_R(read_snap(7u, &o), KPNP_E_STATE);
+	read_init(&o, ROWS, sizeof(ent_row));
+	CHECK_R(kpnp_client_snapshot_read(g.c, kpnp_snap_num_of(0u), &o.out), KPNP_E_INVALID);
+	CHECK_R(kpnp_client_snapshot_read(NULL, kpnp_snap_num_of(1u), &o.out), KPNP_E_INVALID);
+	CHECK_R(kpnp_client_snapshot_read(g.c, kpnp_snap_num_of(1u), NULL), KPNP_E_INVALID);
+	close_client();
+}
+
+/* kpnp/kpnp.h, Cannot hold on a client: a value its member cannot hold makes the read KPNP_E_CANNOT_HOLD; an entity
+   of a class no binding holds is reported with its class and a zeroed row. */
+static void read_cannot_hold_and_unbound(void)
+{
+	const rec_in wide[2] = {rec(0u, 1u, 1u, 0), rec(3u, 3u, 300u, 0)};
+	const rec_in other[3] = {rec(0u, 1u, 1u, 0), rec(5u, 4u, 11u, 2), rec(6u, 3u, 12u, 0)};
+	read_out o;
+
+	open_default();
+	CHECK_R(send_snap(1u, 0u, wide, 2u), KPNP_OK);
+	CHECK_R(read_snap(1u, &o), KPNP_E_CANNOT_HOLD);
+	CHECK_R(send_snap(2u, 0u, other, 3u), KPNP_OK);
+	CHECK_R(read_snap(2u, &o), KPNP_OK);
+	TEST_CHECK(o.out.count == 2u && o.ents[0].v == 5u && o.cls[0].v == 4u);
+	TEST_CHECK(o.rows[0].count == 0u && o.rows[0].event == 0 && o.rows[0].pad[0] == 0u);
+	TEST_CHECK(o.ents[1].v == 6u && o.cls[1].v == 3u && o.rows[1].count == 12u);
+	close_client();
+}
+
+/* 8.3, kpnp/kpnp.h: a snapshot can be read until a SNAP numbered more than history above it, and until the next
+   LEVEL. */
+static void read_window(void)
+{
+	read_out o;
+	uint64_t n;
+
+	ch_config(&g);
+	g.lim.history = KPNP_HISTORY_MIN;
+	open_client();
+	for (n = 1u; n <= KPNP_HISTORY_MIN + 2u; n++) {
+		CHECK_R(send_snap1(n), KPNP_OK);
+	}
+	CHECK_R(read_snap(1u, &o), KPNP_E_STATE); /* 18 > 1 + 16 */
+	CHECK_R(read_snap(2u, &o), KPNP_OK);
+	CHECK_R(read_snap(KPNP_HISTORY_MIN + 2u, &o), KPNP_OK);
+	signon(SERIAL + 1u);
+	CHECK_R(read_snap(KPNP_HISTORY_MIN + 2u, &o), KPNP_E_STATE);
+	close_client();
+}
+
+/* 7.3, 7.4 (REQ-FORM-002, REQ-CLASS-014): a field no binding names ("Owner") is read and stepped over; an entity
+   field at max_entities - 1 is taken, and one at max_entities is the server's protocol error, which closes the
+   connection. */
+static void entity_field_at_max_entities(void)
+{
+	rec_in r[2];
+	read_out o;
+
+	r[0] = rec(0u, 1u, 1u, 0);
+	r[1] = rec(3u, 3u, 4u, 0);
+	r[1].owner = 63u;
+	ch_config(&g);
+	g.lim.max_entities = 64u;
+	open_client();
+	CHECK_R(send_snap(1u, 0u, r, 2u), KPNP_OK);
+	CHECK_R(read_snap(1u, &o), KPNP_OK);
+	TEST_CHECK(o.out.count == 1u && o.rows[0].count == 4u && o.rows[0].event == 0);
+	r[1].owner = 64u;
+	CHECK_R(send_snap(2u, 0u, r, 2u), KPNP_E_PROTOCOL);
+	TEST_CHECK(kpnp_endpump_closing(&g.c->conn));
+	(void)ch_poll_all(&g);
+	ch_at(&g, CH_S5);
+	(void)ch_poll_all(&g);
+	while (ch_next(&g) == KPNP_OK && g.ev.kind != KPNP_CEV_CLOSED) {
+		/* the events before the CLOSED one */
+	}
+	TEST_CHECK(g.ev.kind == KPNP_CEV_CLOSED && g.ev.u.closed.cause == KPNP_CAUSE_PROTOCOL);
+	TEST_CHECK(g.ev.u.closed.summary != NULL && g.ev.u.closed.summary->close_diag == KPNP_DIAG_SNAP_BAD);
+	close_client();
+}
+
+/* 8.1, kpnp/kpnp.h: a read with no player row writes the entities' rows and no player row, whatever the player's
+   binding; a client that binds no player class reads the snapshot with its player row left as it was. */
+static void read_without_player_row(void)
+{
+	read_out o;
+
+	open_default();
+	CHECK_R(send_snap1(1u), KPNP_OK);
+	read_init(&o, ROWS, sizeof(ent_row));
+	o.out.player_row = NULL;
+	CHECK_R(kpnp_client_snapshot_read(g.c, kpnp_snap_num_of(1u), &o.out), KPNP_OK);
+	TEST_CHECK(o.out.count == 2u && o.out.player_class.v == 1u && o.player.count == 0u);
+	TEST_CHECK(o.ents[0].v == 3u && o.rows[0].count == 10u && o.rows[1].count == 20u);
+	close_client();
+}
+
+/* The caller's bindings without the player's: kind 4 of any name and "kp.entity" as bind_all gives them. */
+static void bind_no_player(void)
+{
+	static kpnp_field_bind em[1];
+	kpnp_class_bind b[2];
+
+	memset(em, 0, sizeof em);
+	memset(b, 0, sizeof b);
+	em[0].size = (uint32_t)sizeof em[0];
+	em[0].ctype = KPNP_CT_U8;
+	em[0].name = "Count";
+	em[0].count = 1u;
+	b[0].size = b[1].size = (uint32_t)sizeof b[0];
+	b[0].kind = KPNP_KIND_INPUT;
+	b[1].kind = KPNP_KIND_ENTITY;
+	b[1].class_name = "kp.entity";
+	b[1].fields = em;
+	b[1].field_count = 1u;
+	b[1].row_size = sizeof(ent_row);
+	CHECK_R(kpnp_client_bind(g.c, b, 2u), KPNP_OK);
+}
+
+/* kpnp/kpnp.h: the player of a class no binding holds: its row is not written, its class is reported. */
+static void read_player_of_an_unbound_class(void)
+{
+	read_out o;
+
+	ch_config(&g);
+	classes_compile();
+	TEST_ASSERT(ch_create(&g) == KPNP_OK);
+	bind_no_player();
+	TEST_ASSERT(ch_connected(&g) == KPNP_OK);
+	signon(SERIAL);
+	CHECK_R(send_snap1(1u), KPNP_OK);
+	read_init(&o, ROWS, sizeof(ent_row));
+	o.player.count = 0xBEEFu;
+	CHECK_R(kpnp_client_snapshot_read(g.c, kpnp_snap_num_of(1u), &o.out), KPNP_OK);
+	TEST_CHECK(o.out.count == 2u && o.out.player_class.v == 1u && o.player.count == 0xBEEFu);
+	TEST_CHECK(o.rows[0].count == 10u);
+	close_client();
+}
+
+/* 8.1: two SNAPs that each complete a snapshot in one datagram give two events, each with its own number, tick
+   and input, and the player's class; the area bits a snapshot carries are its event's. */
+static void two_snapshots_in_one_datagram(void)
+{
+	static const uint8_t vis[3] = {0x81, 0x00, 0x7E};
+	static uint8_t first[2048];
+	const rec_in r[1] = {rec(0u, 1u, 7u, 0)};
+	static kpnp_dg d;
+	size_t n1;
+	size_t n2;
+
+	open_default();
+	g_vis = kpnp_span_of(vis, sizeof vis);
+	n1 = write_snap(1u, 0u, r, 1u);
+	memcpy(first, g_body, n1);
+	g_vis = kpnp_span_of(NULL, 0u);
+	n2 = write_snap(2u, 0u, r, 1u);
+	kpnp_dg_start(&d, g.cid, g.seq++);
+	kpnp_dg_msg(&d, KPNP_MSG_SNAP, first, n1);
+	kpnp_dg_msg(&d, KPNP_MSG_SNAP, g_body, n2);
+	CHECK_R(ch_dgram(&g, kpnp_dg_span(&d)), KPNP_OK);
+	TEST_ASSERT(next_is(KPNP_CEV_SNAPSHOT));
+	TEST_CHECK(g.ev.u.snapshot.number.v == 1u && g.ev.u.snapshot.tick.v == 41u);
+	TEST_CHECK(g.ev.u.snapshot.input_applied.v == 3u && g.ev.u.snapshot.player_class.v == 1u);
+	TEST_CHECK(g.ev.u.snapshot.vis.n == sizeof vis && memcmp(g.ev.u.snapshot.vis.p, vis, sizeof vis) == 0);
+	TEST_ASSERT(next_is(KPNP_CEV_SNAPSHOT));
+	TEST_CHECK(g.ev.u.snapshot.number.v == 2u && g.ev.u.snapshot.tick.v == 42u);
+	TEST_CHECK(g.ev.u.snapshot.input_applied.v == 4u && g.ev.u.snapshot.player_class.v == 1u);
+	TEST_CHECK(g.ev.u.snapshot.vis.n == 0u);
+	close_client();
+}
+
+/* ---- acknowledging ---- */
+
+/* Polls until the client has nothing to send; the INPUT messages its datagrams carried. */
+static size_t inputs_sent(void)
+{
+	sh_out o;
+	size_t n = 0u;
+	size_t k = 0u;
+
+	ch_at(&g, 50000u);
+	while (k++ < 16u && ch_poll(&g, &o) == KPNP_OK) {
+		n += sh_count(&o, CID, KPNP_MSG_INPUT);
+	}
+	return n;
+}
+
+/* 8.3, kpnp/kpnp.h Polling: a poll sends one INPUT that acknowledges a newer snapshot held when no INPUT has named
+   it, and no more; a command sent after the snapshot names it, so no INPUT is added. */
+static void acknowledging_input_once(void)
+{
+	kpnp_cmd_num num = kpnp_cmd_num_of(0u);
+
+	open_default();
+	TEST_CHECK(inputs_sent() == 0u); /* nothing held */
+	CHECK_R(send_snap1(1u), KPNP_OK);
+	TEST_CHECK(inputs_sent() == 1u);
+	TEST_CHECK(inputs_sent() == 0u);
+	CHECK_R(send_snap1(2u), KPNP_OK);
+	CHECK_R(kpnp_client_command(g.c, NULL, g.now, &num), KPNP_OK);
+	TEST_CHECK(inputs_sent() == 1u); /* the command's */
+	close_client();
+}
+
+/* 8.3: an acknowledging INPUT that the direct queue has no room for is not sent and not counted as told: a later
+   poll, once the queue has room (what filled it expired), sends it. */
+static void acknowledging_input_after_buffer(void)
+{
+	static const uint8_t filler[512] = {0};
+	static const size_t sizes[] = {512u, 64u, 8u, 1u};
+	kpnp_snap_num told = kpnp_snap_num_of(0u);
+	size_t i;
+	size_t k;
+	size_t n;
+
+	open_default();
+	CHECK_R(send_snap1(1u), KPNP_OK);
+	for (i = 0u; i < sizeof sizes / sizeof sizes[0]; i++) { /* the direct queue filled to its last bytes */
+		for (k = 0u; k < 4096u; k++) {
+			if (kpnp_delivery_direct(g.c->conn.d, kpnp_msg_type_of(KPNP_MSG_CEVENT), kpnp_span_of(filler, sizes[i]),
+			                         kpnp_time_of(g.now.v + 1000u)) != KPNP_OK) {
+				break;
+			}
+		}
+	}
+	kpnp_cli_snap_poll(g.c, g.now);
+	TEST_CHECK(!kpnp_session_input_snap_told(g.c->conn.sess, &told) || told.v == 0u);
+	for (k = 0u, n = 0u; k < 64u && n == 0u; k++) {
+		n = inputs_sent(); /* the queue drains at the client's rate */
+	}
+	TEST_CHECK_(n == 1u, "%u INPUTs after %u polls", (unsigned)n, (unsigned)k);
+	TEST_CHECK(inputs_sent() == 0u);
+	TEST_CHECK(kpnp_session_input_snap_told(g.c->conn.sess, &told) && told.v == 1u);
+	close_client();
+}
+
+/* ---- memory ---- */
+
+/* Whether the connection ended for this side's own fault: its CLOSE given, the CLOSED event reason 1, cause
+   KPNP_CAUSE_FAULT, close_diag KPNP_DIAG_OWN_FAULT. */
+static bool closed_own_fault(void)
+{
+	(void)ch_poll_all(&g);
+	ch_at(&g, CH_S5);
+	(void)ch_poll_all(&g);
+	while (ch_next(&g) == KPNP_OK) {
+		if (g.ev.kind == KPNP_CEV_CLOSED) {
+			return g.ev.u.closed.cause == KPNP_CAUSE_FAULT && g.ev.u.closed.reason.v == KPNP_CLOSE_PROTOCOL &&
+			       g.ev.u.closed.summary != NULL && g.ev.u.closed.summary->close_diag == KPNP_DIAG_OWN_FAULT;
+		}
+	}
+	return false;
+}
+
+/* A client whose level arena takes at most budget bytes (0: the default), signed on, given snapshot 1. */
+static kpnp_result first_snap_with(size_t budget)
+{
+	ch_config(&g);
+	g.lim.max_table_bytes = 256u;
+	g.lim.max_manifest = 256u;
+	g.cfg.level_arena_budget = budget;
+	open_client();
+	return send_snap1(1u);
+}
+
+/* kpnp/kpnp.h, the client's configuration: a snapshot with no base that does not fit when nothing else is kept
+   closes the connection for this side's own fault (reason 1, KPNP_CAUSE_FAULT), and kpnp_client_datagram returns
+   KPNP_E_NOMEM. The budget is measured: what a client with room to spare held after its first snapshot, less half
+   a pool chunk, leaves room for the decoder but not for the chunk its first snapshot takes. */
+static void no_base_snapshot_cannot_be_held(void)
+{
+	size_t held;
+
+	CHECK_R(first_snap_with((size_t)1 << 20), KPNP_OK);
+	TEST_ASSERT(next_is(KPNP_CEV_SNAPSHOT));
+	held = kpnp_arena_held(&g.c->level_arena);
+	close_client();
+	TEST_ASSERT(held > KPNP_SNAPDEC_CHUNK);
+	CHECK_R(first_snap_with(held - KPNP_SNAPDEC_CHUNK / 2u), KPNP_E_NOMEM);
+	TEST_CHECK(kpnp_endpump_closing(&g.c->conn));
+	TEST_CHECK(closed_own_fault());
+	close_client();
+	/* the session has the budget: one the level arena alone could hold the snapshot in leaves the pool less than
+	   its chunk once the reserve for later declarations is kept */
+	CHECK_R(first_snap_with(held + 64u), KPNP_E_NOMEM);
+	TEST_CHECK(closed_own_fault());
+	close_client();
+}
+
+/* Every allocation a level's first SNAP makes fails in turn: the snapshot is held, or the connection closes for this
+   side's fault with KPNP_E_NOMEM; nothing leaks and nothing is misused. */
+static void first_snap_allocation_sweep(void)
+{
+	size_t k;
+
+	for (k = 1u; k < 64u; k++) {
+		kpnp_result r;
+		size_t calls;
+
+		ch_config(&g);
+		open_client();
+		calls = ch_alloc()->calls;
+		ch_alloc()->fail_at = calls + k;
+		r = send_snap1(1u);
+		if (ch_alloc()->calls < calls + k) {
+			ch_alloc()->fail_at = 0u;
+			CHECK_R(r, KPNP_OK); /* no allocation left to fail */
+			TEST_CHECK(next_is(KPNP_CEV_SNAPSHOT));
+			close_client();
+			break;
+		}
+		TEST_CHECK_(r == KPNP_OK || r == KPNP_E_NOMEM, "fail at %u: %s", (unsigned)k, kpnp_result_name(r));
+		TEST_CHECK(r == KPNP_OK || closed_own_fault());
+		close_client();
+	}
+}
+
+TEST_LIST = {
+	{"snapshot_event_and_read", snapshot_event_and_read},
+	{"read_refusals", read_refusals},
+	{"read_cannot_hold_and_unbound", read_cannot_hold_and_unbound},
+	{"read_window", read_window},
+	{"entity_field_at_max_entities", entity_field_at_max_entities},
+	{"read_without_player_row", read_without_player_row},
+	{"read_player_of_an_unbound_class", read_player_of_an_unbound_class},
+	{"two_snapshots_in_one_datagram", two_snapshots_in_one_datagram},
+	{"acknowledging_input_once", acknowledging_input_once},
+	{"acknowledging_input_after_buffer", acknowledging_input_after_buffer},
+	{"no_base_snapshot_cannot_be_held", no_base_snapshot_cannot_be_held},
+	{"first_snap_allocation_sweep", first_snap_allocation_sweep},
+	{NULL, NULL}
+};

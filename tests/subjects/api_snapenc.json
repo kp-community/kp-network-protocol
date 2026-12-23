@@ -1,0 +1,5 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.api_snapenc", "case": "arguments_checked_first", "level": "L2", "covers": ["api:kpnp_server_snapshot", "api:kpnp_server_snapshot_due", "type:kpnp_view", "tb:TB7"], "presets": "all", "reference": null},
+  {"test": "unit.api_snapenc", "case": "visible_out_of_order_invalid", "level": "L2", "covers": ["api:kpnp_server_snapshot", "type:kpnp_view"], "presets": "all", "reference": null}
+ ]}

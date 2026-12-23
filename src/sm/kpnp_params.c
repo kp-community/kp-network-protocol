@@ -42,6 +42,8 @@ struct kpnp_params {
 	uint64_t peer_snap_sent; /* client: the server's "snap_usec" as sent */
 	bool peer_snap_known;    /* client: a server's "snap_usec" was read */
 	bool snap_due;           /* server: REQ-PARAM-004 */
+	kpnp_dur_us snap_app;    /* server: the interval the application set, which stands across levels; zero: none */
+	kpnp_dur_us snap_sent;   /* server: the "snap_usec" last sent; zero before the first */
 };
 
 /* The registry's row of a parameter this file names by a constant. Every such parameter is in the table (4.5), so
@@ -740,11 +742,15 @@ static uint64_t whole_ticks(uint64_t v, uint64_t tick)
 	return (n == 0u ? 1u : n) * tick;
 }
 
-/* 4.6: a client keeps the server's interval as sent until it has a tick length to apply. */
+/* 4.6: a client keeps the server's interval as sent until it has a tick length to apply. REQ-PARAM-004: on a
+   server, a client's interval that changes the one in use (the application set none) is due to be told. */
 static void peer_snap(kpnp_params *p, uint64_t v)
 {
 	if (p->side == KPNP_FROM_SERVER) {
 		p->peer.snap_interval = kpnp_dur_of(v);
+		if (p->snap_app.v == 0u && p->tick_len.v != 0u && whole_ticks(v, p->tick_len.v) != p->snap_sent.v) {
+			p->snap_due = true;
+		}
 		return;
 	}
 	p->peer_snap_sent = v;
@@ -832,7 +838,11 @@ kpnp_result kpnp_params_write_param(kpnp_params *p, const kpnp_param_update *in,
 	}
 	if (in->has_snap_interval) {
 		p->own.snap_interval = in->snap_interval;
+		p->snap_sent = in->snap_interval;
 		p->snap_due = false;
+		if (in->app && p->side == KPNP_FROM_SERVER) {
+			p->snap_app = in->snap_interval;
+		}
 	}
 	return KPNP_OK;
 }
@@ -895,6 +905,16 @@ bool kpnp_params_ext_owns(const kpnp_params *p, uint64_t number)
 bool kpnp_params_snap_usec_due(const kpnp_params *p)
 {
 	return p != NULL && p->side == KPNP_FROM_SERVER && p->snap_due;
+}
+
+kpnp_dur_us kpnp_params_snap_interval_sent(const kpnp_params *p)
+{
+	return p != NULL && p->side == KPNP_FROM_SERVER ? p->snap_sent : kpnp_dur_of(0u);
+}
+
+kpnp_dur_us kpnp_params_snap_app(const kpnp_params *p)
+{
+	return p != NULL ? p->snap_app : kpnp_dur_of(0u);
 }
 
 size_t kpnp_params_http_url_count(const kpnp_params *p)

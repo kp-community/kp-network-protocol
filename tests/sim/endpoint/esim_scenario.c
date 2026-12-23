@@ -211,6 +211,10 @@ KEY_SIZE_OK(esim_peer_cfg, frame);
 KEY_SIZE_OK(esim_peer_cfg, packets);
 KEY_SIZE_OK(esim_peer_cfg, retry);
 KEY_SIZE_OK(esim_peer_cfg, every);
+KEY_SIZE_OK(esim_peer_cfg, history);
+KEY_SIZE_OK(esim_peer_cfg, max_parts);
+KEY_SIZE_OK(esim_peer_cfg, mtu);
+KEY_SIZE_OK(esim_peer_cfg, max_entities);
 
 static const key_def LINK_KEYS[] = {
 	KEY("loss", sim_link_cfg, loss_pm, K_PER_MILLE),
@@ -237,7 +241,11 @@ static const key_def PEER_KEYS[] = {
 	KEY("frame", esim_peer_cfg, frame, K_TIME),
 	KEY("packets", esim_peer_cfg, packets, K_COUNT),
 	KEY("retry", esim_peer_cfg, retry, K_TIME),
-	KEY("every", esim_peer_cfg, every, K_TIME)
+	KEY("every", esim_peer_cfg, every, K_TIME),
+	KEY("history", esim_peer_cfg, history, K_COUNT),
+	KEY("max_parts", esim_peer_cfg, max_parts, K_COUNT),
+	KEY("mtu", esim_peer_cfg, mtu, K_COUNT),
+	KEY("max_entities", esim_peer_cfg, max_entities, K_COUNT)
 };
 
 static const key_def *find_key(const key_def *table, size_t n, const char *name)
@@ -396,6 +404,33 @@ static void peer_defaults(esim_peer_cfg *p, const sim_link_cfg *link, uint32_t i
 	p->link[1] = *link;
 }
 
+int esim_peer_key(esim_peer_cfg *p, const char *k, const char *v, char *err, size_t errsize)
+{
+	ctx c;
+
+	memset(&c, 0, sizeof c);
+	c.err = err;
+	c.size = errsize;
+	return peer_key(&c, p, k, v);
+}
+
+esim_peer_cfg *esim_peer_add(esim_scenario *sc, const char *name, char *err, size_t errsize)
+{
+	esim_peer_cfg *p;
+	size_t n = strlen(name);
+
+	if (sc->npeers == ESIM_MAX_PEERS || n >= sizeof p->name) {
+		snprintf(err, errsize, "peer: %s", sc->npeers == ESIM_MAX_PEERS ? "too many" : "name too long");
+		return NULL;
+	}
+	p = &sc->peer[sc->npeers];
+	peer_defaults(p, &sc->link, sc->npeers);
+	p->kind = ESIM_PEER_KPNP;
+	memcpy(p->name, name, n + 1u);
+	sc->npeers++;
+	return p;
+}
+
 /* client <name>: ... or p32 <name>: ... */
 static int parse_peer(ctx *c)
 {
@@ -489,7 +524,9 @@ static const step_word STEP_WORDS[] = {
 	{"cancel", ESIM_ST_CANCEL, 1, NULL},
 	{"move", ESIM_ST_MOVE, 3, "port"},
 	{"crash", ESIM_ST_CRASH, 1, NULL},
-	{"forge", ESIM_ST_FORGE, -1, NULL}
+	{"forge", ESIM_ST_FORGE, -1, NULL},
+	{"link", ESIM_ST_LINK, 4, NULL},
+	{"lateclass", ESIM_ST_LATECLASS, 0, NULL}
 };
 
 static int forge_want(ctx *c, const char *w, esim_forge_want *out)
@@ -552,8 +589,13 @@ static int step_args(ctx *c, esim_step *s, const char *key)
 {
 	line *ln = c->ln;
 
-	if (s->kind == ESIM_ST_NEWLEVEL) {
+	if (s->kind == ESIM_ST_NEWLEVEL || s->kind == ESIM_ST_LATECLASS) {
 		return 1;
+	}
+	if (s->kind == ESIM_ST_LINK) {
+		esim_words lw = {ln->w, ln->n, c->err, c->size};
+
+		return esim_scenario_repl_link(c->sc, s, &lw);
 	}
 	if (!peer_of(c, ln->w[3], &s->peer)) {
 		return 0;
@@ -617,7 +659,12 @@ static int parse_expect(ctx *c)
 	}
 	e = &c->sc->expect[c->sc->nexpects];
 	memset(e, 0, sizeof *e);
-	if (!peer_of(c, ln->w[1], &e->peer) || !copy_word(c, ln->w[2], e->fact, sizeof e->fact)) {
+	if (strcmp(ln->w[1], "world") == 0) {
+		e->peer = ESIM_PEER_WORLD;
+	} else if (!peer_of(c, ln->w[1], &e->peer)) {
+		return 0;
+	}
+	if (!copy_word(c, ln->w[2], e->fact, sizeof e->fact)) {
 		return 0;
 	}
 	if (!sim_op_parse(ln->w[3], &e->op)) {
@@ -660,7 +707,12 @@ static int parse_head(ctx *c)
 static int parse_line(ctx *c)
 {
 	const char *w = c->ln->w[0];
+	esim_words lw = {c->ln->w, c->ln->n, c->err, c->size};
+	int repl = esim_scenario_repl_line(c->sc, &lw);
 
+	if (repl >= 0) {
+		return repl;
+	}
 	if (strcmp(w, "scenario:") == 0 || strcmp(w, "seed:") == 0 || strcmp(w, "run") == 0) {
 		return parse_head(c);
 	}

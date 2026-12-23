@@ -166,6 +166,7 @@ static void take_acks(kpnp_delivery *d, const kpnp_header *h, kpnp_time_us now)
 /* 5.1, 5.3, REQ-RATE-008: the datagram is received. Only a received datagram earns the credit of empty datagrams. */
 static void receive(kpnp_delivery *d, const kpnp_header *h, bool asks_ack, kpnp_time_us now)
 {
+	d->rx_seq = kpnp_ackwin_extend(d->ack, h->seq); /* 5.3: before the window records it */
 	d->rx_received++;
 	KPNP_COUNT(d->counts.datagrams_received++);
 	KPNP_COUNT(d->counts.bytes_received += d->rx_datagram.n);
@@ -458,6 +459,7 @@ static kpnp_result next_direct(kpnp_delivery *d, kpnp_delivery_msg *m)
 	m->place = KPNP_PLACE_D;
 	m->stream = kpnp_stream_id_of(0u);
 	m->body = v.body;
+	m->seq = d->rx_seq;
 	d->rx_direct--;
 	return KPNP_OK;
 }
@@ -485,6 +487,7 @@ static kpnp_result next_of_run(kpnp_delivery *d, kpnp_delivery_msg *m)
 			m->place = place;
 			m->stream = kpnp_stream_id_of(s);
 			m->body = v.body;
+			m->seq = d->rx_seq;
 			return KPNP_OK;
 		}
 	}

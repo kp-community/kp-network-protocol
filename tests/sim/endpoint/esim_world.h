@@ -186,8 +186,11 @@ typedef struct esim_packet {
 	kpnp_addr from;            /* dir 0: the address it was sent from */
 } esim_packet;
 
+struct esim_repl;
+
 typedef struct esim_world {
 	const esim_scenario *sc;
+	struct esim_repl *repl;    /* the synthetic world (esim_repl.h); NULL without "world" */
 	sim_clock clock;
 	sim_trace trace;
 	kpnp_test_alloc *alloc;

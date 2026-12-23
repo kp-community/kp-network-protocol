@@ -1,0 +1,4 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.api_events", "case": "arguments_refused_before_the_object", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_send_event", "api:kpnp_client_cevent"], "presets": "all", "reference": null}
+ ]}

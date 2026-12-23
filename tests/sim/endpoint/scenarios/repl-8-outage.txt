@@ -1,0 +1,37 @@
+# repl-8-outage: eight clients whose links to the server lose everything for five seconds, then nothing. Without
+# acknowledgements the bases age past the history and the store's budget; once the acknowledgements come back,
+# every client is on a base again within a few snapshots and the store evicts no more. Every connection has a base
+# evicted, and none closes.
+# The store's budget of 2,000,000 bytes leaves no room for hold-back's work array (8 clients' states and the
+# encoder's share), so the encoder ranks nothing: every snapshot with a base is made by the rule with no base and
+# counted in unranked (688 here); nothing is held back, as no snapshot passes the client's room.
+scenario: repl-8-outage
+seed: 7
+
+server: conns 8
+world: classic present 200 visible 100 seed 7 store 2000000 dump 1
+link: delay 20ms
+clients c 8: host 1
+at 0 connect c0
+at 0 connect c1
+at 0 connect c2
+at 0 connect c3
+at 0 connect c4
+at 0 connect c5
+at 0 connect c6
+at 0 connect c7
+at 3s link all c>s loss 1000
+at 8s link all c>s loss 0
+
+run until 14s
+
+expect world judged_min > 40
+expect world fresh_min > 0
+expect world nobase_after <= 3
+expect world evict_last <= 8500ms
+expect world rel_missing = 0
+expect world c_closed = 0
+expect world evicted_min >= 1
+expect world no_base > 0
+
+hash: b5009d64f23e038080cdd565c5b16753ce228f9f6f7f2f0f60e23971c27430b0

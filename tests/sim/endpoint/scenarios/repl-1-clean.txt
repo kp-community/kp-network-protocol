@@ -1,0 +1,31 @@
+# repl-1-clean: one client on a clean link follows a classic world. Every snapshot it completes is judged
+# against the world's tick and its base; nothing is held back, so nothing steps back, every reliable and
+# unreliable EVENT arrives, every command is taken, and the public read gives the rows held.
+scenario: repl-1-clean
+seed: 1
+
+world: classic present 120 visible 60 seed 1 read 1 dump 1
+link: delay 20ms
+client a: host 1
+
+at 0 connect a
+
+run until 10s
+
+expect a c.aout = aout_kpnp
+expect a s.connected = 1
+expect a c.closed = 0
+expect world held = 0
+expect world stepbacks = 0
+expect world judged_min > 50
+expect world fresh_min > 0
+expect world ev_lost = 0
+expect world events_lost = 0
+expect world rel_missing = 0
+expect world unrel_missing = 0
+expect world cmds_missing = 0
+expect world no_room = 0
+expect world read > 50
+expect world evictions = 0
+
+hash: 97243d5e0796899b913ce8e53646769eaaadd881e40a98617cd8df15970fc42e

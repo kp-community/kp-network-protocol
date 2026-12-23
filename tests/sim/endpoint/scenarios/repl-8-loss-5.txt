@@ -1,0 +1,30 @@
+# repl-8-loss-5: eight clients on links that lose 5 % of the datagrams, reorder and duplicate some. Every snapshot
+# a client completes is judged; the store evicts no base, and client 0's public read gives the rows it holds.
+scenario: repl-8-loss-5
+seed: 2
+
+server: conns 8
+world: classic present 200 visible 100 seed 2 read 1 dump 1
+link: delay 20ms jitter 5ms loss 50 reorder 20 reorder_delay 30ms dup 10
+clients c 8: host 1 retry 500ms
+
+at 0 connect c0
+at 0 connect c1
+at 0 connect c2
+at 0 connect c3
+at 0 connect c4
+at 0 connect c5
+at 0 connect c6
+at 0 connect c7
+
+run until 12s
+
+expect world c_closed = 0
+expect world judged_min > 40
+expect world fresh_min > 0
+expect world evictions = 0
+expect world read > 40
+expect world rel_missing = 0
+expect world no_room = 0
+
+hash: aa0defa318df2f2f8ddfa6fec9bbeed30744652fd37b2b07b8921ff3a6c032cd

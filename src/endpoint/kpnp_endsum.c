@@ -15,13 +15,15 @@ static const uint64_t counts_pending[KPNP_DIAG_LAST + 1u] = {[KPNP_DIAG_PENDING_
 
 /* ---- statistics ---- */
 
-/* The live statistics at the library's own size: delivery's, the session's overlay, opened as given. */
+/* The live statistics at the library's own size: delivery's, the session's overlay, the events the endpoint
+   dropped, opened as given. */
 static void live(const kpnp_endconn *c, kpnp_time_us opened, kpnp_conn_stats *src)
 {
 	memset(src, 0, sizeof *src);
 	src->size = (uint32_t)sizeof *src;
 	(void)kpnp_delivery_stats(c->d, src); /* the library's own size: never refused */
 	kpnp_session_fill_stats(c->sess, src);
+	src->events_dropped = c->events_dropped;
 	src->opened = opened;
 	src->age = kpnp_time_since(kpnp_delivery_now(c->d), opened);
 }

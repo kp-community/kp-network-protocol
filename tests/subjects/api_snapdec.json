@@ -1,0 +1,4 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.api_snapdec", "case": "refusals_before_the_client", "level": "L2", "covers": ["tb:TB7", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null}
+ ]}

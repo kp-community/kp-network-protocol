@@ -261,6 +261,15 @@ class Predicates(unittest.TestCase):
         self.assertFalse(xv.matches(dg, ("msg", 7)))
         self.assertFalse(xv.matches(dg_with(), ("msg", 0)))
 
+    def test_snap_and_input(self):
+        dg = dg_with((3, bytes.fromhex("01 02 01 69 01 01 04 10 00")), (5, bytes.fromhex("01 03 0C 00")))
+        self.assertTrue(xv.matches(dg, ("snap", (("level", 1), ("number", 2), ("base", 1), ("tick", 105)))))
+        self.assertTrue(xv.matches(dg, ("snap", (("part", 0), ("parts", 1)))))
+        self.assertFalse(xv.matches(dg, ("snap", (("base", 0),))))
+        self.assertTrue(xv.matches(dg, ("input", (("snap", 3), ("newest", 12), ("count", 0)))))
+        self.assertFalse(xv.matches(dg, ("input", (("snap", 2),))))
+        self.assertFalse(xv.matches(dg_with(stream_message(0, 0, b"a")), ("snap", ())))
+
     def test_all_and_unknown(self):
         dg = dg_with(ack=(1, 0, 0))
         self.assertTrue(xv.matches_all(dg, [("ack", "=", 1), ("no_message",)]))

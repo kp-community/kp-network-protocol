@@ -1,0 +1,4 @@
+{"component": "server", "files": ["src/endpoint/kpnp_server_tick.c"],
+ "r7_reviewed": [
+  {"function": "kpnp_srv_tick_client", "param": "history", "reason": "a client's \"history\" as its HELLO states it (4.5, 8.3), passed on to kpnp_tickstore_client_reset"}
+ ]}

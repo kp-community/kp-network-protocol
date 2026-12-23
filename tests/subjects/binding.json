@@ -8,7 +8,7 @@
   {"test": "api.binding_shape", "case": "array_of_structs_stride", "level": "L2", "covers": ["tb:TB7", "record:player", "api:kpnp_server_classes", "api:kpnp_client_bind"], "presets": "all", "reference": null},
   {"test": "api.binding_shape", "case": "no_two_fields_share_a_byte", "level": "L2", "covers": ["record:entity", "record:player", "record:event", "record:input"], "presets": "all", "reference": null},
   {"test": "api.binding_shape", "case": "bytes_members", "level": "L2", "covers": ["record:entity", "enc:2/0"], "presets": "all", "reference": null},
-  {"test": "api.binding_shape", "case": "the_descriptions_pass_the_checks", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_classes", "api:kpnp_client_bind", "api:kpnp_demo_player_bind"], "presets": "all", "reference": null},
+  {"test": "api.binding_shape", "case": "the_descriptions_pass_the_checks", "level": "L2", "covers": ["tb:TB7", "REQ-FNAME-004", "api:kpnp_server_tables", "api:kpnp_server_classes", "api:kpnp_client_bind", "api:kpnp_demo_player_bind"], "presets": "all", "reference": null},
   {"test": "api.binding_shape", "case": "arrays_are_strided_by_the_first_size", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_classes", "api:kpnp_client_bind"], "presets": "all", "reference": null},
   {"test": "api.binding_shape", "case": "broken_bindings_are_refused", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_classes", "api:kpnp_client_bind"], "presets": "all", "reference": null},
   {"test": "api.binding_shape", "case": "the_scale_rule", "level": "L2", "covers": ["tb:TB7", "record:player", "record:input", "record:entity", "enc:0/1", "enc:0/3", "enc:1/0", "api:kpnp_server_classes"], "presets": "all", "reference": null},
@@ -16,5 +16,5 @@
   {"test": "api.binding_shape", "case": "angles_in_float_members", "level": "L2", "covers": ["tb:TB7", "record:entity", "enc:0/3", "enc:1/0", "api:kpnp_server_classes"], "presets": "all", "reference": null},
   {"test": "api.binding_shape", "case": "narrow_members", "level": "L2", "covers": ["tb:TB7", "record:player", "record:event", "record:entity", "enc:0/0", "enc:0/4", "enc:2/0", "api:kpnp_server_classes"], "presets": "all", "reference": null},
   {"test": "api.binding_shape", "case": "rows_of_a_tick", "level": "L2", "covers": ["tb:TB7", "record:entity", "api:kpnp_server_tick"], "presets": "all", "reference": null},
-  {"test": "api.binding_shape", "case": "the_view_the_events_and_the_snapshot", "level": "L2", "covers": ["tb:TB7", "record:player", "record:event", "record:input", "record:baseline", "api:kpnp_server_snapshot", "api:kpnp_server_send_event", "api:kpnp_server_baseline", "api:kpnp_client_command", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null}
+  {"test": "api.binding_shape", "case": "the_view_the_events_and_the_snapshot", "level": "L2", "covers": ["tb:TB7", "record:player", "record:event", "record:baseline", "api:kpnp_server_snapshot", "api:kpnp_server_send_event", "api:kpnp_server_baseline", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null}
  ]}

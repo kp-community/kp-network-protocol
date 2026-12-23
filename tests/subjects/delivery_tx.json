@@ -49,5 +49,17 @@
   {"test": "unit.delivery_close", "case": "after_own_close_nothing_new_goes", "level": "L2", "covers": ["REQ-CLOSE-018", "REQ-CLOSE-008"], "presets": "all", "reference": null},
   {"test": "unit.delivery_close", "case": "closing_is_not_given_up", "level": "L2", "covers": ["REQ-CLOSE-018"], "presets": "all", "reference": null},
   {"test": "unit.delivery_close", "case": "wake_follows_the_copies", "level": "L2", "covers": ["type:kpnp_time_us"], "presets": "all", "reference": null},
-  {"test": "unit.delivery_close", "case": "close_waits_for_the_rate", "level": "L2", "covers": ["REQ-RATE-003", "REQ-CLOSE-018"], "presets": "all", "reference": null}
+  {"test": "unit.delivery_close", "case": "close_waits_for_the_rate", "level": "L2", "covers": ["REQ-RATE-003", "REQ-CLOSE-018"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "parts_of_one_group_leave_in_two_datagrams", "level": "L2", "covers": ["REQ-PART-001"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "parts_of_two_groups_may_share_a_datagram", "level": "L2", "covers": ["REQ-PART-001"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "older_groups_unsent_part_gives_way", "level": "L2", "covers": ["msg:SNAP"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "direct_max_is_the_too_large_limit", "level": "L2", "covers": ["REQ-RATE-006", "msg:SNAP"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "direct_room_before_and_after_a_poll", "level": "L2", "covers": ["msg:SNAP"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "flush_drops_only_unsent_direct_messages", "level": "L2", "covers": ["msg:SNAP"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "credit_at_rate_25000", "level": "L2", "covers": ["type:kpnp_rate"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "credit_at_rate_2500", "level": "L2", "covers": ["type:kpnp_rate"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "older_groups_give_way_oldest_first_until_room", "level": "L2", "covers": ["msg:SNAP"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "deferred_head_stays_first_after_a_give_way", "level": "L2", "covers": ["msg:SNAP"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "part_within_room_is_always_taken", "level": "L2", "covers": ["msg:SNAP"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "credit_before_the_buckets_time", "level": "L2", "covers": ["type:kpnp_time_us"], "presets": "all", "reference": null}
  ]}

@@ -1,0 +1,14 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.session_repl", "case": "rx_classdef_reaches_decl", "level": "L2", "covers": ["msg:CLASSDEF"], "presets": "all", "reference": null},
+  {"test": "unit.session_repl", "case": "stream_cevent_keeps_newest_input", "level": "L2", "covers": ["type:kpnp_seq", "msg:INPUT"], "presets": "all", "reference": null},
+  {"test": "unit.session_repl", "case": "datagram_never_noted_each_newer", "level": "L2", "covers": ["type:kpnp_seq"], "presets": "all", "reference": null},
+  {"test": "unit.session_repl", "case": "level_ctx_reaches_areas", "level": "L2", "covers": ["type:kpnp_rec_ctx", "type:kpnp_table_env"], "presets": "all", "reference": null},
+  {"test": "unit.session_repl", "case": "decl_acked_with_batch_end", "level": "L2", "covers": ["type:kpnp_stream_off", "msg:LEVEL"], "presets": "all", "reference": null},
+  {"test": "unit.session_repl", "case": "decl_send_ring_nomem", "level": "L2", "covers": ["msg:TABLESET"], "presets": "all", "reference": null},
+  {"test": "unit.session_repl", "case": "need_sums_areas", "level": "L2", "covers": ["type:kpnp_arena"], "presets": "all", "reference": null},
+  {"test": "unit.session_repl", "case": "flush_with_nothing_held", "level": "L2", "covers": ["type:kpnp_time_us"], "presets": "all", "reference": null},
+  {"test": "unit.session_repl", "case": "fill_stats_keeps_others", "level": "L2", "covers": ["type:kpnp_conn_stats"], "presets": "all", "reference": null},
+  {"test": "unit.session_repl", "case": "room_figures_equal_delivery_when_nothing_held", "level": "L2", "covers": ["type:kpnp_stream_id"], "presets": "all", "reference": null},
+  {"test": "unit.session_repl", "case": "hold_ring_texts", "level": "L2", "covers": ["msg:COMMAND", "msg:USERINFO"], "presets": "all", "reference": null}
+ ]}

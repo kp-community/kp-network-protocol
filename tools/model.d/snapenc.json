@@ -1,0 +1,6 @@
+{"component": "snapenc",
+ "files": ["src/sm/kpnp_snapenc_impl.h"],
+ "r7_reviewed": [
+  {"function": "kpnp_snapenc_key", "param": "state", "reason": "an entity's state as the client's block keeps it: a run or a wait (with its turn mark), saturating at 16383"},
+  {"function": "kpnp_snapenc_key", "param": "g", "reason": "the snapshots between the base and this one, both numbers of the client's snapshots"}
+ ]}

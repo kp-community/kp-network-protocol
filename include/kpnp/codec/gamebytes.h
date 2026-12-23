@@ -40,9 +40,10 @@
    it. "play": arg is the command's bytes after the first word, the separators before it removed; the caller splits it
    with kpnp_split_begin and kpnp_split_next and passes each word to kpnp_stuffed_sound (REQ-REG-005 to REQ-REG-007). "cmd": arg is the same bytes, quotes
    kept (REQ-REG-008, REQ-REG-010), empty when there is no further word (REQ-REG-009); a text longer than 1023
-   bytes makes the command KPNP_STUFF_DISCARDED (REQ-REG-012), and so does a text whose first word by the argument
-   split is one of "new", "configstrings", "baselines", "begin", "download", "nextdl", "download5" and "nextdl2",
-   letter case included (REQ-REG-015). "disconnect": arg is empty (REQ-REG-003). Any other first word is
+   bytes makes the command KPNP_STUFF_DISCARDED (REQ-REG-012), and so does a text whose first word, found with
+   every byte from 0x80 on separating as well (before the word and at its end, not inside double quotes), is one
+   of "new", "configstrings", "baselines", "begin", "download", "nextdl", "download5" and "nextdl2", letter case
+   included (REQ-REG-015). "disconnect": arg is empty (REQ-REG-003). Any other first word is
    KPNP_STUFF_DISCARDED, arg the whole command (REQ-STUFF-002, REQ-STUFF-005). */
 
 #include <stddef.h>

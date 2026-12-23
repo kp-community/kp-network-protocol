@@ -1,0 +1,61 @@
+# Session vectors: EVENT on a client: reliable and direct, and the class its records name (Section 9.1). The
+# connection identifier is 5e01c2a7 (bytes A7 C2 01 5E). The level declares class 1 "kp.player" (kind 2), class 2
+# "kp.input" (kind 4) and class 3 "kp.sound" (kind 3), none with a field, so that an event record is a class number
+# and a head with no bit set.
+
+vector: event-client-reliable
+kind: session
+rfc: 9.1,11.1
+origin: hand
+why: an EVENT on stream 0 after READY, of level 1 and tick 10, with one record of class 3: the client hands its game
+  the event, before it has sent ENTER
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0D 03 03 08 6B 70 2E 73 6F 75 6E 64 00 00 17 01 01" -> accept
+step: at 150000 recv x"40A7C2015E0100" stream 0 86 x"02 04 01 0A 03 00" -> accept
+step: at 150000 expect event event: class = 3, tick = 10, predicted = 0
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: event-client-direct
+kind: session
+rfc: 9.1
+origin: hand
+why: an EVENT directly in a datagram after ENTER, of level 1 and tick 10, with one record of class 3: the client hands
+  its game the event
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0D 03 03 08 6B 70 2E 73 6F 75 6E 64 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 2 x"01 0A 03 00" -> accept
+step: at 150000 expect event event: class = 3, tick = 10, predicted = 0
+step: at 1050000 expect ended open
+end: 1050000
+
+vector: event-client-class-not-declared
+kind: session
+rfc: 9.1
+req: REQ-EVENT-004
+origin: hand
+why: an EVENT record of class 9, which the level has not declared, is a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0D 03 03 08 6B 70 2E 73 6F 75 6E 64 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 2 x"01 0A 09 00" -> close 1
+step: at 150000..1050000 expect no event event
+step: at 150000..650000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000
+
+vector: event-client-class-not-kind-3
+kind: session
+rfc: 9.1
+req: REQ-EVENT-004
+origin: hand
+why: an EVENT record of class 1, which the level declares with kind 2, not 3, is a protocol error
+setup: side = client, conn = 0x5E01C2A7
+step: at 50000 recv x"40A7C2015E0000" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 0D 0E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 00 0D 0D 02 04 08 6B 70 2E 69 6E 70 75 74 00 00 0D 0D 03 03 08 6B 70 2E 73 6F 75 6E 64 00 00 17 01 01" -> accept
+step: at 100000 enter 1
+step: at 150000 recv x"40A7C2015E0100" msg 2 x"01 0A 01 00" -> close 1
+step: at 150000..1050000 expect no event event
+step: at 150000..650000 expect datagram: close 1
+step: at 1050000 expect ended error 1
+end: 1050000

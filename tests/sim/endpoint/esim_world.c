@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esim_repl.h"
 #include "sim_dg.h"
 
 #define HASHFETCH "KP_DRAFT_HASHFETCH_1"
@@ -391,6 +392,9 @@ kpnp_result esim_begin_level(esim_world *w)
 	static const char *const MAPS[] = {"m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"};
 	kpnp_result r;
 
+	if (w->repl != NULL) {
+		return esim_repl_begin_level(w);
+	}
 	w->level.map = MAPS[w->levels_begun % 8u];
 	w->levels_begun++;
 	r = kpnp_server_level_begin(w->s, &w->level);
@@ -416,6 +420,7 @@ static bool create_server(esim_world *w)
 	cfg.max_pending = sc->pending;
 	cfg.level_arena_budget = 65536u + 4096u;
 	cfg.software = "esim server 1";
+	esim_repl_server_config(w, &cfg);
 	memset(&w->level, 0, sizeof w->level);
 	w->level.size = (uint32_t)sizeof w->level;
 	w->level.flags = sc->open != 0u ? KPNP_LEVEL_OPEN : 0u;
@@ -446,8 +451,12 @@ static bool create_client(esim_world *w, esim_peer *p)
 	cfg.software = "esim client 1";
 	cfg.versions = VERSIONS;
 	cfg.version_count = 1u;
+	esim_repl_client_config(w, p, &cfg);
 	if (kpnp_client_create(&cfg, &p->c) != KPNP_OK) {
 		return false;
+	}
+	if (w->repl != NULL) {
+		return esim_repl_client_bind(w, p) == KPNP_OK;
 	}
 	memset(b, 0, sizeof b);
 	b[0].size = b[1].size = (uint32_t)sizeof b[0];
@@ -462,7 +471,7 @@ static bool setup(esim_world *w)
 	uint32_t i;
 
 	limits(&w->clim, true);
-	if (!create_server(w)) {
+	if (!esim_repl_create(w) || !create_server(w)) {
 		return false;
 	}
 	for (i = 0u; i < w->sc->npeers; i++) {
@@ -488,24 +497,25 @@ static bool setup(esim_world *w)
 	return true;
 }
 
+/* A copy of the packet is read: a send while it is handled can grow (move) the array of packets. */
 static void arrive(esim_world *w, uint32_t ix)
 {
-	esim_packet *k = &w->packets[ix];
-	esim_peer *p = &w->peer[k->peer];
+	esim_packet k = w->packets[ix];
+	esim_peer *p = &w->peer[k.peer];
 
-	if (k->dir == 0u) {
-		esim_arrive_server(w, p, &k->from, k->p, k->n);
+	if (k.dir == 0u) {
+		esim_arrive_server(w, p, &k.from, k.p, k.n);
 	} else if (p->crashed) {
 		esim_line(w, "%s is gone", p->cfg->name);
 	} else if (p->cfg->kind == ESIM_PEER_P32) {
-		esim_p32_receive(w, p, k->p, k->n);
-	} else if (esim_connless(k->p, k->n)) {
-		esim_client_answer(w, p, k->p, k->n);
+		esim_p32_receive(w, p, k.p, k.n);
+	} else if (esim_connless(k.p, k.n)) {
+		esim_client_answer(w, p, k.p, k.n);
 	} else {
-		esim_client_datagram(w, p, k->p, k->n);
+		esim_client_datagram(w, p, k.p, k.n);
 	}
-	free(k->p);
-	k->p = NULL;
+	free(k.p);
+	w->packets[ix].p = NULL;
 }
 
 /* ---- the loop ---- */
@@ -687,6 +697,8 @@ static void run(esim_world *w)
 				arrive(w, e.arg);
 			} else if (e.kind == SIM_EV_SCRIPT) {
 				esim_run_step(w, &w->sc->step[e.arg]);
+			} else if (e.kind == SIM_EV_APP) {
+				esim_repl_tick(w);
 			}
 		}
 		turn(w);
@@ -725,6 +737,7 @@ static void teardown(esim_world *w)
 	}
 	kpnp_server_destroy(w->s);
 	w->s = NULL;
+	esim_repl_destroy(w);
 	if (!kpnp_test_alloc_clean(w->alloc)) {
 		char text[128];
 
@@ -761,6 +774,7 @@ void esim_execute(const esim_scenario *sc, esim_report *rep)
 	if (setup(w)) {
 		run(w);
 		trace_results(w);
+		esim_repl_end(w);
 		esim_check_clients(w);
 		esim_check_accounts(w);
 		esim_check_expects(w);

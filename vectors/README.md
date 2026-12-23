@@ -518,8 +518,9 @@ step is `{"at", "to" (when it is a window), "op", ...}` with `op` one of `recv` 
 ## Session vectors
 
 An exchange vector drives the delivery layer alone. A **session vector** drives a whole endpoint, a server or a
-client, through the messages of Sections 4.5, 4.6, 5.6, 6.5, 7.1, 7.2 and 11.1: the order and size of HELLO, PARAM, the
-succession of LEVEL serials, READY and ENTER, the messages a side discards by their serial, and CLOSE. Vectors are in
+client, through the messages of Sections 4.5, 4.6, 5.6, 6.5, 7.1, 7.2, 8, 9.1, 10 and 11: the order and size of HELLO,
+PARAM, the succession of LEVEL serials, READY and ENTER, the messages a side discards by their serial, SNAP, INPUT and
+EVENT, and CLOSE. Vectors are in
 `session/<area>.txt`, their mirror in `json/session/<area>.json`; a file is laid out as an exchange file, and the names
 of all vectors (`core/`, `delivery/` and `session/`) are unique together. One example:
 
@@ -559,13 +560,27 @@ the HELLO in the vector's datagrams says.
 | `recv x"..." [helper...] -> <outcome>` | a datagram from the peer, as in an exchange vector, with the same helpers and outcomes (`accept`, `discard`, `close 1`, `any`); it may repeat |
 | `level` | a server's game sends its level to the connection (Sections 7.1 and 11.1): LEVEL, the classes READY needs (one of kind 4 and at least one of kind 2), and READY. The first `level` sends the level the server runs; each later one starts the next level, with the same game directory, and sends it. The serial is the server's (1 for the first, one more for each after it) |
 | `enter <serial>` | a client's game has loaded the level of that serial and asks to send ENTER; a client may refuse (it has not read that level's READY, Section 11.1), which is an accepted outcome: the expect steps judge what it sent |
+| `tick <n>` | a server's game stores tick n of its current level: the testee's player (the class of kind 2 its level declares, which has no field) and no other entity |
+| `snapshot` | a server's game asks a snapshot of the newest tick for the connection (Section 8.1); a server may refuse (before ENTER, Section 11.1), which is an accepted outcome: the expect steps judge what it sent |
+| `command` | a client's game gives one movement command, a row of the input class (which has no field, Section 10); a client may refuse (before a level, or before it has sent ENTER), an accepted outcome |
 | `close <reason> "text"` | the game closes the connection |
-| `expect datagram: ...`, `expect no datagram`, `expect at most ...`, `expect at least ...` | as in an exchange vector, with the same predicates |
+| `expect datagram: ...`, `expect no datagram`, `expect at most ...`, `expect at least ...` | as in an exchange vector, with the same predicates and `snap` and `input` (below) |
 | `expect event <kind>[: <name> = <value>, ...]` | the side handed its game an event of that kind, with those values |
 | `expect no event <kind>[: ...]` | it handed none |
 | `expect sent <type> [x"<first bytes of the body>"]` | a message of that type, whose body begins with those bytes, is on the side's stream 0 as its datagrams carried it |
+| `expect sent <type> [x"..."] before datagram: <predicate>, ...` | a datagram that satisfies every predicate is sent in the window, and the message is on stream 0 in that datagram or an earlier one (the message may come before the window) |
 | `expect not sent <type> [x"..."]` | none is |
 | `expect ended <cause> <reason>`, `expect ended open` | as in an exchange vector |
+
+**The predicates `snap` and `input`** read the head of a message directly in the datagram: `snap` holds for a datagram
+with a SNAP (Section 8.1), and `input` for one with an INPUT (Section 10), that has every value the predicate names,
+written `snap <name> = <n>, <name> = <n> ...`. The names of `snap` are `level`, `number`, `base` (the number of the
+base, written as a number, not as the difference the body carries; 0 for no base), `tick`, `part` (the part number,
+half of "pf"), `parts` (part + 1, for the part marked last only: a part not marked last has no `parts`) and `input`
+(the "input" field, which only part 0 has); those of
+`input` are `level`, `snap`, `newest` and `count`. A predicate with no name holds for any such message. A comma after a
+value goes on with the same predicate when a name of it and `=` follow, and starts the next predicate otherwise:
+`input snap = 1, snap number = 2` is two predicates.
 
 An `expect event`, `no event`, `sent` or `not sent` at one time `t` holds **by** `t` (from the start of the run); with a
 window it holds within the window. The times of these expectations, like the 500 milliseconds of the liveness
@@ -582,6 +597,9 @@ it. A `no event` or `not sent` rests on a MUST: Section 11.1's "MUST ignore" and
 | `ready` | a READY of the current level is read (Section 11.1, a client) | `serial` |
 | `enter` | an ENTER of the current level is read (Section 11.1, a server) | `serial` |
 | `param` | a PARAM is read (Section 4.6) | `rate` and `snap_usec` when the PARAM carries them, as the side reads them: a rate below 2500 is 2500, and a client reads a server's `snap_usec` as whole ticks |
+| `snapshot` | a snapshot is complete (Sections 8.1 and 8.4, a client) | `number`, `tick`, and `entities`: how many entities it holds |
+| `input` | a command is taken (Section 10, a server): one for each command, in order | `command`, its number |
+| `event` | an event record is read (Section 9.1, a client) | `class`, `tick`, and `predicted`: its "cmd" when the client ran that command in prediction, else 0 |
 
 **Always-on rules.** Every datagram the testee sends is checked against the always-on rules of the exchange vectors,
 with the peer's values taken from the HELLO the vector fed it (576 bytes and the absolute stream bound of 4096 until a
@@ -602,6 +620,9 @@ The pipe of the session vectors is the delivery pipe's framing, with these ops (
 | `recv` | `bytes = x"..."` | `ok` (the vector's `accept`), `discard` or `close 1`; no path |
 | `level` | none | `ok`, or `error` when the server cannot send its level |
 | `enter` | `serial = <n>` | `ok`, or `error` for a refusal |
+| `tick` | `tick = <n>` | `ok`, or `error` when the server cannot store the tick |
+| `snapshot` | none | `ok`, or `error` for a refusal |
+| `command` | none | `ok`, or `error` for a refusal |
 | `close` | `reason = <n>`; `text = "<text>"` | `ok` |
 | `poll` | none | as the delivery pipe: `bytes = x"..."` or `bytes = none`; `wake = <t>` |
 | `events` | none | `ok`; the events given since the last `events`, in order: `event/<i>/kind = "<kind>"` and `event/<i>/<name> = <value>` for its values (a number, or a text for `game` and `map`), i from 0. A testee leaves out a kind this table does not name |
@@ -614,9 +635,11 @@ The driver calls `events` and then `ended` after it has polled at each time. `py
 ### The JSON form of session vectors
 
 As the exchange vectors' form, with `"kind": "session"`, `setup` `{"side", "conn", "own": {name: n}}`, and the step ops
-`recv`, `level`, `enter` (`serial`), `close`, the expect ops of the exchange form but `expect_delivered` and
+`recv`, `level`, `enter` (`serial`), `tick` (`tick`), `snapshot`, `command`, `close`, the expect ops of the exchange form but `expect_delivered` and
 `expect_message`, `expect_event` and `expect_no_event` (`kind`, `values`: `{name: n}`, a text as `{"str": "..."}`), and
-`expect_sent` and `expect_not_sent` (`type`, and `prefix` as `{"hex": "..."}` when the step gives one).
+`expect_sent` and `expect_not_sent` (`type`, `prefix` as `{"hex": "..."}` when the step gives one, and for
+`expect_sent` `before`, a list of predicates, when the step gives it). The predicates
+`snap` and `input` are `{"pred": "snap", "values": {name: n}}`.
 
 ## Adding a vector
 

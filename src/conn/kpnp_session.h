@@ -9,14 +9,20 @@
    Draining. After every non-const call the endpoint takes every action and every event (until KPNP_E_STATE)
    before its next call; any other non-const call while one waits returns KPNP_E_STATE and changes nothing. So
    every ring has a fixed size. On a server, kpnp_session_send_level arms a batch that kpnp_session_next_action
-   writes one body at a time; it waits like an action.
+   writes one body at a time; it waits like an action. A server's send of a declaration or a snapshot is the
+   exception: it waits only for the actions, a batch and the parts of a snapshot, so the events of a connection
+   whose endpoint has no room for them do not hold it back. Such a send writes only the scratch, the snapshot's
+   own buffers and actions, and no event points into any of them.
    Dead. After a KPNP_SACT_PROTO_ERROR action, a server's HELLO answer it could not write (kpnp_session_recv), or a
    level whose READY the sign-on state refused (kpnp_session_send_level) or whose batch could not be written to its
    end (kpnp_session_next_action), the last two returning KPNP_E_CLOSED themselves, every call but the next_* and
    const ones returns KPNP_E_CLOSED (a now earlier than the latest is still KPNP_E_INVALID first).
    Time. A now earlier than the latest one a call took is KPNP_E_INVALID. A call that refuses takes no time.
    Spans in actions and events stay valid until the next non-const call on the session, except where a member
-   says longer. */
+   says longer, and except an event given from a cursor over a message (an INPUT's commands, the records of an
+   EVENT or CEVENT, the body of LEGACY or GAMEDATA): its spans point into that message's body and stay valid
+   until the next kpnp_session_next_event. Hence the body given to kpnp_session_recv stays valid and unchanged
+   until no event waits (kpnp_session_next_event returns KPNP_E_STATE). */
 
 #ifndef KPNP_SESSION_H
 #define KPNP_SESSION_H
@@ -29,6 +35,7 @@
 #include "kpnp/arena.h"
 #include "kpnp/codec/class.h"
 #include "kpnp/codec/decl.h"
+#include "kpnp/codec/record.h"
 #include "kpnp/diag.h"
 #include "kpnp/registry.h"
 #include "kpnp/types.h"
@@ -39,7 +46,7 @@
    KPNP_DIAG_COMMAND_RATE. */
 #define KPNP_SESSION_CMD_PER_SEC 32u
 
-/* 10: the COMMAND and USERINFO messages a server holds at once. */
+/* 10, 9.5: the COMMAND, USERINFO and CEVENT messages a server holds at once. */
 #define KPNP_SESSION_HOLD 16u
 /* The most events one call queues (it can release every held message and one more): the room an endpoint keeps
    for the events of one call. */
@@ -68,6 +75,7 @@ typedef struct kpnp_session_action {
 	kpnp_result code;
 	kpnp_span body;
 	kpnp_time_us expires;
+	kpnp_snap_num group;         /* SEND_DIRECT: the snapshot a SNAP part belongs to (8.4); 0 for any other message */
 	kpnp_param_limits peer_limits;
 	kpnp_rate peer_rate;
 } kpnp_session_action;
@@ -81,10 +89,21 @@ typedef enum kpnp_session_ev_kind {
 	KPNP_SESEV_READY = 5,
 	KPNP_SESEV_ENTER = 6,
 	KPNP_SESEV_COMMAND = 7,
-	KPNP_SESEV_USERINFO = 8
+	KPNP_SESEV_USERINFO = 8,
+	KPNP_SESEV_INPUT = 9,        /* 10: one command of an INPUT */
+	KPNP_SESEV_CEVENT = 10,      /* 9.5 */
+	KPNP_SESEV_TABLE = 11,       /* 7.5: TABLEDEF */
+	KPNP_SESEV_TABLE_SET = 12,   /* 7.5: TABLESET */
+	KPNP_SESEV_BASELINE = 13,    /* 8.5 */
+	KPNP_SESEV_SNAPSHOT = 14,    /* 8.1: a snapshot held complete */
+	KPNP_SESEV_EVENT = 15,       /* 9.1: one record of an EVENT */
+	KPNP_SESEV_GAME_BYTES = 16   /* 9.2, 9.3: the body of one LEGACY or GAMEDATA */
 } kpnp_session_ev_kind;
 
-/* One event for the endpoint. */
+/* One event for the endpoint. An event of a record (INPUT, CEVENT, EVENT, BASELINE) carries the record's bytes as
+   read and its command or class number, never a decoded row: the endpoint converts it through its binding when it
+   gives the event. One INPUT message gives one event a command, taken from a cursor over the message rather than
+   queued at once, so the event ring keeps its size. */
 typedef struct kpnp_session_event {
 	kpnp_session_ev_kind kind;
 	bool bound;                  /* CLASS: a binding holds the class */
@@ -94,7 +113,19 @@ typedef struct kpnp_session_event {
 	const kpnp_level *level;     /* LEVEL: its spans point into the session, valid until the next LEVEL */
 	const kpnp_class *cls;       /* CLASS: in level_arena, valid until the next LEVEL */
 	kpnp_span text;              /* COMMAND, USERINFO */
+	kpnp_span record;            /* INPUT, CEVENT, EVENT, BASELINE: the record's bytes; TABLE, TABLE_SET: the
+	                                message's body after its serial; GAME_BYTES: the body after its serial,
+	                                every unit it joins */
+	kpnp_cmd_num cmd;            /* INPUT: the command's number */
+	kpnp_class_id class_id;      /* CEVENT, EVENT, BASELINE: the record's class */
+	kpnp_table_id table;         /* TABLE, TABLE_SET */
+	kpnp_snap_num snap;          /* SNAPSHOT: its number */
+	uint32_t entities;           /* SNAPSHOT: the entities it holds */
+	kpnp_msg_type type;          /* GAME_BYTES: the message the unit came in, LEGACY or GAMEDATA */
 } kpnp_session_event;
+/* What else an event of a kind gives (an EVENT's tick and "predicted"; a SNAPSHOT's tick, "input", visible
+   entities and player class) comes through calls of the area that gives it (kpnp_session_repl.h), valid until
+   the next kpnp_session_next_event. */
 
 /* 7.2: a client's binding of the classes of one kind, or of one class of it, to the host's rows. The caller owns
    it and its elements, and they outlive the session. */
@@ -131,7 +162,8 @@ kpnp_result kpnp_session_start(kpnp_session *s, kpnp_time_us now);
 /* 6.5: one incoming message from delivery: place KPNP_PLACE_D, _S0 or _S1, and a type other than STREAM and CLOSE
    (delivery's own), else KPNP_E_INVALID. KPNP_OK when it was taken, skipped, ignored or discarded; KPNP_E_PROTOCOL
    when it broke the protocol (a PROTO_ERROR action names why); KPNP_E_NOMEM when level_arena could not hold what it
-   declares, with the message not taken and the call taking no time (conn_arena: see kpnp_session_need). Every
+   declares, with the message not taken and the call taking no time (conn_arena: see kpnp_session_need). body
+   stays valid and unchanged until no event waits (see Spans above). Every
    other result releases the held messages whose wait is over at now, a skipped type's too. A server that cannot
    write its HELLO answer to the client's HELLO keeps nothing of it but is dead, and returns that writer's result. */
 kpnp_result kpnp_session_recv(kpnp_session *s, kpnp_reg_place place, kpnp_msg_type type, kpnp_span body,
@@ -207,6 +239,44 @@ bool kpnp_session_bind_same_target(const kpnp_session_class_bind *a, const kpnp_
 kpnp_result kpnp_session_class_field(const kpnp_session *s, kpnp_class_id cls, size_t index,
 	kpnp_session_field_info *out);
 
+/* 8.3, 10: the messages given to kpnp_session_recv from now on came in the datagram numbered seq. Of two INPUT
+   messages the one in the newer datagram is the newer, and of two in one datagram the later. Never called, each
+   message is newer than the one before. KPNP_E_INVALID for a NULL session; legal at any time. */
+kpnp_result kpnp_session_note_datagram(kpnp_session *s, kpnp_seq seq);
+
+/* 6.5, 9.1: the SEND_DIRECT action a, taken last, went on stream 0 instead (delivery's choice for an EVENT,
+   LEGACY, GAMEDATA or CEVENT too large for one datagram): its bytes count in stream 0 as a SEND_S0 action's do, so
+   that the declarations after it are acknowledged only once it is. KPNP_E_INVALID for a NULL argument or an action
+   of another kind; legal at any time. */
+kpnp_result kpnp_session_note_direct_on_s0(kpnp_session *s, const kpnp_session_action *a);
+
+/* 7.5, 8.5: stream 0 this side sends is acknowledged below off (delivery's U of stream 0): the declarations whose
+   bytes end at or below it are acknowledged. A lower off than before changes nothing. KPNP_E_INVALID for a NULL
+   session; legal at any time. */
+kpnp_result kpnp_session_note_s0_acked(kpnp_session *s, kpnp_stream_off off);
+
+/* 7.2, 7.5: server: the classes and tables of the next level kpnp_session_send_level takes, through which the
+   session reads and writes every record of that level. The caller gives them before kpnp_session_send_level of
+   each level and keeps both, and what they answer, unchanged until the level after is taken; a level taken
+   without them has none, and the calls that need them refuse with KPNP_E_STATE. Given twice, the later counts.
+   Once the server begins a level after it, the context of a level that has been superseded answers no class and
+   has no input class, so that a record of it still being read is of no class (KPNP_E_RANGE from its reader).
+   KPNP_E_INVALID for a NULL argument or a client (whose session builds its own from the CLASSDEF it reads). */
+kpnp_result kpnp_session_set_level_ctx(kpnp_session *s, const kpnp_rec_ctx *ctx, const kpnp_table_env *tables);
+
+/* Server: the memory of the next level kpnp_session_send_level takes, for this connection, from which the
+   session takes its state of that level (the replication areas' level state). The caller gives it, reset or new,
+   before kpnp_session_send_level of each level and keeps it until the level after is taken; a level taken
+   without one has none, and the calls that need it refuse with KPNP_E_STATE. KPNP_E_INVALID for a NULL argument
+   or a client. */
+kpnp_result kpnp_session_level_block(kpnp_session *s, kpnp_arena *block);
+
+/* 9.1: the records and units waiting to be joined into a message go out as their actions now, as before a datagram
+   is made; the endpoint calls it before each poll of delivery, before a level, a snapshot and a declaration. Its
+   result is KPNP_OK or KPNP_E_INVALID (a NULL session or an earlier now than the latest), nothing else: what is
+   held always fits, since every room figure the endpoint gives leaves the held bytes free. */
+kpnp_result kpnp_session_flush(kpnp_session *s, kpnp_time_us now);
+
 /* 5.6: whether this side may close with reason r: one 5.6 defines, or one of the block of an active extension. */
 bool kpnp_session_close_reason_allowed(const kpnp_session *s, kpnp_close_reason r);
 
@@ -214,7 +284,8 @@ bool kpnp_session_close_reason_allowed(const kpnp_session *s, kpnp_close_reason 
    server reports r. */
 kpnp_close_reason kpnp_session_map_peer_close(const kpnp_session *s, kpnp_close_reason r);
 
-/* 13: sets the session's counters in st (levels, level); the other members are left as they are. */
+/* 13: sets the session's counters in st (levels, level, and the snapshot counters of its side's snapshot area);
+   the other members are left as they are. */
 void kpnp_session_fill_stats(const kpnp_session *s, kpnp_conn_stats *st);
 
 /* The session's parameter state (the peer's limits once its HELLO is read). */

@@ -6,6 +6,7 @@
 
 #include "base/kpnp_arith.h"
 #include "base/kpnp_count.h"
+#include "conn/kpnp_session_events.h"
 #include "endpoint/kpnp_endmem.h"
 #include "endpoint/kpnp_endpump.h"
 
@@ -80,10 +81,15 @@ kpnp_result kpnp_endpump_open(kpnp_endconn *c, kpnp_arena *conn, kpnp_arena *lev
 
 kpnp_result kpnp_endpump_receive(kpnp_endconn *c, kpnp_span dg, kpnp_time_us now)
 {
+	kpnp_result r;
+
 	if (dg.n != 0u) {
 		memcpy(c->rx, dg.p, dg.n);
 	}
-	return kpnp_delivery_datagram(c->d, kpnp_span_of(c->rx, dg.n), now);
+	r = kpnp_delivery_datagram(c->d, kpnp_span_of(c->rx, dg.n), now);
+	/* 7.5, 8.5: what the datagram acknowledged of stream 0 */
+	(void)kpnp_session_note_s0_acked(c->sess, kpnp_delivery_unacked(c->d, kpnp_stream_id_of(0u)));
+	return r;
 }
 
 /* ---- the session's actions ---- */
@@ -101,10 +107,29 @@ static kpnp_result act_stream(kpnp_endconn *c, const kpnp_session_action *a, kpn
 		a->body);
 }
 
+/* The messages delivery has sent on stream 0 for being too large for a datagram, so far. */
+static uint64_t moved_to_s0(const kpnp_delivery *d)
+{
+	kpnp_conn_stats st;
+
+	memset(&st, 0, sizeof st);
+	st.size = (uint32_t)sizeof st;
+	(void)kpnp_delivery_stats(d, &st); /* the library's own size: never refused */
+	return st.direct_to_stream;
+}
+
+/* 5.5, 8.4: a direct message, a SNAP part with its snapshot as its group; one that delivery puts on stream 0
+   instead counts there for the session (kpnp_session_note_direct_on_s0). */
 static kpnp_result act_direct(kpnp_endconn *c, const kpnp_session_action *a, kpnp_time_us now)
 {
+	uint64_t before = moved_to_s0(c->d);
+	kpnp_result r = kpnp_delivery_direct_part(c->d, a->msg_type, a->body, a->expires, a->group);
+
 	(void)now;
-	return kpnp_delivery_direct(c->d, a->msg_type, a->body, a->expires);
+	if (r == KPNP_OK && moved_to_s0(c->d) != before) {
+		(void)kpnp_session_note_direct_on_s0(c->sess, a);
+	}
+	return r;
 }
 
 static kpnp_result act_hello(kpnp_endconn *c, const kpnp_session_action *a, kpnp_time_us now)
@@ -172,21 +197,43 @@ static void act(kpnp_endconn *c, const kpnp_session_action *a, kpnp_time_us now)
 
 /* ---- the pumps ---- */
 
+/* Whether the endpoint has room for one more event of the session (kpnp_endpump.h, Room). */
+static bool sink_room(const kpnp_endsink *k)
+{
+	return kpnp_endring_room(k->ring) >= 1u && kpnp_endevents_room(k->store);
+}
+
+/* The session's events to k while it has room; the rest wait, and the connection with them. */
+static void events_out(kpnp_endconn *c, const kpnp_endsink *k)
+{
+	kpnp_session_event v;
+
+	for (;;) {
+		if (!sink_room(k)) {
+			c->events_wait = true;
+			c->backlog = true;
+			return;
+		}
+		if (kpnp_session_next_event(c->sess, &v) != KPNP_OK) {
+			c->events_wait = false;
+			return;
+		}
+		k->f(k->owner, &v);
+	}
+}
+
 /* The drain; a session found dead is a fault named by dead (KPNP_E_CLOSED, or what the call before it could not
    get past). */
 static void drain_as(kpnp_endconn *c, kpnp_time_us now, const kpnp_endsink *k, kpnp_result dead)
 {
 	kpnp_session_action a;
-	kpnp_session_event v;
 	kpnp_result r = kpnp_session_next_action(c->sess, &a);
 
 	while (r == KPNP_OK) {
 		act(c, &a, now);
 		r = kpnp_session_next_action(c->sess, &a);
 	}
-	while (kpnp_session_next_event(c->sess, &v) == KPNP_OK) {
-		k->f(k->owner, &v);
-	}
+	events_out(c, k);
 	if (r == KPNP_E_CLOSED) {
 		kpnp_endpump_fault(c, dead, now); /* the peer can no longer have the whole level */
 	}
@@ -197,7 +244,7 @@ void kpnp_endpump_drain(kpnp_endconn *c, kpnp_time_us now, const kpnp_endsink *k
 	drain_as(c, now, k, KPNP_E_CLOSED);
 }
 
-kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endring *ring, const kpnp_endsink *k)
+kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endsink *k)
 {
 	kpnp_result out = KPNP_OK;
 	kpnp_delivery_msg m;
@@ -206,11 +253,17 @@ kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endr
 		kpnp_result r;
 		bool own;
 
+		if (c->events_wait) {
+			drain_as(c, now, k, KPNP_E_CLOSED); /* the events of the message handed up last come first */
+			if (c->events_wait) {
+				return out;
+			}
+		}
 		if (!kpnp_delivery_has_untaken(c->d)) {
 			c->backlog = false;
 			return out;
 		}
-		if (kpnp_endring_room(ring) < KPNP_ENDPUMP_STEP) {
+		if (kpnp_endring_room(k->ring) < KPNP_ENDPUMP_STEP) {
 			c->backlog = true; /* the rest waits for next_event */
 			return out;
 		}
@@ -218,6 +271,7 @@ kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endr
 			c->backlog = false;
 			return out;
 		}
+		(void)kpnp_session_note_datagram(c->sess, m.seq); /* 8.3, 10: the datagram it came in */
 		r = kpnp_session_recv(c->sess, m.place, m.type, m.body, now);
 		/* KPNP_E_PROTOCOL and KPNP_E_CLOSED: the session is dead, the connection closing, and the rest is taken and
 		   dropped; any other refusal cannot come from the peer: a fault named by r, the session found dead by the
@@ -246,9 +300,46 @@ kpnp_result kpnp_endpump_poll(kpnp_endconn *c, kpnp_time_us now, bool tick, kpnp
 	if (tick && kpnp_session_tick(c->sess, now) == KPNP_OK) {
 		kpnp_endpump_drain(c, now, k);
 	}
+	/* 9.1: the records waiting to be joined go out before the datagram is made */
+	if (kpnp_session_flush(c->sess, now) == KPNP_OK) {
+		kpnp_endpump_drain(c, now, k);
+	}
 	r = kpnp_delivery_poll(c->d, now, out->buf, &len);
 	out->len = r == KPNP_OK ? len : 0u;
 	return r;
+}
+
+void kpnp_endpump_send_room(const kpnp_endconn *c, kpnp_time_us now, kpnp_session_send_room *out)
+{
+	size_t credit = kpnp_delivery_credit(c->d, now);
+	uint64_t room = (uint64_t)kpnp_delivery_direct_room(c->d);
+	kpnp_session_held held;
+
+	kpnp_session_flush_held(c->sess, &held);
+	memset(out, 0, sizeof *out);
+	out->credit = credit == SIZE_MAX ? UINT64_MAX : (uint64_t)credit;
+	out->room = room > held.direct ? room - held.direct : 0u;
+	out->direct_max = kpnp_delivery_direct_max(c->d);
+	out->header = KPNP_HEADER_WITH_ACK;
+	out->entry = KPNP_DELIVERY_DIRECT_ENTRY;
+}
+
+uint64_t kpnp_endpump_s0_room(const kpnp_endconn *c)
+{
+	uint64_t room = (uint64_t)kpnp_delivery_stream_room(c->d, kpnp_stream_id_of(0u));
+	kpnp_session_held held;
+
+	kpnp_session_flush_held(c->sess, &held);
+	return room > held.s0 ? room - held.s0 : 0u;
+}
+
+uint64_t kpnp_endpump_ungrouped_room(const kpnp_endconn *c)
+{
+	uint64_t room = (uint64_t)kpnp_delivery_direct_room_for(c->d, kpnp_snap_num_of(0u));
+	kpnp_session_held held;
+
+	kpnp_session_flush_held(c->sess, &held);
+	return room > held.direct ? room - held.direct : 0u;
 }
 
 /* ---- what the events carry ---- */

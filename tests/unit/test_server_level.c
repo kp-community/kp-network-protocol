@@ -162,7 +162,8 @@ static void classes_dup_id_name_kind4(void)
 	TEST_CHECK(sh_destroy(&g));
 }
 
-/* kpnp/kpnp.h, kpnp_field_bind: an index field names a table, and no table is declared: a misuse. */
+/* kpnp/kpnp.h, kpnp_field_bind: an index field names a table the level must declare: with none declared, a
+   misuse. */
 static void classes_enc4_invalid(void)
 {
 	kpnp_class_desc c;
@@ -248,8 +249,8 @@ static void level_needs_kind2_kind4(void)
 	TEST_CHECK(sh_destroy(&g));
 }
 
-/* 7.1, 11.1: a level is sent once to a connection, to a connection that has said HELLO, to a live id; classes
-   after it wait for a later stage. */
+/* 7.1, 11.1: a level is sent once to a connection, to a connection that has said HELLO, to a live id; a class
+   after it is declared and reaches the connection after READY (unit.server_decl). */
 static void level_once_per_conn_state(void)
 {
 	kpnp_class_desc c;
@@ -266,7 +267,7 @@ static void level_once_per_conn_state(void)
 	TEST_CHECK(kpnp_server_level(g.s, a.cid, kpnp_entity_of(1u)) == KPNP_E_STATE);
 	fields_init(d, f);
 	c = entity_class(5u, "Later", &d[F_COUNT], &f[F_COUNT], 1u);
-	TEST_CHECK(kpnp_server_classes(g.s, &c, 1u) == KPNP_E_NOT_IMPLEMENTED);
+	TEST_CHECK(kpnp_server_classes(g.s, &c, 1u) == KPNP_OK && g.s->class_n == 3u);
 	next_level("main");
 	TEST_CHECK(kpnp_server_classes(g.s, &c, 1u) == KPNP_OK);
 	TEST_CHECK(kpnp_server_level(g.s, a.cid, kpnp_entity_of(1u)) == KPNP_OK);

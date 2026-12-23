@@ -12,7 +12,13 @@
    Diagnostics (kpnp/diag.h). Delivery keeps the diagnostics found on the connection in its own queue. The
    endpoint takes those that do not end the connection while its ring has room beyond the reserve, and leaves the
    rest there for a later call; the one that ends the connection is not queued as an entry of its own but kept
-   with the connection's summary, and next_event gives it just before the closed event. */
+   with the connection's summary, and next_event gives it just before the closed event.
+
+   Room. The pump takes an event of the session only while the endpoint has room for it: an entry of its ring and
+   the bytes of the largest event in its store (kpnp_endevents.h). An event that finds none stays in the session,
+   with every one after it, and the connection is backlogged: the message those events come from (whose bytes
+   the session's spans point into) stays where delivery handed it up, since a backlogged connection takes no
+   datagram, and the next feed takes the events first. */
 
 #ifndef KPNP_ENDPUMP_H
 #define KPNP_ENDPUMP_H
@@ -24,6 +30,8 @@
 #include "base/kpnp_diag.h"
 #include "conn/kpnp_delivery.h"
 #include "conn/kpnp_session.h"
+#include "conn/kpnp_session_snap_tx.h"
+#include "endpoint/kpnp_endevents.h"
 #include "endpoint/kpnp_endmem.h"
 #include "kpnp/arena.h"
 #include "kpnp/kpnp.h"
@@ -53,8 +61,10 @@ typedef struct kpnp_endconn {
 	kpnp_span fault_text;       /* 5.6: the text of a CLOSE for a fault of this side's own */
 	kpnp_ev_diag ending;        /* the diagnostic delivery gave that ends the connection; diag 0 until one */
 	kpnp_result fault_code;     /* what a fault of this side's own could not get past */
+	uint64_t events_dropped;    /* kpnp_conn_stats.events_dropped: events of a row dropped untaken */
 	bool faulted;               /* closed for a fault of this side's own (kpnp_endpump_fault) */
-	bool backlog;               /* messages wait in delivery for room in the event ring */
+	bool backlog;               /* messages wait in delivery, or events in the session, for room in the ring */
+	bool events_wait;           /* events wait in the session for room (see Room above) */
 	bool diag_wait;             /* diagnostics may wait in delivery for room in the event ring */
 } kpnp_endconn;
 
@@ -86,19 +96,6 @@ typedef struct kpnp_endinfo {
 	kpnp_proto_ver version;
 } kpnp_endinfo;
 
-/* Takes one event of the session, at the endpoint (owner). Called only while the ring has room for a step. */
-typedef void (*kpnp_endpump_sink)(void *owner, const kpnp_session_event *v);
-
-/* Where a pump hands the session's events: f, called with owner. */
-typedef struct kpnp_endsink {
-	kpnp_endpump_sink f;
-	void *owner;
-} kpnp_endsink;
-
-/* Takes one diagnostic event that does not end the connection, at the endpoint (owner). Called only while the
-   ring has room for one more entry beyond its reserve. */
-typedef void (*kpnp_endpump_diag_sink)(void *owner, const kpnp_ev_diag *g);
-
 /* The counters of an event ring of cap entries. reserve entries are held back for the events that end a
    connection (one per connection that can end); msgs counts the waiting entries that are not such events. The
    pump reads them through a const pointer while the sink it calls, which pushes, changes them. */
@@ -109,6 +106,22 @@ typedef struct kpnp_endring {
 	size_t msgs;
 	size_t reserve;
 } kpnp_endring;
+
+/* Takes one event of the session, at the endpoint (owner). Called only while its kpnp_endsink has room for it. */
+typedef void (*kpnp_endpump_sink)(void *owner, const kpnp_session_event *v);
+
+/* Where a pump hands the session's events: f, called with owner, while ring has an entry free and store the bytes
+   of the largest event (see Room above). */
+typedef struct kpnp_endsink {
+	kpnp_endpump_sink f;
+	void *owner;
+	const kpnp_endring *ring;
+	const kpnp_endevents *store;
+} kpnp_endsink;
+
+/* Takes one diagnostic event that does not end the connection, at the endpoint (owner). Called only while the
+   ring has room for one more entry beyond its reserve. */
+typedef void (*kpnp_endpump_diag_sink)(void *owner, const kpnp_ev_diag *g);
 
 /* ---- configuration (kpnp_endconf.c) ---- */
 
@@ -181,22 +194,24 @@ kpnp_result kpnp_endpump_open(kpnp_endconn *c, kpnp_arena *conn, kpnp_arena *lev
 	const kpnp_params_config *p, kpnp_time_us now);
 
 /* 5.1: the datagram dg to delivery, from the connection's own copy (dg is at most KPNP_ENDPUMP_DGRAM_MAX bytes);
-   kpnp_delivery_datagram's result. */
+   kpnp_delivery_datagram's result. What it acknowledged of stream 0 is noted to the session
+   (kpnp_session_note_s0_acked). */
 kpnp_result kpnp_endpump_receive(kpnp_endconn *c, kpnp_span dg, kpnp_time_us now);
 
-/* Takes every action and event the session has waiting (the session's draining rule), each event to f. A session
-   found dead without a protocol error of the peer's (a level batch that could not be written to its end) is a
-   fault. */
+/* Takes every action and every event the session has waiting (the session's draining rule), each event to k while
+   k has room for it; the events that find none wait (backlog and events_wait set). A session found dead without a
+   protocol error of the peer's (a level batch that could not be written to its end) is a fault. */
 void kpnp_endpump_drain(kpnp_endconn *c, kpnp_time_us now, const kpnp_endsink *k);
 
-/* Hands the connection's waiting messages to its session while ring has room for a step (the sink fills it); sets
-   or clears the backlog. The first of: KPNP_E_PROTOCOL when a message broke the protocol (the connection closes
+/* Hands the connection's waiting events, then its waiting messages, to the endpoint and its session while k's ring
+   has room for a step (the sink fills it); each message's datagram is noted to the session first
+   (kpnp_session_note_datagram). Sets or clears the backlog. The first of: KPNP_E_PROTOCOL when a message broke the protocol (the connection closes
    with reason 1), KPNP_E_NOMEM when the level arena could not hold what a message declares (a fault: it closes
    with reason 1 too); else KPNP_OK. */
-kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endring *ring, const kpnp_endsink *k);
+kpnp_result kpnp_endpump_feed(kpnp_endconn *c, kpnp_time_us now, const kpnp_endsink *k);
 
 /* 5.5: the next datagram into out, or KPNP_EMPTY; tick: the ring has room for the session's timer work, which
-   then runs first, its events to k. KPNP_E_BUFFER: out->buf is below what delivery needs, out->len set to it. */
+   then runs first, its events to k. The records the session joins go out first (kpnp_session_flush). KPNP_E_BUFFER: out->buf is below what delivery needs, out->len set to it. */
 kpnp_result kpnp_endpump_poll(kpnp_endconn *c, kpnp_time_us now, bool tick, kpnp_outgoing *out,
 	const kpnp_endsink *k);
 
@@ -204,6 +219,23 @@ kpnp_result kpnp_endpump_poll(kpnp_endconn *c, kpnp_time_us now, bool tick, kpnp
    connection closes with reason 1 and the fault text, and its end reads as KPNP_CAUSE_FAULT. A connection already
    closing is left as it is, its cause, code and counts too: the first fault names it. */
 void kpnp_endpump_fault(kpnp_endconn *c, kpnp_result code, kpnp_time_us now);
+
+/* Room figures. The three below (kpnp_endpump_send_room, kpnp_endpump_s0_room, kpnp_endpump_ungrouped_room) are
+   the only send room an endpoint call gives an area or judges a message of a server's by: each leaves out the bytes
+   the session holds for its next flush (kpnp_session_flush_held), so that what was given before keeps its place. */
+
+/* 8.4: what delivery allows the direct messages an area sends at now, in the units kpnp_session_repl.h states
+   (kpnp_session_send_room): the rate's credit (UINT64_MAX while the rate is ignored), the direct queue's room less
+   the direct bytes held (0 at least), the largest direct body, and the header and queue entry each part costs
+   beside its body. */
+void kpnp_endpump_send_room(const kpnp_endconn *c, kpnp_time_us now, kpnp_session_send_room *out);
+
+/* The bytes stream 0's send queue takes now, less the stream-0 bytes held (0 at least). */
+uint64_t kpnp_endpump_s0_room(const kpnp_endconn *c);
+
+/* The queue bytes the direct queue takes now for a message of no group (one that makes no other give way), less
+   the direct bytes held (0 at least). */
+uint64_t kpnp_endpump_ungrouped_room(const kpnp_endconn *c);
 
 /* 4.5, 4.7: what the CONNECTED event points to, in the connection's arena. */
 void kpnp_endpump_hello(const kpnp_endconn *c, kpnp_ev_hello *h);

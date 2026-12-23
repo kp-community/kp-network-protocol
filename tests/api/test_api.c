@@ -5,7 +5,10 @@
    function of the later stages whose arguments pass its checks answers API_PASSED (api_test.h); the server's built
    calls give their real result on a real server with no connection (api_real_server), with or without the
    fixture's level begun (real_level), and its create the allocator's failure (the fixture's allocator gives
-   nothing). */
+   nothing). A line that reaches a call of the replication areas with arguments that pass its checks runs on a real
+   object and wants that object's real result: KPNP_E_CLOSED from a server for a connection it does not have,
+   KPNP_E_STATE for a declaration before a level is begun and from a client that is not connected or holds no
+   snapshot, KPNP_OK for tables the fixture's level takes. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -670,7 +673,7 @@ static void range_server_structs(fixture *v)
 	BAD_VALUE_CHECK(v->cdesc[1], field_count, KPNP_CLASS_MAX_FIELDS + 1u, kpnp_server_classes(s, v->cdesc, 2u),
 	                KPNP_E_STATE);
 	BAD_VALUE_CHECK(v->fbind[1], ctype, KPNP_CT_BYTES + 1u, kpnp_server_classes(s, v->cdesc, 2u), KPNP_E_STATE);
-	BAD_VALUE(v->tdesc[1], id, kpnp_table_id_of(0u), kpnp_server_tables(s, v->tdesc, 2u));
+	BAD_VALUE_CHECK(v->tdesc[1], id, kpnp_table_id_of(0u), kpnp_server_tables(s, v->tdesc, 2u), KPNP_E_STATE);
 	BAD_VALUE(v->mentry[1], path, NULL, kpnp_server_manifest(s, v->mentry, 2u));
 	BAD_VALUE_CHECK(v->level, tick_len, kpnp_dur_of(KPNP_TICK_USEC_MIN - 1u), kpnp_server_level_begin(s, &v->level),
 	                KPNP_OK);
@@ -688,10 +691,11 @@ static void range_server_structs(fixture *v)
 	BAD_VALUE_CHECK(v->req, request, kpnp_span_of(NULL, 4u), kpnp_server_connect(s, &v->req, T0, &v->ans),
 	                KPNP_OK);
 	TEST_CHECK(v->ans.kind == KPNP_ANS_ACCEPT);
-	BAD_VALUE(v->view, player_class, kpnp_class_id_of(0u), kpnp_server_snapshot(s, C1, &v->view));
-	BAD_VALUE(v->evout, reliable, 2u, kpnp_server_send_event(s, C1, &v->evout));
-	BAD_VALUE(v->gb, kind, KPNP_GB_GAMEDATA + 1u, kpnp_server_game_bytes(s, C1, &v->gb));
-	BAD_VALUE(v->gb, reliable, 2u, kpnp_server_game_bytes(s, C1, &v->gb));
+	BAD_VALUE_CHECK(v->view, player_class, kpnp_class_id_of(0u), kpnp_server_snapshot(s, C1, &v->view),
+	                KPNP_E_CLOSED);
+	BAD_VALUE_CHECK(v->evout, reliable, 2u, kpnp_server_send_event(s, C1, &v->evout), KPNP_E_CLOSED);
+	BAD_VALUE_CHECK(v->gb, kind, KPNP_GB_GAMEDATA + 1u, kpnp_server_game_bytes(s, C1, &v->gb), KPNP_E_CLOSED);
+	BAD_VALUE_CHECK(v->gb, reliable, 2u, kpnp_server_game_bytes(s, C1, &v->gb), KPNP_E_CLOSED);
 	BAD_VALUE(v->chunk, serial, kpnp_level_serial_of(0u), kpnp_server_file_bytes(s, C1, &v->chunk));
 	BAD_VALUE(v->fref, serial, kpnp_level_serial_of(0u), kpnp_server_file_fail(s, C1, &v->fref));
 	BAD_VALUE_CHECK(v->ext[1], name, "", kpnp_server_create(&v->scfg, &so), KPNP_E_NOMEM);
@@ -761,9 +765,14 @@ static void range_client_structs(fixture *v)
 	BAD_VALUE_CHECK(v->fbind[1], count, 0u, kpnp_client_bind(api_real_client_fresh(), v->cbind, 2u), KPNP_OK);
 	api_real_client_end();
 	BAD_VALUE(v->fbind[1], ctype, 0u, kpnp_demo_player_bind(api_demo(), v->cbind, 2u));
-	BAD_VALUE(v->ceout, cls, kpnp_class_id_of(0u), kpnp_client_cevent(c, &v->ceout));
-	BAD_VALUE(v->ceout, reliable, 2u, kpnp_client_cevent(c, &v->ceout));
-	BAD_VALUE(v->rout, entities, NULL, kpnp_client_snapshot_read(c, kpnp_snap_num_of(1u), &v->rout));
+	BAD_VALUE_CHECK(v->ceout, cls, kpnp_class_id_of(0u), kpnp_client_cevent(api_real_client(), &v->ceout),
+		KPNP_E_STATE);
+	BAD_VALUE_CHECK(v->ceout, reliable, 2u, kpnp_client_cevent(api_real_client(), &v->ceout), KPNP_E_STATE);
+	v->rout.entities = NULL; /* as BAD_VALUE_CHECK, spelt out: its sizeof of a pointer member is flagged */
+	INVALID(kpnp_client_snapshot_read(api_real_client(), kpnp_snap_num_of(1u), &v->rout));
+	v->rout.entities = v->ents;
+	EXPECT(kpnp_client_snapshot_read(api_real_client(), kpnp_snap_num_of(1u), &v->rout), KPNP_E_STATE);
+	api_real_client_end();
 	BAD_VALUE(v->fref, serial, kpnp_level_serial_of(0u), kpnp_client_file_done(c, &v->fref));
 	BAD_VALUE_CHECK(v->header, ack_delay_ms, KPNP_ACK_DELAY_MAX + 1u, kpnp_header_encode(&v->header, buf, &n),
 		KPNP_OK);
@@ -876,10 +885,10 @@ static void bad_size_server(fixture *v)
 	SIZE_CHECK(v->addr, kpnp_server_connect(s, &v->req, T0, &v->ans), KPNP_OK);
 	SIZE_CHECK(v->ans, kpnp_server_connect(s, &v->req, T0, &v->ans), KPNP_OK);
 	TEST_CHECK(v->ans.kind == KPNP_ANS_ACCEPT);
-	BAD_SIZE(v->rows, kpnp_server_tick(s, kpnp_tick_of(1u), &v->rows));
-	BAD_SIZE(v->view, kpnp_server_snapshot(s, C1, &v->view));
-	BAD_SIZE(v->evout, kpnp_server_send_event(s, C1, &v->evout));
-	BAD_SIZE(v->gb, kpnp_server_game_bytes(s, C1, &v->gb));
+	SIZE_CHECK(v->rows, kpnp_server_tick(s, kpnp_tick_of(1u), &v->rows), KPNP_OK); /* row 0 is not read */
+	SIZE_CHECK(v->view, kpnp_server_snapshot(s, C1, &v->view), KPNP_E_CLOSED);
+	SIZE_CHECK(v->evout, kpnp_server_send_event(s, C1, &v->evout), KPNP_E_CLOSED);
+	SIZE_CHECK(v->gb, kpnp_server_game_bytes(s, C1, &v->gb), KPNP_E_CLOSED);
 	SIZE_CHECK(v->param, kpnp_server_param(s, C1, &v->param), KPNP_E_CLOSED);
 	BAD_SIZE(v->chunk, kpnp_server_file_bytes(s, C1, &v->chunk));
 	BAD_SIZE(v->fref, kpnp_server_file_fail(s, C1, &v->fref));
@@ -905,11 +914,11 @@ static void bad_size_client(fixture *v)
 	SIZE_CHECK(v->aout, kpnp_client_answer(c, &v->ain, T0, &v->aout), KPNP_OK);
 	SIZE_CHECK(v->finfo, kpnp_client_class_field(c, K1, 0u, &v->finfo), KPNP_E_STATE); /* no level */
 	SIZE_CHECK(v->stats, kpnp_client_conn_stats(c, &v->stats), KPNP_E_STATE); /* no accepting answer yet */
-	BAD_SIZE(v->ceout, kpnp_client_cevent(c, &v->ceout));
+	SIZE_CHECK(v->ceout, kpnp_client_cevent(c, &v->ceout), KPNP_E_STATE);
 	SIZE_CHECK(v->param, kpnp_client_param(c, &v->param), KPNP_E_STATE);
 	BAD_SIZE(v->fans, kpnp_client_file_answer(c, &v->fans));
 	BAD_SIZE(v->chunk, kpnp_client_file_bytes(c, &v->chunk));
-	BAD_SIZE(v->rout, kpnp_client_snapshot_read(c, kpnp_snap_num_of(1u), &v->rout));
+	SIZE_CHECK(v->rout, kpnp_client_snapshot_read(c, kpnp_snap_num_of(1u), &v->rout), KPNP_E_STATE);
 	SIZE_CHECK(v->outgoing, kpnp_client_poll(c, T0, &v->outgoing), KPNP_EMPTY);
 	SIZE_CHECK(v->cev, kpnp_client_next_event(c, &v->cev), KPNP_EMPTY);
 	BAD_SIZE(v->dcfg, kpnp_demo_player_create(&v->dcfg, &p));
@@ -966,17 +975,17 @@ static void pads_of_server_calls(fixture *v)
 	BAD_VALUE_CHECK(v->fdesc[1], pad, 1u, kpnp_server_classes(s, v->cdesc, 2u), KPNP_E_STATE);
 	BAD_VALUE_CHECK(v->fdesc[1], pad_end, 1u, kpnp_server_classes(s, v->cdesc, 2u), KPNP_E_STATE);
 	BAD_VALUE_CHECK(v->fbind[1], pad, 1u, kpnp_server_classes(s, v->cdesc, 2u), KPNP_E_STATE);
-	BAD_VALUE(v->tdesc[1], pad, 1u, kpnp_server_tables(s, v->tdesc, 2u));
+	BAD_VALUE_CHECK(v->tdesc[1], pad, 1u, kpnp_server_tables(s, v->tdesc, 2u), KPNP_E_STATE);
 	BAD_VALUE(v->mentry[1], pad, 1u, kpnp_server_manifest(s, v->mentry, 2u));
 	BAD_VALUE(v->mentry[1], pad_end, 1u, kpnp_server_manifest(s, v->mentry, 2u));
 	BAD_VALUE_CHECK(v->level, pad, 1u, kpnp_server_level_begin(s, &v->level), KPNP_OK);
 	BAD_VALUE_CHECK(v->req, pad, 1u, kpnp_server_connect(s, &v->req, T0, &v->ans), KPNP_OK);
 	TEST_CHECK(v->ans.kind == KPNP_ANS_ACCEPT);
-	BAD_VALUE(v->rows, pad, 1u, kpnp_server_tick(s, kpnp_tick_of(1u), &v->rows));
-	BAD_VALUE(v->view, pad, 1u, kpnp_server_snapshot(s, C1, &v->view));
-	BAD_VALUE(v->evout, pad, 1u, kpnp_server_send_event(s, C1, &v->evout));
-	BAD_VALUE(v->evout, pad_end, 1u, kpnp_server_send_event(s, C1, &v->evout));
-	BAD_VALUE(v->gb, pad, 1u, kpnp_server_game_bytes(s, C1, &v->gb));
+	BAD_VALUE_CHECK(v->rows, pad, 1u, kpnp_server_tick(s, kpnp_tick_of(1u), &v->rows), KPNP_OK);
+	BAD_VALUE_CHECK(v->view, pad, 1u, kpnp_server_snapshot(s, C1, &v->view), KPNP_E_CLOSED);
+	BAD_VALUE_CHECK(v->evout, pad, 1u, kpnp_server_send_event(s, C1, &v->evout), KPNP_E_CLOSED);
+	BAD_VALUE_CHECK(v->evout, pad_end, 1u, kpnp_server_send_event(s, C1, &v->evout), KPNP_E_CLOSED);
+	BAD_VALUE_CHECK(v->gb, pad, 1u, kpnp_server_game_bytes(s, C1, &v->gb), KPNP_E_CLOSED);
 	BAD_VALUE_CHECK(v->param, pad, 1u, kpnp_server_param(s, C1, &v->param), KPNP_E_CLOSED);
 	BAD_VALUE_CHECK(v->outgoing, pad, 1u, kpnp_server_poll(s, C1, T0, &v->outgoing, &v->to), KPNP_E_CLOSED);
 	api_real_server_end();
@@ -989,7 +998,7 @@ static void pads_of_client_calls(fixture *v)
 
 	BAD_VALUE_CHECK(v->cbind[1], pad, 1u, kpnp_client_bind(api_real_client_fresh(), v->cbind, 2u), KPNP_OK);
 	BAD_VALUE(v->fbind[1], pad, 1u, kpnp_demo_player_bind(api_demo(), v->cbind, 2u));
-	BAD_VALUE(v->ceout, pad, 1u, kpnp_client_cevent(c, &v->ceout));
+	BAD_VALUE_CHECK(v->ceout, pad, 1u, kpnp_client_cevent(api_real_client(), &v->ceout), KPNP_E_STATE);
 	BAD_VALUE_CHECK(v->param, pad, 1u, kpnp_client_param(api_real_client(), &v->param), KPNP_E_STATE);
 	BAD_VALUE(v->fans, pad, 1u, kpnp_client_file_answer(c, &v->fans));
 	BAD_VALUE_CHECK(v->outgoing, pad, 1u, kpnp_client_poll(api_real_client(), T0, &v->outgoing), KPNP_EMPTY);
@@ -1039,7 +1048,7 @@ static void strided_arrays(void)
 	EXPECT(kpnp_server_classes(s, v->cdesc, 2u), KPNP_E_STRUCT_SIZE);
 	init_all(v);
 	SIZE_CHECK(v->fdesc[1], kpnp_server_classes(s, v->cdesc, 2u), KPNP_OK);
-	BAD_SIZE(v->tdesc[1], kpnp_server_tables(s, v->tdesc, 2u));
+	SIZE_CHECK(v->tdesc[1], kpnp_server_tables(s, v->tdesc, 2u), KPNP_OK);
 	BAD_SIZE(v->mentry[1], kpnp_server_manifest(s, v->mentry, 2u));
 	SIZE_CHECK(v->cbind[1], kpnp_client_bind(api_real_client_fresh(), v->cbind, 2u), KPNP_OK);
 	api_real_client_end();
@@ -1062,13 +1071,13 @@ static void strided_at(void)
 	TEST_CHECK(kpnp_strided_at(&newer[0].d, 2u) == (const void *)&newer[2].d);
 }
 
-/* ---- stubs_not_implemented ---- */
+/* ---- stubs_not_implemented ----
+   The calls of the replication areas have their stub lines in tests/api/test_api_<area>.c. */
 
 static void stubs_server(fixture *v)
 {
 	kpnp_server *s = api_real_server();
 	kpnp_server *out = s;
-	bool due;
 
 	EXPECT(kpnp_server_create(&v->scfg, &out), KPNP_E_NOMEM);
 	TEST_CHECK(out == NULL);
@@ -1079,20 +1088,9 @@ static void stubs_server(fixture *v)
 	EXPECT(kpnp_server_level_begin(s, &v->level), KPNP_OK);
 	EXPECT(kpnp_server_classes(s, v->cdesc, 2u), KPNP_OK);
 	EXPECT(kpnp_server_classes(s, NULL, 0u), KPNP_OK);
-	PASSES(kpnp_server_tables(s, v->tdesc, 2u));
-	PASSES(kpnp_server_table_set(s, v->tdesc[0].id, kpnp_table_ix_of(0u), good_bytes(v)));
-	PASSES(kpnp_server_baseline(s, kpnp_entity_of(1u), v->cdesc[0].id, v->row));
-	PASSES(kpnp_server_baseline(s, kpnp_entity_of(1u), v->cdesc[0].id, NULL)); /* a class of row size 0 */
 	PASSES(kpnp_server_manifest(s, v->mentry, 2u));
 	EXPECT(kpnp_server_level(s, C1, kpnp_entity_of(1u)), KPNP_E_CLOSED);
-	PASSES(kpnp_server_tick(s, kpnp_tick_of(1u), &v->rows));
-	PASSES(kpnp_server_snapshot(s, C1, &v->view));
-	PASSES(kpnp_server_snapshot_due(s, C1, T0, &due));
 	EXPECT(kpnp_server_conn_stats(s, C1, &v->stats), KPNP_E_CLOSED);
-	PASSES(kpnp_server_send_event(s, C1, &v->evout));
-	v->evout.row = NULL; /* a class of row size 0 */
-	PASSES(kpnp_server_send_event(s, C1, &v->evout));
-	PASSES(kpnp_server_game_bytes(s, C1, &v->gb));
 	EXPECT(kpnp_server_param(s, C1, &v->param), KPNP_E_CLOSED);
 	PASSES(kpnp_server_file_bytes(s, C1, &v->chunk));
 	PASSES(kpnp_server_file_fail(s, C1, &v->fref));
@@ -1110,7 +1108,6 @@ static void stubs_client(fixture *v)
 {
 	kpnp_client *c = api_client();
 	kpnp_client *out = c;
-	kpnp_cmd_num num;
 	size_t len;
 
 	EXPECT(kpnp_client_create(&v->ccfg, &out), KPNP_E_NOMEM); /* the fixture's allocator gives nothing */
@@ -1128,17 +1125,13 @@ static void stubs_client(fixture *v)
 	EXPECT(kpnp_client_class_field(c, K1, 0u, &v->finfo), KPNP_E_STATE); /* no level */
 	EXPECT(kpnp_client_conn_stats(c, &v->stats), KPNP_E_STATE); /* no accepting answer yet */
 	EXPECT(kpnp_client_enter(c, kpnp_level_serial_of(1u)), KPNP_E_STATE); /* not connected */
-	PASSES(kpnp_client_command(c, v->row, T0, &num));
-	PASSES(kpnp_client_command(c, NULL, T0, &num)); /* an input class of row size 0 */
 	EXPECT(kpnp_client_console(c, "say hi"), KPNP_E_STATE);
 	EXPECT(kpnp_client_userinfo(c, "\\name\\x"), KPNP_E_STATE);
-	PASSES(kpnp_client_cevent(c, &v->ceout));
 	EXPECT(kpnp_client_param(c, &v->param), KPNP_E_STATE);
 	PASSES(kpnp_client_file_answer(c, &v->fans));
 	PASSES(kpnp_client_file_bytes(c, &v->chunk));
 	PASSES(kpnp_client_file_done(c, &v->fref));
 	PASSES(kpnp_client_file_fail(c, &v->fref));
-	PASSES(kpnp_client_snapshot_read(c, kpnp_snap_num_of(1u), &v->rout));
 	EXPECT(kpnp_client_poll(c, T0, &v->outgoing), KPNP_EMPTY);
 	EXPECT(kpnp_client_next_event(c, &v->cev), KPNP_EMPTY);
 	TEST_CHECK(kpnp_time_eq(kpnp_client_wake(c), kpnp_time_of(KPNP_TIME_NEVER)));

@@ -90,6 +90,12 @@ static bool may_use_stream(kpnp_msg_type t)
 
 kpnp_result kpnp_delivery_direct(kpnp_delivery *d, kpnp_msg_type t, kpnp_span body, kpnp_time_us expires)
 {
+	return kpnp_delivery_direct_part(d, t, body, expires, kpnp_snap_num_of(0u));
+}
+
+kpnp_result kpnp_delivery_direct_part(kpnp_delivery *d, kpnp_msg_type t, kpnp_span body, kpnp_time_us expires,
+	kpnp_snap_num group)
+{
 	kpnp_result res;
 
 	if (d == NULL || !kpnp_span_valid(body) || !may_send_in(d, t, KPNP_PLACE_D)) {
@@ -98,7 +104,7 @@ kpnp_result kpnp_delivery_direct(kpnp_delivery *d, kpnp_msg_type t, kpnp_span bo
 	if (d->state != KPNP_DSTATE_OPEN) {
 		return KPNP_E_CLOSED;
 	}
-	if (framed_bytes(t, body.n) > (uint64_t)kpnp_pacing_mtu(d->pacing) - KPNP_HEADER_WITH_ACK) {
+	if (body.n > kpnp_delivery_body_max(d, t)) {
 		if (!may_use_stream(t)) {
 			return KPNP_E_INVALID;
 		}
@@ -106,9 +112,27 @@ kpnp_result kpnp_delivery_direct(kpnp_delivery *d, kpnp_msg_type t, kpnp_span bo
 		KPNP_COUNT(d->counts.direct_to_stream += res == KPNP_OK ? 1u : 0u);
 		return res;
 	}
-	res = kpnp_delivery_direct_put(d, t, body, expires);
+	res = kpnp_delivery_direct_put(d, t, body, expires, group);
 	d->tx_quiet = res == KPNP_OK ? 0u : d->tx_quiet;
 	return res;
+}
+
+size_t kpnp_delivery_direct_max(const kpnp_delivery *d)
+{
+	return d == NULL ? 0u : kpnp_delivery_body_max(d, kpnp_msg_type_of(KPNP_MSG_SNAP));
+}
+
+size_t kpnp_delivery_credit(const kpnp_delivery *d, kpnp_time_us now)
+{
+	if (d == NULL || d->state != KPNP_DSTATE_OPEN) {
+		return 0u;
+	}
+	return kpnp_pacing_allowance(d->pacing, kpnp_time_lt(now, d->now) ? d->now : now);
+}
+
+uint64_t kpnp_delivery_parts_replaced(const kpnp_delivery *d)
+{
+	return d == NULL ? 0u : d->counts.parts_replaced;
 }
 
 kpnp_result kpnp_delivery_peer_hello(kpnp_delivery *d, const kpnp_delivery_limits *peer, kpnp_time_us now)

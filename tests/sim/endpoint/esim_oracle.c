@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esim_repl.h"
 #include "esim_world.h"
 #include "sim_stat.h"
 #include "sim_text.h"
@@ -271,14 +272,15 @@ void esim_check_expects(esim_world *w)
 	}
 	for (i = 0u; i < w->sc->nexpects; i++) {
 		const esim_expect *e = &w->sc->expect[i];
-		const esim_peer *p = &w->peer[e->peer];
+		bool world = e->peer == ESIM_PEER_WORLD;
+		const char *name = world ? "world" : w->peer[e->peer].cfg->name;
 		uint64_t got = 0u;
 
-		if (!fact_value(&p->res, e->fact, &got)) {
-			esim_breach(w, "expect %s: no fact %s", p->cfg->name, e->fact);
+		if (world ? !esim_repl_fact(w, e->fact, &got) : !fact_value(&w->peer[e->peer].res, e->fact, &got)) {
+			esim_breach(w, "expect %s: no fact %s", name, e->fact);
 		} else if (!sim_op_holds(e->op, got, e->value)) {
-			esim_breach(w, "expect %s %s %s %" PRIu64 ": it is %" PRIu64, p->cfg->name, e->fact, sim_op_word(e->op),
-				e->value, got);
+			esim_breach(w, "expect %s %s %s %" PRIu64 ": it is %" PRIu64, name, e->fact, sim_op_word(e->op), e->value,
+				got);
 		}
 	}
 }

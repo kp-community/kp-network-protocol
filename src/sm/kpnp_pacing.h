@@ -47,6 +47,10 @@ uint32_t kpnp_pacing_mtu(const kpnp_pacing *p);
    next datagram with a message that is sent ends and adds to the count "paced". */
 bool kpnp_pacing_may_send(kpnp_pacing *p, size_t len, kpnp_time_us now, kpnp_time_us *at);
 
+/* 5.5: the bytes of datagrams with messages the rate allows at now (the bucket's level in whole bytes, which may be
+   more than one datagram's); SIZE_MAX when the rate is ignored (4.8), zero for NULL. Changes nothing. */
+size_t kpnp_pacing_allowance(const kpnp_pacing *p, kpnp_time_us now);
+
 /* 5.5, REQ-RATE-004, REQ-RATE-007: may a datagram with no message leave? Never held by the rate; refused when as
    many have gone as datagrams were received (Section 2's "received"). */
 bool kpnp_pacing_may_send_empty(const kpnp_pacing *p);

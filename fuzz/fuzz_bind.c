@@ -16,7 +16,8 @@
        range the member does not hold (or an entity number the member cannot count to), and then the value is held
        exactly when it fits the member, the member has it as the member's own C type reads it, and the wire value
        read back is the one put in (an angle: modulo 2^bits, a form 1 value only when it is a finite number, a form 2
-       value byte for byte);
+       value byte for byte), or KPNP_E_RANGE for a value no client could be sent: an index at or beyond its table's
+       entries, or a value outside its registered range;
      - a row whose BYTES length is above the field's greatest length is refused when read (KPNP_E_RANGE), and one
        at it is not.
    The oracles read the member with the C types themselves, not with the library's helpers. A broken rule aborts,
@@ -304,6 +305,33 @@ static void put_wire(case_ctx *c, uint64_t v)
 	c->wire[c->index].v = v;
 }
 
+/* RFC 7.3, 7.4, written here without the library's range helpers: whether a client could be sent v in the field.
+   An index (0 is none) lies below its table's entries. A registered range min to max holds a form 0 value I when
+   min * d <= I <= max * d: the ranges the registry states have min 0 and max at least 0, so a negative I (encodings
+   1 to 3 read v as two's complement) is outside, and I <= max * d is I / d below max, or equal to it with no
+   remainder. A form 1 value lies from min to max as a number (NaN never does). */
+static bool carried(const kpnp_lfield *f, uint64_t v)
+{
+	const kpnp_reg_name *r = f->reg;
+	uint64_t d = f->form == 0u && f->enc <= 2u && f->param != 0u ? f->param : 1u;
+	bool neg = f->enc >= 1u && f->enc <= 3u && (v >> 63) != 0u;
+	float x;
+	uint32_t bits = (uint32_t)v;
+
+	if (f->form == 0u && f->enc == 4u && v != 0u && v >= f->table_entries) {
+		return false;
+	}
+	if (r == NULL || (r->has_min == 0u && r->has_max == 0u)) {
+		return true;
+	}
+	CHECK(r->has_min != 0u && r->has_max != 0u && r->min == 0 && r->max >= 0);
+	if (f->form != 0u) {
+		memcpy(&x, &bits, sizeof x);
+		return x >= 0.0f && x <= (float)r->max;
+	}
+	return !neg && (v / d < (uint64_t)r->max || (v / d == (uint64_t)r->max && v % d == 0u));
+}
+
 /* Puts v in the member and reads it back; the rules of every member, and those of the declared scale. */
 static void run_integer(case_ctx *c, uint64_t v)
 {
@@ -329,8 +357,10 @@ static void run_integer(case_ctx *c, uint64_t v)
 	CHECK(get == KPNP_OK || get == KPNP_E_RANGE);
 	check_row_outside(c);
 	if (c->m.faithful) {
-		CHECK(get == KPNP_OK);
-		check_back(c, v, c->wire[c->index].v);
+		CHECK(get == (carried(c->f, v) ? KPNP_OK : KPNP_E_RANGE));
+		if (get == KPNP_OK) {
+			check_back(c, v, c->wire[c->index].v);
+		}
 	}
 }
 
@@ -360,7 +390,7 @@ static void run_form1(case_ctx *c, uint64_t v)
 	get = kpnp_bind_from_row(c->b, c->row, c->wire);
 	CHECK(get == KPNP_OK || get == KPNP_E_RANGE);
 	if (c->m.faithful) {
-		CHECK((get == KPNP_OK) == kpnp_f32_finite(bits));
+		CHECK((get == KPNP_OK) == (kpnp_f32_finite(bits) && carried(c->f, bits)));
 		CHECK(get != KPNP_OK || c->wire[c->index].v == bits);
 	}
 }

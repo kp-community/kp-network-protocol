@@ -1,0 +1,1403 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* unit.snapenc_parts: hold-back with a base (8.4) in the snapshot encoder (sm/kpnp_snapenc.h), on the encoder
+   fixture with a work entry for each entity number. Every snapshot is applied by the reference model (written from
+   the RFC alone) over the map of its base, and what a based snapshot holds back is asserted entity by entity: ties
+   to the lower number, the oldest first, an entity whose "event" is due first of all and one in a run the base does
+   not yet carry (protected) before an older one; a due "event" held back is lost (16); removals ranked as changes;
+   the player never held back; mtu 576 and 1200; max_parts 1, 4 and 255. Over 100 ticks of every entity changing,
+   with the acknowledgement 0, 2 and 4 snapshots late, with a snapshot lost, and with room that shrinks after ten
+   ticks, every entity reaches the client within the bound, none starves, and none steps back more than g - 1 ticks
+   (g the snapshots from the base); an event displacing a protected entity leaves no alternation after it. An
+   entity that stops changing while the others fill the room (released at the end of its run, waiting, dropped
+   while protected by an "event", by the room shrinking or by many "events"), the acknowledgement 1, 2 and 4 late,
+   is taken within ceil(C / U') x g + g - 1 snapshots of beginning to wait and shows its last row in every snapshot
+   from that turn; with most entities pausing, those that change every tick are not starved. The
+   paths: all fit (no rank, the bytes of the rule without a base), the states (reset, kept on a fault, runs kept
+   across an eviction), the fallback cases counted in unranked, 8192 entity numbers, a record no part holds closing
+   the connection only when its rank reaches it, and a class not yet acknowledged held as its base has it. The
+   selection itself is tested on notes of its own. The bodies are dumped for the second codec (xcodec.repl). */
+
+#include <stdio.h>
+#include <string.h>
+
+#include "acutest.h"
+#include "codec/kpnp_rowpack.h"
+#include "kpnp_test_result.h"
+#include "kpnp_test_snapenc.h"
+#include "sm/kpnp_snapenc_impl.h"
+
+#define BUDGET ((size_t)32 << 20)
+#define MAX_ENTITIES 1024u
+#define POOL ((size_t)1 << 20)
+#define MAPS 16u
+#define MAP_POOL ((size_t)1 << 16)
+#define ENTRY 32u
+#define HEADER 14u
+
+static kts *g;
+static kpnp_snapenc_out g_out;
+static kpnp_entity g_vis[8192];
+static kref_map *g_map[MAPS];
+static size_t g_room;   /* the body bytes of part 0 a based snapshot of make_one may take: room = ENTRY + g_room */
+static bool g_all_tight; /* and a snapshot with no base too */
+
+static bool open_work(size_t entities, size_t work)
+{
+	kts_config c = {BUDGET, 2u, entities, entities, 8192u, POOL};
+	bool ok = kts_open_work(&g, &c, work);
+	size_t i;
+
+	TEST_CHECK_(ok, "the fixture opens");
+	for (i = 0u; ok && i < MAPS; i++) {
+		g_map[i] = kref_map_create(entities, KC_MAX_FIELDS, MAP_POOL);
+		ok = g_map[i] != NULL;
+	}
+	return ok;
+}
+
+static bool close_work(void)
+{
+	size_t i;
+
+	for (i = 0u; i < MAPS; i++) {
+		kref_map_destroy(g_map[i]);
+		g_map[i] = NULL;
+	}
+	return kts_close();
+}
+
+static kpnp_snapenc_stats stats(void)
+{
+	kpnp_snapenc_stats st;
+
+	memset(&st, 0, sizeof st);
+	kpnp_snapenc_stats_get(g->enc, &st);
+	return st;
+}
+
+static size_t visible_to(size_t n)
+{
+	size_t e;
+
+	for (e = 1u; e <= n; e++) {
+		g_vis[e - 1u] = kpnp_entity_of((uint32_t)e);
+	}
+	return n;
+}
+
+static kref_map *map_of(uint64_t n)
+{
+	return g_map[n % MAPS];
+}
+
+static uint64_t frame_in(const kref_map *m, uint32_t e)
+{
+	const kref_val *v = m->held[e] ? kref_map_get(m, e, 0u) : NULL;
+
+	return v != NULL ? v->v : UINT64_MAX;
+}
+
+static uint16_t age_of(uint32_t e)
+{
+	const uint16_t *ages = (const uint16_t *)kpnp_tickstore_client_block(g->ts, 0u);
+
+	return ages != NULL ? ages[e] : UINT16_MAX;
+}
+
+/* Client 0's snapshot n of the newest tick (tick n), entities 1 to vis visible, acknowledged up to acked; with a
+   base, max_parts 1 and part 0 of g_room body bytes; applied by the reference model over its base into map n. */
+static kpnp_snapenc_in in_for(uint64_t n, uint64_t acked, size_t vis)
+{
+	kpnp_snapenc_in in = kts_in(g, 0u, n, acked);
+
+	in.visible = g_vis;
+	in.visible_count = visible_to(vis);
+	in.has_last = n > 1u;
+	in.last_tick = kpnp_tick_of(n - 1u);
+	if (acked != 0u || g_all_tight) {
+		in.max_parts = 1u;
+		in.send.room = ENTRY + g_room;
+	}
+	return in;
+}
+
+static kpnp_result make_in(const kpnp_snapenc_in *in)
+{
+	kpnp_result r = kpnp_snapenc_make(g->enc, g->ts, in, &g_out);
+
+	if (r == KPNP_OK) {
+		kref_result k = kts_apply(g, &g_out, g_out.base.v != 0u ? map_of(g_out.base.v) : NULL, map_of(in->number.v));
+
+		TEST_CHECK_(k == KREF_OK, "snapshot %llu applied", (unsigned long long)in->number.v);
+	}
+	return r;
+}
+
+static kpnp_result make_one(uint64_t n, uint64_t acked, size_t vis)
+{
+	kpnp_snapenc_in in = in_for(n, acked, vis);
+
+	return make_in(&in);
+}
+
+/* Whether snapshot n shows entity e at tick t's frame (salt t x 1000). */
+static bool sent_at(uint64_t n, uint32_t e, uint64_t t)
+{
+	return frame_in(map_of(n), e) == t * 1000u + e;
+}
+
+/* The entities of 1 to count that snapshot n shows at tick t's frame, as a bit set. */
+static uint64_t sent_set(uint64_t n, uint32_t count, uint64_t t)
+{
+	uint64_t s = 0u;
+	uint32_t e;
+
+	for (e = 1u; e <= count && e < 64u; e++) {
+		s |= sent_at(n, e, t) ? UINT64_C(1) << e : 0u;
+	}
+	return s;
+}
+
+static void tick(uint64_t t, size_t count)
+{
+	kts_tick(g, t, g->cls[KC_ENTITY + 1u], count, t * 1000u);
+}
+
+/* Snapshot 1 with no base shows entities 1 to count at tick 1; tick 2 changes them all. */
+static void first_two_ticks(size_t count)
+{
+	tick(1u, count);
+	CHECK_R(make_one(1u, 0u, count), KPNP_OK);
+	TEST_CHECK(g_out.records == count);
+	tick(2u, count);
+}
+
+/* ---- ranking and selection ---- */
+
+/* Ties go to the lower number: every candidate of age 0, the first ones fit; the rest age by one. */
+static void ties_by_number(void)
+{
+	uint32_t e;
+	uint64_t taken;
+
+	g_room = 40u;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	first_two_ticks(20u);
+	CHECK_R(make_one(2u, 1u, 20u), KPNP_OK);
+	taken = sent_set(2u, 20u, 2u);
+	TEST_CHECK_(g_out.held != 0u && g_out.records != 0u && taken == ((UINT64_C(1) << (g_out.records + 1u)) - 2u),
+	            "records %llu, held %llu, set %llx", (unsigned long long)g_out.records,
+	            (unsigned long long)g_out.held, (unsigned long long)taken);
+	for (e = 1u; e <= 20u; e++) {
+		TEST_CHECK_(age_of(e) == (e <= g_out.records ? 0x8001u : 1u), "entity %u state %x", (unsigned)e,
+		            (unsigned)age_of(e));
+		TEST_CHECK(sent_at(2u, e, 2u) || sent_at(2u, e, 1u)); /* held: as the base has it */
+	}
+	TEST_CHECK(stats().unranked == 0u);
+	TEST_CHECK(close_work());
+}
+
+/* The set of entities from..to (inclusive) as bits. */
+static uint64_t span_set(uint32_t from, uint32_t to)
+{
+	uint64_t m = 0u;
+	uint32_t e;
+
+	for (e = from; e <= to && e < 64u; e++) {
+		m |= UINT64_C(1) << e;
+	}
+	return m;
+}
+
+/* The oldest first: the entities held back once go before those just sent, whose run the base (acknowledged at
+   once, g 1) already carries; then those by number. */
+static void oldest_first(void)
+{
+	uint32_t first;
+	uint32_t took;
+	uint64_t want;
+	uint32_t e;
+
+	g_room = 40u;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	first_two_ticks(20u);
+	CHECK_R(make_one(2u, 1u, 20u), KPNP_OK);
+	first = (uint32_t)g_out.records;
+	tick(3u, 20u);
+	CHECK_R(make_one(3u, 2u, 20u), KPNP_OK);
+	took = (uint32_t)g_out.records;
+	want = span_set(first + 1u, first + took) | (first + took > 20u ? span_set(1u, first + took - 20u) : 0u);
+	TEST_CHECK_(first != 0u && took != 0u && sent_set(3u, 20u, 3u) == want, "first %u, took %u: set %llx, want %llx",
+	            (unsigned)first, (unsigned)took, (unsigned long long)sent_set(3u, 20u, 3u),
+	            (unsigned long long)want);
+	for (e = 1u; e <= first && first + took <= 20u; e++) {
+		TEST_CHECK_(sent_at(3u, e, 2u) && age_of(e) == 1u, "entity %u sent before, now waits", (unsigned)e);
+	}
+	TEST_CHECK(close_work());
+}
+
+/* An entity whose "event" is due ranks before an older one; one in a run the base does not yet carry (the
+   acknowledgement late: protected) before an older one too. */
+static void event_and_protected_before_older(void)
+{
+	uint32_t e;
+	uint32_t first;
+
+	g_room = 40u;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	first_two_ticks(20u);
+	CHECK_R(make_one(2u, 1u, 20u), KPNP_OK);
+	first = (uint32_t)g_out.records;
+	TEST_CHECK(first < 10u && age_of(20u) == 1u);
+	kts_tick_ev(g, 3u, 20u, 3000u, 20u, 9u); /* entity 20, the highest, has an event at tick 3 */
+	CHECK_R(make_one(3u, 2u, 20u), KPNP_OK);
+	TEST_CHECK_(sent_at(3u, 20u, 3u) && g_out.events == 1u, "the event first");
+	TEST_CHECK_(!sent_at(3u, 1u, 3u) && sent_at(3u, first + 1u, 3u) == (g_out.records > 1u), "then the oldest");
+	/* snapshot 4 on base 2 (snapshot 3 not yet acknowledged, g 2): what 3 began goes again, before older ones */
+	tick(4u, 20u);
+	{
+		uint64_t sent3 = sent_set(3u, 20u, 3u);
+
+		CHECK_R(make_one(4u, 2u, 20u), KPNP_OK);
+		for (e = 1u; e <= 20u; e++) {
+			if ((sent3 >> e & 1u) != 0u) {
+				TEST_CHECK_(sent_at(4u, e, 4u) && age_of(e) == 0x8002u, "entity %u protected, sent again",
+				            (unsigned)e);
+			}
+		}
+	}
+	TEST_CHECK(close_work());
+}
+
+/* A due "event" that does not fit is lost: counted, and the client holds "event" 0 for the entity (16). */
+static void due_event_not_taken_lost(void)
+{
+	size_t ev_ix;
+
+	g_room = 40u;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	ev_ix = kpnp_rowpack_kept_out(g->cls[KC_ENTITY + 1u]);
+	first_two_ticks(5u);
+	kts_tick_ev(g, 3u, 5u, 3000u, 4u, 7u);
+	{
+		kpnp_snapenc_in in = in_for(3u, 1u, 5u);
+
+		in.send.room = ENTRY + 1u; /* part 0 alone: no record fits */
+		CHECK_R(make_in(&in), KPNP_OK);
+	}
+	TEST_CHECK(g_out.records == 0u && g_out.held == 5u && g_out.events == 0u);
+	TEST_CHECK_(stats().events_lost == 1u, "events_lost %llu", (unsigned long long)stats().events_lost);
+	TEST_CHECK(map_of(3u)->held[4] && kref_map_get(map_of(3u), 4u, (uint32_t)ev_ix)->v == 0u);
+	TEST_CHECK(map_of(3u)->held[0]); /* the player record is never held back */
+	TEST_CHECK(age_of(4u) == 1u);
+	TEST_CHECK(close_work());
+}
+
+/* Removals rank as changes: those held back once go before the changes of age 0 of lower numbers. */
+static void removals_ranked(void)
+{
+	uint32_t e;
+	uint32_t first = 0u;
+
+	g_room = 12u;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	tick(1u, 20u);
+	CHECK_R(make_one(1u, 0u, 20u), KPNP_OK);
+	kts_tick(g, 2u, g->cls[KC_ENTITY + 1u], 20u, 1000u); /* the frames of tick 1 */
+	CHECK_R(make_one(2u, 1u, 10u), KPNP_OK);           /* 11 to 20 no longer seen: removals alone */
+	TEST_CHECK_(g_out.records != 0u && g_out.held != 0u && g_out.records + g_out.held == 10u,
+	            "records %llu, held %llu", (unsigned long long)g_out.records, (unsigned long long)g_out.held);
+	for (e = 11u; e <= 20u; e++) {
+		TEST_CHECK_(map_of(2u)->held[e] == (e > 10u + g_out.records), "entity %u", (unsigned)e);
+		TEST_CHECK(age_of(e) == (e > 10u + g_out.records ? 1u : 0x8001u));
+		first = first == 0u && map_of(2u)->held[e] ? e : first;
+	}
+	tick(3u, 20u); /* 1 to 10 change */
+	CHECK_R(make_one(3u, 2u, 10u), KPNP_OK);
+	TEST_CHECK(first != 0u && g_out.records != 0u && g_out.records < 21u - first);
+	for (e = first; e <= 20u && first != 0u; e++) {
+		TEST_CHECK_(map_of(3u)->held[e] == (e >= first + g_out.records), "removal %u, held back before, first",
+		            (unsigned)e);
+	}
+	for (e = 1u; e <= 10u; e++) {
+		TEST_CHECK_(!sent_at(3u, e, 3u) && map_of(3u)->held[e] && age_of(e) == 1u, "change %u waits", (unsigned)e);
+	}
+	TEST_CHECK(close_work());
+}
+
+/* mtu 576 and 1200, max_parts 1, 4 and 255: with a base at most 4 parts and max_parts, each within direct_max;
+   every entity as the newest tick or the base has it. */
+static void mtu_and_max_parts(void)
+{
+	static const size_t direct[2] = {576u - 48u, 1200u - 48u};
+	static const uint64_t parts[3] = {1u, 4u, 255u};
+	uint64_t n = 1u;
+	size_t i;
+
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	tick(n, 600u);
+	CHECK_R(make_one(n, 0u, 600u), KPNP_OK);
+	for (i = 0u; i < 6u; i++) {
+		kpnp_snapenc_in in;
+		size_t at = 0u;
+		size_t p;
+		uint32_t e;
+
+		tick(++n, 600u);
+		in = in_for(n, n - 1u, 600u);
+		in.max_parts = parts[i % 3u];
+		in.send.room = UINT64_C(1) << 30;
+		in.send.direct_max = direct[i / 3u];
+		CHECK_R(make_in(&in), KPNP_OK);
+		TEST_CHECK_(g_out.parts >= 1u && g_out.parts <= (in.max_parts < 4u ? in.max_parts : 4u) &&
+		                    (in.max_parts != 1u || g_out.held != 0u),
+		            "max_parts %llu: parts %llu", (unsigned long long)in.max_parts, (unsigned long long)g_out.parts);
+		for (p = 0u; p < g_out.parts; p++) {
+			TEST_CHECK(g_out.part_end[p] - at <= in.send.direct_max);
+			at = g_out.part_end[p];
+		}
+		for (e = 1u; e <= 600u; e++) {
+			uint64_t f = frame_in(map_of(n), e);
+
+			TEST_CHECK_(f != UINT64_MAX && f % 1000u == e % 1000u, "entity %u", (unsigned)e);
+		}
+	}
+	TEST_CHECK(close_work());
+}
+
+/* ---- the bound, and the step back ---- */
+
+typedef struct sim {
+	uint64_t late;     /* snapshots the acknowledgement is late */
+	uint64_t lost;     /* a snapshot the client never gets (0: none) */
+	uint64_t wide;     /* the snapshots up to this one have room for every record (the onset) */
+	uint64_t gmax;     /* the most snapshots from a base to the snapshot on it */
+	uint64_t back;     /* the most ticks an entity stepped back from the newest value it had shown */
+	uint64_t stale;    /* the most ticks an entity's value lagged while every entity changed */
+	uint64_t starved;  /* entities that showed no value of the second half of the busy ticks */
+	uint64_t per;      /* the fewest records a ranked snapshot took while busy */
+} sim;
+
+#define SIM_ENTITIES 40u
+#define SIM_BUSY 100u
+#define SIM_TICKS 140u
+#define SIM_FRAME(t, e) (100000u + (t) * 100u + (e)) /* three bytes as a varint throughout: records of one size */
+#define SIM_TICK(f) (((f) - 100000u) / 100u)
+
+/* What the client shows after snapshot n it got, against the newest it showed before. */
+static void sim_shown(sim *s, uint64_t n, uint64_t *shown)
+{
+	uint32_t e;
+
+	for (e = 1u; e <= SIM_ENTITIES; e++) {
+		uint64_t f = frame_in(map_of(n), e);
+
+		if (f == UINT64_MAX) {
+			s->stale = n <= SIM_BUSY && n > s->gmax + 2u && n > s->stale ? n : s->stale; /* never shown */
+			continue;
+		}
+		if (f < shown[e] && SIM_TICK(shown[e]) - SIM_TICK(f) > s->back) {
+			s->back = SIM_TICK(shown[e]) - SIM_TICK(f);
+		}
+		shown[e] = f > shown[e] ? f : shown[e];
+		if (n <= SIM_BUSY && n > s->wide + s->gmax + 2u && n - SIM_TICK(f) > s->stale) {
+			s->stale = n - SIM_TICK(f);
+		}
+	}
+}
+
+/* The acknowledgement snapshot n goes on: s->late late, never s->lost; the store drops what it no longer needs
+   (*got: the acknowledgement before), and the most snapshots from a base are counted. */
+static uint64_t sim_acked(sim *s, uint64_t n, uint64_t *got)
+{
+	uint64_t acked = n > s->late + 1u ? n - 1u - s->late : 0u;
+
+	acked = acked == s->lost && acked != 0u ? acked - 1u : acked;
+	if (acked > *got) {
+		CHECK_R(kpnp_tickstore_drop_below(g->ts, 0u, kpnp_snap_num_of(acked)), KPNP_OK);
+		*got = acked;
+	}
+	s->gmax = acked != 0u && n - acked > s->gmax ? n - acked : s->gmax;
+	return acked;
+}
+
+/* Every entity changes every tick for SIM_BUSY ticks, then none does; a snapshot a tick, acknowledged s->late
+   snapshots late, s->lost never got (nor acknowledged). max_parts 1 and the room of g_room body bytes, but up to
+   snapshot s->wide room for all. */
+static void sim_run(sim *s)
+{
+	static uint64_t shown[SIM_ENTITIES + 1u];
+	uint64_t got = 0u;
+	uint64_t n;
+	uint32_t e;
+
+	memset(shown, 0, sizeof shown);
+	s->per = SIM_ENTITIES;
+	for (n = 1u; n <= SIM_TICKS; n++) {
+		uint64_t t = n <= SIM_BUSY ? n : SIM_BUSY;
+		uint64_t acked = sim_acked(s, n, &got);
+		kpnp_snapenc_in in;
+
+		kts_tick(g, n, g->cls[KC_ENTITY + 1u], SIM_ENTITIES, SIM_FRAME(t, 0u));
+		in = in_for(n, acked, SIM_ENTITIES);
+		in.send.room = n <= s->wide ? UINT64_C(1) << 30 : in.send.room;
+		CHECK_R(make_in(&in), KPNP_OK);
+		if (acked != 0u && n > s->wide && n <= SIM_BUSY && g_out.records < s->per) {
+			s->per = g_out.records;
+		}
+		if (n != s->lost) {
+			sim_shown(s, n, shown);
+		}
+		for (e = 1u; e <= SIM_ENTITIES && n == SIM_BUSY; e++) {
+			s->starved += shown[e] <= SIM_FRAME(SIM_BUSY / 2u, e) ? 1u : 0u;
+		}
+	}
+	for (e = 1u; e <= SIM_ENTITIES; e++) {
+		TEST_CHECK_(shown[e] == SIM_FRAME(SIM_BUSY, e), "entity %u reached the client", (unsigned)e);
+	}
+}
+
+static void bound_case(uint64_t late, uint64_t lost, uint64_t wide)
+{
+	sim s;
+	uint64_t bound;
+
+	memset(&s, 0, sizeof s);
+	s.late = late;
+	s.lost = lost;
+	s.wide = wide;
+	g_room = 60u;
+	g_all_tight = true;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	sim_run(&s);
+	g_all_tight = false;
+	bound = (SIM_ENTITIES + s.per - 1u) / (s.per != 0u ? s.per : 1u) * s.gmax;
+	printf("late %llu lost %llu wide %llu: g %llu, per %llu, bound %llu, stale %llu, back %llu, starved %llu\n",
+	       (unsigned long long)late, (unsigned long long)lost, (unsigned long long)wide,
+	       (unsigned long long)s.gmax, (unsigned long long)s.per, (unsigned long long)bound,
+	       (unsigned long long)s.stale, (unsigned long long)s.back, (unsigned long long)s.starved);
+	TEST_CHECK_(s.per != 0u && s.per < SIM_ENTITIES, "per %llu", (unsigned long long)s.per);
+	TEST_CHECK_(s.stale <= bound, "late %llu, lost %llu: stale %llu, bound %llu", (unsigned long long)late,
+	            (unsigned long long)lost, (unsigned long long)s.stale, (unsigned long long)bound);
+	TEST_CHECK_(s.starved == 0u, "starved %llu", (unsigned long long)s.starved);
+	TEST_CHECK_(s.back + 1u <= s.gmax, "late %llu, lost %llu: a step back of %llu ticks, g %llu",
+	            (unsigned long long)late, (unsigned long long)lost, (unsigned long long)s.back,
+	            (unsigned long long)s.gmax);
+	TEST_CHECK(close_work());
+}
+
+static void bound_and_step_back(void)
+{
+	bound_case(0u, 0u, 0u);
+	bound_case(2u, 0u, 0u);
+	bound_case(4u, 0u, 0u);
+	bound_case(0u, 30u, 0u);
+	bound_case(2u, 30u, 0u);
+}
+
+/* The onset: ten snapshots with room for every record, then the room shrinks: the bound and the step limit hold
+   from there. */
+static void onset_room_shrinks(void)
+{
+	bound_case(0u, 0u, 10u);
+	bound_case(2u, 0u, 10u);
+	bound_case(4u, 0u, 10u);
+}
+
+/* Entities 1 to 4 change every tick and fill the room, 5 to 10 do not; the acknowledgement 2 late. An "event" of
+   entity 9 displaces one of them once; after it the four go in every snapshot again, none displacing another. */
+static void event_displaces_without_alternation(void)
+{
+	uint64_t n;
+	uint64_t displaced_at = 0u;
+
+	g_room = 30u; /* the four records, and not a fifth */
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	for (n = 1u; n <= 30u; n++) {
+		uint64_t acked = n > 3u ? n - 3u : 0u;
+		uint32_t e;
+
+		CHECK_R(kpnp_tickstore_tick_begin(g->ts, kpnp_tick_of(n)), KPNP_OK);
+		for (e = 1u; e <= 10u; e++) {
+			memset(g->row, 0, sizeof g->row);
+			g->row[0].v = e <= 4u ? SIM_FRAME(n, e) : SIM_FRAME(1u, e);
+			g->row[kpnp_rowpack_kept_out(g->cls[KC_ENTITY + 1u])].v = e == 9u && n == 15u ? 5u : 0u;
+			CHECK_R(kpnp_tickstore_tick_row(g->ts, kpnp_entity_of(e), g->cls[KC_ENTITY + 1u], g->row), KPNP_OK);
+		}
+		CHECK_R(kpnp_tickstore_tick_end(g->ts, true), KPNP_OK);
+		CHECK_R(make_one(n, acked, 10u), KPNP_OK);
+		if (n == 15u) {
+			displaced_at = g_out.held == 1u && g_out.events == 1u ? n : 0u;
+		} else if (n > 6u) {
+			TEST_CHECK_(g_out.held == 0u && g_out.records == 4u, "snapshot %llu: records %llu, held %llu",
+			            (unsigned long long)n, (unsigned long long)g_out.records, (unsigned long long)g_out.held);
+		}
+	}
+	TEST_CHECK_(displaced_at == 15u, "the event displaced one entity at snapshot 15");
+	TEST_CHECK(close_work());
+}
+
+/* ---- an entity that stops changing while the others fill the room ---- */
+
+enum { STOP_RELEASED, STOP_WAITING, STOP_DROPPED, STOP_SHRINK, STOP_MANY };
+
+#define STOP_X 40u      /* the entity that stops: the highest, so that it ranks last among its equals */
+#define STOP_FROM 30u   /* the first snapshot it may stop after: well into the ranking */
+#define STOP_TICKS 140u
+#define STOP_ROOM 50u   /* room for 8 records of the simulation's size */
+#define STOP_RECORD 5u  /* the bytes of one */
+
+/* Tick n of entities 1 to SIM_ENTITIES, each at tick n's frame, but STOP_X at tick stop's from stop on (stop 0: it
+   has not stopped); with ev 1, entity 1 (waiting) has its "event" due, which displaces the last record taken; with
+   ev 2, every entity but STOP_X has. */
+static void stop_tick(uint64_t n, uint64_t stop, unsigned ev)
+{
+	const kpnp_class *c = g->cls[KC_ENTITY + 1u];
+	size_t ev_ix = kpnp_rowpack_kept_out(c);
+	uint32_t e;
+
+	CHECK_R(kpnp_tickstore_tick_begin(g->ts, kpnp_tick_of(n)), KPNP_OK);
+	for (e = 1u; e <= SIM_ENTITIES; e++) {
+		memset(g->row, 0, sizeof g->row);
+		g->row[0].v = e == STOP_X && stop != 0u ? SIM_FRAME(stop, e) : SIM_FRAME(n, e);
+		g->row[ev_ix].v = (ev == 1u && e == 1u) || (ev == 2u && e != STOP_X) ? 5u : 0u;
+		CHECK_R(kpnp_tickstore_tick_row(g->ts, kpnp_entity_of(e), c, g->row), KPNP_OK);
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g->ts, true), KPNP_OK);
+}
+
+/* Whether state s, after a snapshot that took or held STOP_X's newest row, is the one the case stops it in: a run
+   of g or more (released), a wait, the first snapshot of a run (the room shrinks after it), or a run shorter than g
+   (protected, to be displaced by "events"). */
+static bool stop_state(int kind, uint16_t s, uint64_t gap)
+{
+	uint16_t r = (uint16_t)(s & KPNP_SNAPENC_STATE_MAX);
+	bool run = (s & KPNP_SNAPENC_RUN) != 0u;
+
+	switch (kind) {
+	case STOP_RELEASED:
+		return run && r >= gap;
+	case STOP_WAITING:
+		return !run && r != 0u;
+	case STOP_SHRINK:
+		return run && r == 1u;
+	default:
+		return run && r < gap;
+	}
+}
+
+typedef struct stop_run {
+	int kind;
+	uint64_t gap;    /* g */
+	uint64_t stop;   /* the snapshot of STOP_X's last change */
+	uint64_t turn;   /* the first one after it that placed its row */
+	uint64_t held;   /* the first that held it back after the last that placed a record of it (0: none) */
+	uint64_t begin;  /* the one its wait before the turn began at (0: it did not wait) */
+	uint64_t miss;   /* the first one from the turn on that did not show the row (0: none) */
+	uint64_t last;   /* the last one that did not show it (0: none) */
+	uint64_t per;    /* the fewest records a snapshot without an "event" took after the stop */
+	bool dropped;    /* held back at stop + 1 although protected */
+} stop_run;
+
+/* The "events" of tick n: at stop + 1, the case's. */
+static unsigned stop_events(const stop_run *s, uint64_t n)
+{
+	if (s->stop == 0u || n != s->stop + 1u) {
+		return 0u;
+	}
+	return s->kind == STOP_DROPPED ? 1u : s->kind == STOP_MANY ? 2u : 0u;
+}
+
+/* Snapshot n's part of the case: where STOP_X stops, whether it was dropped, its turn and the snapshot its wait
+   before the turn began at (counted on snapshot numbers, not on the encoder's state), and what the client shows of
+   it after n. */
+static void stop_note(stop_run *s, uint64_t n)
+{
+	uint64_t f = frame_in(map_of(n), STOP_X);
+	uint64_t final = SIM_FRAME(s->stop, STOP_X);
+	uint64_t newest = SIM_FRAME(s->stop != 0u ? s->stop : n, STOP_X);
+
+	if (f != newest) {
+		s->held = s->held == 0u ? n : s->held;
+	} else if (frame_in(map_of(g_out.base.v), STOP_X) != newest && s->turn == 0u) {
+		s->begin = s->held; /* a record placed: the wait before it, if any, ends here */
+		s->held = 0u;
+	}
+	if (s->stop == 0u) {
+		s->stop = n >= STOP_FROM && stop_state(s->kind, age_of(STOP_X), s->gap) ? n : 0u;
+		return;
+	}
+	s->dropped = n == s->stop + 1u ? (age_of(STOP_X) & KPNP_SNAPENC_RUN) == 0u : s->dropped;
+	s->per = g_out.events == 0u && g_out.records < s->per ? g_out.records : s->per;
+	if (s->turn == 0u && f == final && frame_in(map_of(g_out.base.v), STOP_X) != final) {
+		s->turn = n;
+	}
+	s->last = f != final ? n : s->last;
+	s->miss = s->turn != 0u && s->miss == 0u && f != final ? n : s->miss;
+}
+
+/* Entity STOP_X stops changing in the kind's state, the acknowledgement late snapshots late, every other entity
+   changing every tick and the room too small for them all: its turn comes within ceil(C / U') x g + g - 1
+   snapshots of beginning to wait (C / U' at most the entities over the fewest records a snapshot took), and from
+   the turn on the client shows its last row in every snapshot. */
+static void stop_case(uint64_t late, int kind)
+{
+	static const char *const kinds[5] = {"released", "waiting", "dropped", "room shrinks", "many events"};
+	uint64_t got = 0u;
+	uint64_t bound;
+	uint64_t n;
+	stop_run s;
+	sim sm;
+
+	memset(&s, 0, sizeof s);
+	memset(&sm, 0, sizeof sm);
+	s.kind = kind;
+	s.gap = late + 1u;
+	s.per = SIM_ENTITIES;
+	sm.late = late;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	for (n = 1u; n <= STOP_TICKS; n++) {
+		uint64_t acked = sim_acked(&sm, n, &got);
+		g_room = kind == STOP_SHRINK && s.stop != 0u ? STOP_ROOM - STOP_RECORD : STOP_ROOM;
+		stop_tick(n, s.stop, stop_events(&s, n));
+		CHECK_R(make_one(n, acked, SIM_ENTITIES), KPNP_OK);
+		TEST_CHECK_(acked == 0u || g_out.held != 0u, "snapshot %llu ranked", (unsigned long long)n);
+		stop_note(&s, n);
+	}
+	bound = (SIM_ENTITIES + s.per - 1u) / (s.per != 0u ? s.per : 1u) * s.gap + s.gap - 1u;
+	printf("late %llu, %s: stop %llu, per %llu, turn %llu after a wait from %llu (bound %llu), last stale %llu\n",
+	       (unsigned long long)late, kinds[kind], (unsigned long long)s.stop, (unsigned long long)s.per,
+	       (unsigned long long)s.turn, (unsigned long long)s.begin, (unsigned long long)bound,
+	       (unsigned long long)s.last);
+	TEST_CHECK_(sm.gmax == s.gap && s.stop != 0u, "g %llu, stop %llu", (unsigned long long)sm.gmax,
+	            (unsigned long long)s.stop);
+	TEST_CHECK_(kind < STOP_DROPPED || s.dropped, "dropped at %llu", (unsigned long long)s.stop + 1u);
+	TEST_CHECK_(s.turn != 0u && (s.begin == 0u || s.turn - s.begin <= bound) && s.turn + 2u * s.gap <= STOP_TICKS,
+	            "late %llu, %s: turn %llu after a wait from %llu", (unsigned long long)late, kinds[kind],
+	            (unsigned long long)s.turn, (unsigned long long)s.begin);
+	TEST_CHECK_(s.miss == 0u, "late %llu, %s: snapshot %llu shows a stale row", (unsigned long long)late,
+	            kinds[kind], (unsigned long long)s.miss);
+	TEST_CHECK(close_work());
+}
+
+static void stop_cases(int kind)
+{
+	stop_case(1u, kind);
+	stop_case(2u, kind);
+	stop_case(4u, kind);
+}
+
+/* Stopped at the end of a run (the base does not yet carry its last row everywhere). */
+static void stops_while_released(void)
+{
+	stop_cases(STOP_RELEASED);
+}
+
+/* Stopped while it waits with a newer row to send. */
+static void stops_while_waiting(void)
+{
+	stop_cases(STOP_WAITING);
+}
+
+/* Stopped in a protected run, then displaced by a due "event". */
+static void dropped_while_protected_stops(void)
+{
+	stop_cases(STOP_DROPPED);
+}
+
+/* Stopped at the first snapshot of its run, the room one record smaller from the next: displaced, while the other
+   runs go on in step and fill the room. */
+static void dropped_as_room_shrinks_stops(void)
+{
+	stop_cases(STOP_SHRINK);
+}
+
+/* Stopped in a protected run, then every other entity's "event" due at once: every run is displaced. */
+static void stops_before_many_events(void)
+{
+	stop_cases(STOP_MANY);
+}
+
+/* ---- pauses ---- */
+
+#define PAUSE_TICKS 300u
+#define PAUSE_FROM 40u
+
+/* Whether entity e changes at tick n: 1 to 10 every tick, the others 2 ticks in 5. */
+static bool pause_moves(uint32_t e, uint64_t n)
+{
+	return e <= 10u || (n + e) % 5u < 2u;
+}
+
+/* Tick n: each entity at the frame of the last tick it changed at (tick 1 at the least). */
+static void pause_tick(uint64_t n)
+{
+	const kpnp_class *c = g->cls[KC_ENTITY + 1u];
+	uint32_t e;
+
+	CHECK_R(kpnp_tickstore_tick_begin(g->ts, kpnp_tick_of(n)), KPNP_OK);
+	for (e = 1u; e <= SIM_ENTITIES; e++) {
+		uint64_t t = n;
+
+		while (t > 1u && !pause_moves(e, t)) {
+			t--;
+		}
+		memset(g->row, 0, sizeof g->row);
+		g->row[0].v = SIM_FRAME(t, e);
+		CHECK_R(kpnp_tickstore_tick_row(g->ts, kpnp_entity_of(e), c, g->row), KPNP_OK);
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g->ts, true), KPNP_OK);
+}
+
+/* 30 of 40 entities change 2 ticks in 5, so that their rows often return to what a base holds; the 10 that change
+   every tick are each taken within ceil(C / U') x g snapshots of the last time, as when every entity changes. */
+static void pause_case(uint64_t late)
+{
+	uint64_t taken[11];
+	uint64_t got = 0u;
+	uint64_t most = 0u;
+	uint64_t per = SIM_ENTITIES;
+	uint64_t bound;
+	uint64_t n;
+	uint32_t e;
+	sim sm;
+
+	memset(&sm, 0, sizeof sm);
+	memset(taken, 0, sizeof taken);
+	sm.late = late;
+	g_room = STOP_ROOM;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	for (n = 1u; n <= PAUSE_TICKS; n++) {
+		uint64_t acked = sim_acked(&sm, n, &got);
+
+		pause_tick(n);
+		CHECK_R(make_one(n, acked, SIM_ENTITIES), KPNP_OK);
+		per = n > PAUSE_FROM && g_out.held != 0u && g_out.records < per ? g_out.records : per;
+		for (e = 1u; e <= 10u; e++) {
+			taken[e] = frame_in(map_of(n), e) == SIM_FRAME(n, e) || n <= PAUSE_FROM ? n : taken[e];
+			most = n - taken[e] > most ? n - taken[e] : most;
+		}
+	}
+	bound = (SIM_ENTITIES + per - 1u) / per * sm.gmax;
+	printf("late %llu: per %llu, the longest an entity changing every tick went untaken %llu (bound %llu)\n",
+	       (unsigned long long)late, (unsigned long long)per, (unsigned long long)most, (unsigned long long)bound);
+	TEST_CHECK_(most <= bound, "late %llu: %llu snapshots untaken, bound %llu", (unsigned long long)late,
+	            (unsigned long long)most, (unsigned long long)bound);
+	TEST_CHECK(close_work());
+}
+
+static void pauses_do_not_starve(void)
+{
+	pause_case(1u);
+	pause_case(2u);
+	pause_case(4u);
+}
+
+/* ---- paths ---- */
+
+/* Snapshots 1 (no base) to 6 (each on the one before) of 30 entities, every one changing, into out[] (each body
+   and its length); room for all of them, so a based snapshot is not ranked. */
+static void six_snapshots(uint8_t out[6][2048], size_t len[6])
+{
+	uint64_t n;
+
+	for (n = 1u; n <= 6u; n++) {
+		kpnp_snapenc_in in;
+
+		tick(n, 30u);
+		in = in_for(n, n - 1u, 30u);
+		in.send.room = UINT64_C(1) << 30;
+		CHECK_R(make_in(&in), KPNP_OK);
+		len[n - 1u] = g_out.part_end[g_out.parts - 1u];
+		TEST_CHECK(len[n - 1u] <= sizeof out[0] && g_out.held == 0u);
+		memcpy(out[n - 1u], g->out, len[n - 1u] <= sizeof out[0] ? len[n - 1u] : 0u);
+	}
+}
+
+/* When every candidate fits there is no rank: the bytes are those of the rule without a base, each record staged
+   once; a snapshot with no base is the same with the work array or without. */
+static void all_fit_bytes_as_without(void)
+{
+	static uint8_t with[6][2048];
+	static uint8_t without[6][2048];
+	size_t lw[6];
+	size_t lo[6];
+	kpnp_snapenc_stats st;
+	size_t i;
+
+	if (!open_work(MAX_ENTITIES, 0u)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	six_snapshots(without, lo);
+	TEST_CHECK(stats().unranked == 5u && stats().records_staged == 0u);
+	TEST_CHECK(close_work());
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	six_snapshots(with, lw);
+	st = stats();
+	TEST_CHECK_(st.unranked == 0u && st.records_staged == 5u * 30u && st.records_encoded == 6u * 30u,
+	            "unranked %llu, staged %llu, encoded %llu", (unsigned long long)st.unranked,
+	            (unsigned long long)st.records_staged, (unsigned long long)st.records_encoded);
+	for (i = 0u; i < 6u; i++) {
+		TEST_CHECK_(lw[i] == lo[i] && memcmp(with[i], without[i], lw[i]) == 0, "snapshot %u", (unsigned)(i + 1u));
+	}
+	TEST_CHECK(close_work());
+}
+
+/* Each case of the one fallback: the rule without a base, counted in unranked, the ages untouched. */
+static void fallback_case(size_t entities, size_t work, size_t visible, const char *what)
+{
+	kts_config c = {BUDGET, 1u, entities, MAX_ENTITIES, 8192u, POOL};
+	bool ok = kts_open_work(&g, &c, work);
+	kpnp_snapenc_in in;
+
+	TEST_CHECK_(ok, "%s: the fixture opens", what);
+	if (ok) {
+		kts_tick(g, 1u, g->cls[KC_ENTITY + 1u], entities - 1u, 1000u);
+		in = kts_in(g, 0u, 1u, 0u);
+		in.visible = g_vis;
+		in.visible_count = visible_to(visible);
+		g_vis[visible - 1u] = kpnp_entity_of((uint32_t)(entities - 1u)); /* the highest the store holds */
+		CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+		kts_tick(g, 2u, g->cls[KC_ENTITY + 1u], entities - 1u, 2000u);
+		in = kts_in(g, 0u, 2u, 1u);
+		in.visible = g_vis;
+		in.visible_count = visible;
+		CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+		TEST_CHECK_(stats().unranked == 1u && stats().records_staged == 0u && g_out.base.v == 1u, "%s: unranked",
+		            what);
+		TEST_CHECK(kpnp_tickstore_client_block(g->ts, 0u) == NULL || age_of(1u) == 0u);
+	}
+	TEST_CHECK(kts_close());
+}
+
+static void fallbacks_counted(void)
+{
+	fallback_case(64u, 0u, 8u, "no work array");
+	fallback_case(64u, 4u, 8u, "more entities met than work entries");
+	fallback_case(64u, 16u, 2u, "an entity number past the work array");
+	fallback_case(64u, 128u, 8u, "a client block too small for the ages");
+}
+
+/* The ages: begun again by a client reset, and unchanged by a snapshot that faults. */
+static void ages_reset_and_fault(void)
+{
+	kpnp_snapenc_in in;
+
+	g_room = 40u;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	first_two_ticks(20u);
+	CHECK_R(make_one(2u, 1u, 20u), KPNP_OK);
+	TEST_CHECK(age_of(20u) == 1u);
+	g->row[1].v = 5000u; /* "test.owner" past max_entities */
+	kts_tick(g, 3u, g->cls[KTS_CLASS_OWNER], 20u, 3000u);
+	in = in_for(3u, 2u, 20u);
+	CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_E_LIMIT);
+	TEST_CHECK(g_out.fault.what == KPNP_SNAPENC_FAULT_FIELD && age_of(20u) == 1u);
+	CHECK_R(kpnp_tickstore_client_reset(g->ts, 0u, KPNP_TICKSTORE_HISTORY_MAX), KPNP_OK);
+	TEST_CHECK(age_of(20u) == 0u);
+	TEST_CHECK(close_work());
+}
+
+/* 8192 entity numbers, 8000 present, every one changing: ranked within four parts, no fallback. */
+static void entities_8192(void)
+{
+	kts_config c = {BUDGET * 2u, 1u, 8192u, 8192u, 16384u, (size_t)4 << 20};
+	bool ok = kts_open_work(&g, &c, 8192u);
+	kpnp_snapenc_in in;
+	uint64_t n;
+
+	TEST_CHECK_(ok, "the fixture opens");
+	for (n = 1u; ok && n <= 3u; n++) {
+		kts_tick(g, n, g->cls[KC_ENTITY + 1u], 8000u, n * 100000u);
+		in = kts_in(g, 0u, n, n - 1u);
+		in.visible = g_vis;
+		in.visible_count = visible_to(8000u);
+		CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+		TEST_CHECK(n == 1u ? g_out.records == 8000u : g_out.parts == 4u && g_out.held + g_out.records == 8000u);
+	}
+	TEST_CHECK(ok && stats().unranked == 0u && stats().records_staged >= stats().records_written - 8000u);
+	TEST_MSG("ages %u %u %u", (unsigned)age_of(1u), (unsigned)age_of(4000u), (unsigned)age_of(7999u));
+	TEST_CHECK(ok && age_of(7999u) == 2u && age_of(1u) == 1u);
+	TEST_CHECK(kts_close());
+}
+
+/* Tick t of entities 1 to 40 of kp.entity, frame t x 1000 + e; entity big carries a BYTES value of len bytes, and
+   entity ev_e "event" 3. */
+static void tick_big(uint64_t t, uint32_t big, size_t len, uint32_t ev_e)
+{
+	static uint8_t bytes[GS_BYTES_CAP];
+	const kpnp_class *c = g->cls[KC_ENTITY + 1u];
+	size_t ev = kpnp_rowpack_kept_out(c);
+	size_t f;
+	uint32_t e;
+
+	memset(bytes, 0x5Au, sizeof bytes);
+	CHECK_R(kpnp_tickstore_tick_begin(g->ts, kpnp_tick_of(t)), KPNP_OK);
+	for (e = 1u; e <= 40u; e++) {
+		memset(g->row, 0, sizeof g->row);
+		g->row[0].v = t * 1000u + e;
+		g->row[ev].v = e == ev_e ? 3u : 0u;
+		for (f = 0u; f < c->field_count && e == big; f++) {
+			if (c->fields[f].form == 2u) {
+				g->row[f].bytes = kpnp_span_of(bytes, len < GS_BYTES_CAP ? len : GS_BYTES_CAP);
+			}
+		}
+		CHECK_R(kpnp_tickstore_tick_row(g->ts, kpnp_entity_of(e), c, g->row), KPNP_OK);
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g->ts, true), KPNP_OK);
+}
+
+/* A record no part holds (larger than direct_max) closes the connection when its rank reaches it, and not while
+   the rank does not. */
+static void oversized_closes_when_reached(void)
+{
+	kpnp_snapenc_in in;
+
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	tick_big(1u, 0u, 0u, 0u);
+	CHECK_R(make_one(1u, 0u, 40u), KPNP_OK);
+	tick_big(2u, 30u, GS_BYTES_CAP, 0u);
+	in = in_for(2u, 1u, 40u);
+	in.send.direct_max = 100u;
+	in.send.room = ENTRY + 60u; /* the first candidates fill the part long before 30 */
+	CHECK_R(make_in(&in), KPNP_OK);
+	TEST_CHECK(g_out.fault.what == 0u && g_out.held != 0u && map_of(2u)->held[30] && sent_at(2u, 30u, 1u));
+	tick_big(3u, 30u, GS_BYTES_CAP, 30u); /* now with a due event: first in rank */
+	in = in_for(3u, 2u, 40u);
+	in.send.direct_max = 100u;
+	in.send.room = ENTRY + 60u;
+	CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_E_LIMIT);
+	TEST_CHECK(g_out.fault.what == KPNP_SNAPENC_FAULT_RECORD && g_out.fault.entity.v == 30u &&
+	           g_out.fault.bytes > 100u && g_out.fault.limit == 100u);
+	TEST_CHECK(close_work());
+}
+
+/* A class declared after READY whose CLASSDEF the client has not acknowledged (7.2): an entity the base holds as
+   another class is held back as the base has it (8.4), its age kept; one the base does not hold is not shown; once
+   the declaration is acknowledged both are sent. */
+static void late_class_held_as_the_base(void)
+{
+	static uint32_t decl[KTS_CLASSES] = {0u, 1u, 2u, 3u, 4u, 5u, 9u, 7u};
+	kpnp_snapenc_in in;
+	uint32_t e;
+
+	g_room = 400u;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	tick(1u, 10u);
+	CHECK_R(make_one(1u, 0u, 10u), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_begin(g->ts, kpnp_tick_of(2u)), KPNP_OK);
+	for (e = 1u; e <= 12u; e++) {
+		bool late = e == 5u || e == 12u;
+
+		memset(g->row, 0, sizeof g->row);
+		g->row[0].v = 2000u + e;
+		CHECK_R(kpnp_tickstore_tick_row(g->ts, kpnp_entity_of(e), g->cls[late ? KTS_CLASS_OWNER : KC_ENTITY + 1u],
+		                                g->row),
+		        KPNP_OK);
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g->ts, true), KPNP_OK);
+	in = in_for(2u, 1u, 12u);
+	in.decl_of = decl;
+	in.decl_count = KTS_CLASSES;
+	in.decl_acked = 8u; /* class 6, declared as 9, not yet acknowledged */
+	CHECK_R(make_in(&in), KPNP_OK);
+	TEST_CHECK_(g_out.held == 2u && g_out.records == 10u, "held %llu, records %llu", (unsigned long long)g_out.held,
+	            (unsigned long long)g_out.records);
+	TEST_CHECK(map_of(2u)->held[5] && map_of(2u)->cls[5] == KC_ENTITY + 1u && sent_at(2u, 5u, 1u));
+	TEST_CHECK(!map_of(2u)->held[12] && sent_at(2u, 11u, 2u));
+	TEST_CHECK(age_of(5u) == 0u && age_of(12u) == 0u);
+	in = in_for(3u, 2u, 12u);
+	in.decl_of = decl;
+	in.decl_count = KTS_CLASSES;
+	in.decl_acked = 9u;
+	CHECK_R(make_in(&in), KPNP_OK);
+	TEST_CHECK(map_of(3u)->cls[5] == KTS_CLASS_OWNER && map_of(3u)->cls[12] == KTS_CLASS_OWNER);
+	TEST_CHECK(close_work());
+}
+
+/* Snapshots 1 to 3 of 400 entities in a store of budget bytes: 1 with no base, 2 on 1 with room for all, 3 on 1
+   (2 not yet acknowledged) holding most back on tick 1's rows; then 2 acknowledged and tick 4 kept. True when tick
+   4 evicted snapshot 3 and kept 2; *sent3 is then the records 3 sent. */
+static bool evict_third(size_t budget, size_t *sent3)
+{
+	kts_config c = {budget, 1u, MAX_ENTITIES, MAX_ENTITIES, 8192u, POOL};
+	kpnp_tickstore_snap got;
+	kpnp_tickstore_stats st;
+	kpnp_snapenc_in in;
+	size_t i;
+	bool ok = kts_open_work(&g, &c, MAX_ENTITIES);
+
+	for (i = 0u; ok && i < MAPS; i++) {
+		g_map[i] = kref_map_create(MAX_ENTITIES, KC_MAX_FIELDS, MAP_POOL);
+		ok = g_map[i] != NULL;
+	}
+	if (!ok) {
+		return false;
+	}
+	tick(1u, 400u);
+	ok = make_one(1u, 0u, 400u) == KPNP_OK;
+	tick(2u, 400u);
+	in = in_for(2u, 1u, 400u);
+	in.max_parts = 4u;
+	in.send.room = UINT64_C(1) << 30;
+	in.send.direct_max = 1200u;
+	ok = ok && make_in(&in) == KPNP_OK && g_out.held == 0u;
+	tick(3u, 400u);
+	ok = ok && make_one(3u, 1u, 400u) == KPNP_OK && g_out.held != 0u;
+	*sent3 = g_out.records;
+	ok = ok && kpnp_tickstore_drop_below(g->ts, 0u, kpnp_snap_num_of(2u)) == KPNP_OK;
+	tick(4u, 400u);
+	kpnp_tickstore_stats_get(g->ts, &st);
+	return ok && g->faults == 0u && st.evictions != 0u &&
+	       kpnp_tickstore_get(g->ts, 0u, kpnp_snap_num_of(3u), &got) == KPNP_EMPTY &&
+	       kpnp_tickstore_get(g->ts, 0u, kpnp_snap_num_of(2u), &got) == KPNP_OK;
+}
+
+/* The runs live in the client's block, not in the snapshots: when eviction drops the snapshot that extended them,
+   they stay, and a run the base still does not carry stays protected. Snapshot 5 on base 2 (g 3): the entities 3
+   sent (runs of 2) go first, then those that waited. */
+static void runs_survive_eviction(void)
+{
+	size_t pages;
+	size_t sent3 = 0u;
+	bool found = false;
+	uint32_t e;
+
+	g_room = 40u;
+	for (pages = 4u; pages <= 24u && !found; pages++) {
+		kpnp_tickstore_config sc;
+
+		memset(&sc, 0, sizeof sc);
+		sc.budget = BUDGET;
+		sc.clients = 1u;
+		sc.entities = MAX_ENTITIES;
+		sc.client_block = kpnp_snapenc_ages_bytes(MAX_ENTITIES);
+		found = evict_third(kpnp_tickstore_fixed_bytes(&sc) + pages * (kpnp_tickstore_page_bytes(&sc) + 64u),
+		                    &sent3);
+		if (!found) {
+			(void)close_work();
+		}
+	}
+	TEST_CHECK_(found, "a budget at which tick 4 evicts snapshot 3 alone");
+	if (!found) {
+		return;
+	}
+	TEST_CHECK(sent3 != 0u && age_of(1u) == 0x8002u && age_of(400u) == 1u);
+	CHECK_R(make_one(5u, 2u, 400u), KPNP_OK);
+	TEST_CHECK(g_out.base.v == 2u && g_out.records >= sent3);
+	for (e = 1u; e <= g_out.records && e <= 400u; e++) {
+		TEST_CHECK_(sent_at(5u, e, 4u), "entity %u", (unsigned)e); /* the runs, then the waits by number */
+	}
+	TEST_CHECK(stats().unranked == 0u);
+	TEST_CHECK(close_work());
+}
+
+/* ---- the selection on notes of its own ---- */
+
+static size_t g_stage_len[8];
+static unsigned g_stage_calls;
+
+/* A record of g_stage_len[e] bytes; 0 bytes: nothing to send; 99: a fault. */
+static kpnp_result stub_stage(void *user, kpnp_snapenc_note *t, kpnp_mspan room, size_t *len)
+{
+	size_t n = g_stage_len[t->e.v];
+
+	(void)user;
+	g_stage_calls++;
+	if (n == 99u) {
+		return KPNP_E_LIMIT;
+	}
+	if (n == 0u) {
+		t->what = KPNP_SNAPENC_NOTE_SAME;
+		return KPNP_OK;
+	}
+	if (n > room.n) {
+		return KPNP_E_BUFFER;
+	}
+	memset(room.p, (int)t->e.v, n);
+	*len = n;
+	return KPNP_OK;
+}
+
+static kpnp_snapenc_note g_notes[8];
+static uint8_t g_stage[64];
+
+/* Notes of entities 1 to 7, candidates with the given ages, a sel of budget and cap. */
+static kpnp_snapenc_sel sel_of(const uint16_t *age, uint64_t budget, size_t cap)
+{
+	kpnp_snapenc_sel s;
+	uint32_t e;
+
+	memset(&s, 0, sizeof s);
+	memset(g_notes, 0, sizeof g_notes);
+	for (e = 1u; e <= 7u; e++) {
+		kpnp_snapenc_note *t = &g_notes[e - 1u];
+
+		t->e = kpnp_entity_of(e);
+		t->what = KPNP_SNAPENC_NOTE_CAND;
+		t->key = kpnp_snapenc_key(false, age[e - 1u], 1u, t->e);
+	}
+	s.notes = g_notes;
+	s.count = 7u;
+	s.stage = kpnp_mspan_of(g_stage, sizeof g_stage);
+	s.budget = budget;
+	s.cap = cap;
+	s.stage_fn = stub_stage;
+	g_stage_calls = 0u;
+	return s;
+}
+
+static unsigned taken_mask(void)
+{
+	unsigned m = 0u;
+	unsigned i;
+
+	for (i = 0u; i < 7u; i++) {
+		m |= g_notes[i].what == KPNP_SNAPENC_NOTE_TAKEN ? 1u << (i + 1u) : 0u;
+	}
+	return m;
+}
+
+/* All fit: no rank, each staged once; one past the budget: the rest by rank (event, protected, age, number), each
+   staged
+   once, the first that does not fit ending it; the part ends' loss counted; a fault and no staging room. */
+static void selection(void)
+{
+	static const uint16_t flat[7] = {0u, 0u, 0u, 0u, 0u, 0u, 0u};
+	static const uint16_t aged[7] = {0u, 0u, 3u, 0u, 1u, 0u, 2u};
+	kpnp_snapenc_sel s;
+	size_t e;
+
+	for (e = 1u; e <= 7u; e++) {
+		g_stage_len[e] = 3u; /* bound 4 */
+	}
+	s = sel_of(flat, 28u, 1u);
+	CHECK_R(kpnp_snapenc_select(&s), KPNP_OK);
+	TEST_CHECK(!s.ranked && taken_mask() == 0xFEu && s.staged == 7u && g_stage_calls == 7u && s.used == 21u);
+	s = sel_of(aged, 16u, 1u);
+	CHECK_R(kpnp_snapenc_select(&s), KPNP_OK);
+	TEST_CHECK_(s.ranked && taken_mask() == ((1u << 3) | (1u << 7) | (1u << 5) | (1u << 1)), "taken %x",
+	            taken_mask());
+	TEST_CHECK_(s.staged == 6u && g_stage_calls == 6u, "staged %llu, calls %u", (unsigned long long)s.staged,
+	            g_stage_calls); /* 1 to 5 in rising order, then 7 */
+	s = sel_of(aged, 8u, 1u);
+	g_notes[5].key = kpnp_snapenc_key(false, 0x8001u, 2u, g_notes[5].e); /* a run of 1, g 2: protected */
+	g_notes[1].key = kpnp_snapenc_key(true, 0u, 2u, g_notes[1].e);
+	g_notes[2].key = kpnp_snapenc_key(false, 0x8002u, 2u, g_notes[2].e); /* a run of 2, g 2: not protected */
+	CHECK_R(kpnp_snapenc_select(&s), KPNP_OK);
+	TEST_CHECK_(taken_mask() == ((1u << 2) | (1u << 6)), "event, then protected: taken %x", taken_mask());
+	s = sel_of(flat, 16u, 2u); /* with two parts, 3 bytes of the part end: three records */
+	CHECK_R(kpnp_snapenc_select(&s), KPNP_OK);
+	TEST_CHECK_(taken_mask() == 0x0Eu, "taken %x", taken_mask());
+	g_stage_len[2] = 0u; /* nothing to send after all: skipped */
+	g_stage_len[4] = 99u;
+	s = sel_of(flat, 64u, 1u);
+	CHECK_R(kpnp_snapenc_select(&s), KPNP_E_LIMIT);
+	TEST_CHECK(g_notes[1].what == KPNP_SNAPENC_NOTE_SAME);
+	g_stage_len[2] = 3u;
+	g_stage_len[4] = 3u;
+	g_stage_len[1] = 62u; /* the staging buffer holds it and no more: the next one is not taken */
+	s = sel_of(flat, 1000u, 1u);
+	CHECK_R(kpnp_snapenc_select(&s), KPNP_OK);
+	TEST_CHECK_(taken_mask() == 0x02u && s.ranked, "taken %x", taken_mask());
+	g_stage_len[1] = 3u;
+}
+
+/* Notes of entities 1 to count of ent states before[] (keys of g 2), what[] each, into ages[]. */
+static void ages_of(uint16_t *ages, size_t entities, const uint16_t *before, const uint8_t *what, size_t count)
+{
+	kpnp_snapenc_note n[16];
+	size_t i;
+
+	memset(n, 0, sizeof n);
+	for (i = 0u; i < entities; i++) {
+		ages[i] = before[i];
+	}
+	for (i = 0u; i < count && i < 16u; i++) {
+		n[i].e = kpnp_entity_of((uint32_t)i + 1u);
+		n[i].what = what[i];
+		n[i].key = kpnp_snapenc_key(false, before[i + 1u], 2u, n[i].e);
+	}
+	kpnp_snapenc_ages_write(ages, entities, n, count);
+}
+
+/* The states written (g 2): a run goes on or begins, a wait goes on or begins, each to 16383; a base that holds
+   the row keeps a run or a wait going (0 stays 0), and marks a wait whose key ranks above the lowest record taken
+   by age (2, a wait of 3) as owed its turn; the mark kept on a wait held back or kept going, cleared when taken; a
+   class not acknowledged kept; every other number 0. Without a record taken by age, no wait is marked. The key
+   ranks a due "event", then a turn owed, then protected, then the wait. */
+static void ages_written(void)
+{
+	enum {
+		S = KPNP_SNAPENC_NOTE_SAME,
+		T = KPNP_SNAPENC_NOTE_TAKEN,
+		C = KPNP_SNAPENC_NOTE_CAND,
+		H = KPNP_SNAPENC_NOTE_HELD
+	};
+	/* entity:                     0   1        2   3        4        5        6        7        8        9 */
+	static const uint16_t before[17] = {9u, 0x8005u, 3u, 0x4009u, 0xFFFFu, 0x4002u, 0x4007u, 0x3FFFu, 0x8001u,
+	                                    0x7FFFu, 9u, 2u, 3u, 0u, 9u, 0x8002u, 9u};
+	static const uint8_t what[15] = {S, T, C, H, S, T, C, T, C, S, S, S, S, C, C};
+	static const uint16_t want[17] = {0u, 0x8006u, 0x8001u, 0x400Au, 0xFFFFu, 0x4003u, 0x8001u, 0x3FFFu, 0x8002u,
+	                                  0x7FFFu, 0x400Au, 3u, 4u, 0u, 10u, 1u, 0u};
+	static const uint16_t before2[5] = {0u, 0x8001u, 9u, 0xBFFFu, 0x4009u};
+	static const uint8_t what2[4] = {T, S, S, S};
+	static const uint16_t before3[4] = {0u, 3u, 3u, 3u};
+	static const uint8_t what3[3] = {S, T, S};
+	uint16_t ages[17];
+	size_t e;
+
+	ages_of(ages, 17u, before, what, 15u);
+	for (e = 0u; e < 17u; e++) {
+		TEST_CHECK_(ages[e] == want[e], "entity %u: %x, not %x", (unsigned)e, ages[e], want[e]);
+	}
+	ages_of(ages, 5u, before2, what2, 4u); /* the take protected: none by age; a run saturates; a mark kept */
+	TEST_CHECK_(ages[1] == 0x8002u && ages[2] == 10u && ages[3] == 0xBFFFu && ages[4] == 0x400Au, "%x %x %x %x",
+	            ages[1], ages[2], ages[3], ages[4]);
+	ages_of(ages, 4u, before3, what3, 3u); /* waits of 3 tie with the take by age: the lower number ranks above */
+	TEST_CHECK_(ages[1] == 0x4004u && ages[2] == 0x8001u && ages[3] == 4u, "%x %x %x", ages[1], ages[2], ages[3]);
+	TEST_CHECK(kpnp_snapenc_key(true, 0u, 2u, kpnp_entity_of(9u)) > kpnp_snapenc_key(false, 0x4001u, 2u,
+	                                                                                    kpnp_entity_of(1u)));
+	TEST_CHECK(kpnp_snapenc_key(false, 0x4001u, 2u, kpnp_entity_of(9u)) > kpnp_snapenc_key(false, 0x8001u, 2u,
+	                                                                                     kpnp_entity_of(1u)));
+	TEST_CHECK(kpnp_snapenc_key(false, 0x8001u, 2u, kpnp_entity_of(9u)) > kpnp_snapenc_key(false, 0x3FFFu, 2u,
+	                                                                                     kpnp_entity_of(1u)));
+	TEST_CHECK(kpnp_snapenc_key(false, 0x7FFFu, 2u, kpnp_entity_of(1u)) < KPNP_SNAPENC_KEY_EVENT);
+}
+
+/* The budget: part 0's room left, then each part to the cap less its head and costs; a credit that part 0 takes
+   leaves none. */
+static void budget_of_parts(void)
+{
+	kpnp_snapenc_parts p;
+	size_t end[4];
+	size_t need = 0u;
+	uint8_t out[8192];
+	uint64_t one;
+	uint64_t four;
+
+	memset(&p, 0, sizeof p);
+	p.head.size = (uint32_t)sizeof p.head;
+	p.head.level = kpnp_level_serial_of(3u);
+	p.head.number = kpnp_snap_num_of(2u);
+	p.head.base_back = kpnp_snap_num_of(1u);
+	p.head.tick = kpnp_tick_of(2u);
+	p.send.credit = UINT64_C(1) << 30;
+	p.send.room = UINT64_C(1) << 30;
+	p.send.direct_max = 1000u;
+	p.send.header = HEADER;
+	p.send.entry = ENTRY;
+	p.out = kpnp_mspan_of(out, sizeof out);
+	p.cap = 1u;
+	p.part_end = end;
+	CHECK_R(kpnp_snapenc_parts_open(&p, kpnp_span_of(NULL, 0u), kpnp_span_of(NULL, 0u), &need), KPNP_OK);
+	one = kpnp_snapenc_parts_budget(&p);
+	TEST_CHECK(one == 1000u - p.w.len);
+	p.cap = 4u;
+	four = kpnp_snapenc_parts_budget(&p);
+	TEST_CHECK_(four > 3u * 990u + one && four < 4u * 1000u, "four parts: %llu", (unsigned long long)four);
+	p.send.room = ENTRY + 500u + ENTRY + 300u;
+	TEST_CHECK(kpnp_snapenc_parts_budget(&p) <= 500u + 300u + ENTRY - p.w.len);
+	p.send.credit = 1u;
+	TEST_CHECK(kpnp_snapenc_parts_budget(&p) == 0u);
+}
+
+/* Bodies of a ranked chain for the second codec. */
+static void dump_ranked_chain(void)
+{
+	FILE *dump;
+	uint64_t n;
+
+	g_room = 40u;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	dump = kts_dump_open(g, "parts-ranked");
+	for (n = 1u; n <= 12u; n++) {
+		kpnp_snapenc_in in;
+
+		kts_tick_ev(g, n, 20u, n * 1000u, (uint32_t)(n % 20u + 1u), n);
+		in = in_for(n, n > 3u ? n - 3u : 0u, n % 5u == 0u ? 15u : 20u);
+		CHECK_R(make_in(&in), KPNP_OK);
+		kts_dump_snap(g, dump, &in, &g_out, map_of(n));
+	}
+	TEST_CHECK(stats().unranked == 0u && stats().held != 0u);
+	if (dump != NULL) {
+		fclose(dump);
+	}
+	TEST_CHECK(close_work());
+}
+
+TEST_LIST = {
+	{"ties_by_number", ties_by_number},
+	{"oldest_first", oldest_first},
+	{"event_and_protected_before_older", event_and_protected_before_older},
+	{"due_event_not_taken_lost", due_event_not_taken_lost},
+	{"removals_ranked", removals_ranked},
+	{"mtu_and_max_parts", mtu_and_max_parts},
+	{"bound_and_step_back", bound_and_step_back},
+	{"onset_room_shrinks", onset_room_shrinks},
+	{"event_displaces_without_alternation", event_displaces_without_alternation},
+	{"stops_while_released", stops_while_released},
+	{"stops_while_waiting", stops_while_waiting},
+	{"dropped_while_protected_stops", dropped_while_protected_stops},
+	{"dropped_as_room_shrinks_stops", dropped_as_room_shrinks_stops},
+	{"stops_before_many_events", stops_before_many_events},
+	{"pauses_do_not_starve", pauses_do_not_starve},
+	{"all_fit_bytes_as_without", all_fit_bytes_as_without},
+	{"fallbacks_counted", fallbacks_counted},
+	{"ages_reset_and_fault", ages_reset_and_fault},
+	{"entities_8192", entities_8192},
+	{"oversized_closes_when_reached", oversized_closes_when_reached},
+	{"late_class_held_as_the_base", late_class_held_as_the_base},
+	{"runs_survive_eviction", runs_survive_eviction},
+	{"selection", selection},
+	{"ages_written", ages_written},
+	{"budget_of_parts", budget_of_parts},
+	{"dump_ranked_chain", dump_ranked_chain},
+	{NULL, NULL}
+};

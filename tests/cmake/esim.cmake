@@ -1,21 +1,41 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # The endpoint simulator (tests/sim/endpoint, kpnp-esim): a real server, real clients and protocol 32 peers over the
-# virtual links and clock the delivery simulator also uses (kpnp_simbase), with its trace and hash.
+# virtual links and clock the delivery simulator also uses (kpnp_simbase), with its trace and hash; with "world:" a
+# scenario replicates a seeded classic world (tests/support/kpnp_test_classic.h) and judges every snapshot.
 #   kpnp-esim       the command line: kpnp-esim run <scenario> [--trace <file>] [--update-hash]
 #   esim.<name>     one test per scenario file of tests/sim/endpoint/scenarios (found by glob), labelled esim
 #                   and run on every preset: a hash the same everywhere shows that the server visits its slots in a
-#                   fixed order, never in address order
+#                   fixed order, never in address order. A scenario that says "long: yes" is labelled esim;slow and
+#                   registered only where KPNP_SIM_LONG is ON (sim.cmake). The scenarios repl-* write client 0's
+#                   chain into <build>/xcodec/repl for xcodec.repl (xcodec_repl.cmake).
 kpnp_add_test_tool(NAME kpnp-esim SOURCES
 	sim/endpoint/kpnp_esim.c sim/endpoint/esim_client.c sim/endpoint/esim_oracle.c sim/endpoint/esim_p32.c
-	sim/endpoint/esim_scenario.c sim/endpoint/esim_server.c sim/endpoint/esim_step.c sim/endpoint/esim_world.c
-	support/kpnp_test_alloc.c support/kpnp_test_random.c)
-target_link_libraries(kpnp-esim PRIVATE kpnp_simbase)
-target_include_directories(kpnp-esim PRIVATE "${PROJECT_SOURCE_DIR}/tests/sim/endpoint")
+	sim/endpoint/esim_repl.c sim/endpoint/esim_repl_dump.c sim/endpoint/esim_repl_end.c
+	sim/endpoint/esim_repl_judge.c sim/endpoint/esim_scenario.c sim/endpoint/esim_scenario_repl.c
+	sim/endpoint/esim_server.c sim/endpoint/esim_step.c sim/endpoint/esim_world.c
+	support/kpnp_test_alloc.c support/kpnp_test_classic.c support/kpnp_test_random.c)
+target_link_libraries(kpnp-esim PRIVATE kpnp_simbase kpnp_test_refmodel)
+target_include_directories(kpnp-esim PRIVATE "${PROJECT_SOURCE_DIR}/tests/sim/endpoint" "${PROJECT_SOURCE_DIR}/tests/api")
+file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/xcodec/repl")
+# the dump opens its file with the standard fopen, which the Windows C library marks deprecated
+target_compile_definitions(kpnp-esim PRIVATE KPNP_ESIM_DUMP_DIR="${PROJECT_BINARY_DIR}/xcodec/repl"
+	_CRT_SECURE_NO_WARNINGS)
 
 file(GLOB kpnp_esim_scenarios CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tests/sim/endpoint/scenarios/*.txt")
 foreach(scenario IN LISTS kpnp_esim_scenarios)
 	get_filename_component(stem "${scenario}" NAME_WE)
+	file(STRINGS "${scenario}" long_line REGEX "^long:[ \t]*yes")
+	if(long_line AND NOT KPNP_SIM_LONG)
+		continue()
+	endif()
 	string(REPLACE "-" "_" test_id "${stem}")
 	add_test(NAME esim.${test_id} COMMAND kpnp-esim run "${scenario}")
-	set_tests_properties(esim.${test_id} PROPERTIES LABELS "esim" TIMEOUT 120)
+	if(long_line)
+		set_tests_properties(esim.${test_id} PROPERTIES LABELS "esim;slow" TIMEOUT 900)
+	else()
+		set_tests_properties(esim.${test_id} PROPERTIES LABELS "esim" TIMEOUT 120)
+	endif()
+	if(stem MATCHES "^repl-")
+		set_tests_properties(esim.${test_id} PROPERTIES FIXTURES_SETUP kpnp_repl_bodies)
+	endif()
 endforeach()

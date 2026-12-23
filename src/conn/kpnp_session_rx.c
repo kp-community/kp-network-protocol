@@ -1,13 +1,20 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* What the session does with a message delivery hands it (4.5, 4.6, 6.3, 6.5, 11.1): the side, place and HELLO
-   order checks, then one handler for each type, by table. Here: HELLO, PARAM, READY, ENTER and the level-prefixed
-   messages; the declarations are in kpnp_session_level.c, COMMAND and USERINFO in kpnp_session_hold.c. */
+   order checks, then one handler for each type, by table. Here: HELLO, PARAM, READY, ENTER and the level prefix;
+   LEVEL and MANIFEST are in kpnp_session_level.c, COMMAND and USERINFO in kpnp_session_hold.c, and the rest go to
+   the replication area that reads them (kpnp_session_repl.h). */
 
 #include "conn/kpnp_session_impl.h"
 
 #include "base/kpnp_count.h"
 #include "base/kpnp_registry.h"
 #include "codec/kpnp_frame.h"
+#include "conn/kpnp_session_decl.h"
+#include "conn/kpnp_session_events.h"
+#include "conn/kpnp_session_gamebytes.h"
+#include "conn/kpnp_session_hold.h"
+#include "conn/kpnp_session_input.h"
+#include "conn/kpnp_session_snap_rx.h"
 #include "kpnp/codec/frame.h"
 #include "kpnp/codec/payload.h"
 
@@ -127,24 +134,47 @@ static kpnp_result rx_enter(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
 }
 
 /* 6.5, REQ-MSG-002, REQ-MSG-006: SNAP, EVENT, LEGACY, GAMEDATA, INPUT and CEVENT of another level than the current
-   one are discarded (every one before the first LEVEL). The session reads no further into those of the current
-   level. */
-static kpnp_result rx_prefixed(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
+   one are discarded (every one before the first LEVEL); one of the current level goes to its area with what
+   follows the serial. */
+static kpnp_result rx_prefixed(kpnp_session *s, kpnp_msg_type t, kpnp_span body, kpnp_session_rx_fn area)
 {
 	kpnp_level_serial serial = kpnp_level_serial_of(0u);
-	kpnp_result r = serial_of(s, t, body, &serial);
+	kpnp_span rest = kpnp_span_of(NULL, 0u);
 
-	if (r != KPNP_OK) {
-		return r;
+	if (kpnp_serial_body_read(body, &serial, &rest) != KPNP_OK) {
+		return kpnp_session_fail(s, KPNP_DIAG_STREAM_MALFORMED, t);
 	}
 	if (!kpnp_level_serial_eq(serial, kpnp_signon_serial(s->signon)) || kpnp_level_serial_is_none(serial)) {
 		kpnp_session_note(s, KPNP_DIAG_STALE_LEVEL, t);
+		return KPNP_OK;
 	}
-	return KPNP_OK;
+	return area(s, t, rest);
 }
 
-/* Every type the frame rule lets through that rx_table does not list: PAD, and the tables, baselines and files the
-   session does not keep. Taken without effect. */
+/* The frame rule lets each through to one side only: SNAP, EVENT, LEGACY and GAMEDATA to a client, INPUT and
+   CEVENT to a server. */
+static kpnp_result rx_snap(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
+{
+	return rx_prefixed(s, t, body, kpnp_session_snap_rx_rx);
+}
+
+static kpnp_result rx_input(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
+{
+	return rx_prefixed(s, t, body, kpnp_session_input_rx);
+}
+
+static kpnp_result rx_events(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
+{
+	return rx_prefixed(s, t, body, kpnp_session_events_rx);
+}
+
+static kpnp_result rx_gamebytes(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
+{
+	return rx_prefixed(s, t, body, kpnp_session_gamebytes_rx);
+}
+
+/* Every type the frame rule lets through that rx_table does not list: PAD, and the files the session does not
+   keep. Taken without effect. */
 static kpnp_result rx_ignore(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
 {
 	(void)s;
@@ -162,21 +192,24 @@ typedef struct rx_row {
 
 /* The types the session reads; the frame rule has checked side and place. Every other is rx_ignore's. */
 static const rx_row rx_table[] = {
-	{{KPNP_MSG_EVENT}, rx_prefixed},
-	{{KPNP_MSG_SNAP}, rx_prefixed},
-	{{KPNP_MSG_INPUT}, rx_prefixed},
+	{{KPNP_MSG_EVENT}, rx_events},
+	{{KPNP_MSG_SNAP}, rx_snap},
+	{{KPNP_MSG_INPUT}, rx_input},
 	{{KPNP_MSG_HELLO}, rx_hello},
 	{{KPNP_MSG_LEVEL}, kpnp_session_rx_level},
-	{{KPNP_MSG_CLASSDEF}, kpnp_session_rx_classdef},
+	{{KPNP_MSG_CLASSDEF}, kpnp_session_decl_rx},
+	{{KPNP_MSG_TABLEDEF}, kpnp_session_decl_rx},
+	{{KPNP_MSG_TABLESET}, kpnp_session_decl_rx},
+	{{KPNP_MSG_BASELINE}, kpnp_session_decl_rx},
 	{{KPNP_MSG_MANIFEST}, kpnp_session_rx_manifest},
 	{{KPNP_MSG_READY}, rx_ready},
 	{{KPNP_MSG_ENTER}, rx_enter},
-	{{KPNP_MSG_LEGACY}, rx_prefixed},
+	{{KPNP_MSG_LEGACY}, rx_gamebytes},
 	{{KPNP_MSG_COMMAND}, kpnp_session_rx_command},
 	{{KPNP_MSG_USERINFO}, kpnp_session_rx_userinfo},
 	{{KPNP_MSG_PARAM}, rx_param},
-	{{KPNP_MSG_GAMEDATA}, rx_prefixed},
-	{{KPNP_MSG_CEVENT}, rx_prefixed},
+	{{KPNP_MSG_GAMEDATA}, rx_gamebytes},
+	{{KPNP_MSG_CEVENT}, rx_events},
 };
 
 static kpnp_session_rx_fn handler_of(kpnp_msg_type t)

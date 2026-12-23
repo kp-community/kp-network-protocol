@@ -3,15 +3,18 @@
    checks and the calls of the later stages), kpnp_client_front.c (the connect word and the server's answer),
    kpnp_client_bind.c (the caller's bindings of classes), kpnp_client_conn.c (the connection's drive over the
    shared pump of kpnp_endpump.h: datagrams, poll, close and the messages the caller sends, the first datagram's
-   five seconds and the end, the fields of a class read) and kpnp_client_events.c (the event ring, next_event and
-   wake).
+   five seconds and the end, the fields of a class read), kpnp_client_events.c (the event ring with its bytes,
+   next_event and wake), and the calls of the replication areas, each in a file of its own: kpnp_client_input.c
+   (commands), kpnp_client_snap.c (snapshots read, and the INPUT that acknowledges one) and kpnp_client_send.c
+   (client events).
 
    One attempt (kpnp/kpnp.h, Attempts): NEW until the connect word is given, WORD until an accepting answer is
    read, KPNP while the connection lives, ENDED once its CLOSED event is queued, OVER once an answer ended the
    attempt or the caller took the CLOSED event. Nothing goes back.
 
    Memory. Everything is taken at create, so no later call needs the allocator but for the bindings and the level:
-   one block holds the struct, the event ring, the extension offers and the software text; a second block of
+   one block holds the struct, the event ring and its bytes (kpnp_endevents.h), the extension offers and the
+   software text; a second block of
    conn_arena_budget bytes is the connection's fixed arena (delivery, session, receive copy, what CONNECTED points
    to); each kpnp_client_bind takes one block for its bindings; the level arena (level_arena_budget) takes its
    chunks from the allocator as a level declares what it holds. Nothing is given back before destroy.
@@ -60,10 +63,15 @@ typedef enum kpnp_cli_state {
 } kpnp_cli_state;
 
 /* An event waiting in the ring, with its text inline; ending for the CLOSED event, which takes the entry held for
-   it. */
+   it. An event of a unit (GAME_BYTES), a table entry (TABLE_SET) or a record (EVENT, record set) holds its bytes in
+   the store (has_bytes, bytes), given when it is taken; a record becomes the caller's row then. kind 0: an event
+   dropped untaken, which next_event steps over. */
 typedef struct kpnp_cli_event {
 	kpnp_client_event ev;
 	bool ending;
+	bool record;
+	bool has_bytes;
+	kpnp_endev_ref bytes;
 	uint8_t text[KPNP_CLI_TEXT];
 } kpnp_cli_event;
 
@@ -74,6 +82,15 @@ typedef struct kpnp_cli_binds {
 	struct kpnp_cli_binds *next;
 	kpnp_endmem_layout l;
 } kpnp_cli_binds;
+
+/* 10: the caller's binding of the current level's input class, as the session's decl area compiled it, found at
+   the level's first command (kpnp_client_input.c); valid while the level whose serial it names is the session's. */
+typedef struct kpnp_cli_input {
+	kpnp_level_serial serial;        /* the level it was found for; 0 for none */
+	const kpnp_binding *binding;     /* NULL: the caller's binding does not hold the class */
+	size_t row_size;
+	size_t fields;                   /* the class's field count */
+} kpnp_cli_input;
 
 /* What the client states in its HELLO and its connect word (4.1, 4.5, 4.7). */
 typedef struct kpnp_cli_offer {
@@ -108,9 +125,14 @@ struct kpnp_client {
 	uint8_t *conn_block;             /* conn_budget bytes: conn_arena's one fixed block */
 	kpnp_arena conn_arena;
 	kpnp_arena level_arena;
+	size_t level_budget;             /* level_arena's budget, which the session's snapshots take part of (each
+	                                    connection's session is given it when it opens) */
 	kpnp_endconn conn;
 	kpnp_cli_event *ev;              /* KPNP_CLI_RING entries */
 	kpnp_endring ring;               /* their counters; one entry held for the CLOSED event */
+	kpnp_endevents store;            /* the bytes they carry, in the block */
+	kpnp_wval *wire;                 /* KPNP_CLASS_MAX_FIELDS, in the block: a record read */
+	kpnp_cli_input input;            /* 10: the binding of the level's input class */
 	kpnp_endsum sum;                 /* ENDED: what the CLOSED event points to */
 };
 
@@ -149,10 +171,18 @@ void kpnp_cli_check_end(kpnp_client *c);
 void kpnp_cli_drain(kpnp_client *c);
 kpnp_result kpnp_cli_feed(kpnp_client *c);
 
+/* ---- kpnp_client_snap.c ---- */
+
+/* 8.3: at a poll, before the pump's: an INPUT that only acknowledges the newest snapshot held, when it is above the
+   one the newest INPUT queued named (kpnp_session_input_snap_told); at most one a poll. One the direct queue has no
+   room for (KPNP_E_BUFFER) waits for a later poll. For a connection in KPNP. */
+void kpnp_cli_snap_poll(kpnp_client *c, kpnp_time_us now);
+
 /* ---- kpnp_client_events.c ---- */
 
-/* The sink of the session's events: CONNECTED, PARAM, LEVEL (its texts copied into the entry), CLASS and READY as
-   the client's events. */
+/* The sink of the session's events: CONNECTED, PARAM, LEVEL (its texts copied into the entry; the events of a
+   record of the level before dropped), CLASS, READY, TABLE, TABLE_SET, BASELINE, SNAPSHOT, EVENT and GAME_BYTES
+   (their bytes copied into the store) as the client's events. */
 void kpnp_cli_sink(void *owner, const kpnp_session_event *v);
 
 /* Queues an event of kind; the entry, zeroed but for size and kind. The ring has room (kpnp_endring_room, or the

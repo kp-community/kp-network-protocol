@@ -58,6 +58,12 @@ kpnp_rx_class kpnp_rx_classify(const kpnp_rx_window *w, kpnp_seq16 s)
 	return rx_place_of(w, s).c;
 }
 
+/* 5.3 */
+kpnp_seq kpnp_rx_extend(const kpnp_rx_window *w, kpnp_seq16 s)
+{
+	return w->any == 0u ? kpnp_seq_of(FIRST_WRAP + s.v) : rx_place_of(w, s).ext;
+}
+
 /* The window after a newer sequence d (at least 1) above the highest: the old highest becomes bit d - 1. */
 static uint32_t rx_shift_bits(uint32_t bits, uint64_t d)
 {

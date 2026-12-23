@@ -1,0 +1,32 @@
+# repl-8-level: eight clients on links that lose 5 %, through a change of level to one of another tick length
+# while snapshots and EVENTs are in flight: the first snapshot of the new level has no base and a higher number, the
+# property holds in each level, every reliable EVENT is taken or counted dropped at the LEVEL, and every command
+# reaches the server once.
+scenario: repl-8-level
+seed: 8
+
+server: conns 8
+world: classic present 200 visible 100 seed 8 next_tick 50ms dump 1
+link: delay 20ms jitter 5ms loss 50
+clients c 8: host 1 retry 500ms
+at 0 connect c0
+at 0 connect c1
+at 0 connect c2
+at 0 connect c3
+at 0 connect c4
+at 0 connect c5
+at 0 connect c6
+at 0 connect c7
+at 5010ms newlevel
+
+run until 11s
+
+expect world c_closed = 0
+expect world judged_min > 40
+expect world fresh_min > 0
+expect world first_based = 0
+expect world rel_missing = 0
+expect world cmds_missing <= 16
+expect world no_room = 0
+
+hash: d7caab5a5254dda8e823bc6c890606b483c34dabc2c44256492cb6219bc40b25

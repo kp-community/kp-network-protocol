@@ -72,7 +72,7 @@
   {"test": "unit.client_level", "case": "bind_named_before_any_name", "level": "L2", "covers": ["msg:CLASSDEF", "api:kpnp_client_bind"], "presets": "all", "reference": null},
   {"test": "unit.client_level", "case": "level_longest_texts", "level": "L2", "covers": ["msg:LEVEL", "api:kpnp_client_next_event"], "presets": "all", "reference": null},
   {"test": "unit.client_level", "case": "level_two_in_one_datagram", "level": "L2", "covers": ["msg:LEVEL", "api:kpnp_client_next_event"], "presets": "all", "reference": null},
-  {"test": "unit.client_level", "case": "class_index_field_closes_until_tables", "level": "L2", "covers": ["msg:CLASSDEF", "close:1", "api:kpnp_client_datagram"], "presets": "all", "reference": null},
+  {"test": "unit.client_level", "case": "class_index_field_held", "level": "L2", "covers": ["REQ-FORM-005", "msg:CLASSDEF", "msg:TABLEDEF", "close:1", "api:kpnp_client_datagram", "api:kpnp_client_bind"], "presets": "all", "reference": null},
   {"test": "unit.client_level", "case": "enter_stream0_full_state_first", "level": "L2", "covers": ["REQ-SIGNON-003", "msg:ENTER", "api:kpnp_client_enter"], "presets": "all", "reference": null},
   {"test": "unit.client_level", "case": "level_budget_nomem_closes", "level": "L2", "covers": ["close:1", "api:kpnp_client_datagram"], "presets": "all", "reference": null},
   {"test": "unit.client_level", "case": "backlog_nomem_closed_event_only", "level": "L2", "covers": ["port:K2", "close:1", "api:kpnp_client_next_event"], "presets": "all", "reference": null},

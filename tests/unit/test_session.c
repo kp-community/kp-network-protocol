@@ -430,8 +430,8 @@ typedef struct classdef_case {
 	const char *name;
 } classdef_case;
 
-/* 7.2, REQ-CLASS-006, -007, -009, REQ-TERM-001: a number twice, a name twice, a second kind 4, a number of zero,
-   a CLASSDEF before any LEVEL and one past the client's max_classes. */
+/* 7.2, 7.6, REQ-CLASS-006, -007, -009, REQ-LIMIT-007, REQ-TERM-001: a number twice, a name twice, a second kind
+   4, a number of zero, a CLASSDEF before any LEVEL and one past the client's max_classes. */
 static void proto_classdef(void)
 {
 	static const classdef_case cases[] = {
@@ -462,7 +462,7 @@ static void proto_classdef(void)
 		KPNP_OK);
 	TEST_CHECK(to_client(KPNP_PLACE_S0, KPNP_MSG_CLASSDEF, class_body(2u, 4u, "kp.input")) ==
 		KPNP_E_PROTOCOL);
-	check_proto(cli(), KPNP_DIAG_CLASS_BAD);
+	check_proto(cli(), KPNP_DIAG_DECL_LIMIT); /* 7.6: a limit the client stated */
 }
 
 static kpnp_bind_elem g_elems[2];
@@ -697,7 +697,7 @@ static void server_discards_stale_input_cevent(void)
 	TEST_CHECK(to_server(KPNP_PLACE_D, KPNP_MSG_CEVENT, prefixed(1u)) == KPNP_OK);
 	TEST_CHECK(to_server(KPNP_PLACE_S0, KPNP_MSG_CEVENT, prefixed(3u)) == KPNP_OK);
 	TEST_CHECK(kpnp_test_pair_diags(srv(), KPNP_DIAG_STALE_LEVEL) == 3u);
-	TEST_CHECK(to_server(KPNP_PLACE_D, KPNP_MSG_INPUT, prefixed(2u)) == KPNP_OK);
+	TEST_CHECK(to_server(KPNP_PLACE_D, KPNP_MSG_INPUT, kpnp_span_of("\x02\x00\x00\x00", 4u)) == KPNP_OK);
 	TEST_CHECK(to_server(KPNP_PLACE_D, KPNP_MSG_CEVENT, prefixed(2u)) == KPNP_OK);
 	TEST_CHECK(kpnp_test_pair_diags(srv(), KPNP_DIAG_STALE_LEVEL) == 3u && srv()->rx_result == KPNP_OK);
 }
@@ -909,6 +909,19 @@ static void forbidden_cmd_both_sides(void)
 	TEST_CHECK(kpnp_test_pair_events(srv(), KPNP_SESEV_COMMAND) == 1u);
 	TEST_CHECK(kpnp_session_send_command(srv()->s, kpnp_cmd_num_of(0u), kpnp_span_of("say", 3u), step(3u)) ==
 		KPNP_E_INVALID);
+}
+
+/* REQ-INPUT-016: some protocol 32 servers read every byte from 0x80 on as a separator, so "\xff" before "begin" does
+   not hide it; the client refuses to send it, and the server ignores the COMMAND with a DIAG. */
+static void forbidden_cmd_after_high_byte(void)
+{
+	connect_pair();
+	TEST_CHECK(kpnp_session_send_command(cli()->s, kpnp_cmd_num_of(0u), kpnp_span_of("\xff" "begin", 6u), step(1u)) ==
+		KPNP_E_INVALID);
+	TEST_CHECK(cli()->sent_n == 0u);
+	TEST_CHECK(to_server(KPNP_PLACE_S0, KPNP_MSG_COMMAND, command_body(0u, "\xff" "begin 5")) == KPNP_OK);
+	TEST_CHECK(kpnp_test_pair_diags(srv(), KPNP_DIAG_FORBIDDEN_CMD) == 1u);
+	TEST_CHECK(kpnp_test_pair_events(srv(), KPNP_SESEV_COMMAND) == 0u && srv()->rx_result == KPNP_OK);
 }
 
 /* ---- close reasons ---- */
@@ -1717,6 +1730,7 @@ TEST_LIST = {
 	{"command_fifo_overflow_releases_head", command_fifo_overflow_releases_head},
 	{"command_rate_cap", command_rate_cap},
 	{"forbidden_cmd_both_sides", forbidden_cmd_both_sides},
+	{"forbidden_cmd_after_high_byte", forbidden_cmd_after_high_byte},
 	{"close_reason_allowed", close_reason_allowed},
 	{"map_peer_close", map_peer_close},
 	{"drain_contract", drain_contract},

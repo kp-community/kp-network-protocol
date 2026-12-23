@@ -1,0 +1,21 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.tickstore", "case": "create_refusals", "level": "L2", "covers": ["type:kpnp_arena"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore", "case": "tick_kept_or_refused_whole", "level": "L2", "covers": ["type:kpnp_tick", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore", "case": "client_block_bytes", "level": "L2", "covers": ["type:kpnp_arena"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore", "case": "newest_event_per_entity", "level": "L2", "covers": ["REQ-REG-016"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore", "case": "world_rows_match_the_reference", "level": "L2x", "covers": ["record:entity", "enc:0/1", "enc:0/2", "enc:0/3", "enc:0/4", "enc:1/0", "enc:2/0", "REQ-REG-016"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore", "case": "history_put_get_drop", "level": "L2", "covers": ["REQ-BASE-001", "type:kpnp_snap_num"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore", "case": "same_rows", "level": "L2", "covers": ["record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore", "case": "refcounts_against_a_model", "level": "L2", "covers": ["REQ-BASE-001"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore", "case": "eviction_order_and_mark", "level": "L2", "covers": ["REQ-BASE-001"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore", "case": "nothing_left_to_evict", "level": "L2", "covers": ["REQ-BASE-001", "type:kpnp_tick"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore", "case": "reset_gives_pages_back", "level": "L2", "covers": ["type:kpnp_arena"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore", "case": "allocation_sweep", "level": "L1", "covers": ["port:K2"], "presets": "all", "reference": null},
+  {"test": "perf.tick_memory", "case": "acknowledged_schedules_evict_nothing", "level": "L2", "covers": ["REQ-BASE-001", "record:entity", "record:player"], "presets": "all", "reference": null},
+  {"test": "perf.tick_memory", "case": "never_acknowledged_stays_within_by_eviction", "level": "L2", "covers": ["REQ-BASE-001"], "presets": "all", "reference": null},
+  {"test": "perf.tick_memory", "case": "mixed_clients_keep_their_bases", "level": "L2", "covers": ["REQ-BASE-001"], "presets": "all", "reference": null},
+  {"test": "perf.tick_memory", "case": "default_budget_few_clients", "level": "L2", "covers": ["record:entity", "record:player"], "presets": "all", "reference": null},
+  {"test": "perf.tick_memory", "case": "default_budget_every_entity", "level": "L2", "covers": ["record:entity", "enc:2/0"], "presets": "all", "reference": null},
+  {"test": "perf.tick_memory", "case": "default_budget_wide_map", "level": "L2", "covers": ["record:entity", "enc:2/0"], "presets": "all", "reference": null}
+ ]}

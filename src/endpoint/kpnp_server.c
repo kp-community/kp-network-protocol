@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The server endpoint (kpnp/kpnp.h): create and destroy, the sizes a configuration of zeros selects, and the
-   calls of the later stages, which check their arguments and then return KPNP_E_NOT_IMPLEMENTED without looking
-   at the server. The rest is in the files kpnp_server_impl.h names. */
+/* The server endpoint (kpnp/kpnp.h): create and destroy, the sizes a configuration of zeros selects, the
+   statistics of a connection, and the calls of the later stages that no replication area holds (the manifest and
+   the files), which check their arguments and then return KPNP_E_NOT_IMPLEMENTED without looking at the server.
+   The rest is in the files kpnp_server_impl.h names. */
 
 #include <string.h>
 
@@ -51,6 +52,8 @@ typedef struct sizes {
 	size_t s0;
 	size_t n_slots;
 	size_t ring;
+	size_t largest;    /* the largest event's bytes (kpnp_endevents.h) */
+	size_t block;      /* a connection's level block */
 } sizes;
 
 static kpnp_result sizes_of(const kpnp_server_config *cfg, const kpnp_delivery_limits *own,
@@ -63,6 +66,8 @@ static kpnp_result sizes_of(const kpnp_server_config *cfg, const kpnp_delivery_l
 	z->quarantine = cfg->quarantine != 0u ? cfg->quarantine : kpnp_size_mul(2u, z->n_slots);
 	z->conn_budget = cfg->conn_arena_budget != 0u ? cfg->conn_arena_budget : kpnp_size_add(fixed, S0_DEFAULT);
 	z->ring = kpnp_size_add(z->n_slots, 2u * KPNP_ENDPUMP_STEP + KPNP_SRV_RING_SPARE);
+	z->largest = kpnp_endevents_largest(own);
+	z->block = kpnp_srv_level_block(cfg->tick_store_budget, cfg->max_connections);
 	/* 5.6: every connection can end at once, and each ending takes a quarantine entry */
 	if (z->quarantine < z->n_slots || z->conn_budget < kpnp_size_add(fixed, S0_MIN)) {
 		return KPNP_E_INVALID;
@@ -79,6 +84,8 @@ typedef struct block_plan {
 	size_t ring;
 	size_t el;
 	size_t fd;
+	size_t wire;
+	size_t store;
 	kpnp_endoffers_in in; /* the configuration's offers */
 	kpnp_endoffers offers;
 } block_plan;
@@ -92,6 +99,8 @@ static void block_plan_of(const kpnp_server_config *cfg, const kpnp_param_ext *e
 	p->ring = kpnp_endmem_place(&p->l, z->ring, sizeof(kpnp_srv_event), _Alignof(kpnp_srv_event));
 	p->el = kpnp_endmem_place(&p->l, KPNP_CLASS_MAX_FIELDS, sizeof(kpnp_bind_elem), _Alignof(kpnp_bind_elem));
 	p->fd = kpnp_endmem_place(&p->l, KPNP_CLASS_MAX_FIELDS, sizeof(kpnp_fielddef), _Alignof(kpnp_fielddef));
+	p->wire = kpnp_endmem_place(&p->l, KPNP_CLASS_MAX_FIELDS, sizeof(kpnp_wval), _Alignof(kpnp_wval));
+	p->store = kpnp_endmem_place(&p->l, kpnp_endevents_bytes(z->largest), 1u, 1u);
 	p->in.ext = ext;
 	p->in.n = cfg->ext_count;
 	p->in.software = cfg->software;
@@ -120,6 +129,10 @@ static void server_init(kpnp_server *s, const kpnp_server_config *cfg, const siz
 	s->ring.reserve = z->n_slots;
 	s->el = kpnp_endmem_at(s, p->el);
 	s->fd = kpnp_endmem_at(s, p->fd);
+	s->wire = kpnp_endmem_at(s, p->wire);
+	kpnp_endevents_init(&s->store, kpnp_endmem_at(s, p->store), z->largest);
+	s->block_budget = z->block;
+	s->tick_budget = cfg->tick_store_budget;
 	s->handed = SIZE_MAX;
 	s->ext_n = cfg->ext_count;
 }
@@ -197,53 +210,14 @@ void kpnp_server_destroy(kpnp_server *s)
 	for (i = 0u; i < s->n_slots; i++) {
 		kpnp_srv_slot_unmem(s, &s->slot[i]);
 	}
+	kpnp_srv_tick_release(s);
 	kpnp_arena_release(&s->level_arena);
 	alloc = s->mem.alloc;
 	block = s->block;
 	kpnp_endmem_free(&alloc, s, &block);
 }
 
-/* ---- the calls of the later stages ---- */
-
-/* 7.5 */
-kpnp_result kpnp_server_tables(kpnp_server *s, const kpnp_table_desc *t, size_t n)
-{
-	kpnp_result r;
-	size_t i;
-
-	if (s == NULL) {
-		return KPNP_E_INVALID;
-	}
-	r = kpnp_arg_array(t, n, sizeof *t, sizeof *t);
-	for (i = 0u; i < n && r == KPNP_OK; i++) {
-		kpnp_table_desc one;
-
-		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(t, i));
-		r = kpnp_srv_check_table_desc(&one);
-	}
-	return kpnp_arg_stub(r);
-}
-
-/* 7.5 */
-kpnp_result kpnp_server_table_set(kpnp_server *s, kpnp_table_id t, kpnp_table_ix i, kpnp_span value)
-{
-	(void)i;
-	if (s == NULL || !kpnp_arg_table(t) || !kpnp_span_valid(value)) {
-		return KPNP_E_INVALID;
-	}
-	return KPNP_E_NOT_IMPLEMENTED;
-}
-
-/* 8.5: the row may be NULL (a class whose row size is 0); the library checks that against the class. */
-kpnp_result kpnp_server_baseline(kpnp_server *s, kpnp_entity e, kpnp_class_id cls, const void *row)
-{
-	(void)e;
-	(void)row;
-	if (s == NULL || !kpnp_arg_class(cls)) {
-		return KPNP_E_INVALID;
-	}
-	return KPNP_E_NOT_IMPLEMENTED;
-}
+/* ---- the calls of the later stages outside replication ---- */
 
 /* 12.1 */
 kpnp_result kpnp_server_manifest(kpnp_server *s, const kpnp_manifest_entry *e, size_t n)
@@ -262,35 +236,6 @@ kpnp_result kpnp_server_manifest(kpnp_server *s, const kpnp_manifest_entry *e, s
 		r = kpnp_srv_check_manifest_entry(&one);
 	}
 	return kpnp_arg_stub(r);
-}
-
-/* 8.1 */
-kpnp_result kpnp_server_tick(kpnp_server *s, kpnp_tick t, const kpnp_rows *world)
-{
-	(void)t;
-	if (s == NULL || world == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(kpnp_srv_check_rows(world));
-}
-
-/* 8.1 */
-kpnp_result kpnp_server_snapshot(kpnp_server *s, kpnp_conn_id c, const kpnp_view *v)
-{
-	if (s == NULL || !kpnp_conn_id_valid(c) || v == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(kpnp_srv_check_view(v));
-}
-
-/* 8.1, 4.6 */
-kpnp_result kpnp_server_snapshot_due(const kpnp_server *s, kpnp_conn_id c, kpnp_time_us now, bool *due)
-{
-	(void)now;
-	if (s == NULL || !kpnp_conn_id_valid(c) || due == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return KPNP_E_NOT_IMPLEMENTED;
 }
 
 /* Library interface; no section of the RFC applies. */
@@ -319,24 +264,6 @@ kpnp_result kpnp_server_conn_stats(const kpnp_server *s, kpnp_conn_id c, kpnp_co
 		return kpnp_endpump_stats_none(x->opened, s->now, out);
 	}
 	return kpnp_endpump_stats(&x->conn, x->opened, out);
-}
-
-/* 9.1 */
-kpnp_result kpnp_server_send_event(kpnp_server *s, kpnp_conn_id c, const kpnp_event_out *e)
-{
-	if (s == NULL || !kpnp_conn_id_valid(c) || e == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(kpnp_srv_check_event_out(e));
-}
-
-/* 9.2, 9.3 */
-kpnp_result kpnp_server_game_bytes(kpnp_server *s, kpnp_conn_id c, const kpnp_game_bytes *g)
-{
-	if (s == NULL || !kpnp_conn_id_valid(c) || g == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(kpnp_srv_check_game_bytes(g));
 }
 
 /* 12.3 */

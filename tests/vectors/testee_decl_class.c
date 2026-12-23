@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The area decl-class: bodies of CLASSDEF, TABLEDEF, TABLESET and BASELINE (Sections 7.2, 7.5 and 8.5). A setup applies
    them with `declare` (testee_rec_ctx.c), which uses the same codecs; a vector that is decoded here leaves the context
-   as it was (a class it compiles is dropped from the arena again). */
+   as it was (a class it compiles is dropped from the arena again). The rules across messages are the library's
+   schema's, which this file reaches beside the public headers. */
 
 #include "kpnp/registry.h"
+#include "sm/kpnp_schema.h"
 #include "testee_rec.h"
 
 /* ---- names ---- */
@@ -36,12 +38,94 @@ static bool name_ofi(const tv_req *r, unsigned i, kpnp_name *n)
 	return tv_get_bytesf(r, &s, "fields/%u/name", i) && name_from(s, n);
 }
 
+/* ---- the rules across messages, judged by the library's schema ---- */
+
 /* A body that the codec read and that breaks a rule across messages against the context (a number or name declared
-   twice, a second kind 4 class, a repeated table, a second baseline) is a protocol error, but the verdict needs the
-   schema, which this testee does not have: it answers unsupported. */
-static int needs_schema(const char *why)
+   twice, a second kind 4 class, a repeated table, a second baseline: Sections 7.2, 7.5 and 8.5) is a protocol error.
+   The verdict is the schema's (sm/kpnp_schema.h, the one a client keeps): the context is declared into a schema made
+   for the request, and the body's declaration is added after it. The limits are the largest, so only the rules judge;
+   the context's own bookkeeping (tv_rec_clash_*) is not consulted here. */
+
+#define TV_SCHEMA_BYTES (1u << 22)
+
+static uint64_t g_schema_mem[TV_SCHEMA_BYTES / sizeof(uint64_t)];
+static kpnp_fielddef g_schema_fields[KPNP_CLASS_MAX_FIELDS];
+
+/* The declaration of a compiled class, its fields in g_schema_fields. */
+static kpnp_classdef def_of(const kpnp_class *cls)
 {
-	return why == NULL ? TV_OK : TV_UNSUPPORTED;
+	kpnp_classdef d;
+	size_t i;
+
+	TV_INIT(&d);
+	(void)kpnp_class_info(cls, &d);
+	for (i = 0; i < d.field_count; i++) {
+		TV_INIT(&g_schema_fields[i]);
+		(void)kpnp_class_field(cls, i, &g_schema_fields[i]);
+	}
+	d.fields = d.field_count != 0u ? g_schema_fields : NULL;
+	return d;
+}
+
+static kpnp_result add_class(kpnp_schema *sc, const kpnp_class *cls)
+{
+	kpnp_classdef d = def_of(cls);
+	kpnp_schema_class_in in;
+	kpnp_schema_class_out out;
+
+	in.d = &d;
+	in.decl = 1u;
+	in.bind = NULL;
+	return kpnp_schema_class_add(sc, &in, &out);
+}
+
+/* A schema in arena a holding what the context declared: its tables, classes and baselines. NULL when one of them
+   does not go in (the context is the testee's own, built with the same rules, so that is a testee error). */
+static kpnp_schema *schema_of(const tv_req *r, const tv_rec_s *rec, kpnp_arena *a)
+{
+	kpnp_arena_config cfg;
+	kpnp_schema_limits lim;
+	kpnp_schema *sc = NULL;
+	kpnp_result res;
+	size_t i;
+
+	memset(&cfg, 0, sizeof cfg);
+	cfg.size = (uint32_t)sizeof cfg;
+	cfg.first = kpnp_mspan_of(g_schema_mem, sizeof g_schema_mem);
+	memset(a, 0, sizeof *a);
+	a->size = (uint32_t)sizeof *a;
+	lim.max_entities = tv_limit(r->ctx, "max_entities");
+	lim.max_classes = KPNP_CLIENT_LIMIT_MAX;
+	lim.max_tables = KPNP_CLIENT_LIMIT_MAX;
+	lim.max_table_entries = KPNP_CLIENT_LIMIT_MAX;
+	lim.max_table_bytes = KPNP_CLIENT_LIMIT_MAX;
+	res = kpnp_arena_init(a, &cfg);
+	res = res == KPNP_OK ? kpnp_schema_create(a, &lim, &sc) : res;
+	for (i = 0; res == KPNP_OK && i < rec->ntables; i++) {
+		res = kpnp_schema_table_add(sc, &rec->tables[i], 1u);
+	}
+	for (i = 0; res == KPNP_OK && i < rec->nclasses; i++) {
+		res = add_class(sc, rec->classes[i].cls);
+	}
+	for (i = 0; res == KPNP_OK && i < rec->nbaselines; i++) {
+		const tv_held_row *h = &rec->baselines[i];
+
+		res = kpnp_schema_baseline_add(sc, kpnp_entity_of(h->entity), h->id, h->row, 1u);
+	}
+	return res == KPNP_OK ? sc : NULL;
+}
+
+/* The schema's verdict r on the body's declaration: KPNP_OK, a protocol error, or an error of the testee. */
+static int across_messages(kpnp_result r, const char **outcome)
+{
+	if (r == KPNP_OK) {
+		return TV_OK;
+	}
+	if (r == KPNP_E_PROTOCOL) {
+		*outcome = "close 1";
+		return TV_REJECT;
+	}
+	return tv_errf(outcome, "the schema refused the declaration with %d", (int)r);
 }
 
 /* ---- CLASSDEF ---- */
@@ -144,11 +228,10 @@ static int decode_classdef(const tv_req *r, tv_out *o, const char **outcome)
 	if (res != KPNP_OK) {
 		st = tv_status(res, KPNP_AT_BODY, outcome);
 	} else {
-		kpnp_classdef d;
+		kpnp_arena sa;
+		kpnp_schema *sc = schema_of(r, rec, &sa);
 
-		TV_INIT(&d);
-		(void)kpnp_class_info(cls, &d);
-		st = needs_schema(tv_rec_clash_class(rec, &d));
+		st = sc != NULL ? across_messages(add_class(sc, cls), outcome) : tv_errf(outcome, "the context's schema");
 		if (st == TV_OK) {
 			put_class(o, cls);
 		}
@@ -222,7 +305,13 @@ static int decode_tabledef(const tv_req *r, tv_out *o, const char **outcome)
 	if (res != KPNP_OK) {
 		return tv_status(res, KPNP_AT_BODY, outcome);
 	}
-	st = needs_schema(tv_rec_clash_table(rec, &t));
+	{
+		kpnp_arena sa;
+		kpnp_schema *sc = schema_of(r, rec, &sa);
+
+		st = sc != NULL ? across_messages(kpnp_schema_table_add(sc, &t, 2u), outcome) :
+				  tv_errf(outcome, "the context's schema");
+	}
 	if (st != TV_OK) {
 		return st;
 	}
@@ -319,7 +408,13 @@ static int decode_baseline(const tv_req *r, tv_out *o, const char **outcome)
 	if (res != KPNP_OK) {
 		return tv_status(res, KPNP_AT_BODY, outcome);
 	}
-	st = needs_schema(tv_rec_clash_baseline(rec, &k));
+	{
+		kpnp_arena sa;
+		kpnp_schema *sc = schema_of(r, rec, &sa);
+
+		st = sc != NULL ? across_messages(kpnp_schema_baseline_add(sc, k.entity, k.class_id, row, 2u), outcome) :
+				  tv_errf(outcome, "the context's schema");
+	}
 	if (st != TV_OK) {
 		return st;
 	}
