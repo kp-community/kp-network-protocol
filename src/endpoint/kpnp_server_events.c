@@ -265,7 +265,7 @@ void kpnp_srv_freeze(kpnp_srv_slot *x, const kpnp_endclose *end)
 	if (x->state == KPNP_SLOT_ACTIVE) {
 		kpnp_endpump_freeze(&x->conn, &i, end, &x->sum);
 	} else {
-		kpnp_endpump_freeze_none(&i, end, &x->sum);
+		kpnp_endpump_freeze_none(&i, end, NULL, &x->sum);
 	}
 }
 

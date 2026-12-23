@@ -221,6 +221,32 @@ static void level_serial_succession(void)
 	TEST_CHECK(diag == KPNP_DIAG_LEVEL_SERIAL && kpnp_signon_serial(s).v == 1u);
 }
 
+/* 13: a demo reader takes the first LEVEL's serial as it stands, whatever it is other than zero; the serial after
+   that follows 7.1, and a reader can no longer be set once a LEVEL has been taken. A server's sign-on is no reader's. */
+static void reader_first_serial(void)
+{
+	kpnp_signon *s = connected(KPNP_FROM_CLIENT);
+	uint32_t diag;
+
+	TEST_CHECK(kpnp_signon_set_reader(NULL) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_signon_set_reader(s) == KPNP_OK);
+	TEST_CHECK(level(s, 0u, "main", &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_LEVEL_SERIAL);
+	TEST_CHECK(kpnp_signon_levels_count(s) == 0u);
+	level_ok(s, 7u);
+	TEST_CHECK(kpnp_signon_serial(s).v == 7u && kpnp_signon_levels_count(s) == 1u);
+	TEST_CHECK(kpnp_signon_set_reader(s) == KPNP_E_STATE);
+	TEST_CHECK(level(s, 9u, "main", &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_LEVEL_SERIAL);
+	TEST_CHECK(level(s, 7u, "main", &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_LEVEL_SERIAL);
+	level_ok(s, 8u);
+	TEST_CHECK(kpnp_signon_serial(s).v == 8u);
+
+	s = connected(KPNP_FROM_CLIENT);
+	level_ok(s, 1u); /* not a reader: LEVEL 1 stays the first */
+	TEST_CHECK(kpnp_signon_set_reader(s) == KPNP_E_STATE);
+	s = connected(KPNP_FROM_CLIENT);
+	TEST_CHECK(level(s, 7u, "main", &diag) == KPNP_E_PROTOCOL && diag == KPNP_DIAG_LEVEL_SERIAL);
+}
+
 /* 7.1, REQ-LEVEL-004, REQ-LEVEL-014: every LEVEL of a connection names the first one's game directory. A client
    refuses another; the server's own LEVEL with another is the caller's mistake. Letter case counts. */
 static void level_gamedir_invariant(void)
@@ -525,6 +551,7 @@ TEST_LIST = {
 	{"hello_second_refused", hello_second_refused},
 	{"own_hello_gate", own_hello_gate},
 	{"level_serial_succession", level_serial_succession},
+	{"reader_first_serial", reader_first_serial},
 	{"level_gamedir_invariant", level_gamedir_invariant},
 	{"ready_wrong_serial_ignored_before_classes", ready_wrong_serial_ignored_before_classes},
 	{"ready_needs_kind2_and_kind4", ready_needs_kind2_and_kind4},

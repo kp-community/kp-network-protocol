@@ -52,6 +52,7 @@ struct kpnp_schema {
 	uint64_t bytes;                  /* of every value set */
 	uint64_t values;                 /* the entries whose value is not empty */
 	bool keep_values;                /* the bytes of the values too (kpnp_schema_keep_values) */
+	size_t values_held;              /* the arena's bytes the values took (kpnp_schema_values_held) */
 	kpnp_schema_link **baselines;    /* KPNP_SCHEMA_BASELINE_BUCKETS, taken with the first baseline */
 	struct kpnp_schema_bnode *bfirst; /* the baselines in the order of declaration */
 	struct kpnp_schema_bnode *blast;

@@ -11,6 +11,7 @@
 #include "endpoint/kpnp_endpump.h"
 #include "kpnp/codec/decl.h"
 #include "sm/kpnp_files.h"
+#include "sm/kpnp_schema.h"
 
 /* A connection's arena is fixed over one block (no chunk records): what the alignment of its blocks besides the
    session's (delivery's, its receive copy, its CONNECTED storage) can take, with room to spare. */
@@ -173,7 +174,7 @@ static size_t files_budget(uint64_t cap)
 	return kpnp_size_add(kpnp_files_table_need(cap), kpnp_size_mul(blocks, ARENA_RECORD));
 }
 
-size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t given)
+size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t values, size_t given)
 {
 	size_t need;
 
@@ -184,7 +185,21 @@ size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t gi
 		return SIZE_MAX;
 	}
 	need = kpnp_size_add((size_t)l->max_table_bytes, files_budget(l->max_manifest));
+	need = kpnp_size_add(need, values);
 	return kpnp_size_add(need, kpnp_size_mul(classes, KPNP_ENDPUMP_CLASS_COST));
+}
+
+size_t kpnp_endpump_values_budget(const kpnp_limits *l)
+{
+	kpnp_schema_limits lim;
+
+	memset(&lim, 0, sizeof lim);
+	lim.max_entities = l->max_entities;
+	lim.max_classes = l->max_classes;
+	lim.max_tables = l->max_tables;
+	lim.max_table_entries = l->max_table_entries;
+	lim.max_table_bytes = l->max_table_bytes;
+	return kpnp_schema_values_need(&lim, ARENA_RECORD);
 }
 
 size_t kpnp_endpump_conn_fixed(kpnp_reg_from side, const kpnp_delivery_limits *own, const kpnp_params_config *probe)

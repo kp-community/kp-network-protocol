@@ -236,11 +236,15 @@ static void arguments_refused_first(void)
 	EXPECT(kpnp_server_file_bytes(s, C1, NULL), KPNP_E_INVALID);
 	EXPECT(kpnp_server_file_bytes(s, C0, &v.chunk), KPNP_E_INVALID);
 	REFUSES(v.chunk, serial, kpnp_level_serial_of(0u), kpnp_server_file_bytes(s, C1, &v.chunk), KPNP_E_INVALID);
+	REFUSES(v.chunk, pad, 1u, kpnp_server_file_bytes(s, C1, &v.chunk), KPNP_E_INVALID);
+	REFUSES(v.chunk, url, 1u, kpnp_server_file_bytes(s, C1, &v.chunk), KPNP_E_INVALID); /* a server serves no GET */
 	REFUSES_SIZE(v.chunk, kpnp_server_file_bytes(s, C1, &v.chunk));
 	EXPECT(kpnp_server_file_fail(NULL, C1, &v.fref), KPNP_E_INVALID);
 	EXPECT(kpnp_server_file_fail(s, C1, NULL), KPNP_E_INVALID);
 	EXPECT(kpnp_server_file_fail(s, C0, &v.fref), KPNP_E_INVALID);
 	REFUSES(v.fref, serial, kpnp_level_serial_of(0u), kpnp_server_file_fail(s, C1, &v.fref), KPNP_E_INVALID);
+	REFUSES(v.fref, pad, 1u, kpnp_server_file_fail(s, C1, &v.fref), KPNP_E_INVALID);
+	REFUSES(v.fref, url, 1u, kpnp_server_file_fail(s, C1, &v.fref), KPNP_E_INVALID);
 	REFUSES_SIZE(v.fref, kpnp_server_file_fail(s, C1, &v.fref));
 	EXPECT(kpnp_client_file_answer(NULL, &v.fans), KPNP_E_INVALID);
 	EXPECT(kpnp_client_file_answer(c, NULL), KPNP_E_INVALID);
@@ -252,12 +256,15 @@ static void arguments_refused_first(void)
 	REFUSES_SIZE(v.fans, kpnp_client_file_answer(c, &v.fans));
 	EXPECT(kpnp_client_file_bytes(NULL, &v.chunk), KPNP_E_INVALID);
 	EXPECT(kpnp_client_file_bytes(c, NULL), KPNP_E_INVALID);
+	REFUSES(v.chunk, pad, 1u, kpnp_client_file_bytes(c, &v.chunk), KPNP_E_INVALID);
 	REFUSES_SIZE(v.chunk, kpnp_client_file_bytes(c, &v.chunk));
 	EXPECT(kpnp_client_file_done(NULL, &v.fref), KPNP_E_INVALID);
 	EXPECT(kpnp_client_file_done(c, NULL), KPNP_E_INVALID);
 	REFUSES(v.fref, serial, kpnp_level_serial_of(0u), kpnp_client_file_done(c, &v.fref), KPNP_E_INVALID);
+	REFUSES(v.fref, pad, 1u, kpnp_client_file_done(c, &v.fref), KPNP_E_INVALID);
 	EXPECT(kpnp_client_file_fail(NULL, &v.fref), KPNP_E_INVALID);
 	EXPECT(kpnp_client_file_fail(c, NULL), KPNP_E_INVALID);
+	REFUSES(v.fref, pad, 1u, kpnp_client_file_fail(c, &v.fref), KPNP_E_INVALID);
 }
 
 /* A real server whose level is begun. */

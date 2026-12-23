@@ -32,6 +32,7 @@ typedef struct kpnp_schema_bnode {
 	struct kpnp_schema_bnode *order;
 	kpnp_class_id id;
 	kpnp_span row;
+	uint64_t most; /* the greatest entity field value of the row (7.6), for kpnp_schema_baseline_held */
 	uint32_t decl;
 } kpnp_schema_bnode;
 
@@ -250,6 +251,19 @@ const kpnp_class *kpnp_schema_class_at(const kpnp_schema *sc, size_t i)
 	return c != NULL ? c->cls : NULL;
 }
 
+const kpnp_class *kpnp_schema_class_next(const kpnp_schema *sc, kpnp_schema_cursor *c)
+{
+	const kpnp_schema_cnode *n;
+
+	if (sc == NULL || c == NULL) {
+		return NULL;
+	}
+	n = c->started ? (c->cls != NULL ? c->cls->next : NULL) : sc->first;
+	c->started = true;
+	c->cls = n;
+	return n != NULL ? n->cls : NULL;
+}
+
 const kpnp_class *kpnp_schema_input_class(const kpnp_schema *sc)
 {
 	return sc != NULL ? sc->ctx.input_class : NULL;
@@ -413,6 +427,7 @@ kpnp_result kpnp_schema_baseline_add(kpnp_schema *sc, kpnp_entity e, kpnp_class_
 		return r;
 	}
 	b->id = id;
+	b->most = kpnp_class_entity_most(cls, row);
 	b->decl = decl;
 	baseline_link(sc, b, e);
 	return KPNP_OK;
@@ -479,6 +494,30 @@ uint32_t kpnp_schema_baseline_decl(const kpnp_schema *sc, kpnp_entity e)
 	const kpnp_schema_bnode *b = sc != NULL ? baseline_node(sc, e) : NULL;
 
 	return b != NULL ? b->decl : 0u;
+}
+
+/* 8.5, 7.6, REQ-LIMIT-001: e, and the greatest entity field value of its row, below the limit. */
+static bool baseline_held_by(const kpnp_schema_bnode *b, uint64_t max_entities)
+{
+	return b->link.key < max_entities && b->most < max_entities;
+}
+
+bool kpnp_schema_baseline_held(const kpnp_schema *sc, uint64_t max_entities, kpnp_entity e)
+{
+	const kpnp_schema_bnode *b = sc != NULL ? baseline_node(sc, e) : NULL;
+
+	return b != NULL && baseline_held_by(b, max_entities);
+}
+
+size_t kpnp_schema_baselines_held(const kpnp_schema *sc, uint64_t max_entities)
+{
+	const kpnp_schema_bnode *b;
+	size_t n = 0u;
+
+	for (b = sc != NULL ? sc->bfirst : NULL; b != NULL; b = b->order) {
+		n += baseline_held_by(b, max_entities) ? 1u : 0u;
+	}
+	return n;
 }
 
 kpnp_result kpnp_schema_baseline_next(const kpnp_schema *sc, kpnp_schema_cursor *c, kpnp_baseline_item *out)

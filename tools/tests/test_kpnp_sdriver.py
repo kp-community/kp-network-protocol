@@ -35,6 +35,9 @@ HELLO_RECV = 'x"40A7C2015E0000" stream 0 0 x"0903010101"'
 HELLO_RECV_HEX = "40A7C2015E000001070000" + "0903010101"
 # what a testee sends: header, then a STREAM message of stream 0 at offset 0 with HELLO (offered 1)
 HELLO_SENT = "40A7C2015E0000" + "01070000" + "0903010101"
+CLIENT = "side = client, conn = 0x5E01C2A7"
+HASH = "AB" * 32
+HASH32 = f'x"{HASH}"'
 
 
 def svector(name="s", steps=("at 0 expect ended open",), setup=SETUP, end="1000", head=None, **fields):
@@ -135,6 +138,27 @@ class Steps(unittest.TestCase):
         step = one_step("at 9 expect event event: class = 3, tick = 10, predicted = 0")
         self.assertEqual(step["values"], {"class": 3, "tick": 10, "predicted": 0})
 
+    def test_a_manifest_step(self):
+        step = one_step(f'at 0 manifest path = "maps/m1.bsp", size = 42, flags = 3, hash = {HASH32}')
+        self.assertEqual(
+            (step["op"], step["path"], step["size"], step["flags"], step["hash"]),
+            ("manifest", b"maps/m1.bsp", 42, 3, b"\xab" * 32),
+        )
+
+    def test_file_bytes_and_answer(self):
+        step = one_step('at 5 file_bytes serial = 1, entry = 0, offset = 16, bytes = x"01 02"')
+        self.assertEqual((step["serial"], step["entry"], step["offset"], step["bytes"]), (1, 0, 16, b"\x01\x02"))
+        step = one_step("at 5 answer 1 0 fetch from 100")
+        self.assertEqual((step["serial"], step["entry"], step["answer"], step["from"]), (1, 0, "fetch", 100))
+        self.assertIsNone(one_step("at 5 answer 1 2 have")["from"])
+
+    def test_events_of_files(self):
+        text = f'at 9 expect event file_want: serial = 1, entry = 0, size = 4, flags = 3, hash = {HASH32}, path = "a/b"'
+        step = one_step(text)
+        self.assertEqual((step["values"]["path"], step["values"]["hash"]), (b"a/b", b"\xab" * 32))
+        self.assertEqual(one_step("at 9 expect event file_need: serial = 1, max_bytes = 9")["values"]["max_bytes"], 9)
+        self.assertEqual(one_step("at 9 expect event file_resume: from = 7")["values"], {"from": 7})
+
     def test_the_exchange_expects_that_remain(self):
         self.assertEqual(one_step("at 0..9 expect datagram: close 1")["preds"], [("close", 1)])
         self.assertEqual(one_step("at 9 expect ended error 1")["cause"], "error")
@@ -161,6 +185,13 @@ class Steps(unittest.TestCase):
             "at 0 expect not sent 37 before datagram: snap": "expect not sent takes no before",
             "at 0 expect sent 37 before snap": "expected datagram",
             "at 0 expect sent 37 after datagram: snap": "expected before",
+            'at 0 manifest path = "a", size = 1, flags = 0, hash = x"AB"': "a manifest hash is 32 bytes",
+            f'at 0 manifest path = "{"p" * 128}", size = 1, flags = 0, hash = {HASH32}': "at most 127 bytes",
+            f'at 0 manifest size = 1, path = "a", flags = 0, hash = {HASH32}': "expected path",
+            "at 5 answer 1 0 skip from 1": "from goes with fetch only",
+            "at 5 answer 1 0 keep": "expected have or fetch or skip",
+            "at 9 expect event file_done: offset = 1": "an event file_done has the values serial, entry",
+            'at 9 expect event file_http: hash = x"AB"': "a hash is 32 bytes",
         }
         for text, wanted in cases.items():
             with self.subTest(text=text):
@@ -219,6 +250,18 @@ class Rules(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("a command step is the client's", found[0])
 
+    def test_each_file_step_belongs_to_one_side(self):
+        file_bytes = 'at 0 file_bytes serial = 1, entry = 0, offset = 0, bytes = x""'
+        self.assertIn("a file_bytes step is the server's", findings(svector(setup=CLIENT, steps=[file_bytes]))[0])
+        self.assertIn("an answer step is the client's", findings(svector(steps=["at 0 answer 1 0 fetch"]))[0])
+
+    def test_a_manifest_goes_before_the_level(self):
+        manifest = f'at 1 manifest path = "a", size = 1, flags = 0, hash = {HASH32}'
+        self.assertEqual(findings(svector(steps=[manifest, "at 2 level"])), [])
+        found = findings(svector(steps=["at 0 level", manifest]))
+        self.assertEqual(len(found), 1)
+        self.assertIn("a manifest step after the level step of line", found[0])
+
     def test_time_order_end_and_names(self):
         text = svector(steps=["at 5 level", "at 4 level"])
         self.assertIn("steps are in time order", findings(text)[0])
@@ -275,6 +318,27 @@ class Json(unittest.TestCase):
         client = "side = client, conn = 0x5E01C2A7"
         out = vf.session_vector_json(sparse(svector(setup=client, steps=["at 1 command"]))[0])
         self.assertEqual(out["steps"][0], {"at": 1, "op": "command"})
+
+    def test_file_steps(self):
+        text = svector(steps=[f'at 0 manifest path = "maps/m1.bsp", size = 42, flags = 3, hash = {HASH32}'])
+        out = vf.session_vector_json(sparse(text)[0])
+        want = {"at": 0, "op": "manifest", "path": {"str": b"maps/m1.bsp".hex().upper()}, "size": 42, "flags": 3}
+        self.assertEqual(out["steps"][0], {**want, "hash": {"hex": HASH}})
+        step = one_step('at 5 file_bytes serial = 1, entry = 0, offset = 16, bytes = x"01 02"')
+        self.assertEqual(
+            vf.session_step_json(step),
+            {"at": 5, "op": "file_bytes", "serial": 1, "entry": 0, "offset": 16, "bytes": {"hex": "0102"}},
+        )
+        want = {"at": 5, "op": "answer", "serial": 1, "entry": 0, "answer": "fetch"}
+        self.assertEqual(vf.session_step_json(one_step("at 5 answer 1 0 fetch from 100")), {**want, "from": 100})
+        self.assertEqual(vf.session_step_json(one_step("at 5 answer 1 0 fetch")), want)
+
+    def test_file_event_values(self):
+        step = one_step(f'at 9 expect event file_want: serial = 1, hash = {HASH32}, path = "a/b"')
+        values = vf.session_step_json(step)["values"]
+        self.assertEqual(values, {"serial": 1, "hash": {"hex": HASH}, "path": {"str": "612F62"}})
+        step = one_step('at 9 expect event file_data: serial = 1, entry = 0, offset = 2, data = x"0A0B"')
+        self.assertEqual(vf.session_step_json(step)["values"]["data"], {"hex": "0A0B"})
 
 
 class Directory(unittest.TestCase):
@@ -619,6 +683,49 @@ class Driver(unittest.TestCase):
         )
         self.assertEqual(status, 1)
         self.assertIn("no datagram from 5 to 9 with snap number = 1, base = 1", err)
+
+    def file_requests(self):
+        return [(op, p) for op, p in self.requests() if op in ("manifest", "file_bytes", "answer")]
+
+    def test_the_request_paths_of_the_file_steps(self):
+        steps = [
+            f'at 0 manifest path = "maps/m1.bsp", size = 42, flags = 3, hash = {HASH32}',
+            'at 5 file_bytes serial = 1, entry = 0, offset = 16, bytes = x"0102"',
+        ]
+        self.assertEqual(self.xcheck(self.tree(area=svector(steps=steps)))[0], 0)
+        manifest, file_bytes = self.file_requests()
+        manifest[1]["entries/0/hash"] = manifest[1]["entries/0/hash"].replace(" ", "")
+        file_bytes[1]["bytes"] = file_bytes[1]["bytes"].replace(" ", "")
+        want = {"now": "0", "count": "1", "entries/0/path": '"maps/m1.bsp"', "entries/0/size": "42"}
+        self.assertEqual(manifest, ("manifest", {**want, "entries/0/flags": "3", "entries/0/hash": HASH32}))
+        want = {"now": "5", "serial": "1", "entry": "0", "offset": "16", "bytes": 'x"0102"'}
+        self.assertEqual(file_bytes, ("file_bytes", want))
+        steps = ["at 0 answer 1 0 fetch from 100", "at 5 answer 1 2 skip"]
+        self.assertEqual(self.xcheck(self.tree(area=svector(setup=CLIENT, steps=steps)))[0], 0)
+        self.assertEqual(
+            self.file_requests()[2:],
+            [
+                ("answer", {"now": "0", "serial": "1", "entry": "0", "answer": "fetch", "from": "100"}),
+                ("answer", {"now": "5", "serial": "1", "entry": "2", "answer": "skip"}),
+            ],
+        )
+
+    def test_an_events_hash_compared_byte_for_byte(self):
+        self.script({"events": [[5, {"kind": "file_want", "serial": 1, "hash": {"hex": HASH}}]]})
+        good = svector(setup=CLIENT, steps=[f"at 5 expect event file_want: serial = 1, hash = {HASH32}"])
+        status, _, err = self.xcheck(self.tree(area=good))
+        self.assertEqual((status, err), (0, ""))
+        other = 'x"' + "AB" * 31 + 'AC"'
+        bad = svector(setup=CLIENT, steps=[f"at 5 expect event file_want: serial = 1, hash = {other}"])
+        status, _, err = self.xcheck(self.tree(area=bad))
+        self.assertEqual(status, 1)
+        self.assertIn("no event file_want with serial = 1, hash = ", err)
+
+    def test_an_events_hash_is_hex_not_a_text(self):
+        self.script({"events": [[5, {"kind": "file_want", "serial": 1, "hash": "x"}]]})
+        status, _, err = self.xcheck(self.tree(area=svector(setup=CLIENT, steps=["at 6 expect ended open"])))
+        self.assertEqual(status, 1)
+        self.assertIn("event/0/hash is written as hex", err)
 
     def test_pending_and_require_session(self):
         self.script({"unsupported": ["level"]})

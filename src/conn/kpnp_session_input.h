@@ -96,6 +96,11 @@ bool kpnp_session_input_given(const kpnp_session *s, kpnp_cmd_num *out);
    server. A client acknowledges a newer snapshot held (kpnp_session_input_ack) when this is below it. */
 bool kpnp_session_input_snap_told(const kpnp_session *s, kpnp_snap_num *out);
 
+/* Client: the newest snapshot held complete when the newest INPUT of the current level was queued, whether that
+   INPUT named it or, while a snapshot with no base is wanted (kpnp_session_snap_rx_want_nobase), none. false when
+   none was held then, and on a server. */
+bool kpnp_session_input_snap_seen(const kpnp_session *s, kpnp_snap_num *out);
+
 /* Server: snapshot n has been sent (8.3): an INPUT may name it, and a "snap" above the newest so noted is a protocol
    error. A lower n than before changes nothing. For the snapshot area, as it sends. */
 void kpnp_session_input_note_sent(kpnp_session *s, kpnp_snap_num n);

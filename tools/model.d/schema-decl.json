@@ -2,7 +2,5 @@
  "files": ["src/sm/kpnp_schema_decl.c"],
  "r7_reviewed": [
   {"function": "kpnp_schema_decl_set", "param": "max_entities",
-   "reason": "a peer's \"max_entities\" as its HELLO states it (4.5), the bound baselines are judged by (8.5)"},
-  {"function": "kpnp_schema_baseline_held", "param": "max_entities",
    "reason": "a peer's \"max_entities\" as its HELLO states it (4.5), the bound baselines are judged by (8.5)"}
  ]}

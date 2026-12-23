@@ -119,12 +119,4 @@ static inline bool kpnp_arg_table(kpnp_table_id t)
 	return t.v >= 1u && t.v <= KPNP_TABLE_NUM_MAX;
 }
 
-/* Until the stage that implements a function: the result of its checks, or KPNP_E_NOT_IMPLEMENTED when they
-   passed. A stub also names the arguments it does not read yet with (void)x; those lines go when the function is
-   implemented. */
-static inline kpnp_result kpnp_arg_stub(kpnp_result checked)
-{
-	return checked != KPNP_OK ? checked : KPNP_E_NOT_IMPLEMENTED;
-}
-
 #endif /* KPNP_ARGCHECK_H */

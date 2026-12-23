@@ -47,6 +47,7 @@
 #define FUZZ_TARGET "fuzz_endfiles"
 #include "base/kpnp_count.h"
 #include "client_harness.h"
+#include "exchange_harness.h"
 #include "fuzz_check.h"
 #include "kpnp/kpnp.h"
 #include "kpnp_test_files.h"
@@ -63,8 +64,6 @@
 
 static const char *const g_url[2] = {"http://127.0.0.1/a/", "http://127.0.0.1/b/"};
 static const uint64_t g_sizes[8] = {0u, 1u, 5u, 300u, 4096u, 16384u, 16385u, 40000u};
-static const char request_line[] = "\xff\xff\xff\xff"
-                                   "connect 32 1234 5678 \"\\name\\x\"";
 
 /* What the oracle knows of one file of the current level. */
 typedef struct mfile {
@@ -96,6 +95,7 @@ typedef struct world {
 	bool given;                  /* the caller was given a FILE_HTTP or FILE_RESUME event not yet ended by a call */
 	kpnp_level_serial g_serial;
 	kpnp_entry_ix g_entry;
+	uint32_t g_urlno;            /* its url: the FILE_HTTP's, 1 to the base URLs given; 0 for a FILE_RESUME */
 	bool lost_needed;            /* an entry with KPNP_MANIFEST_NEEDED was skipped or failed, in any level */
 	bool c_closed;               /* the client's KPNP_CEV_CLOSED was taken */
 	bool closing;                /* the client's close call was made */
@@ -183,57 +183,6 @@ static void pump(size_t rounds)
 	}
 }
 
-static kpnp_result pair_connect(void)
-{
-	uint8_t req[160];
-	size_t n = sizeof request_line - 1u;
-	kpnp_connect_req q;
-	kpnp_connect_ans ans;
-	char line[KPNP_ANSWER_TEXT_MAX + 16u];
-	kpnp_result r = ch_word(&g.c, n + 1u);
-
-	if (r != KPNP_OK) {
-		return r;
-	}
-	memcpy(req, request_line, n);
-	req[n] = (uint8_t)' ';
-	memcpy(req + n + 1u, g.c.word.text, g.c.word.len);
-	req[n + 1u + g.c.word.len] = (uint8_t)'\n';
-	memset(&q, 0, sizeof q);
-	q.size = (uint32_t)sizeof q;
-	q.request = kpnp_span_of(req, n + 2u + g.c.word.len);
-	q.from = &g.from;
-	memset(&ans, 0, sizeof ans);
-	ans.size = (uint32_t)sizeof ans;
-	r = kpnp_server_connect(g.s.s, &q, g.s.now, &ans);
-	if (r != KPNP_OK || ans.kind != KPNP_ANS_ACCEPT) {
-		return r != KPNP_OK ? r : KPNP_E_STATE;
-	}
-	g.cid = ans.conn;
-	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): the next copy adds the tokens and the zero */
-	memcpy(line, "client_connect", 14u);
-	memcpy(line + 14u, ans.text, (size_t)ans.len + 1u);
-	r = ch_answer(&g.c, KPNP_AIN_CLIENT_CONNECT, line);
-	return r == KPNP_OK && g.c.aout != KPNP_AOUT_KPNP ? KPNP_E_STATE : r;
-}
-
-static size_t url_list(uint8_t *out, size_t n)
-{
-	size_t at = 0u;
-	size_t i;
-
-	n = n < COUNT_OF(g_url) ? n : COUNT_OF(g_url);
-	out[at++] = (uint8_t)n;
-	for (i = 0u; i < n; i++) {
-		size_t len = strlen(g_url[i]);
-
-		out[at++] = (uint8_t)len;
-		memcpy(out + at, g_url[i], len);
-		at += len;
-	}
-	return at;
-}
-
 /* The SHA-256 of file i at size number k, hashed once (the run is short, and hashing 40000 bytes is not). */
 static const kpnp_sha256 *file_hash(size_t i, size_t k)
 {
@@ -304,7 +253,7 @@ static void init_run(uint8_t cfg, uint8_t seed, uint8_t needed, uint8_t in_band)
 	g.s.lim.window = g.s.lim.max_message = 20000u; /* a whole FILEDATA fits; a smaller run costs less */
 	g.c.lim.window = g.c.lim.max_message = (cfg & 8u) != 0u ? 4096u : 20000u;
 	if (g.urls != 0u) {
-		size_t len = url_list(g.url_bytes, g.urls);
+		size_t len = xh_url_list(g.url_bytes, g_url, g.urls < COUNT_OF(g_url) ? g.urls : COUNT_OF(g_url));
 
 		g.s.ext[0].size = (uint32_t)sizeof g.s.ext[0];
 		g.s.ext[0].name = KPNP_HASHFETCH_EXT;
@@ -323,7 +272,7 @@ static void init_run(uint8_t cfg, uint8_t seed, uint8_t needed, uint8_t in_band)
 	CHECK(sh_classes_min(&g.s) == KPNP_OK);
 	CHECK(kpnp_client_create(&g.c.cfg, &g.c.c) == KPNP_OK);
 	CHECK(ch_bind_min(&g.c) == KPNP_OK);
-	CHECK(pair_connect() == KPNP_OK);
+	CHECK(xh_connect(&g.s, &g.c, &g.from, &g.cid) == KPNP_OK);
 	pump(4u);
 	make_files(seed, needed, in_band);
 	reset_level_model();
@@ -363,6 +312,10 @@ static void http_event(const kpnp_client_event *e)
 	g.given = true;
 	g.g_serial = e->u.file_http.serial;
 	g.g_entry = e->u.file_http.entry;
+	CHECK(e->u.file_http.url >= 1u && e->u.file_http.url <= g.urls);
+	CHECK(e->u.file_http.base_url.n == strlen(g_url[e->u.file_http.url - 1u]) &&
+	      memcmp(e->u.file_http.base_url.p, g_url[e->u.file_http.url - 1u], e->u.file_http.base_url.n) == 0);
+	g.g_urlno = e->u.file_http.url;
 	g.f[i].held_wrong = false;
 	g.f[i].supplied = 0u;
 }
@@ -375,6 +328,7 @@ static void resume_event(const kpnp_client_event *e)
 	g.given = true;
 	g.g_serial = e->u.file_resume.serial;
 	g.g_entry = e->u.file_resume.entry;
+	g.g_urlno = 0u;
 	g.f[i].held_wrong = false;
 	g.f[i].supplied = 0u;
 }
@@ -559,7 +513,13 @@ static void bytes_result(kpnp_result r, size_t i, uint8_t m, uint64_t len)
 	}
 }
 
-/* Bytes of the fetch the caller was given (bit 7 of m: another entry's). */
+/* The url a call gives: the open fetch's, or that of another GET. */
+static uint32_t call_url(bool other)
+{
+	return g.g_urlno + (other ? 1u : 0u);
+}
+
+/* Bytes of the fetch the caller was given (bit 7 of m: another entry's; bit 6: the url of another GET). */
 static void op_bytes(cursor *cur)
 {
 	uint8_t m = 0u;
@@ -569,14 +529,17 @@ static void op_bytes(cursor *cur)
 	uint64_t len;
 	uint64_t left;
 	kpnp_result r;
+	bool other;
 
 	if (!cur_u8(cur, &m) || !cur_u8(cur, &e)) {
 		return;
 	}
+	other = (m & 0x40u) != 0u; /* bit 6: the url of another GET */
 	i = (m & 0x80u) != 0u ? (size_t)e : (size_t)g.g_entry.v;
 	memset(&ck, 0, sizeof ck);
 	ck.size = (uint32_t)sizeof ck;
 	ck.serial = g.g_serial;
+	ck.url = call_url(other);
 	ck.entry = kpnp_entry_ix_of((uint32_t)i);
 	if (i >= g.n) {
 		ck.data = kpnp_span_of(g_buf, 1u);
@@ -587,6 +550,10 @@ static void op_bytes(cursor *cur)
 	left = g.f[i].size - g.f[i].supplied;
 	len = bytes_chunk(i, m, &ck);
 	r = kpnp_client_file_bytes(g.c.c, &ck);
+	if (other) {
+		CHECK(r != KPNP_OK && r != KPNP_DISCARDED); /* a call for another url changes nothing */
+		return;
+	}
 	CHECK(r == KPNP_OK || r == KPNP_DISCARDED || one_of(r, KPNP_E_STATE, KPNP_E_INVALID, KPNP_E_BUFFER, KPNP_E_CLOSED));
 	/* taken only for the fetch the caller was given, in a settled level, and within the size */
 	CHECK(r != KPNP_OK || g.unsettled || (g.given && kpnp_entry_ix_eq(g.g_entry, ck.entry) && len <= left));
@@ -594,7 +561,15 @@ static void op_bytes(cursor *cur)
 	bytes_result(r, i, m, len);
 }
 
-/* Done (done true) or fail of the fetch the caller was given (bit 0 of a: another entry's, from the next byte). */
+/* A call for another url than the open fetch's changes nothing; while a fetch is open it is refused as not that
+   fetch. */
+static void other_url_refused(kpnp_result r)
+{
+	CHECK(r != KPNP_OK && (!g.given || r == KPNP_E_STATE || r == KPNP_E_CLOSED));
+}
+
+/* Done (done true) or fail of the fetch the caller was given (bit 0 of a: another entry's, from the next byte; bit 7:
+   the url of another GET). */
 static void op_end(cursor *cur, bool done)
 {
 	uint8_t a = 0u;
@@ -611,8 +586,13 @@ static void op_end(cursor *cur, bool done)
 	ref.size = (uint32_t)sizeof ref;
 	ref.serial = g.g_serial;
 	ref.entry = kpnp_entry_ix_of((uint32_t)i);
+	ref.url = g.g_urlno + ((a & 0x80u) != 0u ? 1u : 0u); /* bit 7: the url of another GET */
 	allowed = g.given && kpnp_entry_ix_eq(g.g_entry, ref.entry);
 	r = done ? kpnp_client_file_done(g.c.c, &ref) : kpnp_client_file_fail(g.c.c, &ref);
+	if (ref.url != g.g_urlno) {
+		other_url_refused(r);
+		return;
+	}
 	CHECK(one_of(r, KPNP_OK, KPNP_E_STATE, KPNP_E_BUFFER, KPNP_E_CLOSED) || r == KPNP_E_INVALID);
 	CHECK(r != KPNP_OK || g.unsettled || allowed);
 	if (r == KPNP_OK && i < g.n) {

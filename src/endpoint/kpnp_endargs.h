@@ -84,19 +84,20 @@ static inline kpnp_result kpnp_args_limits(const kpnp_limits *l, kpnp_args_side 
 	return ok ? KPNP_OK : KPNP_E_INVALID;
 }
 
-/* The level arena holds at least the table bytes and the manifest the limits allow: one capacity, two views. 0
-   selects the library default (kpnp_endpump_level_budget). The limits have passed kpnp_args_limits. */
-static inline kpnp_result kpnp_args_arena(const kpnp_limits *l, size_t level_arena_budget)
+/* The level arena holds at least the table bytes and the manifest the limits allow: one capacity, two views; and
+   beside them values bytes when a client keeps the table values (kpnp_endpump_values_budget; 0 when it keeps
+   none). 0 selects the library default (kpnp_endpump_level_budget). The limits have passed kpnp_args_limits. */
+static inline kpnp_result kpnp_args_arena(const kpnp_limits *l, size_t level_arena_budget, size_t values)
 {
 	uint64_t need = l->max_table_bytes;
 
 	if (level_arena_budget == 0u) {
 		return KPNP_OK;
 	}
-	if (l->max_manifest > UINT64_MAX - need) {
+	if (l->max_manifest > UINT64_MAX - need || (uint64_t)values > UINT64_MAX - need - l->max_manifest) {
 		return KPNP_E_INVALID;
 	}
-	need += l->max_manifest;
+	need += l->max_manifest + (uint64_t)values;
 	return (uint64_t)level_arena_budget >= need ? KPNP_OK : KPNP_E_INVALID;
 }
 

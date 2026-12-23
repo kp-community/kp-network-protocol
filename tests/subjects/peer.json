@@ -1,0 +1,13 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "peer.pair.clean", "case": null, "level": "L2", "covers": ["port:K2", "port:K3", "api:kpnp_server_create", "api:kpnp_server_connect", "api:kpnp_server_snapshot", "api:kpnp_client_create", "api:kpnp_client_answer", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "peer.pair.loss", "case": null, "level": "L2", "covers": ["api:kpnp_server_datagram", "api:kpnp_server_poll", "api:kpnp_client_datagram", "api:kpnp_client_poll", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "peer.pair.files", "case": null, "level": "L2", "covers": ["port:files", "api:kpnp_server_manifest", "api:kpnp_server_file_bytes", "api:kpnp_client_file_answer"], "presets": "all", "reference": null},
+  {"test": "peer.pair.level_change", "case": null, "level": "L2", "covers": ["api:kpnp_server_level_begin", "api:kpnp_server_level", "api:kpnp_client_enter"], "presets": "all", "reference": null},
+  {"test": "peer.pair.restart", "case": null, "level": "L2", "covers": ["REQ-CLOSE-004", "close:6", "api:kpnp_server_close"], "presets": "all", "reference": null},
+  {"test": "peer.pair.loss20", "case": null, "level": "L2", "covers": ["api:kpnp_server_datagram", "api:kpnp_client_datagram"], "presets": "all", "reference": null},
+  {"test": "peer.pair.demo", "case": null, "level": "L2", "covers": ["api:kpnp_client_demo_start", "api:kpnp_client_demo_take", "api:kpnp_client_demo_stop", "api:kpnp_demo_player_feed", "api:kpnp_demo_player_finish"], "presets": "all", "reference": null},
+  {"test": "peer.pair.wrong_seed", "case": null, "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "peer.pair.wrong_files", "case": null, "level": "L2", "covers": ["port:files"], "presets": "all", "reference": null},
+  {"test": "peer.connect", "case": null, "level": "L2", "covers": ["port:K2", "port:K3", "port:files", "api:kpnp_client_connect_word", "api:kpnp_client_answer"], "presets": "all", "reference": null}
+ ]}

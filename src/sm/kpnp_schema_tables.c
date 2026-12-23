@@ -5,6 +5,7 @@
 
 #include <string.h>
 
+#include "base/kpnp_arith.h"
 #include "base/kpnp_bytes.h"
 #include "sm/kpnp_schema.h"
 #include "sm/kpnp_schema_impl.h"
@@ -34,6 +35,39 @@ void kpnp_schema_tables_init(kpnp_schema *sc)
 const kpnp_table_env *kpnp_schema_table_env(const kpnp_schema *sc)
 {
 	return sc != NULL ? &sc->env : NULL;
+}
+
+static size_t size_of_u64(uint64_t v)
+{
+	return v > (uint64_t)SIZE_MAX ? SIZE_MAX : (size_t)v;
+}
+
+/* 7.6 */
+size_t kpnp_schema_values_need(const kpnp_schema_limits *lim, size_t block_extra)
+{
+	uint64_t bytes = lim->max_table_bytes;
+	/* the entries that can hold a value at one time, and the longest value each holds when the bytes are shared
+	   among them alike, which gives the most blocks (the count per entry grows as the log of its value) */
+	uint64_t n = lim->max_table_entries < bytes ? lim->max_table_entries : bytes;
+	uint64_t share = n != 0u ? bytes / n + (bytes % n != 0u ? 1u : 0u) : 0u;
+	size_t steps = 2u;
+	size_t arrays;
+	size_t blocks;
+
+	while (steps < 65u && (UINT64_C(1) << (steps - 2u)) < share) {
+		steps++; /* 2 + log2(share), rounded up */
+	}
+	arrays = kpnp_size_add(kpnp_size_mul(size_of_u64(lim->max_table_entries), sizeof(kpnp_schema_vblock)),
+	                       kpnp_size_mul(size_of_u64(lim->max_tables),
+	                                     kpnp_size_add(block_extra, _Alignof(kpnp_schema_vblock) - 1u)));
+	blocks = kpnp_size_add(kpnp_size_mul(4u, size_of_u64(bytes)),
+	                       kpnp_size_mul(kpnp_size_mul(size_of_u64(n), steps), block_extra));
+	return kpnp_size_add(arrays, blocks);
+}
+
+size_t kpnp_schema_values_held(const kpnp_schema *sc)
+{
+	return sc != NULL ? sc->values_held : 0u;
 }
 
 kpnp_result kpnp_schema_keep_values(kpnp_schema *sc)
@@ -297,6 +331,7 @@ static kpnp_result value_block(kpnp_schema *sc, kpnp_schema_tnode *t, uint64_t i
 static kpnp_result value_keep(kpnp_schema *sc, kpnp_schema_tnode *t, const kpnp_tableset *m)
 {
 	kpnp_arena_mark mark = kpnp_arena_mark_now(sc->level);
+	size_t held = kpnp_arena_held(sc->level);
 	kpnp_schema_vblock *had = t->val;
 	kpnp_schema_vblock b;
 	kpnp_result r = value_block(sc, t, m->index, m->value.n, &b);
@@ -306,6 +341,7 @@ static kpnp_result value_keep(kpnp_schema *sc, kpnp_schema_tnode *t, const kpnp_
 		t->val = had;
 		return r;
 	}
+	sc->values_held = kpnp_size_add(sc->values_held, kpnp_arena_held(sc->level) - held); /* the arena only grew */
 	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): a value's bytes, with no zero after them */
 	memcpy(b.p, m->value.p, (size_t)m->value.n);
 	t->val[m->index] = b;

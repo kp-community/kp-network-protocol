@@ -6,6 +6,7 @@
 
 #include "base/kpnp_arith.h"
 #include "base/kpnp_diag.h"
+#include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_snap_rx.h"
 #include "endpoint/kpnp_client_impl.h"
 #include "endpoint/kpnp_client_play.h"
@@ -15,8 +16,12 @@
 #define S0_DEFAULT ((size_t)65536u)
 /* The least stream 0 queue: a console command, the user information and a PARAM, with room to spare. */
 #define S0_MIN ((size_t)8192u)
-/* 4.1: the one version this library implements. */
-#define VERSION_IMPLEMENTED 1u
+/* A player never sends: stream 0's queue keeps what the session's own HELLO needs, and the rest of what the
+   default gives is left in the connection's arena for the offers of a recording's record of kind 1. */
+#define PLAYER_S0_SPARE ((size_t)8192u)
+_Static_assert(S0_DEFAULT - PLAYER_S0_SPARE >= S0_MIN, "a player's stream 0 queue holds the session's own HELLO");
+/* 5.5: the most a datagram, and so a record of kind 4 a player plays, holds. */
+#define PLAYER_DGRAM_MAX 65535u
 
 /* ---- the configuration ---- */
 
@@ -30,7 +35,7 @@ static bool versions_ok(const kpnp_proto_ver *v, size_t n)
 		return false;
 	}
 	for (i = 0u; i < n; i++) {
-		if (v[i].v != VERSION_IMPLEMENTED) {
+		if (v[i].v != KPNP_CLI_VERSION_IMPLEMENTED) {
 			return false;
 		}
 	}
@@ -47,8 +52,12 @@ static kpnp_result check_config(const kpnp_client_config *cfg)
 	if (r == KPNP_OK) {
 		r = kpnp_args_ports(cfg->alloc, cfg->random, true);
 	}
+	if (r == KPNP_OK && cfg->keep_table_values > 1u) {
+		r = KPNP_E_INVALID; /* a yes-or-no member */
+	}
 	if (r == KPNP_OK) {
-		r = kpnp_args_arena(cfg->limits, cfg->level_arena_budget);
+		r = kpnp_args_arena(cfg->limits, cfg->level_arena_budget,
+		                    cfg->keep_table_values != 0u ? kpnp_endpump_values_budget(cfg->limits) : 0u);
 	}
 	if (r == KPNP_OK) {
 		r = kpnp_args_ext_offers(cfg->ext, cfg->ext_count);
@@ -56,7 +65,7 @@ static kpnp_result check_config(const kpnp_client_config *cfg)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (!kpnp_arg_pad_zero(&cfg->pad, sizeof cfg->pad) || !versions_ok(cfg->versions, cfg->version_count) ||
+	if (!versions_ok(cfg->versions, cfg->version_count) ||
 	    (cfg->software != NULL && !kpnp_arg_text(cfg->software, 0u, KPNP_SOFTWARE_MAX))) {
 		return KPNP_E_INVALID;
 	}
@@ -71,6 +80,7 @@ typedef struct judged {
 	size_t word_n;
 	size_t conn_budget;
 	size_t s0;
+	size_t largest; /* the largest event's bytes (kpnp_endevents.h) */
 } judged;
 
 /* 4.5: the parameter state of the connection: the client's offer and chosen, the version of the accepting answer
@@ -106,18 +116,16 @@ static kpnp_result versions_judge(const kpnp_client_config *cfg, judged *j)
 	return KPNP_OK;
 }
 
-/* Every check of a configuration, before anything is allocated: the arguments, the versions (4.1), the extension
-   names (4.7), what the parameter state would refuse, and the sizes. */
-static kpnp_result config_judge(const kpnp_client_config *cfg, kpnp_param_ext *ext, judged *j)
+/* The sizes a configuration that passed its checks gives: the versions (4.1), the extension names (4.7), what the
+   parameter state would refuse, and the sizes. */
+static kpnp_result config_sized(const kpnp_client_config *cfg, kpnp_param_ext *ext, judged *j)
 {
 	kpnp_params_config probe;
 	size_t fixed;
-	kpnp_result r = check_config(cfg);
+	kpnp_result r;
 
 	memset(j, 0, sizeof *j);
-	if (r == KPNP_OK) {
-		r = versions_judge(cfg, j);
-	}
+	r = versions_judge(cfg, j);
 	if (r == KPNP_OK) {
 		r = kpnp_endpump_exts_read(cfg->ext, cfg->ext_count, ext);
 	}
@@ -125,6 +133,7 @@ static kpnp_result config_judge(const kpnp_client_config *cfg, kpnp_param_ext *e
 		return r;
 	}
 	kpnp_endpump_own_limits(cfg->limits, &j->offer.own, &j->own_d);
+	j->largest = kpnp_endevents_largest(&j->own_d);
 	j->offer.ext = ext;
 	j->offer.ext_n = cfg->ext_count;
 	j->offer.software = cfg->software != NULL ? kpnp_span_of(cfg->software, strlen(cfg->software))
@@ -141,6 +150,14 @@ static kpnp_result config_judge(const kpnp_client_config *cfg, kpnp_param_ext *e
 	}
 	j->s0 = j->conn_budget - fixed;
 	return KPNP_OK;
+}
+
+/* Every check of a configuration, before anything is allocated: the arguments, then what config_sized judges. */
+static kpnp_result config_judge(const kpnp_client_config *cfg, kpnp_param_ext *ext, judged *j)
+{
+	kpnp_result r = check_config(cfg);
+
+	return r != KPNP_OK ? r : config_sized(cfg, ext, j);
 }
 
 kpnp_result kpnp_cli_open(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver chosen)
@@ -160,7 +177,11 @@ kpnp_result kpnp_cli_open_with(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver 
 	if (r == KPNP_OK) {
 		/* the HELLO into stream 0, for the next poll: the session takes its bindings with nothing waiting */
 		kpnp_cli_drain(c);
-		kpnp_session_snap_rx_set_budget(c->conn.sess, c->level_budget); /* the snapshots' share of the level arena */
+		/* the snapshots' share of the level arena: the table values a recorder keeps have their own */
+		kpnp_session_snap_rx_set_budget(c->conn.sess, c->level_budget - c->values_budget);
+		if (c->values_budget != 0u) {
+			kpnp_session_decl_keep_values(c->conn.sess); /* 13: a recording started in a level writes them */
+		}
 		r = kpnp_session_set_binds(c->conn.sess, c->binds, c->bind_n);
 		memset(&c->input, 0, sizeof c->input); /* 10: no input binding before the connection's first level */
 	}
@@ -192,7 +213,7 @@ static void block_plan_of(const kpnp_client_config *cfg, const kpnp_param_ext *e
 	memset(p, 0, sizeof *p);
 	(void)kpnp_endmem_place(&p->l, 1u, sizeof(kpnp_client), _Alignof(kpnp_client));
 	p->ring = kpnp_endmem_place(&p->l, KPNP_CLI_RING, sizeof(kpnp_cli_event), _Alignof(kpnp_cli_event));
-	p->largest = kpnp_endevents_largest(&j->own_d);
+	p->largest = j->largest;
 	p->store = kpnp_endmem_place(&p->l, kpnp_endevents_bytes(p->largest), 1u, 1u);
 	p->wire = kpnp_endmem_place(&p->l, KPNP_CLASS_MAX_FIELDS, sizeof(kpnp_wval), _Alignof(kpnp_wval));
 	p->in.ext = ext;
@@ -243,12 +264,38 @@ static kpnp_result client_arenas(kpnp_client *c, size_t level_budget)
 	return r;
 }
 
+/* The block, the connection's arena and the level arena of a judged configuration, in *out; on failure none of
+   them is held. */
+static kpnp_result client_build(const kpnp_client_config *cfg, const kpnp_param_ext *ext, const judged *j,
+	kpnp_client **out)
+{
+	block_plan plan;
+	kpnp_client *c;
+	kpnp_result r;
+
+	block_plan_of(cfg, ext, j, &plan);
+	c = kpnp_endmem_block(cfg->alloc, &plan.l);
+	if (c == NULL) {
+		return KPNP_E_NOMEM;
+	}
+	client_init(c, cfg, j, &plan);
+	c->offer.software = kpnp_endpump_offers_copy(c, &plan.offers, &plan.in, &c->offer.ext);
+	c->values_budget = cfg->keep_table_values != 0u ? kpnp_endpump_values_budget(cfg->limits) : 0u;
+	c->level_budget = kpnp_endpump_level_budget(cfg->limits, (size_t)cfg->limits->max_classes, c->values_budget,
+	                                            cfg->level_arena_budget);
+	r = client_arenas(c, c->level_budget);
+	if (r != KPNP_OK) {
+		kpnp_endmem_free(cfg->alloc, c, &plan.l);
+		return r;
+	}
+	*out = c;
+	return KPNP_OK;
+}
+
 /* 4.1 */
 kpnp_result kpnp_client_create(const kpnp_client_config *cfg, kpnp_client **out)
 {
 	kpnp_param_ext ext[KPNP_PARAMS_MAX_EXT];
-	block_plan plan;
-	kpnp_client *c;
 	kpnp_result r;
 	judged j;
 
@@ -260,24 +307,7 @@ kpnp_result kpnp_client_create(const kpnp_client_config *cfg, kpnp_client **out)
 		return KPNP_E_INVALID;
 	}
 	r = config_judge(cfg, ext, &j);
-	if (r != KPNP_OK) {
-		return r;
-	}
-	block_plan_of(cfg, ext, &j, &plan);
-	c = kpnp_endmem_block(cfg->alloc, &plan.l);
-	if (c == NULL) {
-		return KPNP_E_NOMEM;
-	}
-	client_init(c, cfg, &j, &plan);
-	c->offer.software = kpnp_endpump_offers_copy(c, &plan.offers, &plan.in, &c->offer.ext);
-	c->level_budget = kpnp_endpump_level_budget(cfg->limits, (size_t)cfg->limits->max_classes, cfg->level_arena_budget);
-	r = client_arenas(c, c->level_budget);
-	if (r != KPNP_OK) {
-		kpnp_endmem_free(cfg->alloc, c, &plan.l);
-		return r;
-	}
-	*out = c;
-	return KPNP_OK;
+	return r != KPNP_OK ? r : client_build(cfg, ext, &j, out);
 }
 
 /* Library interface; no section of the RFC applies. */
@@ -327,10 +357,65 @@ kpnp_result kpnp_client_conn_stats(const kpnp_client *c, kpnp_conn_stats *out)
 	}
 }
 
-/* 13: the client inside a demo player, which a later stage builds. */
+/* 13 */
+size_t kpnp_cli_player_message(const kpnp_demo_player_config *cfg)
+{
+	const kpnp_limits *l = cfg->limits;
+	uint64_t cap = l->max_table_bytes > l->max_manifest ? l->max_table_bytes : l->max_manifest;
+
+	if (cfg->max_message != 0u) {
+		return cfg->max_message;
+	}
+	if (cap < KPNP_CLI_PLAY_MESSAGE_FLOOR) {
+		cap = KPNP_CLI_PLAY_MESSAGE_FLOOR;
+	}
+	return (size_t)(cap > KPNP_CLI_PLAY_MESSAGE_CEIL ? KPNP_CLI_PLAY_MESSAGE_CEIL : cap);
+}
+
+/* 13: what a player's connection is sized by: the limits it holds, and the members both sides send at the least
+   the delivery takes, since a player sends and receives no datagram. */
+static void player_limits(const kpnp_demo_player_config *cfg, kpnp_limits *out)
+{
+	*out = *cfg->limits;
+	out->mtu = KPNP_MTU_MIN;
+	out->rate = kpnp_rate_of(KPNP_PRE_HELLO_RATE);
+	out->window = KPNP_WINDOW_MIN;
+	out->max_message = KPNP_MAX_MESSAGE_MIN;
+	out->ack_delay = kpnp_dur_of(0u);
+}
+
+/* 13 */
 kpnp_result kpnp_cli_player_create(const kpnp_demo_player_config *cfg, kpnp_client **out)
 {
-	(void)cfg;
+	kpnp_param_ext ext[KPNP_PARAMS_MAX_EXT];
+	const kpnp_proto_ver version = kpnp_proto_ver_of(KPNP_CLI_VERSION_IMPLEMENTED);
+	kpnp_client_config cc;
+	kpnp_limits lim;
+	judged j;
+	kpnp_result r;
+
 	*out = NULL;
-	return KPNP_E_NOT_IMPLEMENTED;
+	player_limits(cfg, &lim);
+	memset(&cc, 0, sizeof cc);
+	cc.size = (uint32_t)sizeof cc;
+	cc.limits = &lim;
+	cc.alloc = cfg->alloc;
+	cc.level_arena_budget = cfg->level_arena_budget;
+	cc.versions = &version;
+	cc.version_count = 1u;
+	r = config_sized(&cc, ext, &j);
+	if (r == KPNP_OK) {
+		/* 13: an event as long as a stream 0 message the player plays, or a record of kind 4, is given whole; the
+		   delivery keeps the least, since nothing arrives through it */
+		size_t message = kpnp_cli_player_message(cfg);
+
+		j.offer.own.max_message = message;
+		j.largest = message > PLAYER_DGRAM_MAX ? message : PLAYER_DGRAM_MAX;
+		r = client_build(&cc, ext, &j, out);
+	}
+	if (r == KPNP_OK) {
+		(*out)->player = true;
+		(*out)->s0_queue -= PLAYER_S0_SPARE;
+	}
+	return r;
 }

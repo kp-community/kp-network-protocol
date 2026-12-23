@@ -4,8 +4,10 @@
    and entered, with the profile's world beside them. The server declares the profile's tables and classes. The
    datagram sequence each side's session orders its messages by is delivery's, which the endpoints pass on. Next
    levels, a client that connects again and a server datagram held back to be given later are there for the tests
-   of a level change; none of them changes what krepl_pump carries unless a test asks for it. Not part of the
-   library. */
+   of a level change; none of them changes what krepl_pump carries unless a test asks for it. A test that watches
+   the pair from the connection's first datagram (kpnp_test_live.h) opens it with krepl_connect and hooks: one sees
+   each client event as it is taken, one each datagram before it is given and may keep or lose it, one the end of
+   each round. Not part of the library. */
 
 #ifndef KPNP_TEST_REPL_H
 #define KPNP_TEST_REPL_H
@@ -30,6 +32,18 @@ typedef struct krepl_alloc {
 	void *ctx;
 } krepl_alloc;
 
+/* What a test hooks into krepl_pump (each optional; ctx is their argument). */
+typedef struct krepl_hooks {
+	void *ctx;
+	/* each client event as the pair takes it, after the pair counted it; c is the client that gave it */
+	void (*client_event)(void *ctx, const kpnp_client_event *e, const kpnp_client *c);
+	/* a datagram of the server (to_client) or of the client, before it is given: false when the hook took it (lost,
+	   or kept to give later with krepl_give) */
+	bool (*dgram)(void *ctx, bool to_client, const sh_out *o);
+	/* the end of each round of krepl_pump, its events taken, before the clocks move on */
+	void (*round)(void *ctx);
+} krepl_hooks;
+
 typedef struct krepl {
 	sh s;
 	ch c;
@@ -49,9 +63,13 @@ typedef struct krepl {
 	kpnp_ev_closed server_closed; /* the server's latest KPNP_SEV_CLOSED, kept as closed is */
 	uint32_t mtu;            /* the client's "mtu" (4.5); 0: the client harness's */
 	uint32_t max_parts;      /* the client's "max_parts" (4.5); 0: the client harness's */
+	uint32_t history;        /* the client's "history" (4.5), set before krepl_connect; 0: the client harness's */
 	const krepl_alloc *alloc; /* the allocator of both sides (krepl_open_alloc); NULL: each harness's own */
 	bool level_default;      /* the server's level arena has the library's default budget (krepl_open_level_default);
 	                            false: the server harness's */
+	bool keep_values;        /* the client keeps the table values (krepl_open_keep) */
+	bool diags;              /* the client harness gives KPNP_CEV_DIAGNOSTIC events too (ch.diags) */
+	const krepl_hooks *hooks; /* NULL: none */
 	bool each;               /* krepl_pump takes the events after each datagram it gives; false: after each round */
 	bool hold;               /* the next datagram of the server is kept in held, not given (krepl_hold_next) */
 	bool has_held;
@@ -78,9 +96,26 @@ kpnp_result krepl_open_alloc(krepl *r, uint64_t seed, uint32_t mtu, uint32_t max
 /* As krepl_open, the server's level arena on the library's default budget (level_arena_budget 0), as an engine's
    would be, so that a level declares as many table entries as its limits allow. */
 kpnp_result krepl_open_level_default(krepl *r, uint64_t seed);
+/* As krepl_open_alloc, the client keeping the table values (kpnp_client_config.keep_table_values), so that a
+   recording can start in its level. */
+kpnp_result krepl_open_keep(krepl *r, uint64_t seed, uint32_t mtu, uint32_t max_parts, const krepl_alloc *a);
+
+/* The pair as the caller set it up: zeroed, then any of mtu, max_parts, history, alloc, keep_values, diags, each
+   and hooks; both sides and the world created, connected, and the client's KPNP_CEV_CONNECTED taken within a
+   second of pumping; the server's level begun with its tables and classes but not sent. KPNP_OK, or the first
+   result that stopped it (KPNP_E_STATE when a side did not get as far). */
+kpnp_result krepl_connect(krepl *r, uint64_t seed);
+
+/* The server's current level sent to the connection, the client's READY taken, entered, and the server's ENTER
+   taken, each within a second of pumping. KPNP_OK, or the first result that stopped it (KPNP_E_STATE when a side
+   did not get as far). */
+kpnp_result krepl_enter(krepl *r);
 
 /* rounds steps of 10 ms: every datagram each side has is given to the other, then the events are taken. */
 void krepl_pump(krepl *r, size_t rounds);
+
+/* A server datagram given to the client now (one a hook kept), its events taken when each is set. */
+void krepl_give(krepl *r, const sh_out *o);
 
 /* The world's next tick given to the server: kpnp_server_tick's result. */
 kpnp_result krepl_tick(krepl *r);

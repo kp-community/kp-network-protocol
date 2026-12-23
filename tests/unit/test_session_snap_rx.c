@@ -4,7 +4,8 @@
    A.2: the snapshots of A.2 given as events, each judged by the reference model (written from the RFC alone); two
    entities started from their baselines in one part; the protocol error of a bad SNAP; a level serial of two
    bytes, and a SNAP of the serial alone; the SNAPs discarded and
-   given up, counted only; a LEVEL dropping every snapshot; a snapshot with no base that the budget cannot hold,
+   given up, counted only; what each SNAP did, and the want of a snapshot with no base while one is built and across
+   a LEVEL; a LEVEL dropping every snapshot; a snapshot with no base that the budget cannot hold,
    KPNP_E_NOMEM; the budget the pool is given; and a seeded classic world written by the snapshot encoder of the
    tests (kpnp_test_snapenc.h), read whole through the session and judged by the model, with the memory the
    client's snapshots took at history 32. */
@@ -356,6 +357,38 @@ static kpnp_span bare_snap(uint64_t number)
 	return write_snap(number, 100u + number, &player, 1u);
 }
 
+/* Part `part` of snapshot number with no base, at level g_serial: part 0 holds the player record alone (A.2's player
+   class, every value zero), a later part no record; the last when last. */
+static kpnp_span bare_part(uint64_t number, uint64_t part, bool last)
+{
+	static rec_in player;
+	kpnp_body_writer bw;
+	kpnp_snap_head h;
+	kpnp_record rec;
+
+	memset(&h, 0, sizeof h);
+	h.size = (uint32_t)sizeof h;
+	h.level = kpnp_level_serial_of(g_serial);
+	h.number = kpnp_snap_num_of(number);
+	h.tick = kpnp_tick_of(100u + number);
+	h.pf = part << 1;
+	memset(&bw, 0, sizeof bw);
+	bw.size = (uint32_t)sizeof bw;
+	CHECK_R(kpnp_body_writer_init(&bw, kpnp_mspan_of(g_out, sizeof g_out)), KPNP_OK);
+	CHECK_R(kpnp_snap_write_head(&bw, &h), KPNP_OK);
+	if (part == 0u) {
+		memset(&player, 0, sizeof player);
+		player.cls_id = 2u;
+		rec_of(&player, &rec);
+		CHECK_R(kpnp_snap_write_player(&bw, &rec, g_a2.cls[2], NULL, player.row), KPNP_OK);
+		CHECK_R(kpnp_snap_write_vis(&bw, kpnp_span_of(NULL, 0u)), KPNP_OK);
+	}
+	if (last) {
+		CHECK_R(kpnp_snap_mark_last(&bw), KPNP_OK);
+	}
+	return kpnp_span_of(g_out, bw.len);
+}
+
 /* 8.5: entity e's BASELINE, of A.2's class 1 with the values of A.2's baseline of entity 5. */
 static kpnp_span baseline_body(uint32_t e)
 {
@@ -413,6 +446,119 @@ static void baseline_read_twice_in_one_part(void)
 			            (unsigned)f, (unsigned long long)w[f].v, (unsigned long long)r[i].row[f].v);
 		}
 	}
+	close_a2();
+}
+
+/* ---- a snapshot with no base wanted (8.3, 13) ---- */
+
+/* 8.3, 13: from want_nobase until a snapshot with no base is complete, no snapshot is acknowledged: ack is false and
+   gives 0 though snapshots are held; a snapshot with a base completing does not end the want, one with no base does,
+   and the newest snapshot is acknowledged again. */
+static void want_nobase_until_a_snapshot_with_no_base(void)
+{
+	kpnp_span p1 = SPAN(snap1);
+	kpnp_span p2 = SPAN(snap2);
+	kpnp_span p3[2] = {SPAN(snap3a), SPAN(snap3b)};
+	kpnp_snap_num out = kpnp_snap_num_of(9u);
+
+	open_a2();
+	TEST_CHECK(!kpnp_session_snap_rx_nobase_wanted(cli()->s));
+	CHECK_R(snap_in(p1), KPNP_OK);
+	TEST_CHECK(kpnp_session_snap_rx_ack(cli()->s, &out) && out.v == 1u);
+	kpnp_session_snap_rx_want_nobase(cli()->s);
+	TEST_CHECK(kpnp_session_snap_rx_nobase_wanted(cli()->s));
+	out = kpnp_snap_num_of(9u);
+	TEST_CHECK(!kpnp_session_snap_rx_ack(cli()->s, &out) && out.v == 0u);
+	TEST_CHECK(newest() == 1u); /* the snapshot is held all the same */
+	CHECK_R(snap_in(p2), KPNP_OK); /* on snapshot 1 */
+	CHECK_R(snap_in(p3[0]), KPNP_OK);
+	CHECK_R(snap_in(p3[1]), KPNP_OK); /* on snapshot 2 */
+	TEST_CHECK(newest() == 3u && kpnp_session_snap_rx_nobase_wanted(cli()->s));
+	out = kpnp_snap_num_of(9u);
+	TEST_CHECK(!kpnp_session_snap_rx_ack(cli()->s, &out) && out.v == 0u);
+	CHECK_R(snap_in(bare_snap(4u)), KPNP_OK); /* no base */
+	TEST_CHECK(!kpnp_session_snap_rx_nobase_wanted(cli()->s));
+	TEST_CHECK(kpnp_session_snap_rx_ack(cli()->s, &out) && out.v == 4u);
+	TEST_CHECK(cli()->rx_result == KPNP_OK && kpnp_test_pair_proto_error(cli()) == 0u);
+	close_a2();
+}
+
+static kpnp_session_snap_did did(void)
+{
+	return kpnp_session_snap_rx_did(cli()->s);
+}
+
+static bool recordable(uint64_t number, uint64_t base)
+{
+	return kpnp_session_snap_rx_recordable(cli()->s, kpnp_snap_num_of(number), kpnp_snap_num_of(base));
+}
+
+/* 8.3, 13: a snapshot with no base being built when the want begins: complete, it neither ends the want nor is one of
+   a recording; a newer one with no base is, and ends it. While none is wanted every SNAP is one of a recording. */
+static void want_nobase_while_one_is_built(void)
+{
+	open_a2();
+	CHECK_R(snap_in(bare_part(1u, 0u, false)), KPNP_OK);
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_TAKEN && recordable(1u, 0u) && recordable(1u, 1u));
+	kpnp_session_snap_rx_want_nobase(cli()->s);
+	TEST_CHECK(kpnp_session_snap_rx_nobase_wanted(cli()->s));
+	CHECK_R(snap_in(bare_part(1u, 1u, true)), KPNP_OK);
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_COMPLETE && newest() == 1u);
+	TEST_CHECK(kpnp_session_snap_rx_nobase_wanted(cli()->s) && !recordable(1u, 0u));
+	CHECK_R(snap_in(bare_part(2u, 0u, false)), KPNP_OK);
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_TAKEN && recordable(2u, 0u) && !recordable(2u, 1u));
+	CHECK_R(snap_in(bare_part(2u, 1u, true)), KPNP_OK);
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_COMPLETE && !kpnp_session_snap_rx_nobase_wanted(cli()->s));
+	TEST_CHECK(recordable(2u, 0u) && recordable(3u, 2u));
+	TEST_CHECK(cli()->rx_result == KPNP_OK && kpnp_test_pair_proto_error(cli()) == 0u);
+	close_a2();
+}
+
+/* 8.3, 13: the want outlives a LEVEL; the new level's first snapshot, which has no base, ends it. */
+static void want_nobase_across_a_level(void)
+{
+	uint32_t i;
+
+	open_a2();
+	CHECK_R(snap_in(SPAN(snap1)), KPNP_OK);
+	CHECK_R(snap_in(bare_part(2u, 0u, false)), KPNP_OK);
+	kpnp_session_snap_rx_want_nobase(cli()->s);
+	CHECK_R(to_client(KPNP_PLACE_S0, KPNP_MSG_LEVEL, level_body(2u)), KPNP_OK);
+	TEST_CHECK(kpnp_session_snap_rx_nobase_wanted(cli()->s) && did() == KPNP_SESSION_SNAP_NONE);
+	for (i = 1u; i <= KPNP_A2_TABLES; i++) {
+		CHECK_R(to_client(KPNP_PLACE_S0, KPNP_MSG_TABLEDEF, kpnp_a2_tabledef_body(i)), KPNP_OK);
+	}
+	for (i = 1u; i <= KPNP_A2_CLASSES; i++) {
+		CHECK_R(to_client(KPNP_PLACE_S0, KPNP_MSG_CLASSDEF, kpnp_a2_classdef_body(i)), KPNP_OK);
+	}
+	g_serial = 2u;
+	CHECK_R(snap_in(bare_part(1u, 0u, true)), KPNP_OK); /* numbered below the level before's */
+	g_serial = 1u;
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_COMPLETE && !kpnp_session_snap_rx_nobase_wanted(cli()->s));
+	close_a2();
+}
+
+/* 8.3, 8.4: what each SNAP did: a part taken, one that completes its snapshot, and the discards (a base not held, a
+   part of an older snapshot, a part of a snapshot given up); none after a LEVEL. */
+static void did_of_each_snap(void)
+{
+	open_a2();
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_NONE);
+	CHECK_R(snap_in(SPAN(snap2)), KPNP_OK); /* its base, 1, is not held */
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_DISCARDED);
+	CHECK_R(snap_in(SPAN(snap1)), KPNP_OK);
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_COMPLETE && has_info());
+	CHECK_R(snap_in(SPAN(snap2)), KPNP_OK);
+	CHECK_R(snap_in(SPAN(snap3a)), KPNP_OK);
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_TAKEN && !has_info());
+	CHECK_R(snap_in(SPAN(snap1)), KPNP_OK); /* older */
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_DISCARDED);
+	CHECK_R(snap_in(bare_snap(5u)), KPNP_OK); /* gives up snapshot 3 */
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_COMPLETE);
+	CHECK_R(snap_in(SPAN(snap3b)), KPNP_OK);
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_DISCARDED);
+	CHECK_R(to_client(KPNP_PLACE_S0, KPNP_MSG_LEVEL, level_body(2u)), KPNP_OK);
+	TEST_CHECK(did() == KPNP_SESSION_SNAP_NONE);
 	close_a2();
 }
 
@@ -697,6 +843,10 @@ static void classic_world_against_the_reference(void)
 TEST_LIST = {
 	{"a2_snapshots_give_events", a2_snapshots_give_events},
 	{"baseline_read_twice_in_one_part", baseline_read_twice_in_one_part},
+	{"want_nobase_until_a_snapshot_with_no_base", want_nobase_until_a_snapshot_with_no_base},
+	{"want_nobase_while_one_is_built", want_nobase_while_one_is_built},
+	{"want_nobase_across_a_level", want_nobase_across_a_level},
+	{"did_of_each_snap", did_of_each_snap},
 	{"bad_snap_is_a_protocol_error", bad_snap_is_a_protocol_error},
 	{"record_errors_are_protocol_errors", record_errors_are_protocol_errors},
 	{"discards_counted_only", discards_counted_only},

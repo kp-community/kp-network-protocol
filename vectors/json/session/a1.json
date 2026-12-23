@@ -1,0 +1,563 @@
+{
+ "schema": 1,
+ "file": "session/a1.txt",
+ "vectors": [
+  {
+   "name": "a1-client",
+   "rfc": [
+    "A.1",
+    "4.5",
+    "4.6",
+    "5.3",
+    "5.4",
+    "6.4",
+    "7.1",
+    "7.2",
+    "7.3",
+    "7.5",
+    "8.1",
+    "8.2",
+    "8.3",
+    "8.5",
+    "9.1",
+    "10",
+    "11.1",
+    "12.1",
+    "12.2",
+    "12.3"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a client whose first datagram is lost sends its HELLO again in datagram 1 (step 6), reads the server's HELLO, LEVEL and MANIFEST (step 7), its table, classes, baseline and READY (step 8), fetches the file in-band and checks it (steps 9 and 10), sends ENTER (step 11), reads PARAM and snapshot 1 with no base, its entity from the baseline (step 12), acknowledges it with an INPUT, and reads snapshot 2 against base 1, with changed values, and an event (steps 13 and 14)",
+   "setup": {
+    "side": "client",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "seq",
+       "op": "=",
+       "value": 0
+      },
+      {
+       "pred": "stream_covers",
+       "stream": 0,
+       "first": 0,
+       "end": 5
+      }
+     ]
+    },
+    {
+     "at": 0,
+     "to": 400000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "seq",
+       "op": "=",
+       "value": 1
+      },
+      {
+       "pred": "stream_covers",
+       "stream": 0,
+       "first": 0,
+       "end": 5
+      }
+     ]
+    },
+    {
+     "at": 350000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E0000010000000000000158000009030101010B1E0102A08D0601046D61696E026D31054C6576656C086B702E706D6F766500152F010B6D6170732F6D312E6273702A4C401EB111F789D7B92F8B54317249260B6D709286E67A34F80FD65C1CFF422103"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 350000,
+     "op": "expect_event",
+     "kind": "hello",
+     "values": {}
+    },
+    {
+     "at": 350000,
+     "op": "expect_event",
+     "kind": "level",
+     "values": {
+      "serial": 1,
+      "flags": 2,
+      "tick_usec": 100000,
+      "player": 1,
+      "game": {
+       "str": "6D61696E"
+      },
+      "map": {
+       "str": "6D31"
+      }
+     }
+    },
+    {
+     "at": 350000,
+     "op": "expect_event",
+     "kind": "file_want",
+     "values": {
+      "serial": 1,
+      "entry": 0,
+      "size": 42,
+      "flags": 3,
+      "hash": {
+       "hex": "4C401EB111F789D7B92F8B54317249260B6D709286E67A34F80FD65C1CFF4221"
+      },
+      "path": {
+       "str": "6D6170732F6D312E627370"
+      }
+     }
+    },
+    {
+     "at": 360000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E01000100000000000001990100560F0D01096B702E6D6F64656C730220110F01016D6F64656C732F61312E6D646C0D1E0102096B702E706C6179657200010B706D2E6F726967696E2E78000208010D0F02040A6B702E75736572636D6400000D2A0301096B702E656E746974790002086F726967696E2E78000208000A6D6F64656C696E646578000401000D0D0403086B702E736F756E640000130602030CC00C01170101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 360000,
+     "op": "expect_event",
+     "kind": "class",
+     "values": {
+      "class": 1,
+      "class_kind": 2
+     }
+    },
+    {
+     "at": 360000,
+     "op": "expect_event",
+     "kind": "class",
+     "values": {
+      "class": 2,
+      "class_kind": 4
+     }
+    },
+    {
+     "at": 360000,
+     "op": "expect_event",
+     "kind": "class",
+     "values": {
+      "class": 3,
+      "class_kind": 1
+     }
+    },
+    {
+     "at": 360000,
+     "op": "expect_event",
+     "kind": "class",
+     "values": {
+      "class": 4,
+      "class_kind": 3
+     }
+    },
+    {
+     "at": 360000,
+     "op": "expect_event",
+     "kind": "ready",
+     "values": {
+      "serial": 1
+     }
+    },
+    {
+     "at": 370000,
+     "op": "answer",
+     "serial": 1,
+     "entry": 0,
+     "answer": "fetch"
+    },
+    {
+     "at": 370000,
+     "to": 900000,
+     "op": "expect_sent",
+     "type": 33,
+     "prefix": {
+      "hex": "010000"
+     }
+    },
+    {
+     "at": 400000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E02000100000000000001320100232E010000004B504E5020412E313A20746865206279746573206F66206D6170732F6D312E6273702C20343220622E0A"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 400000,
+     "op": "expect_event",
+     "kind": "file_data",
+     "values": {
+      "serial": 1,
+      "entry": 0,
+      "offset": 0,
+      "data": {
+       "hex": "4B504E5020412E313A20746865206279746573206F66206D6170732F6D312E6273702C20343220622E0A"
+      }
+     }
+    },
+    {
+     "at": 400000,
+     "op": "expect_event",
+     "kind": "file_done",
+     "values": {
+      "serial": 1,
+      "entry": 0
+     }
+    },
+    {
+     "at": 450000,
+     "op": "enter",
+     "serial": 1
+    },
+    {
+     "at": 450000,
+     "to": 1000000,
+     "op": "expect_sent",
+     "type": 25,
+     "prefix": {
+      "hex": "01"
+     }
+    },
+    {
+     "at": 600000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E030001000000000000010A00ED0125050C03A08D06030F010100140100060280190002060710"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 600000,
+     "op": "expect_event",
+     "kind": "param",
+     "values": {
+      "snap_usec": 100000
+     }
+    },
+    {
+     "at": 600000,
+     "op": "expect_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 1,
+      "tick": 20,
+      "entities": 1
+     }
+    },
+    {
+     "at": 600000,
+     "to": 1100000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "input",
+       "values": {
+        "level": 1,
+        "snap": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 800000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E040001000000000000030C010201150100041000020410020401150400"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 800000,
+     "op": "expect_event",
+     "kind": "snapshot",
+     "values": {
+      "number": 2,
+      "tick": 21,
+      "entities": 1
+     }
+    },
+    {
+     "at": 800000,
+     "op": "expect_event",
+     "kind": "event",
+     "values": {
+      "class": 4,
+      "tick": 21,
+      "predicted": 0
+     }
+    },
+    {
+     "at": 1500000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1500000
+  },
+  {
+   "name": "a1-server",
+   "rfc": [
+    "A.1",
+    "4.5",
+    "4.6",
+    "5.3",
+    "5.4",
+    "6.4",
+    "7.1",
+    "7.2",
+    "8.1",
+    "8.3",
+    "9.5",
+    "10",
+    "11.1",
+    "12.1",
+    "12.3"
+   ],
+   "req": [],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a server that gets the client's HELLO only in datagram 1 (step 6) acknowledges it (ack 1, and bit 0 clear for the lost datagram 0), sends its HELLO, LEVEL, MANIFEST and READY (steps 7 and 8), answers the FILEREQ with the file in a FILEDATA on stream 1 (steps 9 and 10), takes an empty client event and ENTER (step 11), sends PARAM before snapshot 1 with no base (step 12), and after an INPUT that acknowledges snapshot 1 sends snapshot 2 (steps 13 and 14)",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "manifest",
+     "path": {
+      "str": "6D6170732F6D312E627370"
+     },
+     "size": 42,
+     "flags": 3,
+     "hash": {
+      "hex": "4C401EB111F789D7B92F8B54317249260B6D709286E67A34F80FD65C1CFF4221"
+     }
+    },
+    {
+     "at": 310000,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0100010700000903010101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 310000,
+     "op": "level"
+    },
+    {
+     "at": 310000,
+     "op": "expect_event",
+     "kind": "hello",
+     "values": {}
+    },
+    {
+     "at": 310000,
+     "to": 335000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "ack",
+       "op": "=",
+       "value": 1
+      },
+      {
+       "pred": "ack_bits",
+       "op": "=",
+       "value": 0
+      }
+     ]
+    },
+    {
+     "at": 310000,
+     "to": 810000,
+     "op": "expect_sent",
+     "type": 9
+    },
+    {
+     "at": 310000,
+     "to": 810000,
+     "op": "expect_sent",
+     "type": 21,
+     "prefix": {
+      "hex": "010B6D6170732F6D312E6273702A4C401EB111F789D7B92F8B54317249260B6D709286E67A34F80FD65C1CFF422103"
+     }
+    },
+    {
+     "at": 310000,
+     "to": 810000,
+     "op": "expect_sent",
+     "type": 11,
+     "prefix": {
+      "hex": "01"
+     }
+    },
+    {
+     "at": 310000,
+     "to": 810000,
+     "op": "expect_sent",
+     "type": 23,
+     "prefix": {
+      "hex": "01"
+     }
+    },
+    {
+     "at": 400000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E020000000000000000010700052103010000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 400000,
+     "op": "expect_event",
+     "kind": "file_need",
+     "values": {
+      "serial": 1,
+      "entry": 0,
+      "offset": 0
+     }
+    },
+    {
+     "at": 410000,
+     "op": "file_bytes",
+     "serial": 1,
+     "entry": 0,
+     "offset": 0,
+     "bytes": {
+      "hex": "4B504E5020412E313A20746865206279746573206F66206D6170732F6D312E6273702C20343220622E0A"
+     }
+    },
+    {
+     "at": 410000,
+     "to": 910000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "stream_covers",
+       "stream": 1,
+       "first": 0,
+       "end": 48
+      }
+     ]
+    },
+    {
+     "at": 500000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E0300000000000000000109000A29020100190101"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 500000,
+     "op": "expect_event",
+     "kind": "enter",
+     "values": {
+      "serial": 1
+     }
+    },
+    {
+     "at": 600000,
+     "op": "tick",
+     "tick": 20
+    },
+    {
+     "at": 600000,
+     "op": "snapshot"
+    },
+    {
+     "at": 600000,
+     "to": 1100000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "snap",
+       "values": {
+        "level": 1,
+        "number": 1,
+        "base": 0,
+        "tick": 20,
+        "part": 0,
+        "parts": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 600000,
+     "to": 1100000,
+     "op": "expect_sent",
+     "type": 37,
+     "prefix": {
+      "hex": "0C"
+     },
+     "before": [
+      {
+       "pred": "snap",
+       "values": {
+        "number": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 700000,
+     "op": "recv",
+     "bytes": {
+      "hex": "41A7C2015E040000000000000000050401010000"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 800000,
+     "op": "tick",
+     "tick": 21
+    },
+    {
+     "at": 800000,
+     "op": "snapshot"
+    },
+    {
+     "at": 800000,
+     "to": 1300000,
+     "op": "expect_datagram",
+     "preds": [
+      {
+       "pred": "snap",
+       "values": {
+        "level": 1,
+        "number": 2,
+        "tick": 21,
+        "part": 0,
+        "parts": 1
+       }
+      }
+     ]
+    },
+    {
+     "at": 1500000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1500000
+  }
+ ]
+}

@@ -48,7 +48,7 @@ kpnp_result kpnp_srv_check_config(const kpnp_server_config *cfg)
 		r = kpnp_args_ports(cfg->alloc, cfg->random, true);
 	}
 	if (r == KPNP_OK) {
-		r = kpnp_args_arena(cfg->limits, cfg->level_arena_budget);
+		r = kpnp_args_arena(cfg->limits, cfg->level_arena_budget, 0u);
 	}
 	if (r == KPNP_OK) {
 		r = kpnp_args_ext_offers(cfg->ext, cfg->ext_count);

@@ -19,6 +19,7 @@ struct kpnp_signon {
 	bool kind4;
 	bool own_hello;
 	bool peer_hello;
+	bool reader; /* 13: a demo reader: the first LEVEL's serial is taken as it stands */
 };
 
 /* The server sends LEVEL and READY; the client sends ENTER. */
@@ -124,14 +125,25 @@ kpnp_result kpnp_signon_on_own_hello(kpnp_signon *s)
 	return KPNP_OK;
 }
 
+/* 7.1: the serial is the one after the current one, the first being 1; 13: a demo reader takes the first one as it
+   stands, whatever it is other than zero. */
+static bool serial_ok(const kpnp_signon *s, kpnp_level_serial serial)
+{
+	kpnp_level_serial next;
+
+	if (s->reader && s->levels == 0u) {
+		return !kpnp_level_serial_is_none(serial);
+	}
+	return kpnp_level_serial_next(s->serial, &next) && kpnp_level_serial_eq(serial, next);
+}
+
 /* 7.1: the serial after the current one, the first being 1, and the game directory of every earlier LEVEL. */
 static kpnp_result level_check(const kpnp_signon *s, kpnp_level_serial serial, const kpnp_gamedir *game,
 	uint32_t *diag)
 {
 	bool own = own_sends_level(s);
-	kpnp_level_serial next;
 
-	if (!kpnp_level_serial_next(s->serial, &next) || !kpnp_level_serial_eq(serial, next)) {
+	if (!serial_ok(s, serial)) {
 		return refuse(own, KPNP_E_INVALID, diag, KPNP_DIAG_LEVEL_SERIAL);
 	}
 	if (s->levels > 0u && !kpnp_gamedir_eq(&s->game, game)) {
@@ -274,9 +286,15 @@ uint64_t kpnp_signon_levels_count(const kpnp_signon *s)
 	return s != NULL ? s->levels : 0u;
 }
 
-/* 13: until the stage that builds the demo reader, nothing changes. */
+/* 13 */
 kpnp_result kpnp_signon_set_reader(kpnp_signon *s)
 {
-	(void)s;
+	if (s == NULL) {
+		return KPNP_E_INVALID;
+	}
+	if (s->levels != 0u) {
+		return KPNP_E_STATE;
+	}
+	s->reader = true;
 	return KPNP_OK;
 }

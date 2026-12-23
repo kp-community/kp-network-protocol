@@ -52,7 +52,7 @@ static void freeze(kpnp_client *c, const kpnp_endclose *end)
 	}
 	i.opened = c->now;
 	i.version = kpnp_proto_ver_of(0u);
-	kpnp_endpump_freeze_none(&i, end, &c->sum); /* a close before the answer ends at the latest now */
+	kpnp_endpump_freeze_none(&i, end, c->counts_none, &c->sum); /* a close before the answer ends at the latest now */
 }
 
 void kpnp_cli_push_closed(kpnp_client *c, const kpnp_endclose *end)
@@ -418,6 +418,7 @@ kpnp_result kpnp_client_next_event(kpnp_client *c, kpnp_client_event *ev)
 	/* kpnp/diag.h: the diagnostic that ends the connection, just before its CLOSED event, which waits */
 	if (e->ending && kpnp_endpump_end_diag(&c->sum, &ev->u.diagnostic)) {
 		ev->kind = KPNP_CEV_DIAGNOSTIC;
+		ev->demo_time = e->ev.demo_time; /* 13: the time of the end it names, which the CLOSED event gives too */
 		return KPNP_OK;
 	}
 	ring_pop(c, e);

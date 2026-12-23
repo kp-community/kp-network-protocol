@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# kpnp-peer's roles (tests/peer): the server, the client, the pair and the judge, which need the classic world of
+# tests/support. Added to the targets of peer.cmake (this file is read after it).
+#   peer.pair.<name>   a server and its clients in one process over UDP on 127.0.0.1, the clients judged against the
+#                      seeded world; one process, so none is left behind. Each runs alone (RUN_SERIAL), labelled
+#                      peer;slow, so that a quick tier never runs it beside a build.
+#   peer.pair.demo     the client records the run and the demo plays back to its end, every snapshot judged.
+#   peer.pair.wrong_seed, peer.pair.wrong_files  the judge given another seed than the server's must fail, for the
+#                      reason the summary names (not merely fail: a socket error would not pass).
+#   peer.connect       a server and a client as two processes (check_connect.py): the client judges the world, then
+#                      the connection alone with two files (--judge connection).
+target_sources(kpnp_peer_obj PRIVATE support/kpnp_test_classic.c support/kpnp_test_refmodel.c)
+target_include_directories(kpnp_peer_obj PRIVATE "${PROJECT_SOURCE_DIR}/tests/api")
+if(NOT WIN32)
+	target_link_libraries(kpnp-peer PRIVATE m)
+endif()
+
+function(kpnp_add_peer_pair name)
+	add_test(NAME peer.pair.${name} COMMAND kpnp-peer pair ${ARGN})
+	set_tests_properties(peer.pair.${name} PROPERTIES LABELS "peer;slow" RUN_SERIAL TRUE TIMEOUT 30)
+endfunction()
+
+kpnp_add_peer_pair(clean --clients 1 --seconds 2 --seed 1)
+kpnp_add_peer_pair(loss --clients 4 --seconds 3 --seed 2 --link lossy)
+kpnp_add_peer_pair(loss20 --clients 2 --seconds 3 --seed 7 --link loss20)
+kpnp_add_peer_pair(files --clients 2 --seconds 3 --seed 3 --files 3 --link lan)
+kpnp_add_peer_pair(level_change --clients 2 --seconds 3 --seed 4 --level-change --files 1)
+kpnp_add_peer_pair(restart --clients 2 --seconds 3 --seed 5 --restart)
+kpnp_add_peer_pair(demo --clients 1 --seconds 2 --seed 6 --demo "${PROJECT_BINARY_DIR}/peer-pair.kpd")
+kpnp_add_peer_pair(wrong_seed --clients 1 --seconds 2 --seed 8 --judge-seed 9)
+set_tests_properties(peer.pair.wrong_seed PROPERTIES PASS_REGULAR_EXPRESSION "a player row that no slot")
+kpnp_add_peer_pair(wrong_files --clients 1 --seconds 2 --seed 10 --judge-seed 12 --files 2 --link lan)
+set_tests_properties(peer.pair.wrong_files PROPERTIES PASS_REGULAR_EXPRESSION "file bytes differ")
+
+kpnp_add_py_test(NAME peer.connect SCRIPT peer/check_connect.py ARGS "$<TARGET_FILE:kpnp-peer>" LABELS "peer;slow")
+set_tests_properties(peer.connect PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)

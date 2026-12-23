@@ -135,8 +135,7 @@ void kpnp_cli_files_level(kpnp_client *c)
 	c->files.lost_closed = false;
 }
 
-/* The fetch the caller answers next is the one of the event it took last (a late done or fail cannot be told from
-   the one of the next base URL of the same entry, so it is held back). */
+/* The fetch the caller answers next is the one of the event it took last. */
 void kpnp_cli_files_given(kpnp_client *c, const kpnp_client_event *ev)
 {
 	if (ev->kind == KPNP_CEV_FILE_HTTP) {
@@ -265,11 +264,12 @@ kpnp_result kpnp_client_file_answer(kpnp_client *c, const kpnp_file_answer *a)
 	return r;
 }
 
-/* The fetch the call names is the one of the event the caller took last. */
-static kpnp_result fetch_given(const kpnp_client *c, kpnp_level_serial serial, kpnp_entry_ix e)
+/* The fetch the call names is the one of the event the caller took last: its level, its entry and its base URL (the
+   event's url, 1 to 4; 0 answering a FILE_RESUME). A late call for an earlier URL of the same entry is not it. */
+static kpnp_result fetch_given(const kpnp_client *c, kpnp_level_serial serial, kpnp_entry_ix e, uint32_t url)
 {
 	const kpnp_cli_files *g = &c->files;
-	bool same = g->given && kpnp_level_serial_eq(g->serial, serial) && kpnp_entry_ix_eq(g->entry, e);
+	bool same = g->given && g->url == url && kpnp_level_serial_eq(g->serial, serial) && kpnp_entry_ix_eq(g->entry, e);
 
 	return same ? KPNP_OK : KPNP_E_STATE;
 }
@@ -288,7 +288,7 @@ kpnp_result kpnp_client_file_bytes(kpnp_client *c, const kpnp_file_chunk *b)
 		r = file_gate(c);
 	}
 	if (r == KPNP_OK) {
-		r = fetch_given(c, b->serial, b->entry);
+		r = fetch_given(c, b->serial, b->entry, b->url);
 	}
 	if (r != KPNP_OK) {
 		return r;
@@ -318,7 +318,7 @@ static kpnp_result fetch_end(kpnp_client *c, const kpnp_file_ref *f,
 		r = file_gate(c);
 	}
 	if (r == KPNP_OK) {
-		r = fetch_given(c, f->serial, f->entry);
+		r = fetch_given(c, f->serial, f->entry, f->url);
 	}
 	if (r != KPNP_OK) {
 		return r;

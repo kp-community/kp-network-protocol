@@ -518,9 +518,9 @@ step is `{"at", "to" (when it is a window), "op", ...}` with `op` one of `recv` 
 ## Session vectors
 
 An exchange vector drives the delivery layer alone. A **session vector** drives a whole endpoint, a server or a
-client, through the messages of Sections 4.5, 4.6, 5.6, 6.5, 7.1, 7.2, 8, 9.1, 10 and 11: the order and size of HELLO,
-PARAM, the succession of LEVEL serials, READY and ENTER, the messages a side discards by their serial, SNAP, INPUT and
-EVENT, and CLOSE. Vectors are in
+client, through the messages of Sections 4.5, 4.6, 5.6, 6.5, 7.1, 7.2, 8, 9.1, 10, 11 and 12: the order and size of HELLO,
+PARAM, the succession of LEVEL serials, READY and ENTER, the messages a side discards by their serial, SNAP, INPUT,
+EVENT, the files of a level, and CLOSE. Vectors are in
 `session/<area>.txt`, their mirror in `json/session/<area>.json`; a file is laid out as an exchange file, and the names
 of all vectors (`core/`, `delivery/` and `session/`) are unique together. One example:
 
@@ -563,6 +563,9 @@ the HELLO in the vector's datagrams says.
 | `tick <n>` | a server's game stores tick n of its current level: the testee's player (the class of kind 2 its level declares, which has no field) and no other entity |
 | `snapshot` | a server's game asks a snapshot of the newest tick for the connection (Section 8.1); a server may refuse (before ENTER, Section 11.1), which is an accepted outcome: the expect steps judge what it sent |
 | `command` | a client's game gives one movement command, a row of the input class (which has no field, Section 10); a client may refuse (before a level, or before it has sent ENTER), an accepted outcome |
+| `manifest path = "<path>", size = <n>, flags = <n>, hash = x"<32 bytes>"` | a server's game lists one file for its level (Section 12.1), before its first `level`; each step is the next entry, numbered from zero |
+| `file_bytes serial = <n>, entry = <n>, offset = <n>, bytes = x"..."` | a server's game gives bytes of the file a `file_need` asked for (Section 12.3) |
+| `answer <serial> <entry> have\|fetch\|skip [from <n>]` | a client's game answers a `file_want` (Section 12.2); `from` is the bytes it holds, with `fetch` |
 | `close <reason> "text"` | the game closes the connection |
 | `expect datagram: ...`, `expect no datagram`, `expect at most ...`, `expect at least ...` | as in an exchange vector, with the same predicates and `snap` and `input` (below) |
 | `expect event <kind>[: <name> = <value>, ...]` | the side handed its game an event of that kind, with those values |
@@ -608,6 +611,9 @@ it. A `no event` or `not sent` rests on a MUST: Section 11.1's "MUST ignore" and
 | `file_failed` | the entry cannot be had (Sections 12.2 to 12.4, a client) | `serial`, `entry`, and the text `why`, a line for a person: no vector names it |
 | `file_need` | a FILEREQ is read and stream 1 has room (Section 12.3, a server): the game gives bytes | `serial`, `entry`, `offset`, `max_bytes` (the most bytes `file_bytes` may give) |
 
+A vector can expect `file_http` and `file_resume` but not answer them yet: the grammar has no step for the pipe's
+`client_bytes`, `client_done`, `client_fail` and `file_fail`.
+
 **Always-on rules.** Every datagram the testee sends is checked against the always-on rules of the exchange vectors,
 with the peer's values taken from the HELLO the vector fed it (576 bytes and the absolute stream bound of 4096 until a
 datagram with a whole HELLO is accepted); and the driver reads the testee's stream 0 back from its datagrams (the first
@@ -643,7 +649,7 @@ The pipe of the session vectors is the delivery pipe's framing, with these ops (
 | `ended` | none | as the delivery pipe; `cause` is `"closed"`, `"peer"`, `"error"` or a give-up's word, and a testee may give another word for an end no vector expects |
 
 `discard` from `client_bytes` is not the `discard` of a datagram: the bytes are not taken, and the fetch they belonged
-to is over. No session vector uses the file ops yet, and the driver does not compare the hex values of an event. A
+to is over. The driver compares the hex values of an event (`hash`, `data`) byte for byte. A
 testee may answer `error` to `events` when it was given more events, or more bytes of file events, than it keeps
 between two `events` (kpnp-etestee: 256 events, 131072 bytes); a run that gets one fails.
 
@@ -654,11 +660,13 @@ The driver calls `events` and then `ended` after it has polled at each time. `py
 ### The JSON form of session vectors
 
 As the exchange vectors' form, with `"kind": "session"`, `setup` `{"side", "conn", "own": {name: n}}`, and the step ops
-`recv`, `level`, `enter` (`serial`), `tick` (`tick`), `snapshot`, `command`, `close`, the expect ops of the exchange form but `expect_delivered` and
-`expect_message`, `expect_event` and `expect_no_event` (`kind`, `values`: `{name: n}`, a text as `{"str": "..."}`), and
-`expect_sent` and `expect_not_sent` (`type`, `prefix` as `{"hex": "..."}` when the step gives one, and for
-`expect_sent` `before`, a list of predicates, when the step gives it). The predicates
-`snap` and `input` are `{"pred": "snap", "values": {name: n}}`.
+`recv`, `level`, `enter` (`serial`), `tick` (`tick`), `snapshot`, `command`, `manifest` (`path` as `{"str": "..."}`,
+`size`, `flags`, `hash` as `{"hex": "..."}`), `file_bytes` (`serial`, `entry`, `offset`, `bytes` as `{"hex": "..."}`),
+`answer` (`serial`, `entry`, `answer`, and `from` when the step gives it), `close`, the expect ops of the exchange form
+but `expect_delivered` and `expect_message`, `expect_event` and `expect_no_event` (`kind`, `values`: `{name: n}`, a text
+as `{"str": "..."}`, bytes as `{"hex": "..."}`), and `expect_sent` and `expect_not_sent` (`type`, `prefix` as `{"hex":
+"..."}` when the step gives one, and for `expect_sent` `before`, a list of predicates, when the step gives it). The
+predicates `snap` and `input` are `{"pred": "snap", "values": {name: n}}`.
 
 ## Adding a vector
 

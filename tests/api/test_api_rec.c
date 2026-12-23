@@ -16,12 +16,12 @@
 #define INVALID(call) EXPECT(call, KPNP_E_INVALID)
 
 /* The result of a call whose arguments pass every check, in each scenario. */
-#define WANT_START_BEFORE_CONNECTED KPNP_E_NOT_IMPLEMENTED /* a client with no connection: KPNP_E_STATE */
-#define WANT_TAKE_NO_RECORDING KPNP_E_NOT_IMPLEMENTED      /* nothing was started: KPNP_E_STATE */
-#define WANT_STOP_NO_RECORDING KPNP_E_NOT_IMPLEMENTED      /* nothing runs: KPNP_E_STATE */
-#define WANT_TAKE_AFTER_CLOSED KPNP_E_NOT_IMPLEMENTED      /* the CLOSED event taken, nothing started: KPNP_E_STATE */
-#define WANT_START_AFTER_CLOSED KPNP_E_NOT_IMPLEMENTED     /* the attempt is over: KPNP_E_CLOSED */
-#define WANT_STOP_AFTER_CLOSED KPNP_E_NOT_IMPLEMENTED      /* the attempt is over: KPNP_E_CLOSED */
+#define WANT_START_BEFORE_CONNECTED KPNP_E_STATE /* a client with no connection: kpnp/kpnp.h, kpnp_client_demo_start */
+#define WANT_TAKE_NO_RECORDING KPNP_E_STATE /* nothing was started: kpnp/kpnp.h, kpnp_client_demo_take */
+#define WANT_STOP_NO_RECORDING KPNP_E_STATE /* nothing runs: kpnp/kpnp.h, kpnp_client_demo_stop */
+#define WANT_TAKE_AFTER_CLOSED KPNP_E_STATE /* take works until destroy; nothing was started */
+#define WANT_START_AFTER_CLOSED KPNP_E_CLOSED /* the attempt is over (kpnp/kpnp.h, Attempts) */
+#define WANT_STOP_AFTER_CLOSED KPNP_E_CLOSED /* the attempt is over (kpnp/kpnp.h, Attempts) */
 
 static const kpnp_time_us T0 = {0u};
 

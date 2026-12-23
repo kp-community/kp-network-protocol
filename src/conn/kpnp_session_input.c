@@ -36,6 +36,7 @@ struct kpnp_session_input {
 	/* a client's commands */
 	kpnp_input_ring ring;
 	kpnp_snap_num told;         /* the "snap" of the newest INPUT queued this level; 0: none, or none held */
+	kpnp_snap_num seen;         /* the newest snapshot held complete when that INPUT was queued, named or not; 0: none */
 };
 
 _Static_assert(sizeof(struct kpnp_session_input) + _Alignof(struct kpnp_session_input) - 1u <=
@@ -92,6 +93,7 @@ void kpnp_session_input_on_level(kpnp_session *s, kpnp_level_serial serial, kpnp
 	in->out = NULL;
 	in->out_cap = 0u;
 	in->told = kpnp_snap_num_of(0u);
+	in->seen = kpnp_snap_num_of(0u);
 	kpnp_input_ring_level(&in->ring, NULL, NULL);
 }
 
@@ -343,6 +345,8 @@ static void send_input(kpnp_session *s, kpnp_mspan out, size_t len, kpnp_time_us
 
 	s->now = now;
 	(void)kpnp_session_snap_rx_ack(s, &input_of(s)->told); /* what snap_held gave the body */
+	input_of(s)->seen = kpnp_snap_num_of(0u);
+	(void)kpnp_session_snap_rx_newest(s, &input_of(s)->seen);
 	a = kpnp_session_act(s, KPNP_SACT_SEND_DIRECT, kpnp_msg_type_of(KPNP_MSG_INPUT));
 	a->body = kpnp_span_of(out.p, len);
 	if (!kpnp_time_add(now, input_life, &a->expires)) {
@@ -457,6 +461,17 @@ bool kpnp_session_input_given(const kpnp_session *s, kpnp_cmd_num *out)
 		return false;
 	}
 	*out = in->given;
+	return true;
+}
+
+bool kpnp_session_input_snap_seen(const kpnp_session *s, kpnp_snap_num *out)
+{
+	const struct kpnp_session_input *in = s->cli != NULL ? input_of(s) : NULL;
+
+	if (in == NULL || kpnp_snap_num_is_none(in->seen)) {
+		return false;
+	}
+	*out = in->seen;
 	return true;
 }
 

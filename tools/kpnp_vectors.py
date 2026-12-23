@@ -1198,7 +1198,10 @@ def events_answer(answer):
         kind = lit_text(found[i].pop("kind", None))
         if kind is None:
             raise Failed(f"events: event/{i} has no kind")
-        out.append((kind, {name: lit.val for name, lit in found[i].items() if lit.tag in ("u", "str", "sym")}))
+        for name in vf.SESSION_HEX_VALUES:
+            if name in found[i] and found[i][name].tag != "hex":
+                raise Failed(f'events: event/{i}/{name} is written as hex, x"..."')
+        out.append((kind, {name: lit.val for name, lit in found[i].items() if lit.tag in ("u", "str", "sym", "hex")}))
     return out
 
 
@@ -1208,6 +1211,28 @@ def session_recv(testee, step, t, check):
     if step["outcome"] != "any" and outcome != step["outcome"]:
         raise Failed(f"recv: expected {step['outcome']}, got {outcome}")
     check.received(t, outcome, step["bytes"])
+
+
+def file_params(step):
+    """The request paths of a manifest, file_bytes or answer step (vectors/README.md, "The session pipe"): a manifest
+    step is one entry, numbered on from those of the manifest steps before it."""
+    op = step["op"]
+    if op == "manifest":
+        return [
+            ("count", num(1)),
+            ("entries/0/path", vf.Lit("str", step["path"])),
+            ("entries/0/size", num(step["size"])),
+            ("entries/0/flags", num(step["flags"])),
+            ("entries/0/hash", hexlit(step["hash"])),
+        ]
+    params = [("serial", num(step["serial"])), ("entry", num(step["entry"]))]
+    if op == "file_bytes":
+        params += [("offset", num(step["offset"])), ("bytes", hexlit(step["bytes"]))]
+    else:
+        params.append(("answer", vf.Lit("sym", step["answer"])))
+        if step["from"] is not None:
+            params.append(("from", num(step["from"])))
+    return params
 
 
 def session_step(testee, step, t, check):
@@ -1230,6 +1255,8 @@ def session_step(testee, step, t, check):
                 ask_x(testee, op, t)
         elif op == "close":
             ask_x(testee, "close", t, [("reason", num(step["reason"])), ("text", vf.Lit("str", step["text"]))])
+        elif op in ("manifest", "file_bytes", "answer"):
+            ask_x(testee, op, t, file_params(step))
     except Failed as err:
         raise Failed(f"line {step['line']}: {err}") from None
 

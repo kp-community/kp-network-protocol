@@ -184,17 +184,6 @@ void kpnp_srv_close_need(kpnp_server *s, kpnp_srv_slot *x, const kpnp_srv_need *
 
 /* ---- a declaration after READY ---- */
 
-/* 7.6, REQ-LIMIT-001: whether a client holding max_entities entities is sent the baseline of entity e: e, and the
-   greatest entity field value of its row (kept at the declaration), are below the limit. A baseline is optional
-   (8.5), so one that passes the limit is left out, where a snapshot with such a value closes the connection. */
-static bool baseline_held(const kpnp_server *s, uint64_t max_entities, kpnp_entity e)
-{
-	if (e.v >= max_entities) {
-		return false;
-	}
-	return e.v >= s->base_most_n || s->base_most[e.v] < max_entities;
-}
-
 static void decl_to_conn(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_decl_out *d)
 {
 	const kpnp_param_limits *peer = kpnp_params_peer_limits(kpnp_session_params(x->conn.sess));
@@ -202,8 +191,9 @@ static void decl_to_conn(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_de
 	kpnp_srv_need need;
 	kpnp_result r = kpnp_srv_limits_need(s, peer, &need);
 
+	/* a baseline is optional (8.5), so one that passes the limit is left out (REQ-LIMIT-001) */
 	if (r == KPNP_OK && d->type.v == KPNP_MSG_BASELINE && peer != NULL &&
-	    !baseline_held(s, peer->max_entities, d->entity)) {
+	    !kpnp_schema_baseline_held(s->schema, peer->max_entities, d->entity)) {
 		return;
 	}
 	if (r == KPNP_OK) {
@@ -240,102 +230,9 @@ void kpnp_srv_decl_to_conns(kpnp_server *s, const kpnp_session_decl_out *d)
 
 /* ---- the level's declarations as a kpnp_decl_set ---- */
 
-static kpnp_result set_class_at(void *user, size_t i, const kpnp_class **out)
+void kpnp_srv_decl_set(kpnp_server *s, kpnp_schema_walks *u, uint64_t max_entities, kpnp_decl_set *set)
 {
-	kpnp_srv_set *u = user;
-
-	if (i >= u->s->class_n) {
-		return KPNP_E_INVALID;
-	}
-	if (u->at == NULL || i < u->at_i) {
-		u->at = u->s->first;
-		u->at_i = 0u;
-	}
-	while (u->at_i < i) {
-		u->at = u->at->next;
-		u->at_i++;
-	}
-	*out = u->at->cls;
-	return KPNP_OK;
-}
-
-/* A walk is begun again when the writer asks for an item behind it. */
-static void walk_from(kpnp_schema_cursor *c, size_t *next, size_t i)
-{
-	if (i < *next) {
-		memset(c, 0, sizeof *c);
-		*next = 0u;
-	}
-}
-
-static kpnp_result set_table_at(void *user, size_t i, kpnp_tabledef *out)
-{
-	kpnp_srv_set *u = user;
-	kpnp_result r = KPNP_OK;
-
-	walk_from(&u->tables, &u->tables_i, i);
-	while (r == KPNP_OK && u->tables_i <= i) {
-		r = kpnp_schema_table_next(u->s->schema, &u->tables, out);
-		u->tables_i++;
-	}
-	return r == KPNP_OK ? r : KPNP_E_INVALID; /* past the count */
-}
-
-static kpnp_result set_value_at(void *user, size_t i, kpnp_tableset *out)
-{
-	kpnp_srv_set *u = user;
-	kpnp_result r = KPNP_OK;
-
-	walk_from(&u->values, &u->values_i, i);
-	while (r == KPNP_OK && u->values_i <= i) {
-		r = kpnp_schema_value_next(u->s->schema, &u->values, out);
-		u->values_i++;
-	}
-	return r == KPNP_OK ? r : KPNP_E_INVALID;
-}
-
-/* The baselines this connection's max_entities lets through (baseline_held) only. */
-static kpnp_result set_baseline_at(void *user, size_t i, kpnp_baseline_item *out)
-{
-	kpnp_srv_set *u = user;
-	kpnp_result r = KPNP_OK;
-
-	walk_from(&u->baselines, &u->baselines_i, i);
-	while (r == KPNP_OK && u->baselines_i <= i) {
-		r = kpnp_schema_baseline_next(u->s->schema, &u->baselines, out);
-		u->baselines_i += r == KPNP_OK && baseline_held(u->s, u->max_entities, out->entity) ? 1u : 0u;
-	}
-	return r == KPNP_OK ? r : KPNP_E_INVALID;
-}
-
-/* The baselines max_entities lets through (baseline_held). */
-static size_t baselines_held(const kpnp_server *s, uint64_t max_entities)
-{
-	size_t n = 0u;
-	size_t e;
-
-	for (e = 1u; e < s->base_decl_n && e < max_entities; e++) {
-		n += s->base_decl[e] != 0u && baseline_held(s, max_entities, kpnp_entity_of((uint32_t)e)) ? 1u : 0u;
-	}
-	return n;
-}
-
-void kpnp_srv_decl_set(kpnp_server *s, kpnp_srv_set *u, uint64_t max_entities, kpnp_decl_set *set)
-{
-	memset(u, 0, sizeof *u);
-	u->s = s;
-	u->max_entities = max_entities;
-	memset(set, 0, sizeof *set);
-	set->size = (uint32_t)sizeof *set;
-	set->user = u;
-	set->table_count = kpnp_schema_table_count(s->schema);
-	set->value_count = (size_t)kpnp_schema_value_count(s->schema); /* at most the entries of the tables taken */
-	set->class_count = s->class_n;
-	set->baseline_count = baselines_held(s, max_entities);
-	set->table_at = set_table_at;
-	set->value_at = set_value_at;
-	set->class_at = set_class_at;
-	set->baseline_at = set_baseline_at;
+	kpnp_schema_decl_set(s->schema, s, max_entities, u, set);
 	kpnp_srv_files_decl_set(s, set);
 }
 

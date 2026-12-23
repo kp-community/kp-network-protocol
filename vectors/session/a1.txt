@@ -1,0 +1,90 @@
+# Session vectors: Appendix A.1 of the RFC, the first exchange, from the accepting answer on: the client's first
+# datagram is lost, and the level is signed on, one file is fetched in-band, and a snapshot is coded against another
+# (steps 5 to 14 of the diagram). The connection identifier is 5e01c2a7 (bytes A7 C2 01 5E). Every byte of the
+# server's and the client's messages below was written from the RFC's text (Sections 4.5, 4.6, 5.1, 6.1, 6.2, 7.1
+# to 7.5, 8.1 to 8.5, 9.1, 9.5, 10, 11.1 and 12.1 to 12.3), with SHA-256 [RFC6234] of the 42 bytes of the file. The
+# client vector's server declares a table and an entry, four classes, a field on the player class (pm.origin.x,
+# exact) and two on the entity class (origin.x and modelindex), and a baseline of entity 2 that snapshot 1 starts
+# from. The file is 42 bytes, in one FILEDATA.
+# The side each vector plays acknowledges a sequence it has seen, which need not be the newest the testee sent: the
+# testee then sends stream bytes again, and no expectation rests on that. Snapshot 2's base is not asserted in the
+# server vector: Section 8.3 lets a server send a snapshot with no base.
+# Not in these vectors: the connect exchange (steps 1 to 4, which connect.txt of core/ holds as a request and an
+# answer), and a client event sent by the client (step 11), which the testee's pipe has no step for; the server
+# vector feeds the server an empty one. The server vector's game gives no table, no baseline and no event, which the
+# testee has no step for either.
+
+vector: a1-client
+kind: session
+rfc: A.1,4.5,4.6,5.3,5.4,6.4,7.1,7.2,7.3,7.5,8.1,8.2,8.3,8.5,9.1,10,11.1,12.1,12.2,12.3
+origin: hand
+why: a client whose first datagram is lost sends its HELLO again in datagram 1 (step 6), reads the server's HELLO, LEVEL
+  and MANIFEST (step 7), its table, classes, baseline and READY (step 8), fetches the file in-band and checks it
+  (steps 9 and 10), sends ENTER (step 11), reads PARAM and snapshot 1 with no base, its entity from the baseline
+  (step 12), acknowledges it with an INPUT, and reads snapshot 2 against base 1, with changed values, and an event
+  (steps 13 and 14)
+setup: side = client, conn = 0x5E01C2A7
+step: at 0 expect datagram: seq = 0, stream 0 covers 0..5
+step: at 0..400000 expect datagram: seq = 1, stream 0 covers 0..5
+step: at 350000 recv x"41 A7 C2 01 5E 00 00 01 00 00 00 00 00 00" stream 0 0 x"09 03 01 01 01 0B 1E 01 02 A0 8D 06 01 04 6D 61 69 6E 02 6D 31 05 4C 65 76 65 6C 08 6B 70 2E 70 6D 6F 76 65 00 15 2F 01 0B 6D 61 70 73 2F 6D 31 2E 62 73 70 2A 4C 40 1E B1 11 F7 89 D7 B9 2F 8B 54 31 72 49 26 0B 6D 70 92 86 E6 7A 34 F8 0F D6 5C 1C FF 42 21 03" -> accept
+step: at 350000 expect event hello
+step: at 350000 expect event level: serial = 1, flags = 2, tick_usec = 100000, player = 1, game = "main", map = "m1"
+step: at 350000 expect event file_want: serial = 1, entry = 0, size = 42, flags = 3, hash = x"4C 40 1E B1 11 F7 89 D7 B9 2F 8B 54 31 72 49 26 0B 6D 70 92 86 E6 7A 34 F8 0F D6 5C 1C FF 42 21", path = "maps/m1.bsp"
+step: at 360000 recv x"41 A7 C2 01 5E 01 00 01 00 00 00 00 00 00" stream 0 86 x"0F 0D 01 09 6B 70 2E 6D 6F 64 65 6C 73 02 20 11 0F 01 01 6D 6F 64 65 6C 73 2F 61 31 2E 6D 64 6C 0D 1E 01 02 09 6B 70 2E 70 6C 61 79 65 72 00 01 0B 70 6D 2E 6F 72 69 67 69 6E 2E 78 00 02 08 01 0D 0F 02 04 0A 6B 70 2E 75 73 65 72 63 6D 64 00 00 0D 2A 03 01 09 6B 70 2E 65 6E 74 69 74 79 00 02 08 6F 72 69 67 69 6E 2E 78 00 02 08 00 0A 6D 6F 64 65 6C 69 6E 64 65 78 00 04 01 00 0D 0D 04 03 08 6B 70 2E 73 6F 75 6E 64 00 00 13 06 02 03 0C C0 0C 01 17 01 01" -> accept
+step: at 360000 expect event class: class = 1, class_kind = 2
+step: at 360000 expect event class: class = 2, class_kind = 4
+step: at 360000 expect event class: class = 3, class_kind = 1
+step: at 360000 expect event class: class = 4, class_kind = 3
+step: at 360000 expect event ready: serial = 1
+step: at 370000 answer 1 0 fetch
+step: at 370000..900000 expect sent 33 x"01 00 00"
+step: at 400000 recv x"41 A7 C2 01 5E 02 00 01 00 00 00 00 00 00" stream 1 0 x"23 2E 01 00 00 00 4B 50 4E 50 20 41 2E 31 3A 20 74 68 65 20 62 79 74 65 73 20 6F 66 20 6D 61 70 73 2F 6D 31 2E 62 73 70 2C 20 34 32 20 62 2E 0A" -> accept
+step: at 400000 expect event file_data: serial = 1, entry = 0, offset = 0, data = x"4B 50 4E 50 20 41 2E 31 3A 20 74 68 65 20 62 79 74 65 73 20 6F 66 20 6D 61 70 73 2F 6D 31 2E 62 73 70 2C 20 34 32 20 62 2E 0A"
+step: at 400000 expect event file_done: serial = 1, entry = 0
+step: at 450000 enter 1
+step: at 450000..1000000 expect sent 25 x"01"
+step: at 600000 recv x"41 A7 C2 01 5E 03 00 01 00 00 00 00 00 00" stream 0 237 x"25 05 0C 03 A0 8D 06" msg 3 x"01 01 00 14 01 00 06 02 80 19 00 02 06 07 10" -> accept
+step: at 600000 expect event param: snap_usec = 100000
+step: at 600000 expect event snapshot: number = 1, tick = 20, entities = 1
+step: at 600000..1100000 expect datagram: input level = 1, snap = 1
+step: at 800000 recv x"41 A7 C2 01 5E 04 00 01 00 00 00 00 00 00" msg 3 x"01 02 01 15 01 00 04 10 00 02 04 10" msg 2 x"01 15 04 00" -> accept
+step: at 800000 expect event snapshot: number = 2, tick = 21, entities = 1
+step: at 800000 expect event event: class = 4, tick = 21, predicted = 0
+step: at 1500000 expect ended open
+end: 1500000
+
+vector: a1-server
+kind: session
+rfc: A.1,4.5,4.6,5.3,5.4,6.4,7.1,7.2,8.1,8.3,9.5,10,11.1,12.1,12.3
+origin: hand
+why: a server that gets the client's HELLO only in datagram 1 (step 6) acknowledges it (ack 1, and bit 0 clear for the
+  lost datagram 0), sends its HELLO, LEVEL, MANIFEST and READY (steps 7 and 8), answers the FILEREQ with the file in
+  a FILEDATA on stream 1 (steps 9 and 10), takes an empty client event and ENTER (step 11), sends PARAM before
+  snapshot 1 with no base (step 12), and after an INPUT that acknowledges snapshot 1 sends snapshot 2 (steps 13
+  and 14)
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 manifest path = "maps/m1.bsp", size = 42, flags = 3, hash = x"4C 40 1E B1 11 F7 89 D7 B9 2F 8B 54 31 72 49 26 0B 6D 70 92 86 E6 7A 34 F8 0F D6 5C 1C FF 42 21"
+step: at 310000 recv x"40A7C2015E0100" stream 0 0 x"09 03 01 01 01" -> accept
+step: at 310000 level
+step: at 310000 expect event hello
+step: at 310000..335000 expect datagram: ack = 1, ack_bits = 0x00000000
+step: at 310000..810000 expect sent 9
+step: at 310000..810000 expect sent 21 x"01 0B 6D 61 70 73 2F 6D 31 2E 62 73 70 2A 4C 40 1E B1 11 F7 89 D7 B9 2F 8B 54 31 72 49 26 0B 6D 70 92 86 E6 7A 34 F8 0F D6 5C 1C FF 42 21 03"
+step: at 310000..810000 expect sent 11 x"01"
+step: at 310000..810000 expect sent 23 x"01"
+step: at 400000 recv x"41 A7 C2 01 5E 02 00 00 00 00 00 00 00 00" stream 0 5 x"21 03 01 00 00" -> accept
+step: at 400000 expect event file_need: serial = 1, entry = 0, offset = 0
+step: at 410000 file_bytes serial = 1, entry = 0, offset = 0, bytes = x"4B 50 4E 50 20 41 2E 31 3A 20 74 68 65 20 62 79 74 65 73 20 6F 66 20 6D 61 70 73 2F 6D 31 2E 62 73 70 2C 20 34 32 20 62 2E 0A"
+step: at 410000..910000 expect datagram: stream 1 covers 0..48
+step: at 500000 recv x"41 A7 C2 01 5E 03 00 00 00 00 00 00 00 00" stream 0 10 x"29 02 01 00 19 01 01" -> accept
+step: at 500000 expect event enter: serial = 1
+step: at 600000 tick 20
+step: at 600000 snapshot
+step: at 600000..1100000 expect datagram: snap level = 1, number = 1, base = 0, tick = 20, part = 0, parts = 1
+step: at 600000..1100000 expect sent 37 x"0C" before datagram: snap number = 1
+step: at 700000 recv x"41 A7 C2 01 5E 04 00 00 00 00 00 00 00 00" msg 5 x"01 01 00 00" -> accept
+step: at 800000 tick 21
+step: at 800000 snapshot
+step: at 800000..1300000 expect datagram: snap level = 1, number = 2, tick = 21, part = 0, parts = 1
+step: at 1500000 expect ended open
+end: 1500000

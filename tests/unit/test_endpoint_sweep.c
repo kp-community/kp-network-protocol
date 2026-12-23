@@ -11,13 +11,11 @@
 
 #include "acutest.h"
 #include "client_harness.h"
+#include "exchange_harness.h"
 #include "kpnp_test_sweep.h"
 #include "server_harness.h"
 
 #define STEP_US UINT64_C(10000)
-
-/* The request line the client's engine sends, before the word; the word and a line feed follow it. */
-static const char request_line[] = "\xff\xff\xff\xff" "connect 32 1234 5678 \"\\name\\x\"";
 
 /* Both sides, the server's address of the client, what each side's events gave, and the first result of a pump
    that is not one a working pair gives. */
@@ -124,29 +122,16 @@ static void pair_close(void)
    then accept (the failure took nothing). *random_seen says the retry was made. */
 static kpnp_result pair_connect(bool *random_seen)
 {
-	uint8_t req[160];
-	size_t n = sizeof request_line - 1u;
-	kpnp_connect_req q;
+	xh_request q;
 	kpnp_connect_ans ans;
-	char line[KPNP_ANSWER_TEXT_MAX + 16u];
-	kpnp_result r = ch_word(&p.c, n + 1u); /* the line feed counts in the request */
+	kpnp_result r = xh_request_make(&p.c, &p.from, &q);
 
 	if (r != KPNP_OK) {
 		return r;
 	}
-	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): packet bytes, the word follows */
-	memcpy(req, request_line, n);
-	req[n] = (uint8_t)' ';
-	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): packet bytes, the line feed follows */
-	memcpy(req + n + 1u, p.c.word.text, p.c.word.len);
-	req[n + 1u + p.c.word.len] = (uint8_t)'\n';
-	memset(&q, 0, sizeof q);
-	q.size = (uint32_t)sizeof q;
-	q.request = kpnp_span_of(req, n + 2u + p.c.word.len);
-	q.from = &p.from;
 	memset(&ans, 0, sizeof ans);
 	ans.size = (uint32_t)sizeof ans;
-	r = kpnp_server_connect(p.s.s, &q, p.s.now, &ans);
+	r = kpnp_server_connect(p.s.s, &q.q, p.s.now, &ans);
 	if (r == KPNP_E_RANDOM) {
 		/* kpnp.h: no connection is taken and the answer is untouched; the server is usable: no event is queued,
 		   the same request is then accepted, and nothing_taken looks for a connection the failure left behind */
@@ -154,20 +139,9 @@ static kpnp_result pair_connect(bool *random_seen)
 		if (ans.kind != 0u || sh_next(&p.s) != KPNP_EMPTY) {
 			return KPNP_E_STATE;
 		}
-		r = kpnp_server_connect(p.s.s, &q, p.s.now, &ans);
+		r = kpnp_server_connect(p.s.s, &q.q, p.s.now, &ans);
 	}
-	if (r != KPNP_OK) {
-		return r;
-	}
-	if (ans.kind != KPNP_ANS_ACCEPT) {
-		return KPNP_E_STATE;
-	}
-	p.cid = ans.conn;
-	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): the next copy adds the tokens and the zero */
-	memcpy(line, "client_connect", 14u);
-	memcpy(line + 14u, ans.text, (size_t)ans.len + 1u);
-	r = ch_answer(&p.c, KPNP_AIN_CLIENT_CONNECT, line);
-	return r == KPNP_OK && p.c.aout != KPNP_AOUT_KPNP ? KPNP_E_STATE : r;
+	return r == KPNP_OK ? xh_answer_take(&p.c, &ans, &p.cid) : r;
 }
 
 /* A level sent to the client and entered: its READY read and its ENTER taken by the server. */

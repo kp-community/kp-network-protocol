@@ -28,6 +28,7 @@ struct kpnp_session_decl {
 	kpnp_arena stage;                   /* over the staging block (KPNP_SESSION_DECL_STAGE) */
 	uint8_t *row;                       /* level_arena: the scratch row of an EVENT's record, row_cap bytes */
 	size_t row_cap;                     /* the largest rows of a kind 3 class a binding matches; 0: none */
+	bool keep_values;                   /* each level's schema keeps the values' bytes (kpnp_session_decl_keep_values) */
 	/* a server's: given for the next level, taken when it begins */
 	const kpnp_rec_ctx *next_ctx;
 	const kpnp_table_env *next_tables;
@@ -380,6 +381,7 @@ static const decl_rx_row *decl_row_of(kpnp_msg_type t)
 static kpnp_result schema_ready(kpnp_session *s, struct kpnp_session_decl *dc)
 {
 	kpnp_schema_limits lim;
+	kpnp_result r;
 
 	if (dc->schema != NULL) {
 		return KPNP_OK;
@@ -389,7 +391,11 @@ static kpnp_result schema_ready(kpnp_session *s, struct kpnp_session_decl *dc)
 	lim.max_tables = s->own.max_tables;
 	lim.max_table_entries = s->own.max_table_entries;
 	lim.max_table_bytes = s->own.max_table_bytes;
-	return kpnp_schema_create(s->level_arena, &lim, &dc->schema);
+	r = kpnp_schema_create(s->level_arena, &lim, &dc->schema);
+	if (r == KPNP_OK && dc->keep_values) {
+		r = kpnp_schema_keep_values(dc->schema); /* a new schema has no table: KPNP_OK */
+	}
+	return r;
 }
 
 /* 7.2, 7.5, 7.6, 8.5: a declaration after the LEVEL it belongs to, into the schema; a rule broken or a limit
@@ -444,6 +450,15 @@ const kpnp_table_env *kpnp_session_decl_tables(const kpnp_session *s)
 const kpnp_schema *kpnp_session_decl_schema(const kpnp_session *s)
 {
 	return s != NULL && s->cli != NULL ? decl_of(s)->schema : NULL;
+}
+
+void kpnp_session_decl_keep_values(kpnp_session *s)
+{
+	struct kpnp_session_decl *dc = s->cli != NULL ? decl_of(s) : NULL;
+
+	if (dc != NULL) {
+		dc->keep_values = true;
+	}
 }
 
 const kpnp_binding *kpnp_session_decl_binding(const kpnp_session *s, kpnp_class_id id, size_t *row_size)

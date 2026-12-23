@@ -46,6 +46,9 @@
 #include "kpnp/kpnp.h"
 #include "sm/kpnp_params.h"
 
+/* 4.1: the one version this library implements. */
+#define KPNP_CLI_VERSION_IMPLEMENTED 1u
+
 /* Where a LEVEL's texts lie in an event's inline text, one after the other at their longest: the map, the title,
    then the movement identifier. */
 #define KPNP_CLI_MAP_AT 0u
@@ -153,6 +156,7 @@ struct kpnp_client {
 	kpnp_arena level_arena;
 	size_t level_budget;             /* level_arena's budget, which the session's snapshots take part of (each
 	                                    connection's session is given it when it opens) */
+	size_t values_budget;            /* the part of it kept for the table values (keep_table_values); 0: none kept */
 	kpnp_endconn conn;
 	kpnp_cli_event *ev;              /* KPNP_CLI_RING entries */
 	kpnp_endring ring;               /* their counters; one entry held for the CLOSED event */
@@ -166,6 +170,7 @@ struct kpnp_client {
 	kpnp_dur_us play_time;           /* a player's client: the demo time; 0 otherwise */
 	bool player;                     /* inside a demo player: no peer, nothing polled */
 	kpnp_endsum sum;                 /* ENDED: what the CLOSED event points to */
+	uint64_t counts_none[KPNP_DIAG_LAST + 1u]; /* ENDED before the answer: the summary's counts */
 };
 
 /* ---- kpnp_client.c ---- */

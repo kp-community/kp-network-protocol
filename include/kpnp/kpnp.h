@@ -682,7 +682,9 @@ typedef struct kpnp_server_config {
    the library default, sized from limits; a level a non-zero budget cannot hold ends the connection with
    KPNP_CAUSE_FAULT. A non-zero conn_arena_budget below what a connection requires is KPNP_E_INVALID.
    A level's manifest takes more of level_arena_budget than max_manifest: the default allows for a full one; a
-   budget at the floor may not hold a full manifest (a client closes as for a level it cannot hold).
+   budget at the floor may not hold a full manifest (a client closes as for a level it cannot hold). A budget at the
+   floor holds the level's tables and manifest but may hold no snapshot of a level whose classes have fields: give a
+   non-zero budget room above the floor for the level's classes and its snapshots.
    level_arena_budget also holds the client's snapshots, whose rows are shared between them. A snapshot it cannot
    hold beside those the client has to keep (8.3) is dropped as if it had been lost, and counted
    (KPNP_DIAG_SNAP_NO_ROOM); a snapshot with no base that does not fit when nothing else is kept closes the
@@ -690,10 +692,20 @@ typedef struct kpnp_server_config {
    and kpnp_client_datagram returns KPNP_E_NOMEM. level_arena_budget also holds one row as large as the largest
    event class (kind 3) the caller's bindings hold, taken when the class is declared; a budget, or the default,
    that cannot hold it ends the connection as a level it cannot hold does. A recording takes one block of its
-   budget at kpnp_client_demo_start. */
+   budget at kpnp_client_demo_start.
+   keep_table_values, 0 or 1: 1 keeps the bytes of every table value the server sets, beside its length, so that a
+   recording started during a level can write them (kpnp_client_demo_start); with 0 such a start is KPNP_E_STATE,
+   and a recording starts before the connection's first LEVEL. Kept values have room of their own in the level
+   arena, which the snapshots are not given: each entry's value lies in a block that doubles as the value grows and
+   stays until the level ends, so the room is about four times max_table_bytes, with the bookkeeping of a block for
+   each table and for each step of each entry max_table_entries allows. The default level_arena_budget grows by it,
+   and a non-zero one below limits->max_table_bytes + limits->max_manifest + that room is KPNP_E_INVALID. The room
+   holds a level whose entries' longest values, summed over the entries, stay within max_table_bytes; a server that
+   gives many entries long values in turn can take more, and the connection then ends with KPNP_CAUSE_FAULT as for
+   a level the budget cannot hold. */
 typedef struct kpnp_client_config {
 	uint32_t size;
-	uint32_t pad;
+	uint32_t keep_table_values;
 	const kpnp_limits *limits;
 	const kpnp_allocator *alloc;
 	const kpnp_random *random;
@@ -707,15 +719,21 @@ typedef struct kpnp_client_config {
 } kpnp_client_config;
 
 /* The demo player's configuration: an allocator and no random port. A non-zero level_arena_budget is at least
-   limits->max_table_bytes + limits->max_manifest; 0 selects the library default. The player refuses a demo whose
-   record of kind 1 states a limit above limits: it could not hold what that demo may carry. A caller can read that
-   record first with kpnp/codec/demofmt.h and kpnp_hello_read. */
+   limits->max_table_bytes + limits->max_manifest; 0 selects the library default. max_message is the longest stream 0
+   message the player plays: 0 selects the larger of limits->max_table_bytes and limits->max_manifest, at least 65536
+   and at most 16777216; a non-zero value below KPNP_MAX_MESSAGE_MIN or above 16777216, the most a player holds, is
+   KPNP_E_INVALID. The player takes its memory at create: about three times max_message (the buffer a record is
+   read in, and the store its events wait in, which holds two of the longest), and its client's connection. The
+   player refuses a demo whose record of kind 1 states a limit above limits, or a "max_message" above max_message:
+   it could not hold what that demo may carry. A caller can read that record first with kpnp/codec/demofmt.h and
+   kpnp_hello_read. */
 typedef struct kpnp_demo_player_config {
 	uint32_t size;
 	uint32_t pad;
 	const kpnp_limits *limits;
 	const kpnp_allocator *alloc;
 	size_t level_arena_budget;
+	size_t max_message;
 } kpnp_demo_player_config;
 
 /* ---- events ----
@@ -812,7 +830,10 @@ typedef struct kpnp_ev_diag {
 } kpnp_ev_diag;
 
 /* 4.5, 4.7: what the peer stated in its HELLO; ext is an array of ext_count kpnp_ext_info, strided by the size of
-   its first element (kpnp_strided_at). */
+   its first element (kpnp_strided_at). limits points at the peer's limits as they stand now: its rate and
+   snap_interval follow each later PARAM (4.6), so read them when the event is taken. A demo player's
+   KPNP_CEV_CONNECTED shows the values after the PARAM a recording begun in a level starts with, since that record
+   plays before the event can be taken. */
 typedef struct kpnp_ev_hello {
 	const kpnp_limits *limits;
 	kpnp_span software;
@@ -1393,7 +1414,9 @@ KPNP_API kpnp_result kpnp_client_close(kpnp_client *c, kpnp_close_reason r, cons
    class, and its row_stride bytes are zeroed; the player's row is not written when out->player_row is NULL or no
    binding holds its class. A snapshot can be read from its KPNP_CEV_SNAPSHOT event until the client has seen a SNAP
    numbered more than its history above it (8.3), or the next LEVEL. At a LEVEL the client drops its snapshots, and
-   counts an incomplete one in kpnp_conn_stats.snaps_incomplete. The "event" member of a row is what that
+   counts an incomplete one in kpnp_conn_stats.snaps_incomplete: a KPNP_CEV_SNAPSHOT event left untaken while the
+   client goes on past a LEVEL names a snapshot it no longer holds (KPNP_E_STATE). A demo player plays no record
+   while such an event waits. The "event" member of a row is what that
    snapshot carried: zero for an entity with no record in it (16). */
 KPNP_API kpnp_result kpnp_client_snapshot_read(const kpnp_client *c, kpnp_snap_num n, kpnp_rows_out *out);
 /* 5.5: the next datagram to send, or KPNP_EMPTY. KPNP_E_BUFFER as kpnp_server_poll: the datagram is kept for the
@@ -1405,13 +1428,16 @@ KPNP_API kpnp_result kpnp_client_next_event(kpnp_client *c, kpnp_client_event *e
 /* The time from which a poll has work to do, a time-out included; KPNP_TIME_NEVER when there is none. */
 KPNP_API kpnp_time_us kpnp_client_wake(const kpnp_client *c);
 /* 13: starts recording the connection into a buffer of the client's own of budget bytes (0: the library default,
-   which holds what the recording starts with, the client's window, max_parts datagrams of its mtu and one
-   datagram more), taken from the allocator now and given back at the next start or at destroy. The file starts
-   with the two HELLO bodies; during a level, the level's declarations as the client holds them now follow, READY
-   when it was read, and the server's PARAM values, and the client asks the server for a snapshot with no base (8.3),
-   which is the first the recording holds. now is the time of these records; each later record's time counts from
-   it. KPNP_E_STATE before KPNP_CEV_CONNECTED, while a recording runs, or while bytes of an earlier one wait to be
-   taken. KPNP_E_NOMEM: the allocator, or budget, cannot hold what the recording starts with; nothing changes. */
+   which holds what the recording starts with, the client's window, max_parts datagrams of its mtu twice over (the
+   parts of a snapshot are held until it is complete and then written beside them) and one datagram more), taken
+   from the allocator now and given back at the next start or at destroy. The file starts with the two HELLO
+   bodies; during a level, the level's declarations as the client holds them now follow, the table values with
+   them, READY when it was read, and the server's PARAM values, and the client asks the server for a snapshot with
+   no base (8.3), which is the first the recording holds (a snapshot whose parts began to arrive before the start
+   is not it). now is the time of these records; each later record's time counts from it. KPNP_E_STATE before
+   KPNP_CEV_CONNECTED, during a level when the configuration's keep_table_values is 0, while a recording runs, or
+   while bytes of an earlier one wait to be taken. KPNP_E_NOMEM: the allocator, or budget, cannot hold what the
+   recording starts with; nothing changes. */
 KPNP_API kpnp_result kpnp_client_demo_start(kpnp_client *c, size_t budget, kpnp_time_us now);
 /* 13: takes the bytes recorded so far into buf, as many whole records as fit (the file's signature with the first);
    *len is how many bytes. KPNP_EMPTY: none waits, *len 0. KPNP_E_BUFFER: not even the first waiting record fits;
@@ -1430,7 +1456,10 @@ KPNP_API kpnp_result kpnp_client_demo_stop(kpnp_client *c);
    which has no peer and sends nothing, and it gives that client's events with the time of their record. The
    caller binds and drains through the player, and reads what the client holds (the fields of a class, the rows of
    a snapshot) through the client itself: kpnp_demo_player_client gives it, const, for the const client functions
-   (kpnp_client_class_field, kpnp_client_snapshot_read). There is no second copy of those functions. */
+   (kpnp_client_class_field, kpnp_client_snapshot_read). There is no second copy of those functions. While a
+   KPNP_CEV_SNAPSHOT event of the client, or a KPNP_CEV_EVENT of a record, waits untaken the player plays no record,
+   so each snapshot can be read and no record is dropped at a LEVEL before its event is taken, as with a live client
+   that takes its events before the next datagram: kpnp_demo_player_feed then takes fewer bytes. */
 
 /* 13: creates a demo player. On failure *out is NULL and nothing is held. */
 KPNP_API kpnp_result kpnp_demo_player_create(const kpnp_demo_player_config *cfg, kpnp_demo_player **out);
@@ -1438,17 +1467,19 @@ KPNP_API kpnp_result kpnp_demo_player_create(const kpnp_demo_player_config *cfg,
 KPNP_API void kpnp_demo_player_destroy(kpnp_demo_player *p);
 /* 7.2, 8.2: as kpnp_client_bind; legal until the first kpnp_demo_player_feed. */
 KPNP_API kpnp_result kpnp_demo_player_bind(kpnp_demo_player *p, const kpnp_class_bind *b, size_t n);
-/* 13: the next bytes of the file. The player copies what it takes and plays whole records while their events have
-   room. *taken, set on every return, is the bytes taken: fewer than given when it holds all it can; then take
-   events with kpnp_demo_player_next_event, which plays on, and feed the rest. It never takes none while no event
-   waits and play has not ended. KPNP_E_PROTOCOL: the file is refused, or a record breaks a rule a client applies
-   to the same messages (13); play ends there, after the events before it, with a KPNP_CEV_DIAGNOSTIC and
-   KPNP_CEV_CLOSED. KPNP_E_LIMIT: the record of kind 1 states a limit above the player's; play ends. An extension
-   the library lacks ends play too: KPNP_OK, then KPNP_E_CLOSED. KPNP_E_STATE: after kpnp_demo_player_finish.
-   KPNP_E_CLOSED: play has ended. */
+/* 13: the next bytes of the file. The player copies what it takes and plays whole records while their events have room.
+   *taken, set on every return, is the bytes taken: fewer than given when it holds all it can; then take events with
+   kpnp_demo_player_next_event, which plays on, and feed the rest. It never takes none while no event waits and play has
+   not ended. KPNP_E_PROTOCOL: the file is refused, or a record breaks a rule a client applies to the same messages
+   (13); play ends there, after the events before it, with a KPNP_CEV_DIAGNOSTIC and KPNP_CEV_CLOSED. KPNP_E_LIMIT: the
+   record of kind 1 states a limit above the player's; play ends. KPNP_E_NOMEM: the player could not go on for a failure
+   of its own (memory within its limits, or a step it could not complete); play ends with cause KPNP_CAUSE_FAULT, as a
+   client's connection does. An extension the library lacks ends play too: KPNP_OK, then KPNP_E_CLOSED. A refusal found
+   while kpnp_demo_player_next_event plays on is not a result of feed: it ends play the same way, and the next feed
+   gives KPNP_E_CLOSED. KPNP_E_STATE: after kpnp_demo_player_finish. KPNP_E_CLOSED: play has ended. */
 KPNP_API kpnp_result kpnp_demo_player_feed(kpnp_demo_player *p, kpnp_span bytes, size_t *taken);
 /* 13: the end of the file. What the player holds plays to its last whole record as events are taken; play then
-   ends with KPNP_CEV_CLOSED. KPNP_E_CLOSED: play has ended. */
+   ends with KPNP_CEV_CLOSED. KPNP_E_STATE: a second call while play goes on. KPNP_E_CLOSED: play has ended. */
 KPNP_API kpnp_result kpnp_demo_player_finish(kpnp_demo_player *p);
 /* The next event, with the time of its record in demo_time, or KPNP_EMPTY. Play ends with one KPNP_CEV_CLOSED
    event: cause KPNP_CAUSE_DEMO, reason 0 and by_peer 0, with close_diag 0 at a record of kind 5,

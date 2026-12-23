@@ -646,7 +646,7 @@ static kpnp_result server_open(tv_ctx *c, uint64_t now, const char **why)
 	cfg.alloc = &c->alloc;
 	cfg.random = &c->random;
 	cfg.max_connections = 4u;
-	cfg.level_arena_budget = 65536u + 4096u;
+	cfg.level_arena_budget = 0u; /* the library default: a ceiling that holds the level and its snapshots */
 	cfg.software = "kpnp-etestee";
 	res = kpnp_server_create(&cfg, &c->srv);
 	if (res == KPNP_OK) {
@@ -707,7 +707,7 @@ static kpnp_result client_open(tv_ctx *c, uint64_t now, const char **why)
 	cfg.limits = &c->lim;
 	cfg.alloc = &c->alloc;
 	cfg.random = &c->random;
-	cfg.level_arena_budget = 65536u + 4096u;
+	cfg.level_arena_budget = 0u; /* the library default: a ceiling that holds the level and its snapshots */
 	cfg.software = "kpnp-etestee";
 	cfg.versions = versions;
 	cfg.version_count = 1u;

@@ -789,8 +789,8 @@ KPNP_LAYOUT_ENDS_AT(kpnp_server_config, software);
 /* kpnp_client_config (include/kpnp/kpnp.h) */
 _Static_assert(offsetof(kpnp_client_config, size) == 0u, "kpnp_client_config: size is the first member");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_client_config, size) == 4u, "kpnp_client_config: size is 32 bits");
-_Static_assert(offsetof(kpnp_client_config, pad) == offsetof(kpnp_client_config, size) + KPNP_LAYOUT_SIZE(kpnp_client_config, size), "kpnp_client_config: pad follows size");
-_Static_assert(offsetof(kpnp_client_config, limits) == offsetof(kpnp_client_config, pad) + KPNP_LAYOUT_SIZE(kpnp_client_config, pad), "kpnp_client_config: limits follows pad");
+_Static_assert(offsetof(kpnp_client_config, keep_table_values) == offsetof(kpnp_client_config, size) + KPNP_LAYOUT_SIZE(kpnp_client_config, size), "kpnp_client_config: keep_table_values follows size");
+_Static_assert(offsetof(kpnp_client_config, limits) == offsetof(kpnp_client_config, keep_table_values) + KPNP_LAYOUT_SIZE(kpnp_client_config, keep_table_values), "kpnp_client_config: limits follows keep_table_values");
 _Static_assert(offsetof(kpnp_client_config, alloc) == offsetof(kpnp_client_config, limits) + KPNP_LAYOUT_SIZE(kpnp_client_config, limits), "kpnp_client_config: alloc follows limits");
 _Static_assert(offsetof(kpnp_client_config, random) == offsetof(kpnp_client_config, alloc) + KPNP_LAYOUT_SIZE(kpnp_client_config, alloc), "kpnp_client_config: random follows alloc");
 _Static_assert(offsetof(kpnp_client_config, ext) == offsetof(kpnp_client_config, random) + KPNP_LAYOUT_SIZE(kpnp_client_config, random), "kpnp_client_config: ext follows random");
@@ -808,7 +808,8 @@ _Static_assert(offsetof(kpnp_demo_player_config, pad) == offsetof(kpnp_demo_play
 _Static_assert(offsetof(kpnp_demo_player_config, limits) == offsetof(kpnp_demo_player_config, pad) + KPNP_LAYOUT_SIZE(kpnp_demo_player_config, pad), "kpnp_demo_player_config: limits follows pad");
 _Static_assert(offsetof(kpnp_demo_player_config, alloc) == offsetof(kpnp_demo_player_config, limits) + KPNP_LAYOUT_SIZE(kpnp_demo_player_config, limits), "kpnp_demo_player_config: alloc follows limits");
 _Static_assert(offsetof(kpnp_demo_player_config, level_arena_budget) == offsetof(kpnp_demo_player_config, alloc) + KPNP_LAYOUT_SIZE(kpnp_demo_player_config, alloc), "kpnp_demo_player_config: level_arena_budget follows alloc");
-KPNP_LAYOUT_ENDS_AT(kpnp_demo_player_config, level_arena_budget);
+_Static_assert(offsetof(kpnp_demo_player_config, max_message) == offsetof(kpnp_demo_player_config, level_arena_budget) + KPNP_LAYOUT_SIZE(kpnp_demo_player_config, level_arena_budget), "kpnp_demo_player_config: max_message follows level_arena_budget");
+KPNP_LAYOUT_ENDS_AT(kpnp_demo_player_config, max_message);
 /* kpnp_conn_summary (include/kpnp/kpnp.h) */
 _Static_assert(offsetof(kpnp_conn_summary, size) == 0u, "kpnp_conn_summary: size is the first member");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_conn_summary, size) == 4u, "kpnp_conn_summary: size is 32 bits");

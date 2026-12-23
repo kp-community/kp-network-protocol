@@ -1,0 +1,19 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "contract.files", "case": "store_by_hash", "level": "L2", "covers": ["REQ-STORE-001", "port:files"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "user_files_kept", "level": "L2", "covers": ["REQ-STORE-002", "port:files"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "http_url_form", "level": "L2", "covers": ["REQ-HTTP-002", "port:http"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "http_address_class", "level": "L2", "covers": ["REQ-HTTP-003", "port:http"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "http_redirects", "level": "L2", "covers": ["REQ-HTTP-004", "port:http"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "http_stops_over_size", "level": "L2", "covers": ["REQ-HTTP-005", "port:http"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "http_sends_nothing", "level": "L2", "covers": ["REQ-HTTP-006", "port:http"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "type_list", "level": "L2", "covers": ["REQ-CHECK-003", "port:files"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "no_code_types", "level": "L2", "covers": ["REQ-CHECK-004", "port:files"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "archive_names", "level": "L2", "covers": ["REQ-CHECK-005", "port:files"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "temp_then_store", "level": "L2", "covers": ["REQ-CHECK-006", "port:files"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "total_size", "level": "L2", "covers": ["REQ-CHECK-007", "port:files"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "unlisted_not_stored", "level": "L2", "covers": ["REQ-CHECK-008", "port:files"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "url_given_back", "level": "L2", "covers": ["port:http", "api:kpnp_client_file_bytes", "api:kpnp_client_file_done", "api:kpnp_client_file_fail"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "with_client", "level": "L2", "covers": ["REQ-HTTP-007", "REQ-CHECK-006", "port:http", "port:files", "api:kpnp_client_file_bytes", "api:kpnp_client_file_done"], "presets": "all", "reference": null},
+  {"test": "contract.files", "case": "suite_finds_faults", "level": "L2", "covers": ["port:files", "port:http"], "presets": "all", "reference": null}
+ ]}

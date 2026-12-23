@@ -288,26 +288,9 @@ void kpnp_srv_close_need(kpnp_server *s, kpnp_srv_slot *x, const kpnp_srv_need *
    it are drained. */
 void kpnp_srv_decl_to_conns(kpnp_server *s, const kpnp_session_decl_out *d);
 
-/* A kpnp_decl_set's accessors over the declarations of the current level, for one connection: where each walks
-   (the writer asks for each list in order, so a walk goes on from the index asked for last), and the
-   connection's max_entities, at or above which a baseline, or one with an entity field value, is left out of its batch
-   (8.5, 7.6). */
-typedef struct kpnp_srv_set {
-	kpnp_server *s;
-	uint64_t max_entities;
-	const kpnp_srv_class *at;
-	size_t at_i;
-	kpnp_schema_cursor tables;
-	size_t tables_i;
-	kpnp_schema_cursor values;
-	size_t values_i;
-	kpnp_schema_cursor baselines;
-	size_t baselines_i;
-} kpnp_srv_set;
-
 /* The level's declarations as *set for a connection of max_entities (its level left NULL for the caller), over u,
-   which lives as long as set is used. */
-void kpnp_srv_decl_set(kpnp_server *s, kpnp_srv_set *u, uint64_t max_entities, kpnp_decl_set *set);
+   which lives as long as set is used: the schema's walks (sm/kpnp_schema.h), whose owner is the server. */
+void kpnp_srv_decl_set(kpnp_server *s, kpnp_schema_walks *u, uint64_t max_entities, kpnp_decl_set *set);
 
 /* ---- kpnp_server_files.c ---- */
 

@@ -1,0 +1,6 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "fuzz.endfiles.smoke", "case": null, "level": "L1", "covers": ["tb:TB2", "tb:TB3", "tb:TB5", "port:files", "port:http", "msg:MANIFEST", "msg:FILEREQ", "msg:FILEDATA"], "presets": "all", "reference": null},
+  {"test": "fuzz.demoplay.smoke", "case": null, "level": "L1", "covers": ["tb:TB6", "REQ-DEMO-003", "api:kpnp_demo_player_feed", "api:kpnp_demo_player_next_event"], "presets": "all", "reference": null},
+  {"test": "fuzz.demolive.smoke", "case": null, "level": "L1", "covers": ["tb:TB1", "tb:TB6", "REQ-DEMO-003", "api:kpnp_demo_player_feed", "api:kpnp_demo_player_next_event"], "presets": "all", "reference": null}
+ ]}

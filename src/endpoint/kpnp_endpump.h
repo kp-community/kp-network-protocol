@@ -184,9 +184,15 @@ kpnp_delivery_config kpnp_endpump_delivery_config(kpnp_reg_from side, kpnp_conn_
 
 /* 7.6: the level arena's budget: given when it is not 0; else the library default: the largest tables
    (l->max_table_bytes), a full manifest (kpnp_files_table_need(l->max_manifest) and the arena's record of each of
-   its blocks), and classes classes at KPNP_ENDPUMP_CLASS_COST, SIZE_MAX when that passes what a size_t holds. A
-   budget is a ceiling: the arena takes chunks as a level needs them. */
-size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t given);
+   its blocks), classes classes at KPNP_ENDPUMP_CLASS_COST, and values bytes for the table values a client keeps
+   (kpnp_endpump_values_budget; 0 when it keeps none), SIZE_MAX when that passes what a size_t holds. A budget is a
+   ceiling: the arena takes chunks as a level needs them. */
+size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t values, size_t given);
+
+/* 7.5, 13: the part of a client's level arena the table values take when its schema keeps them
+   (kpnp_schema_values_need over l's table limits, with the arena's record of each block): what the default level
+   budget adds, and what a non-zero one holds beside the floor (kpnp_args_arena). */
+size_t kpnp_endpump_values_budget(const kpnp_limits *l);
 
 /* What a connection's arena needs besides stream 0's queue, for a session of probe. */
 size_t kpnp_endpump_conn_fixed(kpnp_reg_from side, const kpnp_delivery_limits *own, const kpnp_params_config *probe);
@@ -322,8 +328,10 @@ void kpnp_endpump_diags(kpnp_endconn *c, const kpnp_endring *ring, kpnp_endpump_
 void kpnp_endpump_freeze(kpnp_endconn *c, const kpnp_endinfo *i, const kpnp_endclose *end, kpnp_endsum *out);
 
 /* The summary of a connection that never opened (a pending one, or a client before its answer): zero counters,
-   no extensions, and end->diag (0 or KPNP_DIAG_PENDING_TIMEOUT) counted once. */
-void kpnp_endpump_freeze_none(const kpnp_endinfo *i, const kpnp_endclose *end, kpnp_endsum *out);
+   no extensions, and end->diag counted once when it is KPNP_DIAG_PENDING_TIMEOUT or a code the endpoint finds
+   alone (a demo player's endings among them), in counts (KPNP_DIAG_LAST + 1 entries, the caller's, which live as
+   long as out) when it is not NULL; with counts NULL only KPNP_DIAG_PENDING_TIMEOUT is counted. */
+void kpnp_endpump_freeze_none(const kpnp_endinfo *i, const kpnp_endclose *end, uint64_t *counts, kpnp_endsum *out);
 
 /* The ending diagnostic event of s into out, once, while it is due (next_event gives it before the closed event);
    false when there is none or it was given. */

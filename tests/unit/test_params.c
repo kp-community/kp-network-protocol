@@ -1244,8 +1244,8 @@ static void url_spoil_apply(body *o, url_spoil s)
 	}
 }
 
-/* 12.4, REQ-HTTP-009: a count of base URLs outside 1 to 4, or bytes that do not hold the list, close the
-   connection. */
+/* 12.4, REQ-HTTP-009 and REQ-HTTP-011: a count of base URLs outside 1 to 4, or bytes that do not hold the list
+   (they end before the last URL does, or run on after it), close the connection. */
 static void http_url_count(void)
 {
 	static const char *const five[] = {"http://a/", "http://b/", "http://c/", "http://d/", "http://e/"};

@@ -133,8 +133,6 @@ static void numbers_in_range(void)
 	TEST_CHECK(!kpnp_arg_table(kpnp_table_id_of(0u)));
 	TEST_CHECK(kpnp_arg_table(kpnp_table_id_of(KPNP_TABLE_NUM_MAX)));
 	TEST_CHECK(!kpnp_arg_table(kpnp_table_id_of(KPNP_TABLE_NUM_MAX + 1u)));
-	TEST_CHECK(kpnp_arg_stub(KPNP_OK) == KPNP_E_NOT_IMPLEMENTED);
-	TEST_CHECK(kpnp_arg_stub(KPNP_E_INVALID) == KPNP_E_INVALID);
 }
 
 /* The pad of a struct the caller gives is zero, byte for byte; a struct the caller gives has its size and then its

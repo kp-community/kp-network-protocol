@@ -853,7 +853,7 @@ static void pads_of_configs(fixture *v)
 	BAD_VALUE_CHECK(v->scfg, pad, 1u, kpnp_server_create(&v->scfg, &so), KPNP_E_NOMEM);
 	BAD_VALUE_CHECK(v->alloc, pad, 1u, kpnp_server_create(&v->scfg, &so), KPNP_E_NOMEM);
 	BAD_VALUE_CHECK(v->rnd, pad, 1u, kpnp_server_create(&v->scfg, &so), KPNP_E_NOMEM);
-	BAD_VALUE_CHECK(v->ccfg, pad, 1u, kpnp_client_create(&v->ccfg, &co), KPNP_E_NOMEM);
+	BAD_VALUE_CHECK(v->ccfg, keep_table_values, 2u, kpnp_client_create(&v->ccfg, &co), KPNP_E_NOMEM);
 }
 
 static void pads_of_server_calls(fixture *v)

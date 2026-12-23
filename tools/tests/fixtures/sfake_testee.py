@@ -4,11 +4,11 @@ a JSON file, not from an endpoint.
 
 FAKE_SCRIPT names the file: {"datagrams": [[time, "HEX"], ...]} are returned by poll, in order, the first time the
 poll's time is not earlier than theirs; {"events": [[time, {"kind": "level", "serial": 1, "game": "main"}], ...]} are
-given by `events`, each once, the first time its time has come (a string value is written as a text, a number as a
-number); {"ends": [[time, "cause", reason or null], ...]} makes `ended` answer the last one whose time has come;
-{"recv": {"HEX": "close 1"}} answers a recv by its bytes (ok otherwise); {"errors": ["enter", ...]} the ops that
-answer error; {"unsupported": [...]} the ops that answer unsupported. FAKE_LOG names a file that every request is
-appended to, as it was sent.
+given by `events`, each once, the first time its time has come (a string value is written as a text, {"hex": "AB"}
+as the bytes x"AB", a number as a number); {"ends": [[time, "cause", reason or null], ...]} makes `ended` answer the
+last one whose time has come; {"recv": {"HEX": "close 1"}} answers a recv by its bytes (ok otherwise); {"errors":
+["enter", ...]} the ops that answer error; {"unsupported": [...]} the ops that answer unsupported. FAKE_LOG names a
+file that every request is appended to, as it was sent.
 """
 
 import json
@@ -41,13 +41,19 @@ def answer_poll(now):
     return "ok", ["bytes = none", f"wake = {min(pending) if pending else now + HOUR}"]
 
 
+def event_value(value):
+    if isinstance(value, dict):
+        return f'x"{value["hex"]}"'
+    return f'"{value}"' if isinstance(value, str) else str(value)
+
+
 def answer_events(now):
     events = SCRIPT.get("events", [])
     lines = []
     i = 0
     while state["events"] < len(events) and events[state["events"]][0] <= now:
         for name, value in events[state["events"]][1].items():
-            lines.append(f'event/{i}/{name} = "{value}"' if isinstance(value, str) else f"event/{i}/{name} = {value}")
+            lines.append(f"event/{i}/{name} = {event_value(value)}")
         state["events"] += 1
         i += 1
     return "ok", lines

@@ -19,7 +19,9 @@
 #include "kpnp_test_count.h"
 #include "game_shapes.h"
 #include "kpnp/kpnp.h"
+#include "kpnp/ports.h"
 #include "kpnp/registry.h"
+#include "kpnp_malloc_alloc.h"
 
 
 /* ---- the classes, expanded from the lists of game_shapes.h ---- */
@@ -572,6 +574,36 @@ static kpnp_result client(const world *w)
 	return client_bind(w->cb, COUNT_OF(shapes));
 }
 
+/* The bindings given to a real demo player, which is made over the malloc adapter and destroyed with the call. */
+static kpnp_result player_bind(const kpnp_class_bind *cb, size_t n)
+{
+	kpnp_allocator alloc;
+	kpnp_limits lim;
+	kpnp_demo_player_config cfg;
+	kpnp_demo_player *p = NULL;
+	kpnp_result r;
+
+	kpnp_malloc_alloc_init(&alloc);
+	memset(&lim, 0, sizeof lim);
+	lim.size = (uint32_t)sizeof lim;
+	lim.max_table_bytes = 4194304u;
+	lim.max_manifest = 1048576u;
+	lim.max_entities = 2048u;
+	lim.max_classes = 256u;
+	lim.max_tables = 64u;
+	lim.max_table_entries = 65536u;
+	lim.history = 32u;
+	lim.max_parts = 32u;
+	memset(&cfg, 0, sizeof cfg);
+	cfg.size = (uint32_t)sizeof cfg;
+	cfg.limits = &lim;
+	cfg.alloc = &alloc;
+	TEST_ASSERT(kpnp_demo_player_create(&cfg, &p) == KPNP_OK);
+	r = kpnp_demo_player_bind(p, cb, n);
+	kpnp_demo_player_destroy(p);
+	return r;
+}
+
 /* The binding of a name in class k of the world (its description is w->fd[k] at the same index). */
 static size_t at(const world *w, int k, const char *name)
 {
@@ -589,7 +621,7 @@ static void the_descriptions_pass_the_checks(void)
 	reset(&w);
 	EXPECT(server(&w), KPNP_OK);
 	EXPECT(client(&w), KPNP_OK);
-	PASSES(kpnp_demo_player_bind(api_demo(), w.cb, COUNT_OF(shapes)));
+	EXPECT(player_bind(w.cb, COUNT_OF(shapes)), KPNP_OK);
 	for (k = 0u; k < COUNT_OF(shapes); k++) {
 		EXPECT(server_one(&w, k), KPNP_OK);
 		EXPECT(client_bind(&w.cb[k], 1u), KPNP_OK);

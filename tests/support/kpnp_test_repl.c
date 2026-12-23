@@ -71,6 +71,9 @@ static void client_event(krepl *r, const kpnp_client_event *e)
 		r->closed.text = kpnp_span_of(NULL, 0u);
 		r->closed.summary = NULL;
 	}
+	if (r->hooks != NULL && r->hooks->client_event != NULL) {
+		r->hooks->client_event(r->hooks->ctx, e, r->c.c);
+	}
 }
 
 static void take_events(krepl *r)
@@ -88,7 +91,23 @@ static void take_events(krepl *r)
 	}
 }
 
-/* The server's datagram o to the client, or kept when the test asked for the next to be held. */
+/* Whether the hook lets datagram o go its way now. */
+static bool hook_passes(const krepl *r, bool to_client, const sh_out *o)
+{
+	return r->hooks == NULL || r->hooks->dgram == NULL || r->hooks->dgram(r->hooks->ctx, to_client, o);
+}
+
+void krepl_give(krepl *r, const sh_out *o)
+{
+	(void)ch_dgram(&r->c, kpnp_span_of(o->b, o->n));
+	r->datagrams++;
+	if (r->each) {
+		take_events(r);
+	}
+}
+
+/* The server's datagram o to the client, or kept when the test asked for the next to be held, or as its hook
+   says. */
 static void to_client(krepl *r, const sh_out *o)
 {
 	if (r->hold) {
@@ -97,10 +116,8 @@ static void to_client(krepl *r, const sh_out *o)
 		r->hold = false;
 		return;
 	}
-	(void)ch_dgram(&r->c, kpnp_span_of(o->b, o->n));
-	r->datagrams++;
-	if (r->each) {
-		take_events(r);
+	if (hook_passes(r, true, o)) {
+		krepl_give(r, o);
 	}
 }
 
@@ -112,13 +129,18 @@ void krepl_pump(krepl *r, size_t rounds)
 		sh_out o;
 
 		while (ch_poll(&r->c, &o) == KPNP_OK) {
-			(void)sh_dgram(&r->s, &r->from, kpnp_span_of(o.b, o.n));
+			if (hook_passes(r, false, &o)) {
+				(void)sh_dgram(&r->s, &r->from, kpnp_span_of(o.b, o.n));
+			}
 			r->datagrams++;
 		}
 		while (sh_poll(&r->s, r->cid, &o) == KPNP_OK) {
 			to_client(r, &o);
 		}
 		take_events(r);
+		if (r->hooks != NULL && r->hooks->round != NULL) {
+			r->hooks->round(r->hooks->ctx);
+		}
 		ch_at(&r->c, STEP_US);
 		sh_at(&r->s, STEP_US);
 	}
@@ -150,10 +172,13 @@ static kpnp_result client_make(krepl *r)
 	kpnp_result res;
 
 	ch_config(&r->c);
+	r->c.diags = r->diags;
 	r->c.cfg.level_arena_budget = 0u;
 	r->c.lim.mtu = r->mtu != 0u ? r->mtu : r->c.lim.mtu;
 	r->c.lim.max_parts = r->max_parts != 0u ? r->max_parts : r->c.lim.max_parts;
+	r->c.lim.history = r->history != 0u ? r->history : r->c.lim.history;
 	r->c.cfg.alloc = r->alloc != NULL ? r->alloc->port : r->c.cfg.alloc;
+	r->c.cfg.keep_table_values = r->keep_values ? 1u : 0u;
 	res = ch_create(&r->c);
 	return res == KPNP_OK ? kc_client_bind(krepl_profile(), r->c.c) : res;
 }
@@ -188,9 +213,18 @@ static kpnp_result pair_create(krepl *r, uint64_t seed)
 	return res == KPNP_OK ? client_make(r) : res;
 }
 
-/* The server's current level sent to the connection, the client's READY taken, entered, and the server's ENTER
-   taken. */
-static kpnp_result level_enter(krepl *r)
+/* Pumps rounds of ROUNDS until *count moves from before, at most a second. */
+static bool pump_until(krepl *r, const size_t *count, size_t before)
+{
+	size_t k;
+
+	for (k = 0u; k < 10u * ROUNDS && *count == before; k += ROUNDS) {
+		krepl_pump(r, ROUNDS);
+	}
+	return *count != before;
+}
+
+kpnp_result krepl_enter(krepl *r)
 {
 	size_t ready = r->cev[KPNP_CEV_READY];
 	size_t enter = r->sev[KPNP_SEV_ENTER];
@@ -199,16 +233,14 @@ static kpnp_result level_enter(krepl *r)
 	if (res != KPNP_OK) {
 		return res;
 	}
-	krepl_pump(r, ROUNDS);
-	if (r->cev[KPNP_CEV_READY] == ready) {
+	if (!pump_until(r, &r->cev[KPNP_CEV_READY], ready)) {
 		return KPNP_E_STATE;
 	}
 	res = kpnp_client_enter(r->c.c, r->level);
 	if (res != KPNP_OK) {
 		return res;
 	}
-	krepl_pump(r, ROUNDS);
-	return r->sev[KPNP_SEV_ENTER] != enter ? KPNP_OK : KPNP_E_STATE;
+	return pump_until(r, &r->sev[KPNP_SEV_ENTER], enter) ? KPNP_OK : KPNP_E_STATE;
 }
 
 /* The connect exchange, then the connection's HELLOs, the level and the ENTER. */
@@ -220,19 +252,49 @@ static kpnp_result pair_join(krepl *r)
 		return res;
 	}
 	krepl_pump(r, ROUNDS);
-	return level_enter(r);
+	return krepl_enter(r);
 }
 
-kpnp_result krepl_open_alloc(krepl *r, uint64_t seed, uint32_t mtu, uint32_t max_parts, const krepl_alloc *a)
+/* The pair zeroed with the client's mtu and max_parts and the allocator. */
+static void pair_reset(krepl *r, uint32_t mtu, uint32_t max_parts, const krepl_alloc *a)
 {
-	kpnp_result res;
-
 	memset(r, 0, sizeof *r);
 	r->mtu = mtu;
 	r->max_parts = max_parts;
 	r->alloc = a;
-	res = pair_create(r, seed);
+}
+
+static kpnp_result pair_open(krepl *r, uint64_t seed)
+{
+	kpnp_result res = pair_create(r, seed);
+
 	return res == KPNP_OK ? pair_join(r) : res;
+}
+
+kpnp_result krepl_connect(krepl *r, uint64_t seed)
+{
+	kpnp_result res = pair_create(r, seed);
+
+	if (res == KPNP_OK) {
+		res = pair_connect(r);
+	}
+	if (res != KPNP_OK) {
+		return res;
+	}
+	return pump_until(r, &r->cev[KPNP_CEV_CONNECTED], 0u) ? KPNP_OK : KPNP_E_STATE;
+}
+
+kpnp_result krepl_open_alloc(krepl *r, uint64_t seed, uint32_t mtu, uint32_t max_parts, const krepl_alloc *a)
+{
+	pair_reset(r, mtu, max_parts, a);
+	return pair_open(r, seed);
+}
+
+kpnp_result krepl_open_keep(krepl *r, uint64_t seed, uint32_t mtu, uint32_t max_parts, const krepl_alloc *a)
+{
+	pair_reset(r, mtu, max_parts, a);
+	r->keep_values = true;
+	return pair_open(r, seed);
 }
 
 kpnp_result krepl_open_mtu(krepl *r, uint64_t seed, uint32_t mtu)
@@ -247,12 +309,9 @@ kpnp_result krepl_open(krepl *r, uint64_t seed)
 
 kpnp_result krepl_open_level_default(krepl *r, uint64_t seed)
 {
-	kpnp_result res;
-
-	memset(r, 0, sizeof *r);
+	pair_reset(r, 0u, 0u, NULL);
 	r->level_default = true;
-	res = pair_create(r, seed);
-	return res == KPNP_OK ? pair_join(r) : res;
+	return pair_open(r, seed);
 }
 
 kpnp_result krepl_level(krepl *r, uint64_t tick_usec)
@@ -269,7 +328,7 @@ kpnp_result krepl_level(krepl *r, uint64_t tick_usec)
 	if (res == KPNP_OK) {
 		res = kpnp_server_classes(r->s.s, p->cls, KC_CLASSES);
 	}
-	return res == KPNP_OK ? level_enter(r) : res;
+	return res == KPNP_OK ? krepl_enter(r) : res;
 }
 
 kpnp_result krepl_reconnect(krepl *r)

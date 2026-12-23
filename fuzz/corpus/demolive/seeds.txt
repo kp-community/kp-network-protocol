@@ -1,0 +1,13 @@
+# Hand-written seeds for fuzz_demolive (config | operations; fuzz_demolive.c gives the operations, each an op byte and its
+# argument: 00 tick, 01 event, 02 unit, 03 table entry, 04 rate, 05 pump, 06 level, 07 start, 08 stop).
+01 00 00 | 07 00 06 00 00 00 00 00 00 00 00 00 05 03 08 00  # recording from the connection's start over a level and six ticks
+01 00 00 | 07 00 06 00 00 00 01 01 01 00 02 05 00 00 03 21 00 00 04 07 00 00 05 03 08 00  # events, a unit, a table entry and a rate
+01 04 00 | 06 00 00 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 00 00 00 00 05 03 08 00  # started in the middle of a level, the client keeps its values
+05 04 00 | 06 00 03 21 00 00 00 00 03 22 00 00 04 09 07 00 00 00 00 00 00 00 00 00 05 03 08 00  # table entries and a rate held at the start
+09 1E 80 | 06 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 05 04 08 00  # loss and swaps, fed in pieces, cut in half
+0A 26 10 | 07 00 06 00 00 00 00 00 00 00 00 00 05 02 08 00  # swaps, pieces of 509 bytes and a cut at a sixteenth
+01 00 00 | 07 00 06 00 02 07 00 00 05 08 02 06 00 00 05 08 02 05 00 00 05 08 08 00  # units of 30000, 20000 and 9000 bytes
+01 08 00 | 07 00 06 00 00 00 00 00 06 01 00 00 00 00 06 00 00 00 00 00 06 02 00 00 05 03 08 00  # level changes in the recording
+0D 49 30 | 07 00 06 00 00 00 00 00 00 00 00 00 00 00 05 05 08 00  # loss 20 per cent, one piece of a byte, a cut at three sixteenths
+00 00 00 | 07 00 07 00 08 00 08 00  # a recording stopped before any level, started and stopped again
+05 04 00 | 06 00 03 21 00 00 01 00 00 00 06 00 00 00 00 00 06 02 FF 04 07 00 3F 00 00  # started in a level of 100 ms ticks after one of 50 ms, before its first snapshot

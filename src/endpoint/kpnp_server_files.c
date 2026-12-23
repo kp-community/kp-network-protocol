@@ -38,12 +38,13 @@ void kpnp_srv_files_to_conn(const kpnp_server *s, kpnp_srv_slot *x)
    before it narrows. */
 static kpnp_result manifest_at(void *user, size_t i, kpnp_manifest_item *out)
 {
-	const kpnp_srv_set *u = user;
+	const kpnp_schema_walks *u = user;
+	const kpnp_server *s = u->owner;
 
-	if (i >= kpnp_files_table_count(u->s->files)) {
+	if (i >= kpnp_files_table_count(s->files)) {
 		return KPNP_E_INVALID;
 	}
-	return kpnp_files_table_item(u->s->files, kpnp_entry_ix_of((uint32_t)i), out);
+	return kpnp_files_table_item(s->files, kpnp_entry_ix_of((uint32_t)i), out);
 }
 
 void kpnp_srv_files_decl_set(const kpnp_server *s, kpnp_decl_set *set)

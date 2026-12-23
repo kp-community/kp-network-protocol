@@ -122,18 +122,37 @@ kpnp_result kpnp_client_snapshot_read(const kpnp_client *c, kpnp_snap_num n, kpn
 
 /* ---- acknowledging ---- */
 
+/* Whether a snapshot held complete is newer than the one held when the newest INPUT was queued. */
+static bool newer_than_seen(const kpnp_session *sess, kpnp_snap_num newest)
+{
+	kpnp_snap_num seen = kpnp_snap_num_of(0u);
+
+	return !kpnp_session_input_snap_seen(sess, &seen) || kpnp_snap_num_lt(seen, newest);
+}
+
+/* Whether an INPUT is due that only acknowledges: while a snapshot with no base is wanted (8.3, 13), one that
+   names none, when the newest INPUT named a snapshot or a snapshot with a base has been completed since it, so that
+   a lost INPUT is followed by another while the server goes on with its base; else one that names the newest
+   snapshot held, when it is above the one the newest INPUT named. */
+static bool ack_due(const kpnp_session *sess)
+{
+	kpnp_snap_num newest = kpnp_snap_num_of(0u);
+	kpnp_snap_num told = kpnp_snap_num_of(0u);
+	bool has_told = kpnp_session_input_snap_told(sess, &told);
+	bool has_newest = kpnp_session_snap_rx_newest(sess, &newest);
+
+	if (kpnp_session_snap_rx_nobase_wanted(sess)) {
+		return has_told || (has_newest && newer_than_seen(sess, newest));
+	}
+	return has_newest && !(has_told && !kpnp_snap_num_lt(told, newest));
+}
+
 void kpnp_cli_snap_poll(kpnp_client *c, kpnp_time_us now)
 {
 	kpnp_session_send_room room;
-	kpnp_snap_num newest = kpnp_snap_num_of(0u);
-	kpnp_snap_num told = kpnp_snap_num_of(0u);
 
-	if (c->state != KPNP_CLI_KPNP || !c->connected || kpnp_endpump_closing(&c->conn) ||
-	    !kpnp_session_snap_rx_newest(c->conn.sess, &newest)) {
-		return;
-	}
-	if (kpnp_session_input_snap_told(c->conn.sess, &told) && !kpnp_snap_num_lt(told, newest)) {
-		return; /* an INPUT queued names it: a command's, or an acknowledgement before */
+	if (c->state != KPNP_CLI_KPNP || !c->connected || kpnp_endpump_closing(&c->conn) || !ack_due(c->conn.sess)) {
+		return; /* no INPUT queued names a newer snapshot than it, or none is held */
 	}
 	kpnp_endpump_send_room(&c->conn, now, &room);
 	if (kpnp_session_input_ack(c->conn.sess, &room, now) == KPNP_OK) {

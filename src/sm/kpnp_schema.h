@@ -109,9 +109,21 @@ const kpnp_binding *kpnp_schema_binding(const kpnp_schema *sc, kpnp_class_id id,
 /* ---- tables (7.5) ---- */
 
 /* From now on the schema keeps the bytes of every value set, beside its length, in the level's arena: a server's,
-   which sends them to each client it gives the level. KPNP_E_INVALID for NULL; KPNP_E_STATE once a table is
-   declared. */
+   which sends them to each client it gives the level, and a client's that records (13: a recording started in a
+   level writes the values it holds). KPNP_E_INVALID for NULL; KPNP_E_STATE once a table is declared. */
 kpnp_result kpnp_schema_keep_values(kpnp_schema *sc);
+
+/* 7.6: the most bytes of the level's arena the values of a schema of lim that keeps them take, when the arena
+   writes block_extra bytes of its own beside each block it takes (a chunk's record): each table's array of blocks,
+   and each entry's blocks, which double from its first value's length to less than twice its longest (so less
+   than four times that, in at most 2 + log2 of it blocks), and stay until the level ends. It holds every level
+   whose entries' longest values, summed over the entries, stay within max_table_bytes; long values given to many
+   entries in turn take more. SIZE_MAX when that passes what a size_t holds. */
+size_t kpnp_schema_values_need(const kpnp_schema_limits *lim, size_t block_extra);
+
+/* The bytes of the level's arena the values have taken so far (blocks and their arrays); 0 in a schema that keeps
+   lengths only. */
+size_t kpnp_schema_values_held(const kpnp_schema *sc);
 
 /* The table t declares: its number not declared before (and 1 to 65535), within max_tables, and its entries within
    what max_table_entries leaves. Every entry is empty. */
@@ -180,16 +192,30 @@ kpnp_result kpnp_schema_baseline(const kpnp_schema *sc, kpnp_entity e, kpnp_clas
 size_t kpnp_schema_baseline_count(const kpnp_schema *sc);
 uint32_t kpnp_schema_baseline_decl(const kpnp_schema *sc, kpnp_entity e);
 
+/* 8.5, 7.6: whether a peer of max_entities holds the baseline of entity e: e, and the greatest entity field value of
+   its row (kept with the baseline when it was added), below the limit. A baseline is optional (8.5), so one that
+   passes the limit is left out, where a snapshot with such a value closes the connection. False when e has none.
+   The rule the server and a recorder share. */
+bool kpnp_schema_baseline_held(const kpnp_schema *sc, uint64_t max_entities, kpnp_entity e);
+
+/* The baselines a peer of max_entities holds (kpnp_schema_baseline_held); 0 for NULL. */
+size_t kpnp_schema_baselines_held(const kpnp_schema *sc, uint64_t max_entities);
+
 /* ---- cursors ---- */
 
-/* A place in the tables, the values or the baselines of one schema: all zero (memset) is before the first. It is
-   valid while the schema takes no declaration of what it walks (a table, a value, a baseline). */
+/* A place in the classes, the tables, the values or the baselines of one schema: all zero (memset) is before the
+   first. It is valid while the schema takes no declaration of what it walks (a class, a table, a value, a
+   baseline). */
 typedef struct kpnp_schema_cursor {
+	const struct kpnp_schema_cnode *cls;
 	const struct kpnp_schema_tnode *table;
 	const struct kpnp_schema_bnode *baseline;
 	uint64_t index;
 	bool started;
 } kpnp_schema_cursor;
+
+/* The next class in the order of declaration (kpnp_schema_class_at's), or NULL past the last or for NULL. */
+const kpnp_class *kpnp_schema_class_next(const kpnp_schema *sc, kpnp_schema_cursor *c);
 
 /* The next table in the order of declaration into *out (the caller sets out->size): KPNP_OK, or KPNP_EMPTY past
    the last. KPNP_E_INVALID for NULL. */
@@ -222,6 +248,7 @@ typedef struct kpnp_schema_walks {
 	const kpnp_schema *sc;
 	void *owner;
 	uint64_t max_entities;
+	kpnp_schema_cursor classes;
 	size_t classes_i;
 	kpnp_schema_cursor tables;
 	size_t tables_i;
@@ -233,12 +260,9 @@ typedef struct kpnp_schema_walks {
 
 /* 7.2, 7.5, 8.5: the schema's tables, table values, classes (in kpnp_schema_class_at's order) and the baselines a
    peer of max_entities holds (kpnp_schema_baseline_held) as *set, over u, which lives as long as set is used. The
-   level, the manifest, max_message and max_manifest are the caller's to set. */
+   schema keeps its values (kpnp_schema_keep_values): one that keeps lengths only gives a set whose values do not
+   read. The level, the manifest, max_message and max_manifest are the caller's to set. */
 void kpnp_schema_decl_set(const kpnp_schema *sc, void *owner, uint64_t max_entities, kpnp_schema_walks *u,
 	kpnp_decl_set *set);
-
-/* 8.5, 7.6: whether a peer of max_entities holds the baseline of entity e (class c, values row): the server's rule
-   at this version: the rule the server and a recorder share. */
-bool kpnp_schema_baseline_held(uint64_t max_entities, kpnp_entity e, const kpnp_class *c, const kpnp_wval *row);
 
 #endif /* KPNP_SCHEMA_H */

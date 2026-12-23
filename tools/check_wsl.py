@@ -101,6 +101,11 @@ def words(args):
     return " ".join('"$tree"' if a == TREE else shlex.quote(a) for a in args)
 
 
+# The name of each test of a `ctest -N` listing, its first word: "  Test #12: peer.pair.demo (Disabled)" gives
+# "peer.pair.demo".
+SLOW_NAME_SED = r"s/^ *Test *#[0-9]*: *\([^ ]*\).*/\1/p"
+
+
 def lane_lines(root, step, preset, commands, slow_label=None):
     """The bash script of a preset step: configure, build, test and the subjects check on the tree, each timed and
     reported as a marker line (@@PHASE name status seconds) that lane_markers reads back. COMMANDS gives the command
@@ -121,7 +126,7 @@ def lane_lines(root, step, preset, commands, slow_label=None):
     if slow_label:
         list_slow = f'ctest --test-dir "$tree" -N -L {shlex.quote(slow_label)}'
         lines += [
-            f"slow=$({list_slow} | sed -n 's/^ *Test *#[0-9]*: //p' | paste -sd, -)",
+            f"slow=$({list_slow} | sed -n {shlex.quote(SLOW_NAME_SED)} | paste -sd, -)",
             '[ -n "$slow" ] && not_run=" --not-run $slow"',
         ]
     lines += [

@@ -196,7 +196,7 @@ kpnp_result kpnp_server_level(kpnp_server *s, kpnp_conn_id c, kpnp_entity player
 {
 	kpnp_decl_set set;
 	kpnp_srv_need need;
-	kpnp_srv_set u;
+	kpnp_schema_walks u;
 	kpnp_level lv;
 	kpnp_srv_slot *x = NULL;
 	uint64_t bytes = 0u;

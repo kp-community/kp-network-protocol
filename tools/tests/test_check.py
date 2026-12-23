@@ -13,6 +13,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -573,6 +574,23 @@ class WslSteps(Case):
         self.assertIn("-LE '^(tools|slow)$'", text)
         self.assertIn("ctest --test-dir \"$tree\" -N -L '^slow$'", text)
         self.assertLess(text.index("-N -L"), text.index("phase test"))
+
+    def test_the_slow_list_takes_each_name_as_its_first_word(self):
+        """ctest -N lists a disabled test as "Test #12: name (Disabled)": the lane keeps the name alone, so the
+        subjects check is not given "(Disabled)" as a word of its own."""
+        text = "\n".join(self.lines(skip_slow=True))
+        self.assertIn(shlex.quote(check_wsl.SLOW_NAME_SED), text)
+        sed = shutil.which("sed")
+        if sed is None:
+            self.skipTest("no sed on this host")
+        listing = (
+            "Test project /t\n  Test  #3: peer.loop\n  Test #12: peer.pair.demo (Disabled)\n"
+            "  Test #13: peer.pair.restart\n\nTotal Tests: 3\n"
+        )
+        out = subprocess.run(
+            [sed, "-n", check_wsl.SLOW_NAME_SED], input=listing, capture_output=True, text=True, check=True
+        ).stdout
+        self.assertEqual(out.splitlines(), ["peer.loop", "peer.pair.demo", "peer.pair.restart"])
 
     def test_the_step_records_its_process_group(self):
         text = "\n".join(self.lines())

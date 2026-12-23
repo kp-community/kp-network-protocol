@@ -66,6 +66,12 @@ const kpnp_binding *kpnp_session_decl_binding(const kpnp_session *s, kpnp_class_
    declaration and on a server. Valid until the next LEVEL. */
 const kpnp_schema *kpnp_session_decl_schema(const kpnp_session *s);
 
+/* 7.5, 13: client: the schema of each level from the next declaration on keeps the bytes of the table values too
+   (kpnp_schema_keep_values), so that a recording started in a level can write them; the endpoint calls it when
+   the connection opens, and its level arena counts the room the values take (kpnp_schema_values_need). A server's
+   call does nothing. */
+void kpnp_session_decl_keep_values(kpnp_session *s);
+
 /* Client: the scratch row in which the record of an EVENT is made into the caller's row (9.1), in level_arena: as
    large as the rows of the largest class of kind 3 of the current level that a binding matches by kind and name,
    taken with that class's CLASSDEF (kpnp_session_decl_rx), so that a record never needs memory when it is given.

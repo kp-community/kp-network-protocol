@@ -17,13 +17,12 @@
 
 #define INVALID(call) EXPECT(call, KPNP_E_INVALID)
 
-/* The result of a call whose arguments pass every check, in each scenario. Each is KPNP_E_NOT_IMPLEMENTED until the
-   player is built; the result it gives then is in its comment. */
-#define WANT_CREATE KPNP_E_NOT_IMPLEMENTED           /* a configuration that passes: KPNP_OK */
-#define WANT_BIND_BEFORE_FEED KPNP_E_NOT_IMPLEMENTED /* bindings before the first feed: KPNP_OK */
-#define WANT_FEED_FIRST KPNP_E_NOT_IMPLEMENTED       /* the first bytes of a file: KPNP_OK, *taken set */
-#define WANT_FINISH KPNP_E_NOT_IMPLEMENTED           /* the end of the file: KPNP_OK */
-#define WANT_NEXT_EVENT_NONE KPNP_E_NOT_IMPLEMENTED  /* a player that has been given nothing: KPNP_EMPTY */
+/* The result of a call whose arguments pass every check, in each scenario. */
+#define WANT_CREATE KPNP_OK                /* a configuration that passes */
+#define WANT_BIND_BEFORE_FEED KPNP_OK     /* bindings before the first feed */
+#define WANT_FEED_FIRST KPNP_OK           /* the first bytes of a file: *taken set */
+#define WANT_FINISH KPNP_OK               /* the end of the file */
+#define WANT_NEXT_EVENT_NONE KPNP_EMPTY   /* a player that has been given nothing */
 
 /* One valid value of everything the calls are given, each with its size member set. */
 typedef struct values {
@@ -95,69 +94,97 @@ static void arguments_refused_first(void)
 	kpnp_demo_player_destroy(NULL);
 }
 
+/* The result of creating a player with cfg, which is then destroyed. */
+static kpnp_result create_once(const kpnp_demo_player_config *cfg)
+{
+	kpnp_demo_player *p = NULL;
+	kpnp_result r = kpnp_demo_player_create(cfg, &p);
+
+	TEST_CHECK((r == KPNP_OK) == (p != NULL));
+	kpnp_demo_player_destroy(p);
+	return r;
+}
+
+/* A player from the valid configuration of v. */
+static kpnp_demo_player *new_player(values *v)
+{
+	kpnp_demo_player *p = NULL;
+
+	TEST_ASSERT(kpnp_demo_player_create(&v->cfg, &p) == KPNP_OK && p != NULL);
+	return p;
+}
+
 /* 13, 4.5: a player states only what it can hold: the members a client sends and a server sends are zero, the
    others within their ranges; an allocator is required and no random port is. */
 static void create_arguments(void)
 {
 	values v;
-	kpnp_demo_player *p = NULL;
 
 	init_values(&v);
 	/* NOLINTNEXTLINE(bugprone-sizeof-expression): the macro keeps the pointer member's own bytes */
-	BAD_VALUE_CHECK(v.cfg, alloc, NULL, kpnp_demo_player_create(&v.cfg, &p), WANT_CREATE);
+	BAD_VALUE_CHECK(v.cfg, alloc, NULL, create_once(&v.cfg), WANT_CREATE);
 	/* NOLINTNEXTLINE(bugprone-sizeof-expression): the macro keeps the pointer member's own bytes */
-	BAD_VALUE_CHECK(v.cfg, limits, NULL, kpnp_demo_player_create(&v.cfg, &p), WANT_CREATE);
-	BAD_VALUE_CHECK(v.lim, mtu, 1200u, kpnp_demo_player_create(&v.cfg, &p), WANT_CREATE);
-	BAD_VALUE_CHECK(v.lim, ack_delay, kpnp_dur_of_ms(25u), kpnp_demo_player_create(&v.cfg, &p), WANT_CREATE);
-	BAD_VALUE_CHECK(v.lim, max_entities, 0u, kpnp_demo_player_create(&v.cfg, &p), WANT_CREATE);
-	BAD_VALUE_CHECK(v.cfg, level_arena_budget, 1u, kpnp_demo_player_create(&v.cfg, &p), WANT_CREATE);
-	BAD_VALUE_CHECK(v.cfg, pad, 1u, kpnp_demo_player_create(&v.cfg, &p), WANT_CREATE);
-	SIZE_CHECK(v.cfg, kpnp_demo_player_create(&v.cfg, &p), WANT_CREATE);
-	SIZE_CHECK(v.lim, kpnp_demo_player_create(&v.cfg, &p), WANT_CREATE);
-	SIZE_CHECK(v.alloc, kpnp_demo_player_create(&v.cfg, &p), WANT_CREATE);
+	BAD_VALUE_CHECK(v.cfg, limits, NULL, create_once(&v.cfg), WANT_CREATE);
+	BAD_VALUE_CHECK(v.lim, mtu, 1200u, create_once(&v.cfg), WANT_CREATE);
+	BAD_VALUE_CHECK(v.lim, ack_delay, kpnp_dur_of_ms(25u), create_once(&v.cfg), WANT_CREATE);
+	BAD_VALUE_CHECK(v.lim, max_entities, 0u, create_once(&v.cfg), WANT_CREATE);
+	BAD_VALUE_CHECK(v.cfg, level_arena_budget, 1u, create_once(&v.cfg), WANT_CREATE);
+	BAD_VALUE_CHECK(v.cfg, pad, 1u, create_once(&v.cfg), WANT_CREATE);
+	SIZE_CHECK(v.cfg, create_once(&v.cfg), WANT_CREATE);
+	SIZE_CHECK(v.lim, create_once(&v.cfg), WANT_CREATE);
+	SIZE_CHECK(v.alloc, create_once(&v.cfg), WANT_CREATE);
+}
+
+/* The result of the bindings of v given to a player of their own, which is destroyed: a second call on one player
+   would bind the same classes again. */
+static kpnp_result bind_once(values *v)
+{
+	kpnp_demo_player *p = new_player(v);
+	kpnp_result r = kpnp_demo_player_bind(p, v->cbind, 2u);
+
 	kpnp_demo_player_destroy(p);
+	return r;
 }
 
 /* 7.2, 8.2: the bindings are checked as kpnp_client_bind checks them, before the object is read. */
 static void bind_arguments(void)
 {
 	values v;
-	kpnp_demo_player *p = api_demo();
 
 	init_values(&v);
-	BAD_VALUE_CHECK(v.cbind[1], class_name, "", kpnp_demo_player_bind(p, v.cbind, 2u), WANT_BIND_BEFORE_FEED);
-	BAD_VALUE_CHECK(v.fbind[1], ctype, 0u, kpnp_demo_player_bind(p, v.cbind, 2u), WANT_BIND_BEFORE_FEED);
-	BAD_VALUE_CHECK(v.fbind[1], pad, 1u, kpnp_demo_player_bind(p, v.cbind, 2u), WANT_BIND_BEFORE_FEED);
-	SIZE_CHECK(v.fbind[1], kpnp_demo_player_bind(p, v.cbind, 2u), WANT_BIND_BEFORE_FEED);
+	BAD_VALUE_CHECK(v.cbind[1], class_name, "", bind_once(&v), WANT_BIND_BEFORE_FEED);
+	BAD_VALUE_CHECK(v.fbind[1], ctype, 0u, bind_once(&v), WANT_BIND_BEFORE_FEED);
+	BAD_VALUE_CHECK(v.fbind[1], pad, 1u, bind_once(&v), WANT_BIND_BEFORE_FEED);
+	SIZE_CHECK(v.fbind[1], bind_once(&v), WANT_BIND_BEFORE_FEED);
 }
 
 /* 13: the size member of the event the caller gives next_event. */
 static void next_event_arguments(void)
 {
 	values v;
-	kpnp_demo_player *p = api_demo();
+	kpnp_demo_player *p;
 
 	init_values(&v);
+	p = new_player(&v);
 	SIZE_CHECK(v.cev, kpnp_demo_player_next_event(p, &v.cev), WANT_NEXT_EVENT_NONE);
+	kpnp_demo_player_destroy(p);
 }
 
-/* 13: on a player that has been given nothing, each call gives its want; the client inside it is NULL until the
-   player is built. */
+/* 13: on a player that has been given nothing, each call gives its want, and the client inside it is there. */
 static void calls_on_a_new_player(void)
 {
 	values v;
-	kpnp_demo_player *p = NULL;
-	kpnp_demo_player *obj = api_demo();
+	kpnp_demo_player *p;
 	size_t taken = 0u;
 
 	init_values(&v);
-	EXPECT(kpnp_demo_player_create(&v.cfg, &p), WANT_CREATE);
-	TEST_CHECK(p == NULL); /* until the player is built */
-	EXPECT(kpnp_demo_player_bind(obj, v.cbind, 2u), WANT_BIND_BEFORE_FEED);
-	EXPECT(kpnp_demo_player_feed(obj, kpnp_span_of(v.bytes, 4u), &taken), WANT_FEED_FIRST);
-	EXPECT(kpnp_demo_player_finish(obj), WANT_FINISH);
-	EXPECT(kpnp_demo_player_next_event(obj, &v.cev), WANT_NEXT_EVENT_NONE);
-	TEST_CHECK(kpnp_demo_player_client(obj) == NULL);
+	p = new_player(&v);
+	EXPECT(kpnp_demo_player_bind(p, v.cbind, 2u), WANT_BIND_BEFORE_FEED);
+	EXPECT(kpnp_demo_player_next_event(p, &v.cev), WANT_NEXT_EVENT_NONE);
+	TEST_CHECK(kpnp_demo_player_client(p) != NULL);
+	EXPECT(kpnp_demo_player_feed(p, kpnp_span_of(v.bytes, 4u), &taken), WANT_FEED_FIRST);
+	TEST_CHECK(taken == 4u);
+	EXPECT(kpnp_demo_player_finish(p), WANT_FINISH);
 	kpnp_demo_player_destroy(p);
 }
 

@@ -1,0 +1,23 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.oob", "case": "request_bytes", "level": "L2",
+   "covers": ["REQ-CONNECT-002", "REQ-CONNECT-003", "REQ-CONNECT-009", "REQ-CONNECT-013", "negotiation:accept"],
+   "presets": "all", "reference": null},
+  {"test": "unit.oob", "case": "request_limits", "level": "L2",
+   "covers": ["REQ-CONNECT-003"], "presets": "all", "reference": null},
+  {"test": "unit.oob", "case": "request_size_rule", "level": "L2",
+   "covers": ["REQ-CONNECT-004", "REQ-CONNECT-014"], "presets": "all", "reference": null},
+  {"test": "unit.oob", "case": "challenge", "level": "L2",
+   "covers": ["REQ-CONNECT-002"], "presets": "all", "reference": null},
+  {"test": "unit.oob", "case": "parse_connect", "level": "L2",
+   "covers": ["REQ-CONNECT-002"], "presets": "all", "reference": null},
+  {"test": "unit.oob", "case": "answer_bytes", "level": "L2",
+   "covers": ["REQ-ANSWER-007", "negotiation:accept", "negotiation:refusal", "negotiation:fallback"],
+   "presets": "all", "reference": null},
+  {"test": "unit.oob", "case": "answer_limits", "level": "L2",
+   "covers": ["REQ-ANSWER-007"], "presets": "all", "reference": null},
+  {"test": "unit.oob", "case": "parse_answer", "level": "L2",
+   "covers": ["REQ-ANSWER-007", "negotiation:accept", "negotiation:refusal"], "presets": "all", "reference": null},
+  {"test": "unit.oob", "case": "classify", "level": "L2",
+   "covers": ["negotiation:fallback"], "presets": "all", "reference": null}
+ ]}

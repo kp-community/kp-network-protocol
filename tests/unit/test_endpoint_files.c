@@ -17,6 +17,7 @@
 #include "endpoint/kpnp_client_impl.h"
 #include "endpoint/kpnp_endmem.h"
 #include "endpoint/kpnp_endpump.h"
+#include "exchange_harness.h"
 #include "kpnp/codec/payload.h"
 #include "kpnp_test_alloc.h"
 #include "kpnp_malloc_alloc.h"
@@ -31,10 +32,6 @@
 #define BUF_BYTES 131072u
 #define SEED 7u
 #define ORDER_MAX 512u
-
-/* The request line the client's engine sends, before the word; the word and a line feed follow it. */
-static const char request_line[] = "\xff\xff\xff\xff"
-                                   "connect 32 1234 5678 \"\\name\\x\"";
 
 static const char *const URL_A = "http://127.0.0.1/a/";
 static const char *const URL_B = "http://127.0.0.1/b/";
@@ -161,69 +158,15 @@ static void pump(size_t rounds)
 	}
 }
 
-/* The connect exchange: the request with the word, the server's answer given to the client as its engine reads it. */
-static kpnp_result pair_connect(void)
-{
-	uint8_t req[160];
-	size_t n = sizeof request_line - 1u;
-	kpnp_connect_req q;
-	kpnp_connect_ans ans;
-	char line[KPNP_ANSWER_TEXT_MAX + 16u];
-	kpnp_result r = ch_word(&p.c, n + 1u);
-
-	if (r != KPNP_OK) {
-		return r;
-	}
-	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): packet bytes, the word follows */
-	memcpy(req, request_line, n);
-	req[n] = (uint8_t)' ';
-	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): packet bytes, the line feed follows */
-	memcpy(req + n + 1u, p.c.word.text, p.c.word.len);
-	req[n + 1u + p.c.word.len] = (uint8_t)'\n';
-	memset(&q, 0, sizeof q);
-	q.size = (uint32_t)sizeof q;
-	q.request = kpnp_span_of(req, n + 2u + p.c.word.len);
-	q.from = &p.from;
-	memset(&ans, 0, sizeof ans);
-	ans.size = (uint32_t)sizeof ans;
-	r = kpnp_server_connect(p.s.s, &q, p.s.now, &ans);
-	if (r != KPNP_OK || ans.kind != KPNP_ANS_ACCEPT) {
-		return r != KPNP_OK ? r : KPNP_E_STATE;
-	}
-	p.cid = ans.conn;
-	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): the next copy adds the tokens and the zero */
-	memcpy(line, "client_connect", 14u);
-	memcpy(line + 14u, ans.text, (size_t)ans.len + 1u);
-	r = ch_answer(&p.c, KPNP_AIN_CLIENT_CONNECT, line);
-	return r == KPNP_OK && p.c.aout != KPNP_AOUT_KPNP ? KPNP_E_STATE : r;
-}
-
-/* The bytes after the name of the hash-fetch extension: the count and the strings. */
-static size_t url_list(uint8_t *out, size_t n)
-{
-	const char *const urls[2] = {URL_A, URL_B};
-	size_t at = 0u;
-	size_t i;
-
-	out[at++] = (uint8_t)n;
-	for (i = 0u; i < n; i++) {
-		size_t len = strlen(urls[i]);
-
-		out[at++] = (uint8_t)len;
-		memcpy(out + at, urls[i], len);
-		at += len;
-	}
-	return at;
-}
-
 static void pair_ext(const fp_opts *o)
 {
+	const char *const urls[2] = {URL_A, URL_B};
 	size_t n;
 
 	if (o->urls == 0u) {
 		return;
 	}
-	n = url_list(p.url_bytes, o->urls);
+	n = xh_url_list(p.url_bytes, urls, o->urls);
 	p.s.ext[0].size = (uint32_t)sizeof p.s.ext[0];
 	p.s.ext[0].name = KPNP_HASHFETCH_EXT;
 	p.s.ext[0].bytes = kpnp_span_of(p.url_bytes, n);
@@ -267,7 +210,7 @@ static void fp_open(const fp_opts *o)
 	TEST_ASSERT(sh_classes_min(&p.s) == KPNP_OK);
 	TEST_ASSERT(kpnp_client_create(&p.c.cfg, &p.c.c) == KPNP_OK);
 	TEST_ASSERT(ch_bind_min(&p.c) == KPNP_OK);
-	TEST_ASSERT(pair_connect() == KPNP_OK);
+	TEST_ASSERT(xh_connect(&p.s, &p.c, &p.from, &p.cid) == KPNP_OK);
 	pump(10u);
 	TEST_ASSERT(p.first == KPNP_OK);
 }
@@ -363,6 +306,7 @@ static void give_http(const kpnp_client_event *e, bool wrong)
 	ck.size = (uint32_t)sizeof ck;
 	ck.serial = e->u.file_http.serial;
 	ck.entry = e->u.file_http.entry;
+	ck.url = e->u.file_http.url;
 	file_bytes(f, 0u, f->size, bytes);
 	if (wrong) {
 		memset(bytes, 0, (size_t)f->size);
@@ -377,6 +321,7 @@ static void give_http(const kpnp_client_event *e, bool wrong)
 	ref.size = (uint32_t)sizeof ref;
 	ref.serial = e->u.file_http.serial;
 	ref.entry = e->u.file_http.entry;
+	ref.url = e->u.file_http.url;
 	p.bad_answers += kpnp_client_file_done(p.c.c, &ref) == KPNP_OK ? 0u : 1u;
 }
 
@@ -388,6 +333,7 @@ static void fail_http(const kpnp_client_event *e)
 	ref.size = (uint32_t)sizeof ref;
 	ref.serial = e->u.file_http.serial;
 	ref.entry = e->u.file_http.entry;
+	ref.url = e->u.file_http.url;
 	p.bad_answers += kpnp_client_file_fail(p.c.c, &ref) == KPNP_OK ? 0u : 1u;
 }
 
@@ -868,6 +814,7 @@ static void http_route(void)
 	TEST_CHECK(p.cev[KPNP_CEV_FILE_HTTP] == 1u);
 	TEST_CHECK(p.http.u.file_http.base_url.n == strlen(URL_A) &&
 	           memcmp(p.http.u.file_http.base_url.p, URL_A, strlen(URL_A)) == 0);
+	TEST_CHECK(p.http.u.file_http.url == 1u); /* kpnp.h: the index in the server's list, plus 1 */
 	TEST_CHECK(p.http.u.file_http.file_size == 3000u);
 	TEST_CHECK(memcmp(p.http.u.file_http.hash.b, kpnp_test_file_hash(SEED, 0u, 3000u).b, 32u) == 0);
 	g_http_mode = HTTP_RIGHT; /* the second entry's GET is a good one */
@@ -900,10 +847,12 @@ static void late_http_call_held_back(void)
 	ref.size = (uint32_t)sizeof ref;
 	ref.serial = p.http.u.file_http.serial;
 	ref.entry = p.http.u.file_http.entry;
+	ref.url = p.http.u.file_http.url;
 	memset(&ck, 0, sizeof ck);
 	ck.size = (uint32_t)sizeof ck;
 	ck.serial = ref.serial;
 	ck.entry = ref.entry;
+	ck.url = ref.url;
 	ck.data = kpnp_span_of(over, 101u); /* past the size */
 	TEST_CHECK(kpnp_client_file_bytes(p.c.c, &ck) == KPNP_DISCARDED); /* that GET is over */
 	TEST_CHECK(kpnp_client_file_done(p.c.c, &ref) == KPNP_E_STATE);   /* the next URL's event is not taken */
@@ -913,6 +862,8 @@ static void late_http_call_held_back(void)
 	drive(10u, KPNP_CEV_FILE_HTTP, 2u);
 	TEST_ASSERT(p.cev[KPNP_CEV_FILE_HTTP] == 2u);
 	TEST_CHECK(memcmp(p.http.u.file_http.base_url.p, URL_B, strlen(URL_B)) == 0);
+	TEST_CHECK(p.http.u.file_http.url == 2u);
+	ref.url = 2u;
 	TEST_CHECK(kpnp_client_file_fail(p.c.c, &ref) == KPNP_OK); /* the GET of the second URL */
 	TEST_CHECK(kpnp_client_file_fail(p.c.c, &ref) == KPNP_E_STATE);
 	drive(200u, KPNP_CEV_FILE_DONE, 1u); /* then in-band */
@@ -1233,6 +1184,168 @@ static void level_begin_drops_transfers(void)
 	fp_close();
 }
 
+/* kpnp.h, kpnp_client_file_bytes, _done and _fail: a call names the GET it is for by the url of its FILE_HTTP event,
+   and 0 for a FILE_RESUME. One for an earlier URL of the entry, for a URL not yet given, or with 0 while a GET is
+   open is KPNP_E_STATE and changes nothing: the call that names the open fetch is then taken. */
+static void late_http_call_of_earlier_url(void)
+{
+	fp_opts o = {0};
+	kpnp_file_ref ref;
+	kpnp_file_chunk ck;
+	static uint8_t over[16];
+
+	o.urls = 2u;
+	fp_open(&o);
+	file_set(0u, 100u, KPNP_MANIFEST_IN_BAND, NULL);
+	g_plan[0].answer = KPNP_FILE_FETCH;
+	TEST_CHECK(give_manifest(0u, 1u) == KPNP_OK);
+	TEST_CHECK(send_level() == KPNP_OK);
+	drive(10u, KPNP_CEV_FILE_HTTP, 1u);
+	TEST_ASSERT(p.cev[KPNP_CEV_FILE_HTTP] == 1u && p.http.u.file_http.url == 1u);
+	memset(&ref, 0, sizeof ref);
+	ref.size = (uint32_t)sizeof ref;
+	ref.serial = p.http.u.file_http.serial;
+	ref.entry = p.http.u.file_http.entry;
+	memset(&ck, 0, sizeof ck);
+	ck.size = (uint32_t)sizeof ck;
+	ck.serial = ref.serial;
+	ck.entry = ref.entry;
+	ck.data = kpnp_span_of(over, 10u);
+	TEST_CHECK(kpnp_client_file_bytes(p.c.c, &ck) == KPNP_E_STATE); /* url 0 while the GET of url 1 is open */
+	TEST_CHECK(kpnp_client_file_done(p.c.c, &ref) == KPNP_E_STATE);
+	ref.url = 2u;
+	ck.url = 2u;
+	TEST_CHECK(kpnp_client_file_bytes(p.c.c, &ck) == KPNP_E_STATE); /* a URL not yet given */
+	TEST_CHECK(kpnp_client_file_fail(p.c.c, &ref) == KPNP_E_STATE);
+	ref.url = 5u; /* past the four a server can give (kpnp.h: a url names a GET or is 0) */
+	TEST_CHECK(kpnp_client_file_done(p.c.c, &ref) == KPNP_E_STATE);
+	ref.url = UINT32_MAX;
+	TEST_CHECK(kpnp_client_file_fail(p.c.c, &ref) == KPNP_E_STATE);
+	ref.url = 1u;
+	ck.url = 1u;
+	TEST_CHECK(kpnp_client_file_bytes(p.c.c, &ck) == KPNP_OK); /* nothing was changed by those */
+	TEST_CHECK(kpnp_client_file_fail(p.c.c, &ref) == KPNP_OK);
+	drive(10u, KPNP_CEV_FILE_HTTP, 2u);
+	TEST_ASSERT(p.cev[KPNP_CEV_FILE_HTTP] == 2u && p.http.u.file_http.url == 2u);
+	ck.offset = kpnp_file_off_of(0u);
+	TEST_CHECK(kpnp_client_file_bytes(p.c.c, &ck) == KPNP_E_STATE); /* the late call of url 1 */
+	TEST_CHECK(kpnp_client_file_done(p.c.c, &ref) == KPNP_E_STATE);
+	TEST_CHECK(kpnp_client_file_fail(p.c.c, &ref) == KPNP_E_STATE);
+	ref.url = 2u;
+	TEST_CHECK(kpnp_client_file_fail(p.c.c, &ref) == KPNP_OK);
+	TEST_CHECK(p.first == KPNP_OK);
+	fp_close();
+}
+
+/* As above, for the same entry of the next level: a call with a url of 1 to 4 after the FILE_RESUME of the entry is
+   KPNP_E_STATE (a GET is not the resume); the call with url 0 is taken. */
+static void late_http_call_after_resume(void)
+{
+	fp_opts o = {0};
+	kpnp_file_ref ref;
+	kpnp_file_chunk ck;
+	static uint8_t held[100];
+	uint32_t url;
+
+	o.urls = 1u;
+	fp_open(&o);
+	file_set(0u, 5000u, KPNP_MANIFEST_IN_BAND, NULL);
+	g_plan[0].answer = KPNP_FILE_FETCH;
+	TEST_CHECK(give_manifest(0u, 1u) == KPNP_OK);
+	TEST_CHECK(send_level() == KPNP_OK);
+	drive(10u, KPNP_CEV_FILE_HTTP, 1u);
+	TEST_ASSERT(p.cev[KPNP_CEV_FILE_HTTP] == 1u);
+	TEST_ASSERT(sh_level(&p.s, KPNP_LEVEL_OPEN) == KPNP_OK && sh_classes_min(&p.s) == KPNP_OK);
+	g_plan[0].from = 100u; /* the entry of the new level is resumed */
+	TEST_CHECK(give_manifest(0u, 1u) == KPNP_OK);
+	TEST_CHECK(send_level() == KPNP_OK);
+	drive(20u, KPNP_CEV_FILE_RESUME, 1u);
+	TEST_ASSERT(p.cev[KPNP_CEV_FILE_RESUME] == 1u);
+	memset(&ref, 0, sizeof ref);
+	ref.size = (uint32_t)sizeof ref;
+	ref.serial = p.resume.u.file_resume.serial;
+	ref.entry = p.resume.u.file_resume.entry;
+	memset(&ck, 0, sizeof ck);
+	ck.size = (uint32_t)sizeof ck;
+	ck.serial = ref.serial;
+	ck.entry = ref.entry;
+	ck.data = kpnp_span_of(held, sizeof held);
+	for (url = 1u; url <= 4u; url++) {
+		ref.url = url;
+		ck.url = url;
+		TEST_CHECK(kpnp_client_file_bytes(p.c.c, &ck) == KPNP_E_STATE);
+		TEST_CHECK(kpnp_client_file_done(p.c.c, &ref) == KPNP_E_STATE);
+		TEST_CHECK(kpnp_client_file_fail(p.c.c, &ref) == KPNP_E_STATE);
+	}
+	ref.url = 0u;
+	TEST_CHECK(kpnp_client_file_fail(p.c.c, &ref) == KPNP_OK); /* the resume's own call is taken */
+	TEST_CHECK(p.first == KPNP_OK);
+	fp_close();
+}
+
+/* kpnp.h, kpnp_file_ref and kpnp_file_chunk: a non-zero pad is KPNP_E_INVALID on a connected client and on a
+   connected server, and a server's call with a url that is not 0 is KPNP_E_INVALID; the need stays open. */
+static void file_call_pad_and_url(void)
+{
+	fp_opts o = {0};
+	kpnp_file_ref ref;
+	kpnp_file_chunk ck;
+	static uint8_t bytes[100];
+	size_t k;
+
+	o.urls = 1u;
+	fp_open(&o);
+	file_set(0u, 100u, KPNP_MANIFEST_IN_BAND, NULL);
+	g_plan[0].answer = KPNP_FILE_FETCH;
+	TEST_CHECK(give_manifest(0u, 1u) == KPNP_OK);
+	TEST_CHECK(send_level() == KPNP_OK);
+	drive(10u, KPNP_CEV_FILE_HTTP, 1u);
+	TEST_ASSERT(p.cev[KPNP_CEV_FILE_HTTP] == 1u);
+	memset(&ref, 0, sizeof ref);
+	ref.size = (uint32_t)sizeof ref;
+	ref.serial = p.http.u.file_http.serial;
+	ref.entry = p.http.u.file_http.entry;
+	ref.url = p.http.u.file_http.url;
+	memset(&ck, 0, sizeof ck);
+	ck.size = (uint32_t)sizeof ck;
+	ck.serial = ref.serial;
+	ck.entry = ref.entry;
+	ck.url = ref.url;
+	ck.data = kpnp_span_of(bytes, 10u);
+	ref.pad = 1u;
+	ck.pad = 1u;
+	TEST_CHECK(kpnp_client_file_bytes(p.c.c, &ck) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_client_file_done(p.c.c, &ref) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_client_file_fail(p.c.c, &ref) == KPNP_E_INVALID);
+	ref.pad = 0u;
+	ck.pad = 0u;
+	TEST_CHECK(kpnp_client_file_fail(p.c.c, &ref) == KPNP_OK); /* the GET was left as it was; in-band next */
+	for (k = 0u; k < 30u && !p.has_need; k++) {
+		(void)take_all();
+		pump(1u);
+	}
+	TEST_ASSERT(p.has_need);
+	ck.serial = p.need.u.file_need.serial;
+	ck.entry = p.need.u.file_need.entry;
+	ck.offset = p.need.u.file_need.offset;
+	ref.serial = ck.serial;
+	ref.entry = ck.entry;
+	ck.url = 1u;
+	ref.url = 1u;
+	TEST_CHECK(kpnp_server_file_bytes(p.s.s, p.cid, &ck) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_server_file_fail(p.s.s, p.cid, &ref) == KPNP_E_INVALID);
+	ck.url = 0u;
+	ref.url = 0u;
+	ck.pad = 1u;
+	ref.pad = 1u;
+	TEST_CHECK(kpnp_server_file_bytes(p.s.s, p.cid, &ck) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_server_file_fail(p.s.s, p.cid, &ref) == KPNP_E_INVALID);
+	TEST_CHECK(serve_need(SIZE_MAX) == KPNP_OK); /* the need is still open */
+	drive(200u, KPNP_CEV_FILE_DONE, 1u);
+	TEST_CHECK(p.cev[KPNP_CEV_FILE_DONE] == 1u && !g_bad && p.serve_bad == 0u);
+	fp_close();
+}
+
 /* ---- a level change ---- */
 
 /* 11.2, kpnp/kpnp.h: once a LEVEL has come, the bytes, done or fail of a fetch of the level before are KPNP_E_STATE,
@@ -1256,10 +1369,12 @@ static void late_bytes_after_level(void)
 	ref.size = (uint32_t)sizeof ref;
 	ref.serial = p.http.u.file_http.serial;
 	ref.entry = p.http.u.file_http.entry;
+	ref.url = p.http.u.file_http.url;
 	memset(&ck, 0, sizeof ck);
 	ck.size = (uint32_t)sizeof ck;
 	ck.serial = ref.serial;
 	ck.entry = ref.entry;
+	ck.url = ref.url;
 	ck.data = kpnp_span_of(bytes, 10u);
 	TEST_CHECK(kpnp_client_file_bytes(p.c.c, &ck) == KPNP_OK); /* the GET is going */
 	TEST_ASSERT(sh_level(&p.s, KPNP_LEVEL_OPEN) == KPNP_OK && sh_classes_min(&p.s) == KPNP_OK);
@@ -1438,7 +1553,7 @@ static void level_budget_holds_full_manifest(void)
 		lim.size = (uint32_t)sizeof lim;
 		lim.max_table_bytes = 65536u;
 		lim.max_manifest = caps[i];
-		part = kpnp_endpump_level_budget(&lim, 0u, 0u) - (size_t)lim.max_table_bytes;
+		part = kpnp_endpump_level_budget(&lim, 0u, 0u, 0u) - (size_t)lim.max_table_bytes;
 		TEST_CHECK(part > caps[i]);
 		kpnp_malloc_alloc_init(&al);
 		kpnp_endmem_init(&m, &al);
@@ -1471,6 +1586,9 @@ TEST_LIST = {
 	{"answer_buffer_when_events_left", answer_buffer_when_events_left},
 	{"http_route", http_route},
 	{"late_http_call_held_back", late_http_call_held_back},
+	{"late_http_call_of_earlier_url", late_http_call_of_earlier_url},
+	{"late_http_call_after_resume", late_http_call_after_resume},
+	{"file_call_pad_and_url", file_call_pad_and_url},
 	{"resume_event", resume_event_cases},
 	{"small_window_big_file", small_window_big_file},
 	{"file_data_never_dropped", file_data_never_dropped},

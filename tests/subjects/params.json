@@ -21,7 +21,7 @@
   {"test": "unit.params", "case": "failed_hello_keeps_nothing", "level": "L2", "covers": ["REQ-EXT-006"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "ext_owns_its_block", "level": "L2", "covers": ["REQ-EXT-002"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "ext_owns_two_blocks_on_a_server", "level": "L2", "covers": ["REQ-EXT-002", "REQ-EXT-008"], "presets": "all", "reference": null},
-  {"test": "unit.params", "case": "http_url_count", "level": "L2", "covers": ["REQ-HTTP-009"], "presets": "all", "reference": null},
+  {"test": "unit.params", "case": "http_url_count", "level": "L2", "covers": ["REQ-HTTP-009", "REQ-HTTP-011"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "http_url_forms", "level": "L2", "covers": ["REQ-HTTP-001", "REQ-HTTP-010"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "client_reads_server_interval", "level": "L2", "covers": ["REQ-PARAM-006", "REQ-PARAM-009"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "client_rounds_at_level", "level": "L2", "covers": ["REQ-PARAM-006"], "presets": "all", "reference": null},

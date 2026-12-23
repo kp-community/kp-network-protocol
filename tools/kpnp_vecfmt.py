@@ -1582,8 +1582,18 @@ SESSION_EVENTS = {
     "snapshot": ("number", "tick", "entities"),
     "input": ("command",),
     "event": ("class", "tick", "predicted"),
+    "file_want": ("serial", "entry", "size", "flags", "hash", "path"),
+    "file_http": ("serial", "entry", "size", "hash", "base_url"),
+    "file_resume": ("serial", "entry", "from"),
+    "file_data": ("serial", "entry", "offset", "data"),
+    "file_done": ("serial", "entry"),
+    "file_need": ("serial", "entry", "offset", "max_bytes"),
 }
-SESSION_TEXT_VALUES = ("game", "map")  # the event values that are texts; every other value is a number
+# The event values that are texts, and those that are bytes written x"..."; every other value is a number.
+SESSION_TEXT_VALUES = ("game", "map", "path", "base_url")
+SESSION_HEX_VALUES = ("hash", "data")
+
+
 # The HELLO values a session setup may state for the testee: those of a delivery setup, and a client's max_entities.
 SESSION_OWN = {**HELLO_RANGES, "max_entities": (1, 4294967295)}
 CLIENT_ONLY_OWN = ("max_entities",)
@@ -1630,7 +1640,14 @@ def parse_event_values(toks, kind):
         if name in values:
             toks.fault(f"{name} twice")
         toks.punct("=")
-        values[name] = toks.string() if name in SESSION_TEXT_VALUES else toks.uint()
+        if name in SESSION_TEXT_VALUES:
+            values[name] = toks.string()
+        elif name in SESSION_HEX_VALUES:
+            values[name] = toks.hexbytes()
+            if name == "hash" and len(values[name]) != 32:
+                toks.fault("a hash is 32 bytes")
+        else:
+            values[name] = toks.uint()
         if not toks.accept_punct(","):
             return values
 
@@ -1669,6 +1686,16 @@ def parse_session_expect(toks, step):
     parse_expect(toks, step, session=True)
 
 
+# The fields of the file steps, in the order a step gives them: a name and its kind (n a number, t a text, h bytes).
+FILE_STEP_FIELDS = {
+    "manifest": (("path", "t"), ("size", "n"), ("flags", "n"), ("hash", "h")),
+    "file_bytes": (("serial", "n"), ("entry", "n"), ("offset", "n"), ("bytes", "h")),
+}
+ANSWERS = ("have", "fetch", "skip")
+# The token reader of each kind of FILE_STEP_FIELDS.
+FIELD_READERS = {"n": "uint", "t": "string", "h": "hexbytes"}
+
+
 def parse_session_step(text, line):
     toks = Tokens(text, line)
     toks.word("at")
@@ -1681,7 +1708,9 @@ def parse_session_step(text, line):
             toks.fault("a window ends before it begins")
     if toks.accept_word("repeat"):
         step["repeat"] = parse_repeat(toks, step)
-    op = toks.word("recv", "level", "enter", "close", "tick", "snapshot", "command", "expect")
+    op = toks.word(
+        "recv", "level", "enter", "close", "tick", "snapshot", "command", "manifest", "file_bytes", "answer", "expect"
+    )
     step["op"] = op
     if op != "expect" and step["to"] != step["at"]:
         toks.fault(f"{op} happens at one time, not in a window")
@@ -1698,10 +1727,43 @@ def parse_session_step(text, line):
         step["text"] = toks.string()
         if len(step["text"]) > 255:
             toks.fault("a CLOSE text is at most 255 bytes")
+    elif op in FILE_STEP_FIELDS:
+        parse_file_fields(toks, step, FILE_STEP_FIELDS[op])
+    elif op == "answer":
+        parse_answer(toks, step)
     elif op == "expect":
         parse_session_expect(toks, step)
     toks.end()
     return step
+
+
+def parse_file_fields(toks, step, fields):
+    """`<name> = <value>, ...` of a file step: every field once, in the order of FILE_STEP_FIELDS."""
+    values = {}
+    for i, (name, kind) in enumerate(fields):
+        if i:
+            toks.punct(",")
+        toks.word(name)
+        toks.punct("=")
+        values[name] = getattr(toks, FIELD_READERS[kind])()
+    if "hash" in values and len(values["hash"]) != 32:
+        toks.fault("a manifest hash is 32 bytes")
+    if len(values.get("path", b"")) > 127:
+        toks.fault("a manifest path is at most 127 bytes (12.1)")
+    step.update(values)
+
+
+def parse_answer(toks, step):
+    """`answer <serial> <entry> have|fetch|skip [from <n>]`: the client's game answers a file_want (12.2); `from` is the
+    bytes it holds, with fetch."""
+    step["serial"] = toks.uint()
+    step["entry"] = toks.uint()
+    step["answer"] = toks.word(*ANSWERS)
+    step["from"] = None
+    if toks.accept_word("from"):
+        if step["answer"] != "fetch":
+            toks.fault("from goes with fetch only")
+        step["from"] = toks.uint()
 
 
 def parse_session_file(data, path=""):
@@ -1730,8 +1792,14 @@ SERVER_STEPS = {
     "level": "a client does not start a level",
     "tick": "a client stores no tick",
     "snapshot": "a client sends no SNAP",
+    "manifest": "a client lists no files",
+    "file_bytes": "a client gives no bytes of a file for a FILEREQ",
 }
-CLIENT_STEPS = {"enter": "a server does not send ENTER", "command": "a server sends no INPUT"}
+CLIENT_STEPS = {
+    "enter": "a server does not send ENTER",
+    "command": "a server sends no INPUT",
+    "answer": "a server does not answer a MANIFEST entry",
+}
 
 
 def check_session_vector(item, requirements):
@@ -1742,11 +1810,19 @@ def check_session_vector(item, requirements):
         if side == "server" and name in item.setup["own"]:
             message = f"own/{name} is a client's (4.5): a server does not state it"
             yield item.field_lines.get("setup", item.line), message
+    level_line = None
     for step in item.steps:
+        if step["op"] == "level" and level_line is None:
+            level_line = step["line"]
+        if step["op"] == "manifest" and level_line is not None:
+            yield (
+                step["line"],
+                f"a manifest step after the level step of line {level_line}: the manifest goes with the level",
+            )
         if step["op"] in SERVER_STEPS and side == "client":
             yield step["line"], f"a {step['op']} step is the server's: {SERVER_STEPS[step['op']]}"
         if step["op"] in CLIENT_STEPS and side == "server":
-            article = "an" if step["op"] == "enter" else "a"
+            article = "an" if step["op"] in ("enter", "answer") else "a"
             yield step["line"], f"{article} {step['op']} step is the client's: {CLIENT_STEPS[step['op']]}"
 
 
@@ -1774,6 +1850,16 @@ SESSION_STEP_OPS = (
 )
 
 
+def hex_json(value):
+    return {"hex": value.hex().upper()}
+
+
+def event_value_json(name, value):
+    if name in SESSION_HEX_VALUES:
+        return hex_json(value)
+    return {"str": value.hex().upper()} if name in SESSION_TEXT_VALUES else value
+
+
 def session_step_json(step):
     op = step["op"]
     if op not in SESSION_STEP_OPS:
@@ -1786,9 +1872,22 @@ def session_step_json(step):
         out["serial"] = step["serial"]
     elif op == "tick":
         out["tick"] = step["tick"]
+    elif op == "manifest":
+        out.update(
+            path={"str": step["path"].hex().upper()},
+            size=step["size"],
+            flags=step["flags"],
+            hash=hex_json(step["hash"]),
+        )
+    elif op == "file_bytes":
+        out.update(serial=step["serial"], entry=step["entry"], offset=step["offset"], bytes=hex_json(step["bytes"]))
+    elif op == "answer":
+        out.update(serial=step["serial"], entry=step["entry"], answer=step["answer"])
+        if step["from"] is not None:
+            out["from"] = step["from"]
     elif op in ("expect_event", "expect_no_event"):
         out["kind"] = step["kind"]
-        out["values"] = {k: {"str": v.hex().upper()} if isinstance(v, bytes) else v for k, v in step["values"].items()}
+        out["values"] = {k: event_value_json(k, v) for k, v in step["values"].items()}
     elif op in ("expect_sent", "expect_not_sent"):
         out["type"] = step["type"]
         if step["prefix"] is not None:

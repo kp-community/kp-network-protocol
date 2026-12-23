@@ -54,11 +54,23 @@ kpnp_result kpnp_endpump_stats_frozen(const kpnp_endsum *s, kpnp_conn_stats *out
 
 /* ---- diagnostics ---- */
 
-/* A code only the endpoint finds, which delivery never counted: a client's five seconds, this side's own fault.
-   (The pending time-out has no delivery: its counts are counts_pending.) */
+/* A code only the endpoint finds, which delivery never counted: a client's five seconds, this side's own fault, and
+   a demo player's endings but a record of kind 4 too long (delivery's protocol error counts that one). (The pending
+   time-out has no delivery: its counts are counts_pending.) */
 static bool endpoint_found(uint32_t diag)
 {
-	return diag == KPNP_DIAG_CONNECT_TIMEOUT || diag == KPNP_DIAG_OWN_FAULT;
+	switch (diag) {
+	case KPNP_DIAG_CONNECT_TIMEOUT:
+	case KPNP_DIAG_OWN_FAULT:
+	case KPNP_DIAG_DEMO_CUT:
+	case KPNP_DIAG_DEMO_BROKEN:
+	case KPNP_DIAG_DEMO_REFUSED:
+	case KPNP_DIAG_DEMO_EXT:
+	case KPNP_DIAG_DEMO_LIMIT:
+		return true;
+	default:
+		return false;
+	}
 }
 
 /* Delivery's diagnostic as the event gives it; the text is the table's, which lives as long as the library. */
@@ -181,16 +193,24 @@ void kpnp_endpump_freeze(kpnp_endconn *c, const kpnp_endinfo *i, const kpnp_endc
 	end_event(c, end->diag, out);
 }
 
-void kpnp_endpump_freeze_none(const kpnp_endinfo *i, const kpnp_endclose *end, kpnp_endsum *out)
+void kpnp_endpump_freeze_none(const kpnp_endinfo *i, const kpnp_endclose *end, uint64_t *counts, kpnp_endsum *out)
 {
 	bool timed_out = end->diag == KPNP_DIAG_PENDING_TIMEOUT;
+	const uint64_t *given = timed_out ? counts_pending : counts_zero;
 
+	if (counts != NULL) {
+		memset(counts, 0, ((size_t)KPNP_DIAG_LAST + 1u) * sizeof counts[0]);
+		if (timed_out || endpoint_found(end->diag)) {
+			counts[end->diag] = 1u;
+		}
+		given = counts;
+	}
 	memset(out, 0, sizeof *out);
 	out->stats.size = (uint32_t)sizeof out->stats;
 	out->stats.opened = i->opened;
 	out->stats.age = kpnp_time_since(end->when, i->opened);
-	out->stats.diagnostics = timed_out ? 1u : 0u;
-	summary(i, end, timed_out ? counts_pending : counts_zero, out);
+	out->stats.diagnostics = end->diag <= KPNP_DIAG_LAST ? given[end->diag] : 0u;
+	summary(i, end, given, out);
 	out->sum.software = kpnp_span_of(NULL, 0u);
 	end_event(NULL, end->diag, out);
 }

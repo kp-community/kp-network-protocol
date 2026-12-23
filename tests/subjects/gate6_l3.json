@@ -1,0 +1,11 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "vectors.s", "case": "a1-client", "level": "L3",
+   "covers": ["msg:HELLO", "msg:LEVEL", "msg:MANIFEST", "msg:BASELINE", "msg:FILEREQ", "msg:FILEDATA", "msg:ENTER", "msg:PARAM", "msg:SNAP", "msg:INPUT", "msg:EVENT"], "presets": "all",
+   "reference": {"what": "Appendix A.1, the client's side of the worked connection (a lost first datagram, the sign-on, an in-band file, snapshot 1 with no base and snapshot 2 against base 1): every byte group confirmed by hand against KP-RFC 0003 Draft -14; the Gate 6 reading, which the owner delegated to the project lead and which the lead made on the owner's behalf",
+                 "checked_by": "owner", "date": "2026-12-23"}},
+  {"test": "vectors.s", "case": "a1-server", "level": "L3",
+   "covers": ["msg:HELLO", "msg:LEVEL", "msg:MANIFEST", "msg:FILEREQ", "msg:FILEDATA", "msg:CEVENT", "msg:ENTER", "msg:PARAM", "msg:SNAP", "msg:INPUT"], "presets": "all",
+   "reference": {"what": "Appendix A.1, the server's side of the worked connection (the client's HELLO in datagram 1, the sign-on, the file in a FILEDATA, snapshot 1 with no base and snapshot 2 after an INPUT): every byte group confirmed by hand against KP-RFC 0003 Draft -14; the Gate 6 reading, which the owner delegated to the project lead and which the lead made on the owner's behalf",
+                 "checked_by": "owner", "date": "2026-12-23"}}
+ ]}
