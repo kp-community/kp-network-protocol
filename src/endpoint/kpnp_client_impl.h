@@ -5,8 +5,8 @@
    shared pump of kpnp_endpump.h: datagrams, poll, close and the messages the caller sends, the first datagram's
    five seconds and the end, the fields of a class read), kpnp_client_events.c (the event ring with its bytes,
    next_event and wake), and the calls of the replication areas, each in a file of its own: kpnp_client_input.c
-   (commands), kpnp_client_snap.c (snapshots read, and the INPUT that acknowledges one) and kpnp_client_send.c
-   (client events).
+   (commands), kpnp_client_snap.c (snapshots read, and the INPUT that acknowledges one), kpnp_client_send.c
+   (client events) and kpnp_client_files.c (the files the server's manifest names).
 
    One attempt (kpnp/kpnp.h, Attempts): NEW until the connect word is given, WORD until an accepting answer is
    read, KPNP while the connection lives, ENDED once its CLOSED event is queued, OVER once an answer ended the
@@ -84,13 +84,20 @@ typedef struct kpnp_cli_binds {
 } kpnp_cli_binds;
 
 /* 10: the caller's binding of the current level's input class, as the session's decl area compiled it, found at
-   the level's first command (kpnp_client_input.c); valid while the level whose serial it names is the session's. */
+   each command (kpnp_client_input.c). */
 typedef struct kpnp_cli_input {
-	kpnp_level_serial serial;        /* the level it was found for; 0 for none */
 	const kpnp_binding *binding;     /* NULL: the caller's binding does not hold the class */
 	size_t row_size;
 	size_t fields;                   /* the class's field count */
 } kpnp_cli_input;
+
+/* 12.2-12.4: what the client endpoint keeps of the files (kpnp_client_files.c). */
+typedef struct kpnp_cli_files {
+	kpnp_level_serial serial;    /* the FILE_HTTP or FILE_RESUME event the caller took last: its serial, */
+	kpnp_entry_ix entry;         /* its entry */
+	uint32_t given;              /* and its kind; 0: none, or ended (KPNP_DISCARDED, done, fail, a level) */
+	bool lost_closed;            /* the close for a lost needed entry is queued */
+} kpnp_cli_files;
 
 /* What the client states in its HELLO and its connect word (4.1, 4.5, 4.7). */
 typedef struct kpnp_cli_offer {
@@ -133,6 +140,8 @@ struct kpnp_client {
 	kpnp_endevents store;            /* the bytes they carry, in the block */
 	kpnp_wval *wire;                 /* KPNP_CLASS_MAX_FIELDS, in the block: a record read */
 	kpnp_cli_input input;            /* 10: the binding of the level's input class */
+	kpnp_cli_files files;            /* 12.2-12.4: the files */
+	uint32_t close_cause;            /* the KPNP_CAUSE_* of this side's close when it is not delivery's; 0: delivery's */
 	kpnp_endsum sum;                 /* ENDED: what the CLOSED event points to */
 };
 
@@ -178,12 +187,38 @@ kpnp_result kpnp_cli_feed(kpnp_client *c);
    room for (KPNP_E_BUFFER) waits for a later poll. For a connection in KPNP. */
 void kpnp_cli_snap_poll(kpnp_client *c, kpnp_time_us now);
 
+/* ---- kpnp_client_files.c ---- */
+
+/* 12.2, 12.4: the session's file events (FILE_WANT .. FILE_FAILED) as the client's: the sink calls it for each. */
+void kpnp_cli_files_event(kpnp_client *c, const kpnp_session_event *v);
+
+/* 7.1: a LEVEL was read: what the endpoint held of the files of the level before is gone (the guard of
+   kpnp_cli_files, lost_closed). */
+void kpnp_cli_files_level(kpnp_client *c);
+
+/* 12.4, 12.3: next_event gave ev: a KPNP_CEV_FILE_HTTP or KPNP_CEV_FILE_RESUME is recorded as the fetch the caller
+   answers next. */
+void kpnp_cli_files_given(kpnp_client *c, const kpnp_client_event *ev);
+
+/* 12.2: after the pump has drained or fed the session: a needed entry the client has lost closes the connection
+   (reason 5, KPNP_CAUSE_FILE), once. */
+void kpnp_cli_files_after(kpnp_client *c);
+
+/* 12.3, 12.4: at a poll, before the pump's: the next entry to fetch begins, and a FILEREQ due goes out when stream 0
+   has room. */
+void kpnp_cli_files_poll(kpnp_client *c, kpnp_time_us now);
+
 /* ---- kpnp_client_events.c ---- */
 
 /* The sink of the session's events: CONNECTED, PARAM, LEVEL (its texts copied into the entry; the events of a
    record of the level before dropped), CLASS, READY, TABLE, TABLE_SET, BASELINE, SNAPSHOT, EVENT and GAME_BYTES
-   (their bytes copied into the store) as the client's events. */
+   (their bytes copied into the store) and the file events (kpnp_cli_files_event) as the client's events. */
 void kpnp_cli_sink(void *owner, const kpnp_session_event *v);
+
+/* An event of kind whose bytes go into the store, given when it is taken: its entry, with the bytes copied in. NULL,
+   with the event dropped and counted (events_dropped), when they do not fit (more than any message the client
+   takes). */
+kpnp_cli_event *kpnp_cli_push_bytes(kpnp_client *c, uint32_t kind, kpnp_span bytes);
 
 /* Queues an event of kind; the entry, zeroed but for size and kind. The ring has room (kpnp_endring_room, or the
    entry held for the CLOSED event when ending). */

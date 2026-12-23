@@ -334,7 +334,7 @@ static void world_tick(const kc_world *w)
 
 static void world_rows_match_the_reference(void)
 {
-	kc_world_config wc = {0x5EED0101u, 4u, 120u, 20u, 256u};
+	kc_world_config wc = {0x5EED0101u, 4u, 120u, 20u, 256u, {0}};
 	kpnp_tickstore_config c = config(BIG_BUDGET, 4u, 256u, 0u);
 	kc_world *w;
 	kref_map *map;

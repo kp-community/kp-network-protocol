@@ -98,6 +98,47 @@
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
       }
+    },
+    {
+      "name": "perf-msvc-x86",
+      "displayName": "Windows x86, MSVC, Release with symbols, for the performance lab",
+      "description": "msvc-x86 as Release (/O2 /Ob2 /DNDEBUG) with /Zi and a linker that keeps the symbols (/DEBUG /OPT:REF /OPT:ICF), so that a profile resolves them. A configure and build preset only: tools/check.py runs workflow presets, so no check builds it. Builds the lab's tools (the kpnp_lab_tools target).",
+      "inherits": "msvc-x86",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_FLAGS_RELEASE": "/O2 /Ob2 /DNDEBUG /Zi",
+        "CMAKE_EXE_LINKER_FLAGS_RELEASE": "/DEBUG /OPT:REF /OPT:ICF",
+        "KPNP_XCODEC_DIFF": "OFF",
+        "KPNP_SIM_LONG": "OFF"
+      }
+    },
+    {
+      "name": "perf-msvc-x64",
+      "displayName": "Windows x64, MSVC, Release with symbols, for the performance lab",
+      "description": "As perf-msvc-x86, for x64.",
+      "inherits": "msvc-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_FLAGS_RELEASE": "/O2 /Ob2 /DNDEBUG /Zi",
+        "CMAKE_EXE_LINKER_FLAGS_RELEASE": "/DEBUG /OPT:REF /OPT:ICF",
+        "KPNP_XCODEC_DIFF": "OFF",
+        "KPNP_SIM_LONG": "OFF"
+      }
+    },
+    {
+      "name": "perf-wsl-clang",
+      "displayName": "Linux (WSL), clang, optimised with symbols and frame pointers, for profiling",
+      "description": "clang -O2 -g with frame pointers kept, so that perf can walk the stacks. For profiles only: timed figures come from the Windows presets. A configure and build preset only.",
+      "inherits": "linux-base",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS": "-fno-omit-frame-pointer",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O2 -g -DNDEBUG",
+        "KPNP_XCODEC_DIFF": "OFF",
+        "KPNP_SIM_LONG": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -108,7 +149,10 @@
     { "name": "gcc", "configurePreset": "gcc" },
     { "name": "gcc-shared", "configurePreset": "gcc-shared" },
     { "name": "clang-asan", "configurePreset": "clang-asan" },
-    { "name": "clang-fuzz", "configurePreset": "clang-fuzz" }
+    { "name": "clang-fuzz", "configurePreset": "clang-fuzz" },
+    { "name": "perf-msvc-x86", "configurePreset": "perf-msvc-x86", "targets": ["kpnp_lab_tools"] },
+    { "name": "perf-msvc-x64", "configurePreset": "perf-msvc-x64", "targets": ["kpnp_lab_tools"] },
+    { "name": "perf-wsl-clang", "configurePreset": "perf-wsl-clang", "targets": ["kpnp_lab_tools"] }
   ],
   "testPresets": [
     {

@@ -61,5 +61,6 @@
   {"test": "unit.delivery_tx", "case": "older_groups_give_way_oldest_first_until_room", "level": "L2", "covers": ["msg:SNAP"], "presets": "all", "reference": null},
   {"test": "unit.delivery_tx", "case": "deferred_head_stays_first_after_a_give_way", "level": "L2", "covers": ["msg:SNAP"], "presets": "all", "reference": null},
   {"test": "unit.delivery_tx", "case": "part_within_room_is_always_taken", "level": "L2", "covers": ["msg:SNAP"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "stream_room_counts_the_window", "level": "L2", "covers": ["REQ-STREAM-007"], "presets": "all", "reference": null},
   {"test": "unit.delivery_tx", "case": "credit_before_the_buckets_time", "level": "L2", "covers": ["type:kpnp_time_us"], "presets": "all", "reference": null}
  ]}

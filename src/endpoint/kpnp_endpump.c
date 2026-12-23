@@ -333,6 +333,11 @@ uint64_t kpnp_endpump_s0_room(const kpnp_endconn *c)
 	return room > held.s0 ? room - held.s0 : 0u;
 }
 
+uint64_t kpnp_endpump_s1_room(const kpnp_endconn *c)
+{
+	return (uint64_t)kpnp_delivery_stream_room(c->d, kpnp_stream_id_of(1u));
+}
+
 uint64_t kpnp_endpump_ungrouped_room(const kpnp_endconn *c)
 {
 	uint64_t room = (uint64_t)kpnp_delivery_direct_room_for(c->d, kpnp_snap_num_of(0u));

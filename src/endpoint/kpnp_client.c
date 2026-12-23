@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The client endpoint (kpnp/kpnp.h): create and destroy, the sizes a configuration selects, the connection's
-   objects, the statistics, and the calls of the later stages that no replication area holds (the files and the
-   demo), which check their arguments, size members and pads and then return KPNP_E_NOT_IMPLEMENTED without
-   looking at the client. The rest is in the files kpnp_client_impl.h names. */
+   objects, the statistics, and the calls of the later stages that no replication area holds (the demo), which
+   check their arguments and then return KPNP_E_NOT_IMPLEMENTED without looking at the client. The rest is in the
+   files kpnp_client_impl.h names. */
 
 #include <string.h>
 
@@ -294,43 +294,7 @@ void kpnp_client_destroy(kpnp_client *c)
 	kpnp_endmem_free(&alloc, c, &block);
 }
 
-/* ---- the calls of the later stages outside replication ---- */
-
-/* 12.2, 12.3 */
-kpnp_result kpnp_client_file_answer(kpnp_client *c, const kpnp_file_answer *a)
-{
-	if (c == NULL || a == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(kpnp_args_file_answer(a));
-}
-
-/* 12.4 */
-kpnp_result kpnp_client_file_bytes(kpnp_client *c, const kpnp_file_chunk *b)
-{
-	if (c == NULL || b == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(kpnp_args_file_chunk(b));
-}
-
-/* 12.4 */
-kpnp_result kpnp_client_file_done(kpnp_client *c, const kpnp_file_ref *f)
-{
-	if (c == NULL || f == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(kpnp_args_file_ref(f));
-}
-
-/* 12.4 */
-kpnp_result kpnp_client_file_fail(kpnp_client *c, const kpnp_file_ref *f)
-{
-	if (c == NULL || f == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(kpnp_args_file_ref(f));
-}
+/* ---- the statistics and the demo ---- */
 
 /* Library interface; no section of the RFC applies. */
 kpnp_result kpnp_client_conn_stats(const kpnp_client *c, kpnp_conn_stats *out)

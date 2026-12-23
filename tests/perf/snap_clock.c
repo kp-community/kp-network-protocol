@@ -118,7 +118,7 @@ static bool run(kts *t, kc_world *w, size_t direct_max)
 static bool clock_one(size_t direct_max)
 {
 	kts_config c = {BUDGET, CLIENTS, EDICTS, EDICTS, 16384u, (size_t)4 << 20};
-	kc_world_config wc = {0x5EED0501u, CLIENTS, 600u, 200u, EDICTS};
+	kc_world_config wc = {0x5EED0501u, CLIENTS, 600u, 200u, EDICTS, {0}};
 	kts *t = NULL;
 	kc_world *w = NULL;
 	bool ok = kts_open_work(&t, &c, EDICTS);

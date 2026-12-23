@@ -9,7 +9,8 @@
    areas, each in a file of its own: kpnp_server_decl.c (tables, entries and baselines, the declaration numbers of
    the level, the client's limits, and a declaration sent to the connections that have the level),
    kpnp_server_tick.c (the ticks and the tick store), kpnp_server_snap.c (the snapshots),
-   kpnp_server_send.c (events) and kpnp_server_bytes.c (the game's bytes).
+   kpnp_server_send.c (events), kpnp_server_bytes.c (the game's bytes) and kpnp_server_files.c (the manifest and
+   the files the game gives).
 
    Memory. One block from the allocator at create holds the struct, the slots, the quarantine, the event ring and
    the scratch a class is built in. The level arena (level_arena_budget, from the allocator in chunks) holds the
@@ -45,6 +46,7 @@
 #include "kpnp/codec/negotiate.h"
 #include "kpnp/codec/record.h"
 #include "kpnp/kpnp.h"
+#include "sm/kpnp_files.h"
 #include "sm/kpnp_params.h"
 #include "sm/kpnp_schema.h"
 #include "sm/kpnp_snapenc.h"
@@ -108,9 +110,6 @@ typedef struct kpnp_srv_class {
 	const kpnp_class *cls;
 	const kpnp_binding *binding;   /* where its fields live in the server's rows */
 	size_t row_size;
-	kpnp_class_id id;
-	kpnp_class_kind kind;
-	kpnp_name name;
 } kpnp_srv_class;
 
 /* An ended connection's identifier and address (5.2 test 4, 5.6): until the time until, a datagram with the
@@ -183,6 +182,8 @@ struct kpnp_server {
 	size_t kind2;                    /* classes of kind 2 */
 	size_t kind4;                    /* classes of kind 4: 0 or 1 */
 	kpnp_schema *schema;             /* in level_arena: the level's declarations, taken with its first; or NULL */
+	kpnp_files_table *files;         /* in level_arena: the current level's manifest, created by its first
+	                                    kpnp_server_manifest; NULL: none */
 	uint32_t decl_n;                 /* the level's newest declaration number; its LEVEL is 1 */
 	uint32_t *class_decl;            /* in level_arena: the number of each class by class id, class_decl_n of them */
 	size_t class_decl_n;
@@ -299,6 +300,26 @@ typedef struct kpnp_srv_set {
 /* The level's declarations as *set for a connection of max_entities (its level left NULL for the caller), over u,
    which lives as long as set is used. */
 void kpnp_srv_decl_set(kpnp_server *s, kpnp_srv_set *u, uint64_t max_entities, kpnp_decl_set *set);
+
+/* ---- kpnp_server_files.c ---- */
+
+/* 11.2, 12.3: a level begins: the server's table is gone with the level arena's reset, and every connection that holds
+   a connection arena drops the table and the transfer it had (kpnp_session_files_drop). */
+void kpnp_srv_files_level_begin(kpnp_server *s);
+
+/* 12.3: the level about to be sent to slot x judges its FILEREQs against the server's table
+   (kpnp_session_files_set_table). */
+void kpnp_srv_files_to_conn(const kpnp_server *s, kpnp_srv_slot *x);
+
+/* 12.1: the level's manifest as the writer of the declarations reads it (the entries' count and accessor of set). */
+void kpnp_srv_files_decl_set(const kpnp_server *s, kpnp_decl_set *set);
+
+/* 12.3: the session of slot x asks the game for the bytes of a file (KPNP_SESEV_FILE_NEED): KPNP_SEV_FILE_NEED. */
+void kpnp_srv_files_event(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_event *v);
+
+/* 12.3: at a poll of slot x, before the pump's: the refusal of a request, or the ask for the game's bytes, when stream
+   1 has room. */
+void kpnp_srv_files_poll(kpnp_server *s, kpnp_srv_slot *x);
 
 /* ---- kpnp_server_tick.c ---- */
 

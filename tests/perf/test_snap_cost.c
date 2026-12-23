@@ -76,7 +76,7 @@ static int by_value(const void *a, const void *b)
 static bool run(size_t clients, bool shared, cost *out)
 {
 	kts_config c = {BUDGET, CLIENTS, EDICTS, EDICTS, 16384u, (size_t)4 << 20};
-	kc_world_config wc = {0x5EED0501u, CLIENTS, PRESENT, VISIBLE, EDICTS};
+	kc_world_config wc = {0x5EED0501u, CLIENTS, PRESENT, VISIBLE, EDICTS, {0}};
 	static size_t prev[CLIENTS];
 	kpnp_tickstore_stats t0;
 	kpnp_tickstore_stats t1;
@@ -190,7 +190,7 @@ static void own_views_decode_at_most_the_world(void)
 static bool run_ranked(size_t pool, unsigned late, cost *out, uint64_t *over, uint64_t *short_of)
 {
 	kts_config c = {BUDGET, CLIENTS, EDICTS, EDICTS, 16384u, pool};
-	kc_world_config wc = {0x5EED0501u, CLIENTS, PRESENT, VISIBLE, EDICTS};
+	kc_world_config wc = {0x5EED0501u, CLIENTS, PRESENT, VISIBLE, EDICTS, {0}};
 	kc_world *w;
 	kts *t = NULL;
 	unsigned step;
@@ -380,7 +380,7 @@ static bool scen_open(scen_run *r)
 	const scen *sc = r->sc;
 	size_t n = sc->wide ? WIDE : EDICTS;
 	kts_config c = {BUDGET, CLIENTS, n, n, sc->wide ? 32768u : 16384u, sc->pool};
-	kc_world_config wc = {0x5EED0501u, CLIENTS, PRESENT, VISIBLE, EDICTS};
+	kc_world_config wc = {0x5EED0501u, CLIENTS, PRESENT, VISIBLE, EDICTS, {0}};
 	bool ok = kts_open_work(&r->t, &c, n);
 
 	TEST_CHECK_(ok, "the fixture opens");

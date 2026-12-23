@@ -1,0 +1,40 @@
+# Seed inputs of fuzz_files, one a line in hex: the setup byte (bits 0-1 max_manifest 35, 36, 512 or 4096; bits
+# 2-4 the base URLs), then operations, each a selector and its operands (see the top of fuzz_files.c). The path
+# "a.bsp" is 61 2E 62 73 70.
+
+# ---- each operation once, valid ----
+03 01 01 05 61 2E 62 73 70 00 20 02  # a MANIFEST written with one in-band entry of 32 bytes
+03 00 29 01 05 61 2E 62 73 70 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02  # a MANIFEST from the input
+03 02 05 61 2E 62 73 70 00 20 02  # an entry for the server
+03 01 01 05 61 2E 62 73 70 00 20 02 03 04 00 00 00 00  # offered, then held
+03 01 01 05 61 2E 62 73 70 00 20 02 03 04 00 01 00 00  # offered, then skipped
+03 02 05 61 2E 62 73 70 00 20 00 07 01 03 01 00 00 0A 01  # a FILEREQ for an entry that is not in-band, refused
+03 02 05 61 2E 62 73 70 00 20 02 07 01 03 01 00 00 08 FF FF 0A 00  # a transfer the game cannot read
+03 01 01 05 61 2E 62 73 70 00 20 02 03 04 00 02 00 00 05 06 0E 0B 00  # a level change in the middle of a fetch
+
+# ---- DONE by each route ----
+03 01 01 05 61 2E 62 73 70 41 00 02 02 05 61 2E 62 73 70 41 00 02 03 04 00 02 00 00 05 06 07 00 08 FF FF 09 40 00 04 FF FF 0B 00 08 FF FF 09 01 00 04 FF FF 0B 00  # in-band, across a piece of 16384
+07 01 01 05 61 2E 62 73 70 00 40 00 03 04 00 02 00 00 05 0C 00 40 00 0D 00  # HTTP
+03 01 01 05 61 2E 62 73 70 00 40 02 02 05 61 2E 62 73 70 00 40 02 03 04 00 02 00 10 05 0C 00 10 00 06 07 00 08 FF FF 09 00 30 04 FF FF 0B 00  # resumed through the held part
+07 01 01 05 61 2E 62 73 70 00 40 02 02 05 61 2E 62 73 70 00 40 02 03 04 00 02 00 00 05 0D 01 06 07 00 08 FF FF 09 00 40 04 FF FF 0B 00  # HTTP failing into in-band
+07 01 01 05 61 2E 62 73 70 00 40 02 02 05 61 2E 62 73 70 00 40 02 03 04 00 02 00 00 05 0C 00 40 01 0D 00 06 07 00 08 FF FF 09 00 40 04 FF FF 0B 00  # HTTP with a wrong byte, then in-band
+03 01 01 01 61 00 00 02 03 04 00 02 00 00 05  # an entry of size 0: DONE at once
+
+# ---- boundaries ----
+03 00 02 05 00  # a count the body cannot hold
+03 01 02 05 61 2E 62 73 70 00 01 00 05 41 2E 42 53 50 00 01 00  # two paths equal when letter case is ignored
+03 01 02 02 C3 80 00 01 00 02 C3 A0 00 01 00  # bytes from 0x80 are not folded
+00 02 00 00 00 02 00 00 00  # max_manifest 35: an entry of 35 bytes, then one more is over it
+01 01 01 00 00 00 00 00 01 00  # max_manifest 36: a MANIFEST of 36 bytes, then a body of one more byte
+07 01 01 05 61 2E 62 73 70 00 40 00 03 04 00 02 00 00 05 0C 00 41 00 0D 00  # HTTP bytes past the size
+03 01 01 05 61 2E 62 73 70 00 04 02 03 04 00 02 00 00 05 06 0B 01 00 09 01 00 00 00 61 62 63 64 65  # FILEDATA past the size
+03 01 01 05 61 2E 62 73 70 00 04 02 03 04 00 02 00 00 05 06 0B 01 00 04 01 00 00 01  # FILEDATA of status 1
+03 01 01 05 61 2E 62 73 70 00 04 02 03 04 00 02 00 00 05 06 0B 01 00 04 02 00 00 00  # FILEDATA of another serial
+03 01 01 05 61 2E 62 73 70 00 04 02 03 04 00 02 00 00 05 06 0B 01 00 03 01 00 80  # FILEDATA cut short
+03 02 05 61 2E 62 73 70 00 20 02 07 01 03 01 05 00  # a FILEREQ for an entry past the count
+03 02 05 61 2E 62 73 70 00 20 02 07 01 03 01 00 21  # a FILEREQ past the entry's size
+03 02 05 61 2E 62 73 70 00 20 02 07 01 03 01 00 20  # a FILEREQ at the entry's size: nothing to send
+03 02 05 61 2E 62 73 70 00 20 02 07 01 03 02 00 00 07 01 02 02 00  # another serial, then a FILEREQ cut short
+03 02 05 61 2E 62 73 70 00 20 02 07 01 03 01 00 00 08 00 05 08 00 04 09 00 01 00 00 05  # room for the head and one byte
+03 01 01 05 2E 2E 2F 61 62 00 04 02 03 04 00 02 00 00  # a path the checks refuse: FAILED at once
+03 01 01 05 61 2E 62 73 70 00 04 00 03 04 00 02 00 00  # no base URL and not in-band: FAILED at once

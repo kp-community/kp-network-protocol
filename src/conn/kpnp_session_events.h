@@ -55,7 +55,7 @@ kpnp_result kpnp_session_events_rx(kpnp_session *s, kpnp_msg_type t, kpnp_span b
    queue releases what waits behind it. */
 kpnp_result kpnp_session_events_next_event(kpnp_session *s, kpnp_session_event *out);
 
-/* Whether the cursor has an event waiting. */
+/* Whether the cursor (over a client's EVENT, or a server's CEVENT the hold queue released) has an event waiting. */
 bool kpnp_session_events_waiting(const kpnp_session *s);
 
 /* What a KPNP_SESEV_EVENT event gives beyond kpnp_session_event (9.1): the tick of the record and its "predicted"
@@ -119,7 +119,20 @@ kpnp_result kpnp_session_events_send(kpnp_session *s, const kpnp_session_event_o
 
 /* ---- the server's units ---- */
 
-struct kpnp_session_unit;
+/* One unit for a server to send: its type (KPNP_MSG_LEGACY or KPNP_MSG_GAMEDATA), its bytes and the way its send
+   call (kpnp_session_gamebytes_send) asked for; what it may take now, as the endpoint's delivery gives it (the
+   session does not include delivery), less what the session holds for its next flush
+   (kpnp_session_flush_held); and when an unreliable one still unsent is dropped. */
+typedef struct kpnp_session_unit {
+	kpnp_msg_type type;
+	kpnp_span bytes;
+	bool reliable;
+	uint64_t s0;              /* framed bytes (6.2) stream 0 can still queue */
+	uint64_t direct;          /* queue bytes the direct queue takes now */
+	size_t direct_max;        /* the largest body one direct message carries; a larger one goes on stream 0 */
+	size_t entry;             /* queue bytes each direct message takes beside its body */
+	kpnp_time_us expires;     /* an unreliable unit still unsent then is dropped */
+} kpnp_session_unit;
 
 /* 9.2, 9.3: server: the unit u (not empty, judged and its body of len bytes, the serial with it, within the limits
    by kpnp_session_gamebytes_send), at now, joined on its way (stream 0 for a reliable unit, else direct) as a
@@ -129,7 +142,7 @@ struct kpnp_session_unit;
    when u's room has no place for what the unit adds to the bytes held (stream 0 for a reliable unit and for an
    unreliable one alone above u->direct_max, which delivery moves onto stream 0; else the direct queue), and
    nothing changes. Else KPNP_OK: an unreliable unit's body is dropped unsent at the earliest u->expires it holds. */
-kpnp_result kpnp_session_events_unit(kpnp_session *s, const struct kpnp_session_unit *u, size_t len,
+kpnp_result kpnp_session_events_unit(kpnp_session *s, const kpnp_session_unit *u, size_t len,
 	kpnp_time_us now);
 
 /* ---- the client's events ---- */
@@ -166,8 +179,5 @@ kpnp_result kpnp_session_events_cevent(kpnp_session *s, const kpnp_session_ceven
    "after", until it ends. */
 void kpnp_session_events_cevent_start(kpnp_session *s, kpnp_cmd_num after, kpnp_span records, uint32_t count,
 	bool at_once);
-
-/* Server: whether such a cursor is giving its records. */
-bool kpnp_session_events_cevent_on(const kpnp_session *s);
 
 #endif /* KPNP_SESSION_EVENTS_H */

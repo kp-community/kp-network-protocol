@@ -10,6 +10,7 @@
      snap_rx    kpnp_session_snap_rx.c       -       yes     SNAP read (8)
      events     kpnp_session_events.c        yes     yes     EVENT and CEVENT (9.1, 9.5)
      gamebytes  kpnp_session_gamebytes.c     yes     yes     LEGACY and GAMEDATA (9.2, 9.3)
+     files      kpnp_session_files.c         yes     yes     MANIFEST, FILEREQ, FILEDATA (12): the table, the transfer
 
    Every area exports the same hooks, which the session core calls and nothing else does:
      kpnp_session_<area>_need(cfg)     the most bytes its create takes from conn_arena for cfg's side, a constant
@@ -26,7 +27,7 @@
      kpnp_session_<area>_rx(s, t, b)   from the receive dispatch for the types it reads, once the frame rule and,
                                        for a level-prefixed type, the serial have passed (b is then what follows
                                        the serial).
-   snap_tx reads no message and has no _rx.
+   snap_tx reads no message and has no _rx. The files area's _rx takes the whole body, its serial included (12.3).
 
    A server area whose call needs the level's classes (kpnp_session_decl_rec_ctx) or block, and finds none given
    for the level, refuses at that call with KPNP_E_STATE.
@@ -34,7 +35,8 @@
    Bodies and cursors. An area that gives the events of a message from a cursor (input, events, gamebytes) keeps
    spans into the body kpnp_session_recv was given, which stays valid and unchanged until no event waits; each
    event's spans last until the next kpnp_session_next_event. What an event gives beyond kpnp_session_event comes
-   through calls of the area's header, valid as long.
+   through calls of the area's header, valid as long. The files area's cursor (FILE_WANT) holds no span into a
+   message; a client's file calls pass while it waits (kpnp_session_gate_files).
 
    Applied commands. The input area gives a command's event inside kpnp_session_next_event, where the endpoint's
    kpnp_session_note_applied would be refused (the session's gate): it raises the applied command and releases what
@@ -58,6 +60,7 @@ struct kpnp_session_snap_tx;
 struct kpnp_session_snap_rx;
 struct kpnp_session_events;
 struct kpnp_session_gamebytes;
+struct kpnp_session_files;
 
 /* A server's replication half. */
 struct kpnp_session_srv {
@@ -66,6 +69,7 @@ struct kpnp_session_srv {
 	struct kpnp_session_snap_tx *snap_tx;
 	struct kpnp_session_events *events;
 	struct kpnp_session_gamebytes *gamebytes;
+	struct kpnp_session_files *files;
 };
 
 /* A client's replication half. */
@@ -75,6 +79,7 @@ struct kpnp_session_cli {
 	struct kpnp_session_snap_rx *snap_rx;
 	struct kpnp_session_events *events;
 	struct kpnp_session_gamebytes *gamebytes;
+	struct kpnp_session_files *files;
 };
 
 /* What the endpoint's delivery allows the direct messages an area sends now (a snapshot's parts, an INPUT). The three figures are in different units, and none

@@ -13,6 +13,7 @@
 #include "acutest.h"
 #include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_events.h"
+#include "conn/kpnp_session_files.h"
 #include "conn/kpnp_session_gamebytes.h"
 #include "conn/kpnp_session_hold.h"
 #include "conn/kpnp_session_impl.h"
@@ -293,7 +294,7 @@ static void need_sums_areas(void)
 	kpnp_params_config c = kpnp_test_pair_config(KPNP_FROM_CLIENT);
 	kpnp_params_config s = kpnp_test_pair_config(KPNP_FROM_SERVER);
 	size_t both = KPNP_SESSION_INPUT_NEED + KPNP_SESSION_DECL_NEED + KPNP_SESSION_EVENTS_NEED +
-	              KPNP_SESSION_GAMEBYTES_NEED;
+	              KPNP_SESSION_GAMEBYTES_NEED + KPNP_SESSION_FILES_NEED;
 
 	TEST_CHECK(kpnp_session_repl_need(NULL) == SIZE_MAX);
 	TEST_CHECK(kpnp_session_repl_need(&s) == sizeof(struct kpnp_session_srv) +

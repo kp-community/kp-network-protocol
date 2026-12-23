@@ -9,7 +9,6 @@
 #include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_events.h"
 #include "conn/kpnp_session_events_impl.h"
-#include "conn/kpnp_session_gamebytes.h"
 #include "conn/kpnp_session_impl.h"
 #include "conn/kpnp_session_input.h"
 #include "sm/kpnp_events.h"

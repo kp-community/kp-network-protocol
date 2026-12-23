@@ -262,7 +262,7 @@ size_t kpnp_delivery_stream_room(const kpnp_delivery *d, kpnp_stream_id s)
 	if (d == NULL || s.v > 1u || d->tx[s.v] == NULL || d->state != KPNP_DSTATE_OPEN) {
 		return 0u;
 	}
-	return kpnp_stream_tx_room(d->tx[s.v]);
+	return kpnp_stream_tx_room_under(d->tx[s.v], kpnp_delivery_send_limit(d, s));
 }
 
 bool kpnp_delivery_finished(const kpnp_delivery *d)

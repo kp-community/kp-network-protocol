@@ -105,7 +105,7 @@ static void class_event(kpnp_client *c, const kpnp_session_event *v)
 
 /* An event of kind whose bytes go into the store, given when it is taken; NULL, with the event dropped and counted,
    when they do not fit (more than any message the client takes). */
-static kpnp_cli_event *push_bytes(kpnp_client *c, uint32_t kind, kpnp_span bytes)
+kpnp_cli_event *kpnp_cli_push_bytes(kpnp_client *c, uint32_t kind, kpnp_span bytes)
 {
 	kpnp_endev_ref r;
 	kpnp_cli_event *e;
@@ -124,7 +124,7 @@ static kpnp_cli_event *push_bytes(kpnp_client *c, uint32_t kind, kpnp_span bytes
    and player class from the snapshot area. */
 static void snapshot_event(kpnp_client *c, const kpnp_session_event *v)
 {
-	kpnp_cli_event *e = push_bytes(c, KPNP_CEV_SNAPSHOT, v->record);
+	kpnp_cli_event *e = kpnp_cli_push_bytes(c, KPNP_CEV_SNAPSHOT, v->record);
 	kpnp_session_snap_info info;
 
 	if (e == NULL) {
@@ -142,7 +142,7 @@ static void snapshot_event(kpnp_client *c, const kpnp_session_event *v)
 /* 9.2, 9.3: one unit of the game's bytes. */
 static void game_bytes_event(kpnp_client *c, const kpnp_session_event *v)
 {
-	kpnp_cli_event *e = push_bytes(c, KPNP_CEV_GAME_BYTES, v->record);
+	kpnp_cli_event *e = kpnp_cli_push_bytes(c, KPNP_CEV_GAME_BYTES, v->record);
 
 	if (e != NULL) {
 		e->ev.u.game_bytes.kind = v->type.v == KPNP_MSG_LEGACY ? KPNP_GB_LEGACY : KPNP_GB_GAMEDATA;
@@ -181,7 +181,7 @@ static void table_set_event(kpnp_client *c, const kpnp_session_event *v)
 		c->conn.events_dropped++;
 		return;
 	}
-	e = push_bytes(c, KPNP_CEV_TABLE_SET, m.value);
+	e = kpnp_cli_push_bytes(c, KPNP_CEV_TABLE_SET, m.value);
 	if (e != NULL) {
 		e->ev.u.table_set.table = m.table;
 		e->ev.u.table_set.index = kpnp_table_ix_of((uint32_t)m.index);
@@ -211,7 +211,7 @@ static void baseline_event(kpnp_client *c, const kpnp_session_event *v)
    from the events area. */
 static void record_event(kpnp_client *c, const kpnp_session_event *v)
 {
-	kpnp_cli_event *e = push_bytes(c, KPNP_CEV_EVENT, v->record);
+	kpnp_cli_event *e = kpnp_cli_push_bytes(c, KPNP_CEV_EVENT, v->record);
 	kpnp_session_event_info info;
 
 	if (e == NULL) {
@@ -258,6 +258,7 @@ void kpnp_cli_sink(void *owner, const kpnp_session_event *v)
 		break;
 	case KPNP_SESEV_LEVEL:
 		drop_records(c);
+		kpnp_cli_files_level(c);
 		level_event(c, v);
 		break;
 	case KPNP_SESEV_CLASS:
@@ -286,7 +287,11 @@ void kpnp_cli_sink(void *owner, const kpnp_session_event *v)
 		record_event(c, v);
 		break;
 	default:
-		break; /* ENTER, COMMAND, USERINFO, INPUT and CEVENT are a server's */
+		/* ENTER, COMMAND, USERINFO, INPUT, CEVENT and FILE_NEED are a server's */
+		if (v->kind >= KPNP_SESEV_FILE_WANT && v->kind <= KPNP_SESEV_FILE_FAILED) {
+			kpnp_cli_files_event(c, v);
+		}
+		break;
 	}
 }
 
@@ -371,6 +376,8 @@ static void bytes_into(const kpnp_client *c, const kpnp_cli_event *e, kpnp_clien
 		ev->u.table_set.value = b;
 	} else if (ev->kind == KPNP_CEV_SNAPSHOT) {
 		ev->u.snapshot.vis = b;
+	} else if (ev->kind == KPNP_CEV_FILE_DATA) {
+		ev->u.file_data.data = b;
 	} else {
 		ev->u.game_bytes.unit = b;
 	}
@@ -417,6 +424,7 @@ kpnp_result kpnp_client_next_event(kpnp_client *c, kpnp_client_event *ev)
 	if (e->has_bytes && !e->record) {
 		bytes_into(c, e, ev);
 	}
+	kpnp_cli_files_given(c, ev);
 	if (e->ending) {
 		c->state = KPNP_CLI_OVER; /* the attempt is over (kpnp/kpnp.h, Attempts) */
 	}

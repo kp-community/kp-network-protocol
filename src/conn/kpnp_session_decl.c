@@ -47,24 +47,13 @@ static struct kpnp_session_decl *decl_of(const kpnp_session *s)
 	return s->cli != NULL ? s->cli->decl : NULL;
 }
 
-/* ---- keys ---- */
+/* ---- kinds ---- */
 
-kpnp_session_class_key kpnp_session_class_key_of(const kpnp_classdef *d)
+kpnp_class_kind kpnp_session_class_kind_of(const kpnp_classdef *d)
 {
-	kpnp_session_class_key k;
 	bool defined = d->kind >= KPNP_KIND_ENTITY && d->kind <= KPNP_KIND_CLIENT_EVENT;
 
-	memset(&k, 0, sizeof k);
-	k.id = d->id;
-	k.kind = defined ? (kpnp_class_kind)d->kind : KPNP_KIND_NONE;
-	k.name = d->name;
-	return k;
-}
-
-bool kpnp_session_class_keys_clash(const kpnp_session_class_key *a, const kpnp_session_class_key *b)
-{
-	return a->id.v == b->id.v || kpnp_name_eq(&a->name, &b->name) ||
-	       (a->kind == KPNP_KIND_INPUT && b->kind == KPNP_KIND_INPUT);
+	return defined ? (kpnp_class_kind)d->kind : KPNP_KIND_NONE;
 }
 
 /* ---- a client's classes and tables, as a kpnp_rec_ctx and a kpnp_table_env over its schema ---- */
@@ -183,7 +172,8 @@ void kpnp_session_decl_on_level(kpnp_session *s, kpnp_level_serial serial, kpnp_
 /* ---- a client's CLASSDEF ---- */
 
 /* 7.2: the binding that names the class's kind and name, else the one of its kind for any name. */
-static const kpnp_session_class_bind *bind_of(const struct kpnp_session_decl *dc, const kpnp_session_class_key *k)
+static const kpnp_session_class_bind *bind_of(const struct kpnp_session_decl *dc, kpnp_class_kind kind,
+	const kpnp_name *name)
 {
 	const kpnp_session_class_bind *any = NULL;
 	size_t i;
@@ -191,10 +181,10 @@ static const kpnp_session_class_bind *bind_of(const struct kpnp_session_decl *dc
 	for (i = 0u; i < dc->bind_n; i++) {
 		const kpnp_session_class_bind *b = &dc->binds[i];
 
-		if (b->kind != k->kind) {
+		if (b->kind != kind) {
 			continue;
 		}
-		if (!b->any_name && kpnp_name_eq(&b->class_name, &k->name)) {
+		if (!b->any_name && kpnp_name_eq(&b->class_name, name)) {
 			return b;
 		}
 		if (b->any_name && any == NULL) {
@@ -204,10 +194,10 @@ static const kpnp_session_class_bind *bind_of(const struct kpnp_session_decl *dc
 	return any;
 }
 
-/* The binding the class of key k is judged against, in *src; NULL when none holds its kind and name. */
-static const kpnp_bind_src *bind_src(const kpnp_session *s, const kpnp_session_class_key *k, kpnp_bind_src *src)
+/* The binding the class d is judged against, in *src; NULL when none holds its kind and name. */
+static const kpnp_bind_src *bind_src(const kpnp_session *s, const kpnp_classdef *d, kpnp_bind_src *src)
 {
-	const kpnp_session_class_bind *b = bind_of(decl_of(s), k);
+	const kpnp_session_class_bind *b = bind_of(decl_of(s), kpnp_session_class_kind_of(d), &d->name);
 
 	if (b == NULL) {
 		return NULL;
@@ -223,14 +213,14 @@ static const kpnp_bind_src *bind_src(const kpnp_session *s, const kpnp_session_c
 /* 7.2: the class is the level's. A binding that cannot hold it leaves it unbound, with KPNP_DIAG_CANNOT_HOLD_CLASS
    and the code KPNP_E_CANNOT_HOLD; that is not a protocol error, and neither is a binding the compiler refuses
    for another reason (the host's binding, not the server, is at fault). */
-static void class_taken(kpnp_session *s, const kpnp_session_class_key *k, const kpnp_schema_class_out *out,
+static void class_taken(kpnp_session *s, kpnp_class_kind kind, const kpnp_schema_class_out *out,
 	kpnp_msg_type t)
 {
 	struct kpnp_session_decl *dc = decl_of(s);
 	kpnp_session_event *e;
 
 	dc->own_ctx.input_class = kpnp_schema_input_class(dc->schema);
-	kpnp_signon_note_class(s->signon, k->kind);
+	kpnp_signon_note_class(s->signon, kind);
 	if (out->bind_result != KPNP_OK) {
 		kpnp_session_note(s, KPNP_DIAG_CANNOT_HOLD_CLASS, t)->code = KPNP_E_CANNOT_HOLD;
 	}
@@ -259,15 +249,15 @@ static kpnp_result event_row_room(kpnp_session *s, struct kpnp_session_decl *dc,
 	return r;
 }
 
-/* 7.2, 9.1: the class of key k into the schema, the scratch row grown first (event_row_room). On any refusal
+/* 7.2, 9.1: the class, of kind "kind", into the schema, the scratch row grown first (event_row_room). On any refusal
    level_arena is rewound to where it was and the row is as it was, so that nothing of the CLASSDEF is kept. */
-static kpnp_result class_add(kpnp_session *s, struct kpnp_session_decl *dc, const kpnp_session_class_key *k,
+static kpnp_result class_add(kpnp_session *s, struct kpnp_session_decl *dc, kpnp_class_kind kind,
 	const kpnp_schema_class_in *in, kpnp_schema_class_out *out)
 {
 	kpnp_arena_mark mark = kpnp_arena_mark_now(s->level_arena);
 	uint8_t *row = dc->row;
 	size_t cap = dc->row_cap;
-	kpnp_result r = event_row_room(s, dc, k->kind, in->bind);
+	kpnp_result r = event_row_room(s, dc, kind, in->bind);
 
 	if (r == KPNP_OK) {
 		r = kpnp_schema_class_add(dc->schema, in, out);
@@ -285,27 +275,26 @@ static kpnp_result class_add(kpnp_session *s, struct kpnp_session_decl *dc, cons
 static kpnp_result rx_classdef(kpnp_session *s, struct kpnp_session_decl *dc, kpnp_msg_type t, kpnp_span body)
 {
 	kpnp_arena_mark mark = kpnp_arena_mark_now(&dc->stage);
-	kpnp_session_class_key k;
+	kpnp_class_kind kind = KPNP_KIND_NONE;
 	kpnp_schema_class_out out;
 	kpnp_schema_class_in in;
 	kpnp_bind_src src;
 	kpnp_classdef d;
 	kpnp_result r = kpnp_classdef_take(body, &dc->stage, &d);
 
-	memset(&k, 0, sizeof k);
 	memset(&out, 0, sizeof out);
 	if (r == KPNP_OK) {
-		k = kpnp_session_class_key_of(&d);
+		kind = kpnp_session_class_kind_of(&d);
 		in.d = &d;
 		in.decl = dc->taken + 1u; /* taken is at most UINT32_MAX - 1 */
-		in.bind = bind_src(s, &k, &src);
-		r = class_add(s, dc, &k, &in, &out);
+		in.bind = bind_src(s, &d, &src);
+		r = class_add(s, dc, kind, &in, &out);
 	} else if (r != KPNP_E_NOMEM) {
 		r = KPNP_E_PROTOCOL;
 	}
 	(void)kpnp_arena_rewind(&dc->stage, mark);
 	if (r == KPNP_OK) {
-		class_taken(s, &k, &out, t);
+		class_taken(s, kind, &out, t);
 	}
 	return r;
 }
@@ -515,7 +504,7 @@ static bool binds_ok(const kpnp_session_class_bind *binds, size_t n)
 
 	for (i = 0u; i < n; i++) {
 		if ((uint32_t)binds[i].kind < KPNP_KIND_ENTITY || (uint32_t)binds[i].kind > KPNP_KIND_CLIENT_EVENT) {
-			return false; /* a kind 7.2 does not define is KPNP_KIND_NONE in a class's key: it would match any */
+			return false; /* a kind 7.2 does not define is KPNP_KIND_NONE as a class's kind: it would match any */
 		}
 		if (binds[i].count > KPNP_CLASS_MAX_FIELDS || (binds[i].count != 0u && binds[i].elems == NULL)) {
 			return false;

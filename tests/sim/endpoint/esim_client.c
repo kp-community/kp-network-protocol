@@ -8,6 +8,7 @@
 
 #include "conn/kpnp_delivery_impl.h"
 #include "endpoint/kpnp_client_impl.h"
+#include "esim_lab.h"
 #include "esim_repl.h"
 #include "esim_world.h"
 
@@ -95,6 +96,7 @@ static void client_event_kind(esim_world *w, esim_peer *p, const kpnp_client_eve
 void esim_client_event(esim_world *w, esim_peer *p, const kpnp_client_event *ev)
 {
 	w->events++;
+	esim_lab_client_event(w, p->index, ev);
 	client_event_kind(w, p, ev);
 	esim_repl_client_event(w, p, ev);
 	p->c_last_kind = ev->kind;
@@ -105,6 +107,7 @@ bool esim_client_events(esim_world *w, esim_peer *p)
 {
 	uint32_t k = 0u;
 	kpnp_client_event ev;
+	kpnp_result er;
 
 	if (w->now < p->take_at) {
 		p->drained = false;
@@ -114,7 +117,8 @@ bool esim_client_events(esim_world *w, esim_peer *p)
 	while (!p->over && (p->cfg->take == 0u || k < p->cfg->take)) {
 		memset(&ev, 0, sizeof ev);
 		ev.size = (uint32_t)sizeof ev;
-		if (kpnp_client_next_event(p->c, &ev) != KPNP_OK) {
+		ESIM_TIMED(w, ESIM_PH_C_EVENTS, p->index, er = kpnp_client_next_event(p->c, &ev));
+		if (er != KPNP_OK) {
 			p->drained = true;
 			return k != 0u;
 		}
@@ -133,7 +137,7 @@ static bool client_poll_one(esim_world *w, esim_peer *p)
 	memset(&out, 0, sizeof out);
 	out.size = (uint32_t)sizeof out;
 	out.buf = kpnp_mspan_of(w->dg, sizeof w->dg);
-	r = kpnp_client_poll(p->c, kpnp_time_of(w->now), &out);
+	ESIM_TIMED(w, ESIM_PH_C_POLL, p->index, r = kpnp_client_poll(p->c, kpnp_time_of(w->now), &out));
 	if (r != KPNP_OK) {
 		if (r != KPNP_EMPTY) {
 			esim_breach(w, "%s: client poll gave %d", p->cfg->name, (int)r);
@@ -225,7 +229,7 @@ void esim_client_datagram(esim_world *w, esim_peer *p, const uint8_t *b, size_t 
 		return;
 	}
 	esim_repl_client_datagram(w, p, b, n);
-	r = kpnp_client_datagram(p->c, kpnp_span_of(b, n), kpnp_time_of(w->now));
+	ESIM_TIMED(w, ESIM_PH_C_RECV, p->index, r = kpnp_client_datagram(p->c, kpnp_span_of(b, n), kpnp_time_of(w->now)));
 	p->res.c_datagrams += r == KPNP_OK ? 1u : 0u;
 	p->c_got_close = p->c_got_close || (r == KPNP_OK && esim_has_close(b, n));
 	esim_line(w, "%s takes r=%d", p->cfg->name, (int)r);

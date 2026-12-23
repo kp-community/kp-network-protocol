@@ -446,7 +446,7 @@ static void world_snapshot(world_run *x, size_t c, unsigned step)
    and fewer bytes with baselines. */
 static void world_bytes_saved(void)
 {
-	kc_world_config wc = {0x5EED0402u, 4u, 160u, 60u, 512u};
+	kc_world_config wc = {0x5EED0402u, 4u, 160u, 60u, 512u, {0}};
 	world_run x;
 	unsigned step;
 	size_t i;

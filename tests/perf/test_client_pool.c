@@ -238,7 +238,7 @@ static void pool_gates(const char *name, const pool_run *r)
 static void long_level_pool_stays_flat(void)
 {
 	kts_config c = {BUDGET, 1u, KC_MAX_EDICTS, KC_MAX_EDICTS, 16384u, (size_t)4 << 20};
-	kc_world_config wc = {0x5EED0506u, 1u, PRESENT, VISIBLE, KC_MAX_EDICTS};
+	kc_world_config wc = {0x5EED0506u, 1u, PRESENT, VISIBLE, KC_MAX_EDICTS, {0}};
 	kpnp_limits l = client_limits(2048u);
 	static pool_run r;
 	kc_world *w = NULL;

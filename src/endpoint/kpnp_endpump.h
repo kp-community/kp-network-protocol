@@ -30,7 +30,7 @@
 #include "base/kpnp_diag.h"
 #include "conn/kpnp_delivery.h"
 #include "conn/kpnp_session.h"
-#include "conn/kpnp_session_snap_tx.h"
+#include "conn/kpnp_session_repl.h"
 #include "endpoint/kpnp_endevents.h"
 #include "endpoint/kpnp_endmem.h"
 #include "kpnp/arena.h"
@@ -174,7 +174,9 @@ kpnp_delivery_config kpnp_endpump_delivery_config(kpnp_reg_from side, kpnp_conn_
 
 /* 7.6: the level arena's budget: given when it is not 0; else the library default, the floor (l->max_table_bytes
    + l->max_manifest) and classes classes at KPNP_ENDPUMP_CLASS_COST, SIZE_MAX when that passes what a size_t
-   holds. A budget is a ceiling: the arena takes chunks as a level needs them. */
+   holds. The default holds the largest tables (max_table_bytes), a full manifest
+   (kpnp_files_table_need(max_manifest)) with its slack, and the classes. A budget is a ceiling: the arena takes
+   chunks as a level needs them. */
 size_t kpnp_endpump_level_budget(const kpnp_limits *l, size_t classes, size_t given);
 
 /* What a connection's arena needs besides stream 0's queue, for a session of probe. */
@@ -220,9 +222,10 @@ kpnp_result kpnp_endpump_poll(kpnp_endconn *c, kpnp_time_us now, bool tick, kpnp
    closing is left as it is, its cause, code and counts too: the first fault names it. */
 void kpnp_endpump_fault(kpnp_endconn *c, kpnp_result code, kpnp_time_us now);
 
-/* Room figures. The three below (kpnp_endpump_send_room, kpnp_endpump_s0_room, kpnp_endpump_ungrouped_room) are
-   the only send room an endpoint call gives an area or judges a message of a server's by: each leaves out the bytes
-   the session holds for its next flush (kpnp_session_flush_held), so that what was given before keeps its place. */
+/* Room figures. The four below (kpnp_endpump_send_room, kpnp_endpump_s0_room, kpnp_endpump_s1_room,
+   kpnp_endpump_ungrouped_room) are the only send room an endpoint call gives an area or judges a message of a
+   server's by: each leaves out the bytes the session holds for its next flush (kpnp_session_flush_held), so that
+   what was given before keeps its place; the session holds nothing for stream 1. */
 
 /* 8.4: what delivery allows the direct messages an area sends at now, in the units kpnp_session_repl.h states
    (kpnp_session_send_room): the rate's credit (UINT64_MAX while the rate is ignored), the direct queue's room less
@@ -232,6 +235,10 @@ void kpnp_endpump_send_room(const kpnp_endconn *c, kpnp_time_us now, kpnp_sessio
 
 /* The bytes stream 0's send queue takes now, less the stream-0 bytes held (0 at least). */
 uint64_t kpnp_endpump_s0_room(const kpnp_endconn *c);
+
+/* The framed bytes one message on stream 1 can take now: the send queue's room, and no more than the peer's window
+   allows past what is queued (kpnp_delivery_stream_room); 0 once the connection is closing. */
+uint64_t kpnp_endpump_s1_room(const kpnp_endconn *c);
 
 /* The queue bytes the direct queue takes now for a message of no group (one that makes no other give way), less
    the direct bytes held (0 at least). */

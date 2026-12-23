@@ -14,11 +14,6 @@
 #include "codec/kpnp_record_args.h"
 #include "kpnp/codec/record.h"
 
-/* The head's bits 0 and 1; field f is bit f + 2. */
-#define BIT_REMOVE 0u
-#define BIT_REF 1u
-#define BIT_FIRST_FIELD 2u
-
 /* ---- what a shape is ---- */
 
 /* 7.2: the kind of class a shape's records are of. */
@@ -49,13 +44,13 @@ static bool shape_has_ref_bit(uint32_t shape)
    fields; bit 0 only in an entity record, and then alone; bit 1 only where the shape has a "ref" or "cmd". */
 static bool head_bits_ok(uint32_t shape, const kpnp_bits *head, size_t field_count)
 {
-	if (kpnp_bits_highest(head) > field_count + BIT_FIRST_FIELD) {
+	if (kpnp_bits_highest(head) > field_count + KPNP_REC_BIT_FIRST_FIELD) {
 		return false;
 	}
-	if (kpnp_bits_test(head, BIT_REMOVE)) {
+	if (kpnp_bits_test(head, KPNP_REC_BIT_REMOVE)) {
 		return shape == KPNP_SHAPE_ENTITY && kpnp_bits_highest(head) == 1u;
 	}
-	return !kpnp_bits_test(head, BIT_REF) || shape_has_ref_bit(shape);
+	return !kpnp_bits_test(head, KPNP_REC_BIT_REF) || shape_has_ref_bit(shape);
 }
 
 /* ---- reading ---- */
@@ -230,7 +225,7 @@ static kpnp_result read_values(kpnp_reader *r, const kpnp_rec_ctx *ctx, const kp
 		row[i] = from != NULL ? *from : own_start(&cls->fields[i]);
 	}
 	for (i = 0u; i < cls->field_count; i++) {
-		if (kpnp_bits_test(&rec->head, BIT_FIRST_FIELD + i)) {
+		if (kpnp_bits_test(&rec->head, KPNP_REC_BIT_FIRST_FIELD + i)) {
 			res = kpnp_field_read(r, &cls->fields[i], ctx->max_entities, &row[i],
 			                      rec->wire != NULL ? &rec->wire[i] : NULL);
 			if (res != KPNP_OK) {
@@ -262,7 +257,7 @@ static kpnp_result read_removal(const kpnp_rec_ctx *ctx, kpnp_record *rec)
 static kpnp_result read_ref_or_base(kpnp_reader *r, const kpnp_rec_ctx *ctx, kpnp_record *rec, const kpnp_class **cls,
                                     const kpnp_wval **start)
 {
-	if (kpnp_bits_test(&rec->head, BIT_REF)) {
+	if (kpnp_bits_test(&rec->head, KPNP_REC_BIT_REF)) {
 		return read_from_ref(r, ctx, rec, cls, start);
 	}
 	return read_from_base(ctx, rec, cls, start);
@@ -278,7 +273,7 @@ static kpnp_result read_entity(kpnp_reader *r, const kpnp_rec_ctx *ctx, kpnp_rec
 	if (res == KPNP_OK) {
 		res = read_head(r, rec);
 	}
-	if (res == KPNP_OK && kpnp_bits_test(&rec->head, BIT_REMOVE)) {
+	if (res == KPNP_OK && kpnp_bits_test(&rec->head, KPNP_REC_BIT_REMOVE)) {
 		return read_removal(ctx, rec);
 	}
 	if (res == KPNP_OK) {
@@ -296,7 +291,7 @@ static kpnp_result read_player(kpnp_reader *r, const kpnp_rec_ctx *ctx, kpnp_rec
 
 	rec->entity = kpnp_entity_of(0u);
 	res = read_head(r, rec);
-	if (res == KPNP_OK && kpnp_bits_test(&rec->head, BIT_REMOVE)) {
+	if (res == KPNP_OK && kpnp_bits_test(&rec->head, KPNP_REC_BIT_REMOVE)) {
 		return KPNP_E_RANGE;
 	}
 	if (res == KPNP_OK) {
@@ -315,7 +310,7 @@ static kpnp_result read_event(kpnp_reader *r, const kpnp_rec_ctx *ctx, kpnp_reco
 		res = read_head(r, rec);
 	}
 	if (res == KPNP_OK) {
-		rec->ref = kpnp_bits_test(&rec->head, BIT_REF) ? kpnp_read_varint(r) : 0u;
+		rec->ref = kpnp_bits_test(&rec->head, KPNP_REC_BIT_REF) ? kpnp_read_varint(r) : 0u;
 		res = kpnp_reader_result(r);
 	}
 	if (res != KPNP_OK) {
@@ -420,13 +415,13 @@ kpnp_result kpnp_record_read(kpnp_span in, const kpnp_rec_ctx *ctx, kpnp_record 
 /* 8.2: whether the "ref" of a record with head bit 1 names the class cls. */
 static bool ref_names_class(const kpnp_record *rec, const kpnp_class *cls)
 {
-	return !kpnp_bits_test(&rec->head, BIT_REF) || (rec->ref >> 1) == cls->id.v;
+	return !kpnp_bits_test(&rec->head, KPNP_REC_BIT_REF) || (rec->ref >> 1) == cls->id.v;
 }
 
 /* Whether the record is a removal: an entity record whose head is bit 0 alone. */
 static bool is_removal(const kpnp_record *rec)
 {
-	return rec->shape == KPNP_SHAPE_ENTITY && kpnp_bits_test(&rec->head, BIT_REMOVE) &&
+	return rec->shape == KPNP_SHAPE_ENTITY && kpnp_bits_test(&rec->head, KPNP_REC_BIT_REMOVE) &&
 	       kpnp_bits_highest(&rec->head) == 1u;
 }
 
@@ -434,9 +429,9 @@ static bool is_removal(const kpnp_record *rec)
    "ref"), a baseline (an odd "ref") or the command before. */
 static bool starts_from_row(const kpnp_record *rec)
 {
-	bool ref = kpnp_bits_test(&rec->head, BIT_REF);
+	bool ref = kpnp_bits_test(&rec->head, KPNP_REC_BIT_REF);
 
-	if (kpnp_bits_test(&rec->head, BIT_REMOVE)) {
+	if (kpnp_bits_test(&rec->head, KPNP_REC_BIT_REMOVE)) {
 		return false;
 	}
 	if (rec->shape == KPNP_SHAPE_ENTITY) {
@@ -459,7 +454,7 @@ static bool start_fits(const kpnp_record *rec, const kpnp_wval *start)
    needs no class. */
 static bool writable(const kpnp_record *rec, const kpnp_class *cls, const kpnp_wval *start)
 {
-	bool ref_odd = (rec->ref & 1u) != 0u && kpnp_bits_test(&rec->head, BIT_REF);
+	bool ref_odd = (rec->ref & 1u) != 0u && kpnp_bits_test(&rec->head, KPNP_REC_BIT_REF);
 
 	if (!start_fits(rec, start)) {
 		return false;
@@ -514,14 +509,14 @@ static void write_record(kpnp_writer *w, const kpnp_record *rec, const kpnp_clas
 	}
 	write_before_head(w, rec, cls);
 	kpnp_write_bits(w, &rec->head);
-	if (kpnp_bits_test(&rec->head, BIT_REMOVE) || cls == NULL) {
+	if (kpnp_bits_test(&rec->head, KPNP_REC_BIT_REMOVE) || cls == NULL) {
 		return;
 	}
-	if (kpnp_bits_test(&rec->head, BIT_REF)) {
+	if (kpnp_bits_test(&rec->head, KPNP_REC_BIT_REF)) {
 		kpnp_write_varint(w, rec->ref);
 	}
 	for (i = 0u; i < cls->field_count; i++) {
-		if (kpnp_bits_test(&rec->head, BIT_FIRST_FIELD + i)) {
+		if (kpnp_bits_test(&rec->head, KPNP_REC_BIT_FIRST_FIELD + i)) {
 			kpnp_field_write(w, &cls->fields[i], field_start(&cls->fields[i], start, i), &row[i]);
 		}
 	}
@@ -598,7 +593,7 @@ kpnp_result kpnp_record_diff(const kpnp_record *rec, const kpnp_class *cls, cons
 		kpnp_wval own = own_start(f);
 
 		if (!kpnp_field_equal(f, from != NULL ? from : &own, &row[i])) {
-			kpnp_bits_set(&found, BIT_FIRST_FIELD + i);
+			kpnp_bits_set(&found, KPNP_REC_BIT_FIRST_FIELD + i);
 		}
 	}
 	*head = found;

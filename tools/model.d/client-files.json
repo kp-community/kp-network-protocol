@@ -1,0 +1,6 @@
+{"component": "client",
+ "files": ["src/endpoint/kpnp_client_files.c"],
+ "r7_reviewed": [
+  {"function": "kpnp_cli_push_bytes", "param": "kind",
+   "reason": "a KPNP_CEV_* event kind as kpnp_client_event carries it, a uint32_t member of a public struct"}
+ ]}

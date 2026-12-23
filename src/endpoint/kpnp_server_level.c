@@ -21,6 +21,7 @@
 
 #include "base/kpnp_argcheck.h"
 #include "base/kpnp_names.h"
+#include "codec/kpnp_layout.h"
 #include "endpoint/kpnp_bind_expand.h"
 #include "endpoint/kpnp_server_impl.h"
 
@@ -112,6 +113,7 @@ kpnp_result kpnp_server_level_begin(kpnp_server *s, const kpnp_level_desc *d)
 	s->level_gen++;
 	kpnp_srv_drop_records(s);
 	lvl_supersede(s);
+	kpnp_srv_files_level_begin(s);
 	s->row = NULL;
 	s->row_cap = 0u;
 	decls_forget(s);
@@ -125,7 +127,7 @@ const kpnp_srv_class *kpnp_srv_class_of(const kpnp_server *s, kpnp_class_id id)
 	const kpnp_srv_class *k;
 
 	for (k = s->first; k != NULL; k = k->next) {
-		if (k->id.v == id.v) {
+		if (k->cls->id.v == id.v) {
 			return k;
 		}
 	}
@@ -243,9 +245,6 @@ static kpnp_result class_take(kpnp_server *s, const kpnp_class_desc *d, uint32_t
 		return r;
 	}
 	k = p;
-	k->id = d->id;
-	k->kind = (kpnp_class_kind)d->kind; /* 1 to 5: the argument checks */
-	k->name = def.name;
 	k->row_size = d->row_size;
 	k->cls = got.cls;
 	k->binding = got.binding;
@@ -313,7 +312,7 @@ static kpnp_result classes_join(kpnp_server *s, kpnp_srv_class *head)
 	kpnp_result r;
 
 	for (k = head; k != NULL; k = k->next) {
-		top = k->id.v > top ? k->id.v : top;
+		top = k->cls->id.v > top ? k->cls->id.v : top;
 	}
 	r = row_scratch(s, head, &row, &cap);
 	if (r == KPNP_OK && head != NULL) {
@@ -330,9 +329,9 @@ static kpnp_result classes_join(kpnp_server *s, kpnp_srv_class *head)
 		*(s->last != NULL ? &s->last->next : &s->first) = k;
 		s->last = k;
 		s->class_n++;
-		s->kind2 += k->kind == KPNP_KIND_PLAYER ? 1u : 0u;
-		s->kind4 += k->kind == KPNP_KIND_INPUT ? 1u : 0u;
-		s->class_decl[k->id.v] = ++s->decl_n;
+		s->kind2 += k->cls->kind == KPNP_KIND_PLAYER ? 1u : 0u;
+		s->kind4 += k->cls->kind == KPNP_KIND_INPUT ? 1u : 0u;
+		s->class_decl[k->cls->id.v] = ++s->decl_n;
 	}
 	return KPNP_OK;
 }
@@ -347,7 +346,7 @@ static void classes_send(kpnp_server *s, const kpnp_srv_class *head)
 		memset(&d, 0, sizeof d);
 		d.type = kpnp_msg_type_of(KPNP_MSG_CLASSDEF);
 		d.cls = k->cls;
-		d.number = s->class_decl[k->id.v];
+		d.number = s->class_decl[k->cls->id.v];
 		kpnp_srv_decl_to_conns(s, &d);
 	}
 }

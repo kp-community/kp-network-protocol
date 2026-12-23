@@ -779,7 +779,7 @@ static void side_put(kpnp_test_pair_side *x, const kpnp_test_pair_side *from)
 static void run_open(uint8_t config)
 {
 	static const uint64_t rooms[] = {UINT64_C(1) << 30, 1500u, 700u, 300u};
-	kc_world_config wc = {1u + (config & 0x0Fu), 1u, 20u, 8u, ENTITIES};
+	kc_world_config wc = {1u + (config & 0x0Fu), 1u, 20u, 8u, ENTITIES, {0}};
 	size_t i;
 
 	memset(g_parts, 0, sizeof g_parts);

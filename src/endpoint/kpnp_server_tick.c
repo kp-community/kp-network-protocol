@@ -119,7 +119,7 @@ static size_t page_for(const kpnp_server *s, size_t least)
 	const kpnp_srv_class *k;
 
 	for (k = s->first; k != NULL; k = k->next) {
-		if (k->kind == KPNP_KIND_ENTITY || k->kind == KPNP_KIND_PLAYER) {
+		if (k->cls->kind == KPNP_KIND_ENTITY || k->cls->kind == KPNP_KIND_PLAYER) {
 			size_t n = kpnp_size_add(class_row_most(k->cls), KPNP_TICKSTORE_ROW_HEAD);
 
 			need = n > need ? n : need;
@@ -327,9 +327,9 @@ static kpnp_result rows_put(kpnp_server *s, const kpnp_rows *w, size_t limit)
 		if (i >= limit) {
 			return KPNP_E_INVALID;
 		}
-		if (k == NULL || k->id.v != id.v) {
+		if (k == NULL || k->cls->id.v != id.v) {
 			k = kpnp_srv_class_of(s, id);
-			if (k == NULL || k->kind != KPNP_KIND_ENTITY || k->binding == NULL) {
+			if (k == NULL || k->cls->kind != KPNP_KIND_ENTITY || k->binding == NULL) {
 				return KPNP_E_INVALID;
 			}
 		}

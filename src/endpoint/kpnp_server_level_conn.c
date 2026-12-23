@@ -101,6 +101,7 @@ static kpnp_result lvl_give(kpnp_server *s, kpnp_srv_slot *x, uint64_t max_entit
 	lvl_init(s, l, max_entities);
 	r = kpnp_session_set_level_ctx(x->conn.sess, &l->ctx, &l->tables);
 	if (r == KPNP_OK) {
+		kpnp_srv_files_to_conn(s, x);
 		r = kpnp_session_decl_set_batch(x->conn.sess, s->decl_n);
 	}
 	return r == KPNP_OK ? kpnp_session_level_block(x->conn.sess, &l->block) : r;

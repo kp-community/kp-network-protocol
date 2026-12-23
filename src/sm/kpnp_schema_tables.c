@@ -116,9 +116,9 @@ kpnp_result kpnp_schema_table_add(kpnp_schema *sc, const kpnp_tabledef *t, uint3
 	}
 	mark = kpnp_arena_mark_now(sc->level);
 	r = table_take(sc, t, &n);
-	if (r != KPNP_OK || n == NULL) {
+	if (r != KPNP_OK) {
 		(void)kpnp_arena_rewind(sc->level, mark);
-		return r != KPNP_OK ? r : KPNP_E_NOMEM; /* n is set whenever r is KPNP_OK */
+		return r;
 	}
 	n->decl = decl;
 	if (sc->tables_last != NULL) {
@@ -330,7 +330,7 @@ kpnp_result kpnp_schema_set(kpnp_schema *sc, const kpnp_tableset *m)
 	}
 	bytes = sc->bytes - t->len[m->index];
 	n = m->value.n;
-	if (n > UINT32_MAX || n > sc->lim.max_table_bytes - bytes) {
+	if (n > sc->lim.max_table_bytes - bytes) {
 		return KPNP_E_LIMIT;
 	}
 	r = sc->keep_values && n != 0u ? value_keep(sc, t, m) : KPNP_OK;

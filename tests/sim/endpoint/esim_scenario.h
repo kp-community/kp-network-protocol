@@ -73,7 +73,23 @@
                                           name, and every fifth entity present takes it
 
    A client line also takes history, max_parts, mtu and max_entities: the limits its HELLO states (0: the
-   simulator's). */
+   simulator's), and fps (frames a second of the client's engine; 0, the default, keeps one command a tick and no
+   read).
+
+   Lines that describe a measured scene (the lab, esim_lab.h):
+
+     world: play present <n> seed <n> [movers <pm>] [animated <pm>] [events <pm>] [churn <pm>] [moving <pm>]
+                                      [speed <u>] [turn <deg>] [radius <u>] [crowd 1] [entries <n>] [entry_len <n>]
+                                          a world whose entities mostly stand: movers, animated, events, churn and
+                                          moving are per mille, speed units a second, turn the most degrees a moving
+                                          player turns in a tick, radius what a client sees around its player (0: all),
+                                          crowd 1 starts everything in one area, entries and entry_len the table
+                                          entries set at each level's begin; the keys of "world: classic" that apply
+                                          (edicts, baselines, next_tick, read, dump, settle, store) are read too
+     link: rate <bytes/s> queue <bytes>   a bottleneck and the bytes it holds (client lines, too, by their own link)
+
+   A scenario that sets what this build gives no effect (a play world, fps, rate or queue) is refused when it is read,
+   with a message, never run as something else. */
 
 #ifndef ESIM_SCENARIO_H
 #define ESIM_SCENARIO_H
@@ -81,6 +97,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "kpnp_test_classic.h"
 #include "sim_link.h"
 #include "sim_text.h"
 
@@ -139,6 +156,7 @@ typedef struct esim_peer_cfg {
 	uint32_t max_parts;
 	uint32_t mtu;
 	uint32_t max_entities;
+	uint32_t fps;              /* KPNP: frames a second of its engine; 0: one command a tick and no read */
 } esim_peer_cfg;
 
 /* The trace shows a step by its number, so a number keeps its meaning (1 is no longer used). */
@@ -218,6 +236,7 @@ typedef struct esim_world_cfg {
 	uint64_t next_tick;
 	uint64_t settle;
 	uint64_t store;
+	kc_scene scene;             /* the scene: kind stress for "world: classic", play for "world: play" */
 } esim_world_cfg;
 
 typedef struct esim_scenario {
@@ -267,6 +286,9 @@ int esim_scenario_repl_line(esim_scenario *sc, const esim_words *lw);
 
 /* The words of "at <t> link ..." after the action, from word 3 on: 1, or 0 with err set. */
 int esim_scenario_repl_link(const esim_scenario *sc, esim_step *s, const esim_words *lw);
+
+/* What a scenario sets that this build gives no effect: 1 when it sets none; else 0 with a message in err. */
+int esim_scenario_repl_unavailable(const esim_scenario *sc, char *err, size_t errsize);
 
 /* The value of a name an expect line may give (a KPNP_CAUSE_* or KPNP_AOUT_* name in lower case, or a
    KPNP_DIAG_* number's name without its prefix): 1 and the value, or 0. */

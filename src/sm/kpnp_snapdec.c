@@ -13,6 +13,7 @@
 #include "base/kpnp_arith.h"
 #include "base/kpnp_bytes.h"
 #include "codec/kpnp_layout.h"
+#include "codec/kpnp_record.h"
 #include "codec/kpnp_record_args.h"
 #include "codec/kpnp_rowpack.h"
 #include "kpnp/codec/payload.h"
@@ -24,7 +25,6 @@
 #define CHUNK_MIN 256u
 #define LIST_FIRST 32u
 #define PARTS KPNP_MAX_PARTS_MAX
-#define BIT_REMOVE 0u
 
 typedef struct sd_chunk {
 	struct sd_chunk *next_free;
@@ -454,7 +454,7 @@ static kpnp_result record_keep(kpnp_snapdec *d, const kpnp_record *rec)
 	en.e = rec->entity;
 	en.fresh = 1u;
 	en.row = NULL;
-	if (!kpnp_bits_test(&rec->head, BIT_REMOVE)) {
+	if (!kpnp_bits_test(&rec->head, KPNP_REC_BIT_REMOVE)) {
 		r = row_keep(d, rec->class_id, &en.row);
 	}
 	if (r == KPNP_OK) {

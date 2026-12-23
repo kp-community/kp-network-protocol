@@ -336,7 +336,8 @@ static void p32_signon_high_bytes_separate(void)
 }
 
 /* A queue of 16384 bytes per stream: a message takes its type, its length and its body; the room comes back when
-   the bytes are acknowledged, and is zero once the connection closes. */
+   the bytes are acknowledged, and is zero once the connection closes. Stream 1's is further bounded by the peer's
+   window, which is 4096 bytes until its HELLO (kpnp_delivery_tx.c's cases have the window after it). */
 static void stream_room_counts_whole_messages(void)
 {
 	ds_dg g;
@@ -347,7 +348,7 @@ static void stream_room_counts_whole_messages(void)
 	TEST_CHECK(kpnp_delivery_stream_room(dl, kpnp_stream_id_of(0u)) == 16384u);
 	TEST_CHECK(ds_send_hello(0u) == KPNP_OK); /* type, length and 3 bytes */
 	TEST_CHECK(kpnp_delivery_stream_room(dl, kpnp_stream_id_of(0u)) == 16384u - 5u);
-	TEST_CHECK(kpnp_delivery_stream_room(dl, kpnp_stream_id_of(1u)) == 16384u);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, kpnp_stream_id_of(1u)) == KPNP_PRE_HELLO_STREAM_OFFSET); /* 4.5: the window */
 	TEST_CHECK(ds_stream(0u, KPNP_MSG_PARAM, 1000u, 0x11u) == KPNP_OK); /* 1 + 2 + 1000 */
 	TEST_CHECK(kpnp_delivery_stream_room(dl, kpnp_stream_id_of(0u)) == 16384u - 5u - 1003u);
 	TEST_CHECK(ds_poll(0u, &g) == KPNP_OK);

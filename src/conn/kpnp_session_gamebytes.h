@@ -22,25 +22,11 @@
 #include <stdint.h>
 
 #include "conn/kpnp_session.h"
+#include "conn/kpnp_session_events.h"
 #include "conn/kpnp_session_repl.h"
 
 /* The bytes create takes on either side, alignment included. */
 #define KPNP_SESSION_GAMEBYTES_NEED 96u
-
-/* One unit for a server to send: its type (KPNP_MSG_LEGACY or KPNP_MSG_GAMEDATA), its bytes and the way its send
-   call asked for; what it may take now, as the endpoint's delivery gives it (the session does not include
-   delivery), less what the session holds for its next flush (kpnp_session_flush_held); and when an unreliable one
-   still unsent is dropped. */
-typedef struct kpnp_session_unit {
-	kpnp_msg_type type;
-	kpnp_span bytes;
-	bool reliable;
-	uint64_t s0;              /* framed bytes (6.2) stream 0 can still queue */
-	uint64_t direct;          /* queue bytes the direct queue takes now */
-	size_t direct_max;        /* the largest body one direct message carries; a larger one goes on stream 0 */
-	size_t entry;             /* queue bytes each direct message takes beside its body */
-	kpnp_time_us expires;     /* an unreliable unit still unsent then is dropped */
-} kpnp_session_unit;
 
 /* ---- the hooks (kpnp_session_repl.h) ---- */
 

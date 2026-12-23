@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esim_lab.h"
 #include "esim_repl.h"
 #include "sim_dg.h"
 
@@ -38,7 +39,9 @@ void esim_breach(esim_world *w, const char *fmt, ...)
 		snprintf(w->first, sizeof w->first, "t=%" PRIu64 " %.200s", w->now, text);
 	}
 	w->breaches++;
-	sim_trace_line(&w->trace, "t=%" PRIu64 " BREACH %s", w->now, text);
+	if (!w->trace_off) {
+		sim_trace_line(&w->trace, "t=%" PRIu64 " BREACH %s", w->now, text);
+	}
 }
 
 void esim_line(esim_world *w, const char *fmt, ...)
@@ -46,6 +49,9 @@ void esim_line(esim_world *w, const char *fmt, ...)
 	char text[ESIM_REPORT_BYTES * 2u];
 	va_list ap;
 
+	if (w->trace_off) {
+		return;
+	}
 	va_start(ap, fmt);
 	vsnprintf(text, sizeof text, fmt, ap);
 	va_end(ap);
@@ -294,6 +300,7 @@ void esim_send(esim_world *w, esim_peer *p, uint32_t dir, const uint8_t *b, size
 		return;
 	}
 	sim_link_send(&p->link[dir], w->now, n, &o);
+	esim_lab_sent(w, p->index, dir, b, n, &o);
 	esim_line(w, "%s>%s len=%zu %s%s", dir == 0u ? p->cfg->name : "s", dir == 0u ? "s" : p->cfg->name, n, text,
 		FATES[o.fate]);
 	for (i = 0u; o.fate == SIM_FATE_ARRIVES && i < o.copies; i++) {
@@ -374,6 +381,7 @@ static void offers(const esim_ext_list *l, bool server, kpnp_ext_offer *out)
 static kpnp_result declare_classes(esim_world *w)
 {
 	kpnp_class_desc c[2];
+	kpnp_result r;
 
 	memset(c, 0, sizeof c);
 	c[0].size = c[1].size = (uint32_t)sizeof c[0];
@@ -383,7 +391,8 @@ static kpnp_result declare_classes(esim_world *w)
 	c[1].id = kpnp_class_id_of(2u);
 	c[1].kind = KPNP_KIND_INPUT;
 	c[1].name = "kp.input";
-	return kpnp_server_classes(w->s, c, 2u);
+	ESIM_TIMED(w, ESIM_PH_S_LEVEL, ESIM_LAB_SERVER, r = kpnp_server_classes(w->s, c, 2u));
+	return r;
 }
 
 /* Begins the server's next level (map m1, m2, ...) and declares its classes. */
@@ -397,7 +406,7 @@ kpnp_result esim_begin_level(esim_world *w)
 	}
 	w->level.map = MAPS[w->levels_begun % 8u];
 	w->levels_begun++;
-	r = kpnp_server_level_begin(w->s, &w->level);
+	ESIM_TIMED(w, ESIM_PH_S_LEVEL, ESIM_LAB_SERVER, r = kpnp_server_level_begin(w->s, &w->level));
 	return r == KPNP_OK ? declare_classes(w) : r;
 }
 
@@ -503,6 +512,7 @@ static void arrive(esim_world *w, uint32_t ix)
 	esim_packet k = w->packets[ix];
 	esim_peer *p = &w->peer[k.peer];
 
+	esim_lab_arrived(w, k.peer, k.dir, k.p, k.n);
 	if (k.dir == 0u) {
 		esim_arrive_server(w, p, &k.from, k.p, k.n);
 	} else if (p->crashed) {
@@ -520,6 +530,32 @@ static void arrive(esim_world *w, uint32_t ix)
 
 /* ---- the loop ---- */
 
+/* The event an endpoint's poll gives before its wake time, when its events were all taken: KPNP_EMPTY, with no call,
+   when they were not. The call is the lab's "events" phase. */
+static kpnp_result probe_server_event(esim_world *w, kpnp_server_event *sev)
+{
+	kpnp_result er = KPNP_EMPTY;
+
+	if (w->s_drained) {
+		memset(sev, 0, sizeof *sev);
+		sev->size = (uint32_t)sizeof *sev;
+		ESIM_TIMED(w, ESIM_PH_S_EVENTS, ESIM_LAB_SERVER, er = kpnp_server_next_event(w->s, sev));
+	}
+	return er;
+}
+
+static kpnp_result probe_client_event(esim_world *w, esim_peer *p, kpnp_client_event *cev)
+{
+	kpnp_result er = KPNP_EMPTY;
+
+	if (p->drained && !p->over) {
+		memset(cev, 0, sizeof *cev);
+		cev->size = (uint32_t)sizeof *cev;
+		ESIM_TIMED(w, ESIM_PH_C_EVENTS, p->index, er = kpnp_client_next_event(p->c, cev));
+	}
+	return er;
+}
+
 /* A poll before an endpoint's wake time: nothing to send, and no event when its events were all taken. */
 static void probe(esim_world *w)
 {
@@ -531,9 +567,7 @@ static void probe(esim_world *w)
 		if (esim_server_polls(w)) {
 			esim_breach(w, "the server had a datagram before its wake time");
 		}
-		memset(&sev, 0, sizeof sev);
-		sev.size = (uint32_t)sizeof sev;
-		if (w->s_drained && kpnp_server_next_event(w->s, &sev) == KPNP_OK) {
+		if (probe_server_event(w, &sev) == KPNP_OK) {
 			esim_breach(w, "the server queued an event before its wake time");
 			esim_server_event(w, &sev);
 		}
@@ -547,9 +581,7 @@ static void probe(esim_world *w)
 		if (esim_client_polls(w, p)) {
 			esim_breach(w, "%s: the client had a datagram before its wake time", p->cfg->name);
 		}
-		memset(&cev, 0, sizeof cev);
-		cev.size = (uint32_t)sizeof cev;
-		if (p->drained && !p->over && kpnp_client_next_event(p->c, &cev) == KPNP_OK) {
+		if (probe_client_event(w, p, &cev) == KPNP_OK) {
 			esim_breach(w, "%s: the client queued an event before its wake time", p->cfg->name);
 			esim_client_event(w, p, &cev);
 		}
@@ -738,6 +770,7 @@ static void teardown(esim_world *w)
 	kpnp_server_destroy(w->s);
 	w->s = NULL;
 	esim_repl_destroy(w);
+	esim_lab_destroy(w);
 	if (!kpnp_test_alloc_clean(w->alloc)) {
 		char text[128];
 
@@ -753,6 +786,19 @@ static void teardown(esim_world *w)
 }
 
 void esim_execute(const esim_scenario *sc, esim_report *rep)
+{
+	esim_execute_lab(sc, NULL, rep);
+}
+
+/* The lab mode's switches, before anything is set up. */
+static void lab_switches(esim_world *w, const esim_lab_cfg *lab)
+{
+	w->trace_off = !lab->trace;
+	w->judge_off = !lab->judge;
+	w->plain_alloc = lab->plain_alloc;
+}
+
+void esim_execute_lab(const esim_scenario *sc, const esim_lab_cfg *lab, esim_report *rep)
 {
 	esim_world *w = calloc(1u, sizeof *w);
 	kpnp_test_alloc *a = calloc(1u, sizeof *a);
@@ -770,14 +816,22 @@ void esim_execute(const esim_scenario *sc, esim_report *rep)
 	kpnp_test_alloc_init(a, 0u, 0u);
 	sim_clock_init(&w->clock);
 	sim_trace_init(&w->trace);
-	sim_trace_line(&w->trace, "scenario %s seed %" PRIu64, sc->name, sc->seed);
-	if (setup(w)) {
+	if (lab != NULL) {
+		lab_switches(w, lab);
+	}
+	if (!w->trace_off) {
+		sim_trace_line(&w->trace, "scenario %s seed %" PRIu64, sc->name, sc->seed);
+	}
+	if ((lab == NULL || esim_lab_create(w, lab)) && setup(w)) {
 		run(w);
 		trace_results(w);
 		esim_repl_end(w);
 		esim_check_clients(w);
 		esim_check_accounts(w);
 		esim_check_expects(w);
+		if (!esim_lab_finish(w)) {
+			esim_breach(w, "the lab's files could not be written");
+		}
 	} else {
 		esim_breach(w, "the endpoints could not be set up");
 	}
@@ -785,7 +839,9 @@ void esim_execute(const esim_scenario *sc, esim_report *rep)
 	if (w->trace.failed) {
 		esim_breach(w, "out of memory for the trace");
 	}
-	sim_trace_hash(&w->trace, rep->hash);
+	if (!w->trace_off) {
+		sim_trace_hash(&w->trace, rep->hash);
+	}
 	rep->trace = w->trace.buf;
 	rep->trace_len = w->trace.len;
 	rep->events = w->events;

@@ -187,10 +187,18 @@ typedef struct esim_packet {
 } esim_packet;
 
 struct esim_repl;
+struct esim_lab;
+struct esim_lab_wire;
+struct esim_lab_cfg;
 
 typedef struct esim_world {
 	const esim_scenario *sc;
 	struct esim_repl *repl;    /* the synthetic world (esim_repl.h); NULL without "world" */
+	struct esim_lab *lab;      /* the lab mode's timing and figures (esim_lab.h); NULL: off */
+	struct esim_lab_wire *wire; /* its datagram counts and capture */
+	bool trace_off;            /* lab: the trace is neither written nor hashed */
+	bool judge_off;            /* lab: the replication judge does not run, and no expect line names the world */
+	bool plain_alloc;          /* lab: the endpoints get counting allocators, not the test adapter */
 	sim_clock clock;
 	sim_trace trace;
 	kpnp_test_alloc *alloc;
@@ -232,6 +240,10 @@ typedef struct esim_report {
 
 /* Runs a scenario to its end: every oracle and expect line, and the hash of the trace (the caller compares it). */
 void esim_execute(const esim_scenario *sc, esim_report *rep);
+
+/* The same with the lab mode's switches and figures (esim_lab.h) when lab is not NULL: the trace, the judge and the
+   allocators as it says, the calls timed and the datagrams counted. */
+void esim_execute_lab(const esim_scenario *sc, const struct esim_lab_cfg *lab, esim_report *rep);
 
 /* ---- shared by the files of the simulator ---- */
 

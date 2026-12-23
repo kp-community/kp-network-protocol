@@ -386,7 +386,7 @@ static void clients_turn(const kc_world *w, kpnp_test_rand *rng, schedule s, run
 /* 300 ticks of the exit world under schedule s, with this many clients and this budget. */
 static run_figures run(schedule s, uint32_t clients, size_t budget)
 {
-	kc_world_config wc = {0xE417u, clients, PRESENT, VISIBLE, EDICTS};
+	kc_world_config wc = {0xE417u, clients, PRESENT, VISIBLE, EDICTS, {0}};
 	kpnp_test_rand rng = kpnp_test_rand_seed(0x5EED0301u + (uint64_t)s);
 	run_figures fig;
 	kc_world *w;

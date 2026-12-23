@@ -380,6 +380,9 @@ static const struct {
 	CODE(KPNP_DIAG_UNIT_REFUSED, KPNP_DIAGK_SURVIVED, KPNP_E_INVALID, "9.2", "REQ-LEGACY-001"),
 	CODE(KPNP_DIAG_NOT_ENTERED, KPNP_DIAGK_COUNT_ONLY, KPNP_OK, "11.1", "REQ-SIGNON-002"),
 	CODE(KPNP_DIAG_BASE_EVICTED, KPNP_DIAGK_COUNT_ONLY, KPNP_OK, "8.3", ""),
+	CODE(KPNP_DIAG_FILEREQ_BAD, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "12.3", "REQ-FETCH-006"),
+	CODE(KPNP_DIAG_FILEDATA_BAD, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "12.3", "REQ-FETCH-008"),
+	CODE(KPNP_DIAG_FILEDATA_STALE, KPNP_DIAGK_COUNT_ONLY, KPNP_OK, "12.3", "REQ-FETCH-002"),
 };
 
 static bool span_is(kpnp_span s, const char *text)
@@ -390,7 +393,7 @@ static bool span_is(kpnp_span s, const char *text)
 static void diag_count_is_the_last_code(void)
 {
 	TEST_CHECK(kpnp_diag_count() == COUNT_OF(codes));
-	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_BASE_EVICTED);
+	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_FILEDATA_STALE);
 	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_LAST);
 }
 

@@ -143,7 +143,7 @@ static void store_report(const char *name)
    numbers under the default budget for 64 connections, and takes the memory of hold-back with a base. */
 static void classic_store_at_64_connections(void)
 {
-	kc_world_config wc = {0x5EED0505u, CONNS, 600u, 200u, KC_MAX_EDICTS};
+	kc_world_config wc = {0x5EED0505u, CONNS, 600u, 200u, KC_MAX_EDICTS, {0}};
 	kc_world *w;
 	kpnp_rows rows;
 

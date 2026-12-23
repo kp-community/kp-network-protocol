@@ -71,6 +71,9 @@ static void event_in(void *owner, const kpnp_session_event *v)
 	case KPNP_SESEV_CEVENT:
 		kpnp_srv_record_in(s, x, v);
 		break;
+	case KPNP_SESEV_FILE_NEED:
+		kpnp_srv_files_event(s, x, v);
+		break;
 	default:
 		break; /* LEVEL, CLASS and READY are a client's */
 	}
@@ -157,9 +160,10 @@ static kpnp_result poll_active(kpnp_server *s, kpnp_srv_slot *x, kpnp_outgoing *
 {
 	srv_pump q = {s, x};
 	const kpnp_endsink k = {event_in, &q, &s->ring, &s->store};
-	bool tick = kpnp_endring_room(&s->ring) >= KPNP_ENDPUMP_STEP;
-	kpnp_result r = kpnp_endpump_poll(&x->conn, s->now, tick, out, &k);
+	kpnp_result r;
 
+	kpnp_srv_files_poll(s, x);
+	r = kpnp_endpump_poll(&x->conn, s->now, kpnp_endring_room(&s->ring) >= KPNP_ENDPUMP_STEP, out, &k);
 	if (r == KPNP_OK) {
 		*to = x->addr;
 	}

@@ -304,13 +304,6 @@ void kpnp_session_events_cevent_start(kpnp_session *s, kpnp_cmd_num after, kpnp_
 	ev->cursor_on = count > 0u && ev->row != NULL;
 }
 
-bool kpnp_session_events_cevent_on(const kpnp_session *s)
-{
-	const struct kpnp_session_events *ev = kpnp_session_events_of(s);
-
-	return ev != NULL && ev->cursor_on;
-}
-
 /* The next record the cursor gives into rec and *bytes: KPNP_OK, or KPNP_E_STATE when it has none left (a record
    the level's context no longer reads ends it: the level is over). */
 static kpnp_result cursor_give(kpnp_session *s, struct kpnp_session_events *ev, kpnp_record *rec, kpnp_span *bytes)

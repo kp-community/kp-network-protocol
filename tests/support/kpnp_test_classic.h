@@ -89,12 +89,34 @@ kref_result kc_ref_level(const kc_profile *p, kref_model *m, uint64_t serial);
 
 /* ---- the world ---- */
 
+/* The scene a world plays. */
+typedef enum kc_scene_kind {
+	KC_SCENE_STRESS = 0, /* the stress world: most entities move, change frame and are seen, every tick */
+	KC_SCENE_PLAY = 1    /* a play world: most entities stand, and each client sees what is near its player */
+} kc_scene_kind;
+
+typedef struct kc_scene {
+	kc_scene_kind kind;       /* STRESS (zero): the stress world, draw for draw; the rest unused */
+	uint32_t movers_pm;       /* per mille of the non-player entities that move */
+	uint32_t animated_pm;     /* per mille that advance their frame each tick */
+	uint32_t event_pm;        /* per mille chance a present entity fires an "event" at a tick */
+	uint32_t churn_pm;        /* per mille of the present entities born or removed in a second */
+	uint32_t players_moving_pm;
+	uint32_t speed;           /* units a second of a mover or a moving player */
+	uint32_t turn_deg;        /* the most a moving player turns in a tick, degrees */
+	uint32_t radius;          /* a client sees the entities within this distance of its player; 0: all present */
+	uint32_t entries;         /* table entries set at the level's begin; 0: the profile's own */
+	uint32_t entry_len;       /* their mean length in bytes, 1 to the table's length */
+	bool crowd;               /* every player and mover starts in one area of radius 512 */
+} kc_scene;
+
 typedef struct kc_world_config {
 	uint64_t seed;
 	uint32_t clients;   /* 1 to KC_MAX_CLIENTS */
 	uint32_t present;   /* the entities the world keeps, players included, about */
 	uint32_t visible;   /* the entities each client sees */
 	uint32_t edicts;    /* entity numbers 0 to edicts - 1; at most KC_MAX_EDICTS */
+	kc_scene scene;     /* zero: the stress world */
 } kc_world_config;
 
 /* The state of an entity as the game keeps it: "parts" and "lighting" with their lengths apart from the bytes. */
@@ -152,6 +174,11 @@ typedef struct kc_world {
 
 /* A world at tick 0 (staged); NULL for a configuration out of range or when memory is short. */
 kc_world *kc_world_create(const kc_world_config *cfg);
+
+/* The table entries of the world's scene: entry k (0 to entries - 1) as table, index and value; false past the last
+   (and for a stress scene). */
+bool kc_scene_entry(const kc_world *w, uint32_t k, kpnp_table_id *t, kpnp_table_ix *ix, uint8_t *value, size_t cap,
+	size_t *len);
 void kc_world_destroy(kc_world *w);
 /* The next tick: the game moves, then the staging rows and the clients' views are rebuilt. */
 void kc_world_step(kc_world *w);

@@ -9,10 +9,11 @@
    Draining. After every non-const call the endpoint takes every action and every event (until KPNP_E_STATE)
    before its next call; any other non-const call while one waits returns KPNP_E_STATE and changes nothing. So
    every ring has a fixed size. On a server, kpnp_session_send_level arms a batch that kpnp_session_next_action
-   writes one body at a time; it waits like an action. A server's send of a declaration or a snapshot is the
-   exception: it waits only for the actions, a batch and the parts of a snapshot, so the events of a connection
-   whose endpoint has no room for them do not hold it back. Such a send writes only the scratch, the snapshot's
-   own buffers and actions, and no event points into any of them.
+   writes one body at a time; it waits like an action. A server's send of a declaration, a snapshot or a file's
+   bytes is the exception: it waits only for the actions, a batch and the parts of a snapshot, so the events of a
+   connection whose endpoint has no room for them do not hold it back. Such a send writes only the scratch, the
+   snapshot's own buffers and actions, and no event points into any of them. A client's file calls pass while
+   offers wait, and give KPNP_E_BUFFER when the event ring is short (kpnp_session_files.h, Gates).
    Dead. After a KPNP_SACT_PROTO_ERROR action, a server's HELLO answer it could not write (kpnp_session_recv), or a
    level whose READY the sign-on state refused (kpnp_session_send_level) or whose batch could not be written to its
    end (kpnp_session_next_action), the last two returning KPNP_E_CLOSED themselves, every call but the next_* and
@@ -51,6 +52,8 @@
 /* The most events one call queues (it can release every held message and one more): the room an endpoint keeps
    for the events of one call. */
 #define KPNP_SESSION_EVENTS (KPNP_SESSION_HOLD + 4u)
+/* The most events one file call queues (kpnp_session_files.h): the room a client's file call needs in the ring. */
+#define KPNP_SESSION_FILES_EVENTS 4u
 
 typedef struct kpnp_session kpnp_session;
 
@@ -97,7 +100,14 @@ typedef enum kpnp_session_ev_kind {
 	KPNP_SESEV_BASELINE = 13,    /* 8.5 */
 	KPNP_SESEV_SNAPSHOT = 14,    /* 8.1: a snapshot held complete */
 	KPNP_SESEV_EVENT = 15,       /* 9.1: one record of an EVENT */
-	KPNP_SESEV_GAME_BYTES = 16   /* 9.2, 9.3: the body of one LEGACY or GAMEDATA */
+	KPNP_SESEV_GAME_BYTES = 16,  /* 9.2, 9.3: the body of one LEGACY or GAMEDATA */
+	KPNP_SESEV_FILE_WANT = 17,   /* 12.2: a manifest entry to answer (entry) */
+	KPNP_SESEV_FILE_HTTP = 18,   /* 12.4: fetch the entry over HTTP (serial, entry, url) */
+	KPNP_SESEV_FILE_RESUME = 19, /* 12.3: give the bytes held of the entry (serial, entry, offset = the part held) */
+	KPNP_SESEV_FILE_DATA = 20,   /* 12.3: in-band bytes of the entry (serial, entry, offset, record = the data) */
+	KPNP_SESEV_FILE_DONE = 21,   /* 12.5: the entry is whole and its hash matched (serial, entry) */
+	KPNP_SESEV_FILE_FAILED = 22, /* 12.2-12.4: the entry cannot be had (serial, entry, cause) */
+	KPNP_SESEV_FILE_NEED = 23    /* 12.3, a server's: the game's bytes are wanted (serial, entry, offset, max_bytes) */
 } kpnp_session_ev_kind;
 
 /* One event for the endpoint. An event of a record (INPUT, CEVENT, EVENT, BASELINE) carries the record's bytes as
@@ -115,13 +125,18 @@ typedef struct kpnp_session_event {
 	kpnp_span text;              /* COMMAND, USERINFO */
 	kpnp_span record;            /* INPUT, CEVENT, EVENT, BASELINE: the record's bytes; TABLE, TABLE_SET: the
 	                                message's body after its serial; GAME_BYTES: the body after its serial,
-	                                every unit it joins */
+	                                every unit it joins; FILE_DATA: the file's bytes, a span into the message's body */
 	kpnp_cmd_num cmd;            /* INPUT: the command's number */
 	kpnp_class_id class_id;      /* CEVENT, EVENT, BASELINE: the record's class */
 	kpnp_table_id table;         /* TABLE, TABLE_SET */
 	kpnp_snap_num snap;          /* SNAPSHOT: its number */
 	uint32_t entities;           /* SNAPSHOT: the entities it holds */
 	kpnp_msg_type type;          /* GAME_BYTES: the message the unit came in, LEGACY or GAMEDATA */
+	kpnp_entry_ix entry;         /* FILE_*: the manifest entry */
+	kpnp_file_off offset;        /* FILE_RESUME, FILE_DATA, FILE_NEED: where the bytes start */
+	size_t max_bytes;            /* FILE_NEED: the most bytes the game may answer with */
+	uint32_t cause;              /* FILE_FAILED: a kpnp_files_cause */
+	uint32_t url;                /* FILE_HTTP: the index of the base URL (kpnp_params_http_url_at) */
 } kpnp_session_event;
 /* What else an event of a kind gives (an EVENT's tick and "predicted"; a SNAPSHOT's tick, "input", visible
    entities and player class) comes through calls of the area that gives it (kpnp_session_repl.h), valid until
@@ -162,10 +177,10 @@ kpnp_result kpnp_session_start(kpnp_session *s, kpnp_time_us now);
 /* 6.5: one incoming message from delivery: place KPNP_PLACE_D, _S0 or _S1, and a type other than STREAM and CLOSE
    (delivery's own), else KPNP_E_INVALID. KPNP_OK when it was taken, skipped, ignored or discarded; KPNP_E_PROTOCOL
    when it broke the protocol (a PROTO_ERROR action names why); KPNP_E_NOMEM when level_arena could not hold what it
-   declares, with the message not taken and the call taking no time (conn_arena: see kpnp_session_need). body
-   stays valid and unchanged until no event waits (see Spans above). Every
-   other result releases the held messages whose wait is over at now, a skipped type's too. A server that cannot
-   write its HELLO answer to the client's HELLO keeps nothing of it but is dead, and returns that writer's result. */
+   declares or what a MANIFEST lists, with the message not taken and the call taking no time (conn_arena: see
+   kpnp_session_need). body stays valid and unchanged until no event waits (see Spans above). Every other result
+   releases the held messages whose wait is over at now, a skipped type's too. A server that cannot write its HELLO
+   answer to the client's HELLO keeps nothing of it but is dead, and returns that writer's result. */
 kpnp_result kpnp_session_recv(kpnp_session *s, kpnp_reg_place place, kpnp_msg_type type, kpnp_span body,
 	kpnp_time_us now);
 

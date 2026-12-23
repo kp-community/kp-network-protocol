@@ -32,6 +32,11 @@
 #include "codec/kpnp_layout.h"
 #include "kpnp/codec/record.h"
 
+/* The head's bits 0 and 1 (a removal; a "ref" follows); field f is bit KPNP_REC_BIT_FIRST_FIELD + f. */
+#define KPNP_REC_BIT_REMOVE 0u
+#define KPNP_REC_BIT_REF 1u
+#define KPNP_REC_BIT_FIRST_FIELD 2u
+
 /* Reads one record at the reader's position. */
 kpnp_result kpnp_rec_read(kpnp_reader *r, const kpnp_rec_ctx *ctx, kpnp_record *rec, kpnp_wval *row);
 

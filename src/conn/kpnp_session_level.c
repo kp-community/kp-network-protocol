@@ -156,21 +156,27 @@ static kpnp_result class_at(const kpnp_decl_set *set, size_t i, kpnp_classdef *d
 	return r == KPNP_OK ? kpnp_class_info(c, d) : r;
 }
 
-/* Whether class i of the set clashes with one before it: KPNP_E_INVALID. */
-static kpnp_result class_repeats(const kpnp_decl_set *set, size_t i, const kpnp_session_class_key *k)
+/* 7.2, REQ-CLASS-006, -007, -009: whether classes a and b of one level clash: one number, one name, or both of
+   kind 4. The schema keeps the rule for the classes it takes. */
+static bool class_clash(const kpnp_classdef *a, const kpnp_classdef *b)
+{
+	return a->id.v == b->id.v || kpnp_name_eq(&a->name, &b->name) ||
+	       (kpnp_session_class_kind_of(a) == KPNP_KIND_INPUT && kpnp_session_class_kind_of(b) == KPNP_KIND_INPUT);
+}
+
+/* Whether class d, number i of the set, clashes with one before it: KPNP_E_INVALID. */
+static kpnp_result class_repeats(const kpnp_decl_set *set, size_t i, const kpnp_classdef *d)
 {
 	kpnp_classdef e;
 	size_t j;
 
 	for (j = 0u; j < i; j++) {
-		kpnp_session_class_key before;
 		kpnp_result r = class_at(set, j, &e);
 
 		if (r != KPNP_OK) {
 			return r;
 		}
-		before = kpnp_session_class_key_of(&e);
-		if (kpnp_session_class_keys_clash(&before, k)) {
+		if (class_clash(&e, d)) {
 			return KPNP_E_INVALID;
 		}
 	}
@@ -186,19 +192,19 @@ static kpnp_result level_check_classes(const kpnp_decl_set *set)
 	size_t i;
 
 	for (i = 0u; i < set->class_count; i++) {
-		kpnp_session_class_key k;
 		kpnp_result r = class_at(set, i, &d);
 
 		if (r != KPNP_OK) {
 			return r;
 		}
-		k = kpnp_session_class_key_of(&d);
-		r = class_repeats(set, i, &k);
+		r = class_repeats(set, i, &d);
 		if (r != KPNP_OK) {
 			return r;
 		}
-		kind2 += k.kind == KPNP_KIND_PLAYER ? 1u : 0u;
-		kind4 += k.kind == KPNP_KIND_INPUT ? 1u : 0u;
+		kpnp_class_kind kind = kpnp_session_class_kind_of(&d);
+
+		kind2 += kind == KPNP_KIND_PLAYER ? 1u : 0u;
+		kind4 += kind == KPNP_KIND_INPUT ? 1u : 0u;
 	}
 	return kpnp_signon_classes_ready(kind2, kind4) ? KPNP_OK : KPNP_E_STATE;
 }
@@ -221,7 +227,7 @@ static kpnp_result level_commit(kpnp_session *s, const kpnp_decl_set *set, const
 	}
 	for (i = 0u; i < set->class_count; i++) {
 		if (class_at(set, i, &d) == KPNP_OK) {
-			kpnp_signon_note_class(s->signon, kpnp_session_class_key_of(&d).kind);
+			kpnp_signon_note_class(s->signon, kpnp_session_class_kind_of(&d));
 		}
 	}
 	r = kpnp_signon_on_ready(s->signon, lv->serial, &diag);

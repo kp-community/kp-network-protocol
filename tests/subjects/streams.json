@@ -24,6 +24,7 @@
   {"test": "unit.streams", "case": "queue_full", "level": "L2", "covers": ["REQ-STREAM-002"], "presets": "all", "reference": null},
   {"test": "unit.streams", "case": "body_over_peer_max_message", "level": "L2", "covers": ["REQ-FRAME-003"], "presets": "all", "reference": null},
   {"test": "unit.streams", "case": "stream1_offsets_below_limit", "level": "L2", "covers": ["REQ-STREAM-007", "REQ-STREAM-011"], "presets": "all", "reference": null},
+  {"test": "unit.streams", "case": "room_under_follows_the_window", "level": "L2", "covers": ["REQ-STREAM-007"], "presets": "all", "reference": null},
   {"test": "unit.streams", "case": "lost_first_and_cut_differently", "level": "L2", "covers": ["REQ-STREAM-002"], "presets": "all", "reference": null},
   {"test": "unit.streams", "case": "acks_move_unacked", "level": "L2", "covers": ["REQ-STREAM-002", "REQ-STREAM-003"], "presets": "all", "reference": null},
   {"test": "unit.streams", "case": "table_full_still_completes", "level": "L2", "covers": ["REQ-STREAM-002", "REQ-STREAM-004"], "presets": "all", "reference": null},

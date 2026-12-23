@@ -1,6 +1,7 @@
 {"component": "snapenc",
- "files": ["src/sm/kpnp_snapenc_impl.h"],
+ "files": ["src/sm/kpnp_snapenc_impl.h", "src/sm/kpnp_snapenc_memo.c", "src/sm/kpnp_snapenc_memo.h"],
  "r7_reviewed": [
   {"function": "kpnp_snapenc_key", "param": "state", "reason": "an entity's state as the client's block keeps it: a run or a wait (with its turn mark), saturating at 16383"},
-  {"function": "kpnp_snapenc_key", "param": "g", "reason": "the snapshots between the base and this one, both numbers of the client's snapshots"}
+  {"function": "kpnp_snapenc_key", "param": "g", "reason": "the snapshots between the base and this one, both numbers of the client's snapshots"},
+  {"function": "kpnp_snapenc_memo_put", "param": "ent_max", "reason": "the greatest entity field value a remembered record sends (7.3, encoding 5), kept beside its bytes for the walk's bound on entity numbers"}
  ]}

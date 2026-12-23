@@ -198,6 +198,8 @@ KEY_SIZE_OK(sim_link_cfg, dup_pm);
 KEY_SIZE_OK(sim_link_cfg, delay_us);
 KEY_SIZE_OK(sim_link_cfg, jitter_us);
 KEY_SIZE_OK(sim_link_cfg, reorder_us);
+KEY_SIZE_OK(sim_link_cfg, rate);
+KEY_SIZE_OK(sim_link_cfg, queue_bytes);
 KEY_SIZE_OK(esim_server_cfg, conns);
 KEY_SIZE_OK(esim_server_cfg, pending);
 KEY_SIZE_OK(esim_server_cfg, take);
@@ -215,6 +217,7 @@ KEY_SIZE_OK(esim_peer_cfg, history);
 KEY_SIZE_OK(esim_peer_cfg, max_parts);
 KEY_SIZE_OK(esim_peer_cfg, mtu);
 KEY_SIZE_OK(esim_peer_cfg, max_entities);
+KEY_SIZE_OK(esim_peer_cfg, fps);
 
 static const key_def LINK_KEYS[] = {
 	KEY("loss", sim_link_cfg, loss_pm, K_PER_MILLE),
@@ -222,7 +225,9 @@ static const key_def LINK_KEYS[] = {
 	KEY("dup", sim_link_cfg, dup_pm, K_PER_MILLE),
 	KEY("delay", sim_link_cfg, delay_us, K_TIME),
 	KEY("jitter", sim_link_cfg, jitter_us, K_TIME),
-	KEY("reorder_delay", sim_link_cfg, reorder_us, K_TIME)
+	KEY("reorder_delay", sim_link_cfg, reorder_us, K_TIME),
+	KEY("rate", sim_link_cfg, rate, K_COUNT),
+	KEY("queue", sim_link_cfg, queue_bytes, K_COUNT)
 };
 
 static const key_def SERVER_KEYS[] = {
@@ -245,7 +250,8 @@ static const key_def PEER_KEYS[] = {
 	KEY("history", esim_peer_cfg, history, K_COUNT),
 	KEY("max_parts", esim_peer_cfg, max_parts, K_COUNT),
 	KEY("mtu", esim_peer_cfg, mtu, K_COUNT),
-	KEY("max_entities", esim_peer_cfg, max_entities, K_COUNT)
+	KEY("max_entities", esim_peer_cfg, max_entities, K_COUNT),
+	KEY("fps", esim_peer_cfg, fps, K_COUNT)
 };
 
 static const key_def *find_key(const key_def *table, size_t n, const char *name)
@@ -759,7 +765,7 @@ static int check(ctx *c)
 			return fail(c, "a step after the end of the run", c->sc->name);
 		}
 	}
-	return 1;
+	return esim_scenario_repl_unavailable(c->sc, c->err, c->size);
 }
 
 int esim_scenario_parse(const char *text, esim_scenario *sc, char *err, size_t errsize)

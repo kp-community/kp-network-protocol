@@ -11,6 +11,7 @@
 #include "conn/kpnp_delivery.h"
 #include "endpoint/kpnp_client_impl.h"
 #include "endpoint/kpnp_server_impl.h"
+#include "esim_lab.h"
 #include "esim_repl.h"
 #include "sm/kpnp_snapenc.h"
 #include "sm/kpnp_snapenc_impl.h"
@@ -74,6 +75,16 @@ static bool count_fact_value(const esim_world *w, const char *fact, uint64_t *ou
 
 /* ---- what the end reads of the endpoints (white-box) ---- */
 
+/* The most bytes live at once in a side's allocator. */
+static size_t peak_of(const esim_world *w, uint32_t peer)
+{
+	size_t live;
+	size_t peak;
+
+	esim_repl_mem(w, peer, &live, &peak);
+	return peak;
+}
+
 static void end_server(esim_world *w, esim_rend *e)
 {
 	kpnp_snapenc_stats st;
@@ -98,7 +109,7 @@ static void end_server(esim_world *w, esim_rend *e)
 	e->store_bytes = ts.fixed_bytes + ts.pages * ts.page_bytes;
 	e->tick_held = kpnp_arena_held(&w->s->tick_arena);
 	e->evict_last = w->repl->evict_last;
-	e->server_peak = w->repl->salloc->peak_bytes;
+	e->server_peak = peak_of(w, ESIM_LAB_SERVER);
 	e->server_bound = w->repl->server_fixed + kpnp_tickstore_default_budget(w->s->max_conn, w->s->ts_entities) +
 		w->s->max_conn * (w->s->conn_budget + 2u * w->s->block_budget);
 	e->server_over = e->server_peak > e->server_bound ? e->server_peak - e->server_bound : 0u;
@@ -140,7 +151,7 @@ static void check_peer(esim_world *w, const esim_peer *p)
 	const esim_rpeer *rp = &w->repl->peer[p->index];
 	uint32_t bound = w->sc->world.bound;
 
-	if (p->res.c_connected == 0u || rp->n.judged == 0u || rp->n.fresh == 0u) {
+	if (p->res.c_connected == 0u || (!w->judge_off && (rp->n.judged == 0u || rp->n.fresh == 0u))) {
 		esim_breach(w, "%s: %" PRIu64 " snapshots judged, %" PRIu64 " fresh", p->cfg->name, rp->n.judged, rp->n.fresh);
 	}
 	if (rp->counts.held == 0u && rp->counts.made != 0u && rp->n.stepbacks != 0u) {
@@ -215,7 +226,7 @@ static void print_measures(esim_world *w)
 
 	for (i = 0u; i < w->sc->npeers; i++) {
 		const esim_peer *p = &w->peer[i];
-		size_t peak = r->peer[i].alloc->peak_bytes;
+		size_t peak = peak_of(w, i);
 
 		fmin = r->peer[i].n.first_bytes < fmin ? r->peer[i].n.first_bytes : fmin;
 		fmax = r->peer[i].n.first_bytes > fmax ? r->peer[i].n.first_bytes : fmax;
@@ -232,7 +243,7 @@ static void print_measures(esim_world *w)
 		e->server_bound, (unsigned long long)r->server_fixed);
 	printf("measure %s: clients %u server peak %llu store client_peak %" PRIu64 " evictions %" PRIu64
 		" client peak %llu..%llu level arena held %llu\n", w->sc->name, (unsigned)w->sc->npeers,
-		(unsigned long long)r->salloc->peak_bytes, e->client_peak, e->evictions, (unsigned long long)cmin,
+		(unsigned long long)peak_of(w, ESIM_LAB_SERVER), e->client_peak, e->evictions, (unsigned long long)cmin,
 		(unsigned long long)cmax, (unsigned long long)lmax);
 	printf("measure %s: encoder side %" PRIu64 " (tick arena %" PRIu64 " less store %" PRIu64 ") work %" PRIu64
 		" x %u not_remembered %" PRIu64 " enc_held %" PRIu64 " events_lost %" PRIu64 "\n", w->sc->name,

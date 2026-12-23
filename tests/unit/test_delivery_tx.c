@@ -568,6 +568,29 @@ static void open_own_hello_waits_for_its_last_byte(void)
 
 /* ---- the window of the peer (6.4, REQ-STREAM-003) ---- */
 
+/* 6.4, REQ-STREAM-007: the room of stream 1 is what one message may take past what is queued, within the peer's
+   window: a message of that many bytes is queued, one byte more is refused; stream 0 counts its queue only. */
+static void stream_room_counts_the_window(void)
+{
+	const kpnp_stream_id s0 = kpnp_stream_id_of(0u);
+	const kpnp_stream_id s1 = kpnp_stream_id_of(1u);
+
+	ds_open_as(KPNP_FROM_SERVER);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, s0) == 16384u);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, s1) == KPNP_PRE_HELLO_STREAM_OFFSET); /* 4.5: before the HELLO */
+	ds_hello(0u, 1200u, 100000u, 4096u, 65536u);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, s0) == 16384u);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, s1) == 4096u); /* a type of 1 byte, a length of 2, 4093 of body */
+	TEST_CHECK(ds_stream(1u, KPNP_MSG_FILEDATA, 4094u, 1u) == KPNP_E_BUFFER);
+	TEST_CHECK(ds_stream(1u, KPNP_MSG_FILEDATA, 4093u, 1u) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, s1) == 0u);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, s0) == 16384u);
+	TEST_CHECK(ds_stream(0u, 48u, 100u, 1u) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, s0) == 16384u - 102u);
+	TEST_CHECK(kpnp_delivery_stream_room(NULL, s1) == 0u);
+	TEST_CHECK(kpnp_delivery_stream_room(dl, kpnp_stream_id_of(2u)) == 0u);
+}
+
 static void stream_bytes_stay_below_u_plus_w(void)
 {
 	ds_dg g;
@@ -1256,6 +1279,7 @@ TEST_LIST = {
 	{"grease_waits_for_the_hellos_last_byte", grease_waits_for_the_hellos_last_byte},
 	{"open_own_hello_sent", open_own_hello_sent},
 	{"open_own_hello_waits_for_its_last_byte", open_own_hello_waits_for_its_last_byte},
+	{"stream_room_counts_the_window", stream_room_counts_the_window},
 	{"stream_bytes_stay_below_u_plus_w", stream_bytes_stay_below_u_plus_w},
 	{"history_full_sends_no_stream_bytes", history_full_sends_no_stream_bytes},
 	{"history_is_the_limit_with_two_ranges_a_datagram", history_is_the_limit_with_two_ranges_a_datagram},

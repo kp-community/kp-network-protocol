@@ -276,6 +276,9 @@ void esim_check_expects(esim_world *w)
 		const char *name = world ? "world" : w->peer[e->peer].cfg->name;
 		uint64_t got = 0u;
 
+		if (world && w->judge_off) {
+			continue; /* the lab run has no judge: nothing of the world is asserted */
+		}
 		if (world ? !esim_repl_fact(w, e->fact, &got) : !fact_value(&w->peer[e->peer].res, e->fact, &got)) {
 			esim_breach(w, "expect %s: no fact %s", name, e->fact);
 		} else if (!sim_op_holds(e->op, got, e->value)) {

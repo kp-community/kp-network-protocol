@@ -17,13 +17,16 @@ void kpnp_cli_drain(kpnp_client *c)
 	const kpnp_endsink k = {kpnp_cli_sink, c, &c->ring, &c->store};
 
 	kpnp_endpump_drain(&c->conn, c->now, &k);
+	kpnp_cli_files_after(c);
 }
 
 kpnp_result kpnp_cli_feed(kpnp_client *c)
 {
 	const kpnp_endsink k = {kpnp_cli_sink, c, &c->ring, &c->store};
+	kpnp_result r = kpnp_endpump_feed(&c->conn, c->now, &k);
 
-	return kpnp_endpump_feed(&c->conn, c->now, &k);
+	kpnp_cli_files_after(c);
+	return r;
 }
 
 /* kpnp/diag.h: a diagnostic that does not end the connection, as KPNP_CEV_DIAGNOSTIC. */
@@ -50,6 +53,9 @@ void kpnp_cli_check_end(kpnp_client *c)
 	/* REQ-CLOSE-009: a reason the client does not know is 1; REQ-CLOSE-004: 6 as it is, the engine's to act on */
 	if (e.cause == KPNP_DCAUSE_PEER) {
 		end.reason = kpnp_session_map_peer_close(c->conn.sess, e.reason);
+	}
+	if (c->close_cause != 0u) {
+		end.cause = c->close_cause; /* 5.6: the cause this side's own close says; no code (delivery's is 0) */
 	}
 	kpnp_cli_push_closed(c, &end);
 }
@@ -168,6 +174,7 @@ kpnp_result kpnp_client_poll(kpnp_client *c, kpnp_time_us now, kpnp_outgoing *ou
 		return KPNP_EMPTY;
 	}
 	kpnp_cli_snap_poll(c, c->now); /* 8.3: an INPUT for a snapshot no INPUT has named, before the datagram */
+	kpnp_cli_files_poll(c, c->now); /* 12.3: the next file's request, before the datagram */
 	r = kpnp_endpump_poll(&c->conn, c->now, kpnp_endring_room(&c->ring) >= KPNP_ENDPUMP_STEP, out, &k);
 	kpnp_cli_check_end(c); /* an ending that is due is queued, short buffer or not */
 	return r;

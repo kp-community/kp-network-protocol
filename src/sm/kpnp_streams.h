@@ -80,6 +80,12 @@ kpnp_stream_off kpnp_stream_tx_unacked(const kpnp_stream_tx *s);
    for NULL. */
 size_t kpnp_stream_tx_room(const kpnp_stream_tx *s);
 
+/* The bytes of whole messages the queue takes now, limit being the end of the window: the rule kpnp_stream_tx_message
+   applies, so that a message of that many bytes (and not one more) is taken. The window counts on stream 1 only: for
+   stream 0 limit is not read, and the figure is kpnp_stream_tx_room's but for the offset bound of 2^64 - 1. Zero for
+   NULL. */
+size_t kpnp_stream_tx_room_under(const kpnp_stream_tx *s, kpnp_stream_off limit);
+
 /* ---- the stream this side receives ---- */
 
 /* The bytes a receiver of this window and message limit takes; SIZE_MAX when they pass what a size_t holds. They

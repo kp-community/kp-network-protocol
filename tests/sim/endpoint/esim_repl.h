@@ -85,6 +85,7 @@
 #include "conn/kpnp_session_snap_tx.h"
 #include "esim_world.h"
 #include "kpnp_test_classic.h"
+#include "lab_alloc.h"
 
 #define ESIM_REPL_RING 64u   /* ticks and made views kept: 6.4 s at the classic tick */
 #define ESIM_REPL_SLOTS 34u  /* version slots: a base is at most 32 below a snapshot (history kept at 32) */
@@ -131,7 +132,8 @@ typedef struct esim_rcount {
 
 /* One peer's side of the world: the server's engine's and the client's engine's. */
 typedef struct esim_rpeer {
-	kpnp_test_alloc *alloc;
+	kpnp_test_alloc *alloc;    /* the test adapter; NULL when the lab gives this side a counting allocator */
+	lab_alloc *plain;          /* the lab's counting allocator (esim_world.plain_alloc), else NULL */
 	kpnp_limits lim;
 	/* the server's engine */
 	uint64_t entered;          /* the level serial whose ENTER the server took; 0: none */
@@ -213,7 +215,8 @@ typedef struct esim_repl {
 	uint64_t tick;             /* the level's newest tick; 0: none */
 	uint64_t tick_us;          /* the level's tick length */
 	uint64_t stop_at;          /* the engines stop here */
-	kpnp_test_alloc *salloc;
+	kpnp_test_alloc *salloc;   /* the server's: as the peers' alloc and plain */
+	lab_alloc *splain;
 	esim_rpeer *peer;          /* [npeers] */
 	esim_readbuf rb;
 	bool late_on;
@@ -248,6 +251,9 @@ kpnp_entity esim_repl_player(const esim_world *w, const esim_peer *p);
 bool esim_repl_reliable(const esim_repl *r, uint64_t t, uint32_t e);
 /* The tick the clock gave: the world steps and the engines act. */
 void esim_repl_tick(esim_world *w);
+/* The bytes live and the most live of a side's allocator, whichever kind it is: the server's (ESIM_LAB_SERVER) or a
+   client's, and without "world" the one adapter every side shares. Zero for a peer there is none of. */
+void esim_repl_mem(const esim_world *w, uint32_t peer, size_t *live, size_t *peak);
 /* The events the engines take. */
 void esim_repl_server_event(esim_world *w, esim_peer *p, const kpnp_server_event *ev);
 void esim_repl_client_event(esim_world *w, esim_peer *p, const kpnp_client_event *ev);

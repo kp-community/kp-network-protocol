@@ -646,7 +646,7 @@ static void world_snap(kts *t, const kc_world *w, uint64_t n, kref_map **maps, k
 static void classic_world_against_the_reference(void)
 {
 	kts_config kc = {(size_t)32 << 20, 1u, W_EDICTS, MAX_ENTITIES, 8192u, (size_t)1 << 20};
-	kc_world_config wc = {0x5EED0505u, 1u, 90u, 60u, W_EDICTS};
+	kc_world_config wc = {0x5EED0505u, 1u, 90u, 60u, W_EDICTS, {0}};
 	kref_map *maps[W_MAPS];
 	kpnp_snapenc_out out;
 	kc_world *w = kc_world_create(&wc);

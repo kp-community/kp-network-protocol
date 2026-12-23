@@ -694,13 +694,26 @@ static void world_stage(kc_world *w)
 	}
 }
 
+bool kc_scene_entry(const kc_world *w, uint32_t k, kpnp_table_id *t, kpnp_table_ix *ix, uint8_t *value, size_t cap,
+	size_t *len)
+{
+	(void)w;
+	(void)k;
+	(void)t;
+	(void)ix;
+	(void)value;
+	(void)cap;
+	(void)len;
+	return false;
+}
+
 kc_world *kc_world_create(const kc_world_config *cfg)
 {
 	kc_world *w;
 	uint32_t i;
 
 	if (cfg->clients < 1u || cfg->clients > KC_MAX_CLIENTS || cfg->edicts > KC_MAX_EDICTS ||
-	    cfg->edicts < cfg->clients + 2u) {
+	    cfg->edicts < cfg->clients + 2u || cfg->scene.kind != KC_SCENE_STRESS) {
 		return NULL;
 	}
 	w = calloc(1u, sizeof *w);

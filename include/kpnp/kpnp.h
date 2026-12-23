@@ -552,6 +552,8 @@ typedef struct kpnp_file_chunk {
             KPNP_MANIFEST_IN_BAND, when KP_DRAFT_HASHFETCH_1 is not active, cannot be fetched at all: the answer
             queues KPNP_CEV_FILE_FAILED for it at once and returns KPNP_OK;
      SKIP   the client does not fetch it and uses what it would use without KPNP (12.2).
+   A path that fails kpnp_path_check makes the entry fail, for HAVE as for FETCH, since its content is never used.
+   A resumed fetch whose SHA-256 differs fails, and the caller drops what it held.
    from is zero except with FETCH, and from above the entry's size is KPNP_E_INVALID. An entry with
    KPNP_MANIFEST_NEEDED that the client does not come to hold, whatever the answer was (a SKIP, or a FETCH that ends
    in KPNP_CEV_FILE_FAILED), closes the connection with reason 5 (12.2): a KPNP_CEV_CLOSED event with cause
@@ -637,17 +639,19 @@ typedef struct kpnp_answer_out {
    it lists only those a client also offers in its HELLO. A non-zero level_arena_budget is at least
    limits->max_table_bytes + limits->max_manifest: one capacity for what a level holds, never two settings that
    disagree; the same budget also holds the level's compiled classes and their bindings (kpnp_server_classes). A
-   value of 0 for max_pending, quarantine, conn_arena_budget or level_arena_budget selects the library default; a
-   non-zero conn_arena_budget below what a connection requires, a non-zero level_arena_budget below that sum, or a
-   non-zero quarantine below max_connections + max_pending (every connection can end at once, 5.6), is
-   KPNP_E_INVALID. The budget is a ceiling, not a reservation: the library takes the memory as a level needs it,
-   and a level it cannot hold is KPNP_E_NOMEM at the call that declares it. tick_store_budget is the ceiling of
-   what the server keeps for kpnp_server_tick and for the snapshots of every connection; 0 selects the library
-   default, sized from max_connections. It is a ceiling, not a reservation. When it is reached the library gives
-   up the oldest snapshots it keeps as delta bases (a client whose base goes is sent a snapshot with no base, 8.3,
-   counted as KPNP_DIAG_BASE_EVICTED) and refuses nothing else for it: a tick that an empty store cannot hold is
-   KPNP_E_NOMEM at kpnp_server_tick, and a snapshot the store cannot keep beside the ticks it needs is KPNP_E_NOMEM
-   at kpnp_server_snapshot. */
+   level's manifest takes more of level_arena_budget than max_manifest: the default allows for a full one; a budget
+   at the floor may not hold a full manifest (kpnp_server_manifest returns KPNP_E_NOMEM; a client closes as for a
+   level it cannot hold). A value of 0 for max_pending, quarantine, conn_arena_budget or level_arena_budget selects
+   the library default; a non-zero conn_arena_budget below what a connection requires, a non-zero
+   level_arena_budget below that sum, or a non-zero quarantine below max_connections + max_pending (every
+   connection can end at once, 5.6), is KPNP_E_INVALID. The budget is a ceiling, not a reservation: the library
+   takes the memory as a level needs it, and a level it cannot hold is KPNP_E_NOMEM at the call that declares it.
+   tick_store_budget is the ceiling of what the server keeps for kpnp_server_tick and for the snapshots of every
+   connection; 0 selects the library default, sized from max_connections. It is a ceiling, not a reservation. When it
+   is reached the library gives up the oldest snapshots it keeps as delta bases (a client whose base goes is sent a
+   snapshot with no base, 8.3, counted as KPNP_DIAG_BASE_EVICTED) and refuses nothing else for it: a tick that an
+   empty store cannot hold is KPNP_E_NOMEM at kpnp_server_tick, and a snapshot the store cannot keep beside the ticks
+   it needs is KPNP_E_NOMEM at kpnp_server_snapshot. */
 typedef struct kpnp_server_config {
 	uint32_t size;
 	uint32_t pad;
@@ -671,6 +675,8 @@ typedef struct kpnp_server_config {
    limits->max_table_bytes + limits->max_manifest. A value of 0 for conn_arena_budget or level_arena_budget selects
    the library default, sized from limits; a level a non-zero budget cannot hold ends the connection with
    KPNP_CAUSE_FAULT. A non-zero conn_arena_budget below what a connection requires is KPNP_E_INVALID.
+   A level's manifest takes more of level_arena_budget than max_manifest: the default allows for a full one; a
+   budget at the floor may not hold a full manifest (a client closes as for a level it cannot hold).
    level_arena_budget also holds the client's snapshots, whose rows are shared between them. A snapshot it cannot
    hold beside those the client has to keep (8.3) is dropped as if it had been lost, and counted
    (KPNP_DIAG_SNAP_NO_ROOM); a snapshot with no base that does not fit when nothing else is kept closes the
@@ -818,7 +824,10 @@ enum {
 	KPNP_SEV_COMMAND = 6,    /* 10: delivered after the hold */
 	KPNP_SEV_USERINFO = 7,   /* 10 */
 	KPNP_SEV_CEVENT = 8,     /* 9.5 */
-	KPNP_SEV_FILE_NEED = 9,  /* 12.3: answer with kpnp_server_file_bytes or kpnp_server_file_fail */
+	KPNP_SEV_FILE_NEED = 9,  /* 12.3: after a FILEREQ, at kpnp_server_poll while stream 1 has room. Answer with at most
+	                            max_bytes from offset with kpnp_server_file_bytes, or with kpnp_server_file_fail. A
+	                            need not answered leaves the transfer waiting; a newer request, or a new level,
+	                            replaces it, and an answer to the older is KPNP_E_STATE. */
 	KPNP_SEV_PARAM = 10,     /* 4.6 */
 	KPNP_SEV_DIAGNOSTIC = 11
 };
@@ -888,7 +897,9 @@ enum {
 	KPNP_CEV_EVENT = 15,      /* 9.1 */
 	KPNP_CEV_GAME_BYTES = 16, /* 9.2, 9.3 */
 	KPNP_CEV_PARAM = 17,      /* 4.6 */
-	KPNP_CEV_DIAGNOSTIC = 18
+	KPNP_CEV_DIAGNOSTIC = 18,
+	KPNP_CEV_FILE_RESUME = 19 /* 12.3: give the bytes held with kpnp_client_file_bytes, or kpnp_client_file_fail
+	                             when they cannot be read */
 };
 
 /* demo_time: from the demo player, the time of the record the event came from, since the start of the demo (13);
@@ -949,7 +960,9 @@ typedef struct kpnp_client_event {
 		/* 12.4: fetch the entry's file with a GET of base_url followed by the 64 lower-case hexadecimal digits of
 		   hash. The fetch is of the whole file and always starts at offset 0, whatever from the answer gave: the
 		   caller drops what it held of the entry, gives the bytes from offset 0 with kpnp_client_file_bytes, and
-		   ends with kpnp_client_file_done or kpnp_client_file_fail. */
+		   ends with kpnp_client_file_done or kpnp_client_file_fail. A done or fail names the entry, not the base
+		   URL: once a GET has ended (KPNP_DISCARDED, done or fail), give nothing more of it, since a late done or
+		   fail would be taken for the GET of the next KPNP_CEV_FILE_HTTP of the same entry. */
 		struct {
 			kpnp_level_serial serial;
 			uint64_t file_size;
@@ -971,13 +984,24 @@ typedef struct kpnp_client_event {
 			uint32_t pad;
 		} file_done;
 		/* 12.2-12.4: the entry cannot be had (no way to fetch it, or every way failed); for an entry with
-		   KPNP_MANIFEST_NEEDED a KPNP_CEV_CLOSED event follows (kpnp_file_answer). */
+		   KPNP_MANIFEST_NEEDED a KPNP_CEV_CLOSED event follows (kpnp_file_answer). why: a line for a person saying
+		   what ended it: no source, a path a client may not use, the server's refusal, more bytes than the size, a
+		   SHA-256 that differs, or every base URL failed. */
 		struct {
 			kpnp_level_serial serial;
 			kpnp_span why;
 			kpnp_entry_ix entry;
 			uint32_t pad;
 		} file_failed;
+		/* 12.3, 12.5: a fetch of the entry resumes in-band from "from": give the bytes held of it, from offset 0
+		   to from, with kpnp_client_file_bytes, so that the whole file is checked, or call kpnp_client_file_fail,
+		   and it is fetched from offset 0. */
+		struct {
+			kpnp_level_serial serial;
+			kpnp_file_off from;
+			kpnp_entry_ix entry;
+			uint32_t pad;
+		} file_resume;
 		struct {
 			kpnp_level_serial serial;
 		} ready;
@@ -1009,9 +1033,7 @@ typedef struct kpnp_client_event {
 } kpnp_client_event;
 
 /* ---- server ----
-   Every function takes the object first and returns a kpnp_result unless shown. Until the library implements it,
-   a call whose arguments pass the checks returns KPNP_E_NOT_IMPLEMENTED; what this header says of the call is
-   the contract it is built to.
+   Every function takes the object first and returns a kpnp_result unless shown.
 
    A level (7.1, 11.1): kpnp_server_level_begin starts it for the whole server and discards the declarations,
    tables and rows of the level before; the classes, tables, table entries, baselines and manifest given after it
@@ -1091,8 +1113,14 @@ KPNP_API kpnp_result kpnp_server_table_set(kpnp_server *s, kpnp_table_id t, kpnp
    baseline only when the connection has acknowledged stream 0 to the end of that BASELINE (8.5), the entity is of
    the baseline's class, and the record is shorter that way. */
 KPNP_API kpnp_result kpnp_server_baseline(kpnp_server *s, kpnp_entity e, kpnp_class_id cls, const void *row);
-/* 12.1: manifest entries of the current level, numbered on from the entries given before: all of them, or none
-   when one is refused. */
+/* 12.1: manifest entries of the current level, numbered on from the entries given before: all of them, or none when
+   one is refused. The game lists the map file (12.1). KPNP_E_STATE before the first kpnp_server_level_begin, or once
+   kpnp_server_level has sent the current level to a connection, as kpnp_server_tables: the manifest goes with the
+   level, before READY. KPNP_E_INVALID: flag bits other than KPNP_MANIFEST_NEEDED and KPNP_MANIFEST_IN_BAND, or a path
+   equal to another entry's when ASCII letter case is ignored. KPNP_E_LIMIT: the entries would take more than the
+   server's max_manifest in MANIFEST bodies, or the level would hold 2^32 - 1 entries. KPNP_E_NOMEM:
+   level_arena_budget cannot hold them. The MANIFEST bodies also carry their counts: a client whose max_manifest they
+   pass is closed by kpnp_server_level with reason 2. */
 KPNP_API kpnp_result kpnp_server_manifest(kpnp_server *s, const kpnp_manifest_entry *e, size_t n);
 /* 7.1, 11.1: sends the current level to one connection, with its player (0: none), and READY (see above): the whole
    of LEVEL, the declarations and READY is queued for the connection, or nothing is. The serial is one more than
@@ -1192,9 +1220,13 @@ KPNP_API kpnp_result kpnp_server_game_bytes(kpnp_server *s, kpnp_conn_id c, cons
    snapshot, and before the first after a level of another tick length changed the interval in whole ticks. A change
    kpnp_server_param has sent is never sent again. */
 KPNP_API kpnp_result kpnp_server_param(kpnp_server *s, kpnp_conn_id c, const kpnp_param_change *p);
-/* 12.3: bytes of a file the client asked for, answering KPNP_SEV_FILE_NEED. */
+/* 12.3: bytes of a file the client asked for, answering KPNP_SEV_FILE_NEED. KPNP_E_STATE: not the next bytes of the
+   transfer the event asked for (a newer request, a new level, or no need outstanding). KPNP_E_INVALID: no data, or
+   more than is left of the file. KPNP_E_BUFFER: more than max_bytes; nothing is sent. KPNP_E_CLOSED: the connection
+   is not open. */
 KPNP_API kpnp_result kpnp_server_file_bytes(kpnp_server *s, kpnp_conn_id c, const kpnp_file_chunk *b);
-/* 12.3: the file cannot be read, answering KPNP_SEV_FILE_NEED. */
+/* 12.3: the file cannot be read, answering KPNP_SEV_FILE_NEED. KPNP_E_STATE as kpnp_server_file_bytes. KPNP_E_BUFFER:
+   no room now; call it again after kpnp_server_poll. */
 KPNP_API kpnp_result kpnp_server_file_fail(kpnp_server *s, kpnp_conn_id c, const kpnp_file_ref *f);
 /* 5.6: closes a connection with a reason and a text of at most KPNP_CLOSE_TEXT_MAX bytes: a KPNP_CLOSE_* reason, or
    a number of the block of an extension active on the connection (KPNP_EXT_BASE_MIN and up, 4.7). 8 to 63 are
@@ -1212,8 +1244,8 @@ KPNP_API kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *e
 KPNP_API kpnp_time_us kpnp_server_wake(const kpnp_server *s);
 
 /* ---- client ----
-   Until the library implements it, a call whose arguments pass the checks returns KPNP_E_NOT_IMPLEMENTED; what
-   this header says of the call is the contract it is built to.
+   Until the library implements them, the demo calls (13) whose arguments pass the checks return
+   KPNP_E_NOT_IMPLEMENTED; what this header says of them is the contract they are built to.
 
    Sending. kpnp_client_enter, kpnp_client_console, kpnp_client_userinfo and kpnp_client_param return KPNP_E_STATE
    before KPNP_CEV_CONNECTED. KPNP_E_BUFFER: stream 0 has no room for the message now; nothing is queued, call
@@ -1264,6 +1296,8 @@ KPNP_API kpnp_result kpnp_client_class_field(const kpnp_client *c, kpnp_class_id
    no connection yet. KPNP_E_CLOSED once the attempt has ended and its closed event has been taken, or ended without
    one (KPNP_AOUT_P32, KPNP_AOUT_ABANDON, KPNP_AOUT_STOP). */
 KPNP_API kpnp_result kpnp_client_conn_stats(const kpnp_client *c, kpnp_conn_stats *out);
+/* 12.2-12.4: a LEVEL ends every offer and fetch of the level before with no event: stop any GET of it. A FILEDATA of
+   the level before may still arrive; it is counted (KPNP_DIAG_FILEDATA_STALE), not given. */
 /* 11.1: the level is loaded; the client may be sent snapshots. KPNP_E_STATE before the KPNP_CEV_READY event of level
    s has been queued, for another level, and once the ENTER of s is sent. */
 KPNP_API kpnp_result kpnp_client_enter(kpnp_client *c, kpnp_level_serial s);
@@ -1295,14 +1329,24 @@ KPNP_API kpnp_result kpnp_client_userinfo(kpnp_client *c, const char *text);
 KPNP_API kpnp_result kpnp_client_cevent(kpnp_client *c, const kpnp_cevent_out *e);
 /* 4.6: changes the client's rate or snapshot interval. */
 KPNP_API kpnp_result kpnp_client_param(kpnp_client *c, const kpnp_param_change *p);
-/* 12.2-12.4: the answer to KPNP_CEV_FILE_WANT for one entry (kpnp_file_answer). */
+/* The four file calls below return KPNP_E_BUFFER when the client holds as many events as it can and the caller has
+   not taken them: nothing changes; take events with kpnp_client_next_event and call again. */
+/* 12.2-12.4: the answer to KPNP_CEV_FILE_WANT for one entry (kpnp_file_answer). KPNP_E_STATE: before
+   KPNP_CEV_CONNECTED, for a serial that is not the current level's, or for an entry not offered yet or answered
+   already. KPNP_E_INVALID: an entry the manifest does not have, or from past its size. */
 KPNP_API kpnp_result kpnp_client_file_answer(kpnp_client *c, const kpnp_file_answer *a);
-/* 12.4: bytes of a file fetched over HTTP, answering KPNP_CEV_FILE_HTTP; they run from offset 0 on, in order. */
+/* 12.4, 12.3: bytes of the entry's file, from offset 0 on, in order: answering KPNP_CEV_FILE_HTTP, the bytes the
+   GET gives; answering KPNP_CEV_FILE_RESUME, the bytes held. KPNP_DISCARDED: they would pass the entry's size; none
+   is taken and that fetch is over: stop the GET, and call neither kpnp_client_file_done nor kpnp_client_file_fail
+   for it; the library goes on to the next source. KPNP_E_STATE: no such fetch is in progress: a late call, one
+   after the level changed, or one after KPNP_DISCARDED, done or fail before the next KPNP_CEV_FILE_HTTP or
+   KPNP_CEV_FILE_RESUME is taken. KPNP_E_INVALID: an offset that is not the next byte, or held bytes past from. */
 KPNP_API kpnp_result kpnp_client_file_bytes(kpnp_client *c, const kpnp_file_chunk *b);
-/* 12.4: the HTTP fetch of an entry is complete. */
+/* 12.4: the HTTP fetch of an entry is complete. KPNP_E_STATE as kpnp_client_file_bytes. */
 KPNP_API kpnp_result kpnp_client_file_done(kpnp_client *c, const kpnp_file_ref *f);
 /* 12.4: the HTTP fetch of an entry failed; the library falls back to the next base URL, then to 12.3 when the
-   entry has KPNP_MANIFEST_IN_BAND, and otherwise gives KPNP_CEV_FILE_FAILED. */
+   entry has KPNP_MANIFEST_IN_BAND, and otherwise gives KPNP_CEV_FILE_FAILED. Answering KPNP_CEV_FILE_RESUME: the
+   bytes held cannot be read, and the entry is fetched from offset 0. KPNP_E_STATE as kpnp_client_file_bytes. */
 KPNP_API kpnp_result kpnp_client_file_fail(kpnp_client *c, const kpnp_file_ref *f);
 /* 5.6: closes the connection with a reason and a text of at most KPNP_CLOSE_TEXT_MAX bytes: a KPNP_CLOSE_* reason,
    or a number of the block of an extension active on the connection (KPNP_EXT_BASE_MIN and up, 4.7); 8 to 63, and

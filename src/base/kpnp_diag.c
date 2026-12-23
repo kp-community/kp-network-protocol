@@ -143,6 +143,12 @@ static const kpnp_diag_info table[] = {
 	    "an unreliable event or unit for a client that has not entered the level was not sent"),
 	ROW(KPNP_DIAG_BASE_EVICTED, "8.3", "", KPNP_OK, KPNP_DIAGK_COUNT_ONLY,
 	    "a snapshot kept as a delta base was given up at the budget; one with no base follows"),
+	ROW(KPNP_DIAG_FILEREQ_BAD, "12.3", "REQ-FETCH-006", KPNP_E_PROTOCOL, KPNP_DIAGK_PROTOCOL,
+	    "a FILEREQ body was malformed, or named an entry not in the manifest or an offset past its size"),
+	ROW(KPNP_DIAG_FILEDATA_BAD, "12.3", "REQ-FETCH-008", KPNP_E_PROTOCOL, KPNP_DIAGK_PROTOCOL,
+	    "a FILEDATA body was malformed or held more than 16384 bytes of data"),
+	ROW(KPNP_DIAG_FILEDATA_STALE, "12.3", "REQ-FETCH-002", KPNP_OK, KPNP_DIAGK_COUNT_ONLY,
+	    "a FILEDATA the newest request does not lead the client to expect was ignored"),
 };
 _Static_assert(COUNT_OF(table) == KPNP_DIAG_LAST, "a row for every code, the last one KPNP_DIAG_LAST");
 

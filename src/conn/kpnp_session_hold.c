@@ -123,7 +123,7 @@ void kpnp_session_hold_release(kpnp_session *s)
 	if (s->hold == NULL || s->dead) {
 		return;
 	}
-	while (s->hold->n > 0u && !kpnp_session_events_cevent_on(s) && head_due(s, &s->hold->slot[s->hold->head])) {
+	while (s->hold->n > 0u && !kpnp_session_events_waiting(s) && head_due(s, &s->hold->slot[s->hold->head])) {
 		release_head(s);
 	}
 }

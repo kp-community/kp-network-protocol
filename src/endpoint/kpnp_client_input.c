@@ -8,29 +8,24 @@
 #include "conn/kpnp_session_input.h"
 #include "endpoint/kpnp_client_impl.h"
 
-/* The binding of the current level's input class (the decl area's, kpnp_session_decl_binding), found once a
-   level. KPNP_E_STATE before the first level, and when the level has no input class or the caller's bindings hold
-   none. */
+/* The binding of the current level's input class (the decl area's, kpnp_session_decl_binding), into c->input.
+   KPNP_E_STATE before the first level, and when the level has no input class or the caller's bindings hold none. */
 static kpnp_result input_binding(kpnp_client *c)
 {
-	kpnp_level_serial serial = kpnp_signon_serial(kpnp_session_signon(c->conn.sess));
 	const kpnp_rec_ctx *ctx = kpnp_session_decl_rec_ctx(c->conn.sess);
 	const kpnp_class *cls = ctx != NULL ? ctx->input_class : NULL;
 	kpnp_classdef d;
 
-	if (kpnp_level_serial_is_none(serial) || cls == NULL) {
+	if (kpnp_level_serial_is_none(kpnp_signon_serial(kpnp_session_signon(c->conn.sess))) || cls == NULL) {
 		return KPNP_E_STATE;
 	}
-	if (!kpnp_level_serial_eq(c->input.serial, serial)) {
-		memset(&d, 0, sizeof d);
-		d.size = (uint32_t)sizeof d;
-		if (kpnp_class_info(cls, &d) != KPNP_OK) {
-			return KPNP_E_STATE;
-		}
-		c->input.serial = serial;
-		c->input.binding = kpnp_session_decl_binding(c->conn.sess, d.id, &c->input.row_size);
-		c->input.fields = d.field_count;
+	memset(&d, 0, sizeof d);
+	d.size = (uint32_t)sizeof d;
+	if (kpnp_class_info(cls, &d) != KPNP_OK) {
+		return KPNP_E_STATE;
 	}
+	c->input.binding = kpnp_session_decl_binding(c->conn.sess, d.id, &c->input.row_size);
+	c->input.fields = d.field_count;
 	return c->input.binding != NULL ? KPNP_OK : KPNP_E_STATE;
 }
 

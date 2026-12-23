@@ -282,16 +282,26 @@ kpnp_result kpnp_stream_tx_init(kpnp_stream_tx *s, kpnp_stream_id id, size_t que
 	return KPNP_OK;
 }
 
-/* Whether the queue has room for total more bytes, and the stream's offsets stay below 2^64 - 1 and, for stream 1,
-   below limit (REQ-STREAM-007). */
+size_t kpnp_stream_tx_room_under(const kpnp_stream_tx *s, kpnp_stream_off limit)
+{
+	uint64_t room;
+	uint64_t window;
+
+	if (s == NULL) {
+		return 0u;
+	}
+	room = s->queue_bytes - (s->queued_end - s->unacked);
+	if (room > UINT64_MAX - s->queued_end) {
+		room = UINT64_MAX - s->queued_end;
+	}
+	window = s->queued_end < limit.v ? limit.v - s->queued_end : 0u;
+	return (size_t)(s->id.v == 1u && window < room ? window : room);
+}
+
+/* Whether the queue has room for total more bytes: the room kpnp_stream_tx_room_under gives (REQ-STREAM-007). */
 static bool queue_has_room(const kpnp_stream_tx *s, size_t total, kpnp_stream_off limit)
 {
-	uint64_t held = s->queued_end - s->unacked;
-
-	if (total > s->queue_bytes - held || total > UINT64_MAX - s->queued_end) {
-		return false;
-	}
-	return s->id.v != 1u || (s->queued_end < limit.v && total <= limit.v - s->queued_end);
+	return total <= kpnp_stream_tx_room_under(s, limit);
 }
 
 kpnp_result kpnp_stream_tx_message(kpnp_stream_tx *s, kpnp_msg_type t, kpnp_span body, uint64_t peer_max_message,

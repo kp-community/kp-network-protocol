@@ -75,6 +75,11 @@ kpnp_result kpnp_session_gate(const kpnp_session *s, kpnp_time_us now);
    events, and messages whose events are being given, may wait. */
 kpnp_result kpnp_session_gate_send(const kpnp_session *s, kpnp_time_us now);
 
+/* The gate of a client's file calls (kpnp_session_files.h, Gates): as kpnp_session_gate, but what waits in an area's
+   cursor does not count: KPNP_E_STATE while an action or a batch waits; KPNP_E_BUFFER while the event ring has fewer
+   than KPNP_SESSION_FILES_EVENTS entries free. It changes nothing. */
+kpnp_result kpnp_session_gate_files(const kpnp_session *s, kpnp_time_us now);
+
 /* Queues an action of kind with the type t (has_msg_type true). The ring always has room (see Draining); were it
    full, the action would be lost and the session dead, nothing queued overwritten. */
 kpnp_session_action *kpnp_session_act(kpnp_session *s, kpnp_session_action_kind kind, kpnp_msg_type t);

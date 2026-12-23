@@ -13,8 +13,9 @@ kpnp_add_test_tool(NAME kpnp-esim SOURCES
 	sim/endpoint/esim_repl.c sim/endpoint/esim_repl_dump.c sim/endpoint/esim_repl_end.c
 	sim/endpoint/esim_repl_judge.c sim/endpoint/esim_scenario.c sim/endpoint/esim_scenario_repl.c
 	sim/endpoint/esim_server.c sim/endpoint/esim_step.c sim/endpoint/esim_world.c
+	sim/endpoint/esim_lab.c sim/endpoint/esim_lab_mem.c sim/endpoint/esim_lab_wire.c
 	support/kpnp_test_alloc.c support/kpnp_test_classic.c support/kpnp_test_random.c)
-target_link_libraries(kpnp-esim PRIVATE kpnp_simbase kpnp_test_refmodel)
+target_link_libraries(kpnp-esim PRIVATE kpnp_simbase kpnp_test_refmodel kpnp_lab)
 target_include_directories(kpnp-esim PRIVATE "${PROJECT_SOURCE_DIR}/tests/sim/endpoint" "${PROJECT_SOURCE_DIR}/tests/api")
 file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/xcodec/repl")
 # the dump opens its file with the standard fopen, which the Windows C library marks deprecated

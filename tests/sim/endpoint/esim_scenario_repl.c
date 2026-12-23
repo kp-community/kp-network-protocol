@@ -2,6 +2,7 @@
 /* The scenario lines of the synthetic world (esim_scenario.h): "world:", "clients", "bound:" and the words of the
    "link" step. */
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -39,6 +40,33 @@ static int num32(const char *w, uint32_t *out, char *err, size_t errsize)
 	return 1;
 }
 
+/* One key of a play world's scene: 1 when read, 0 with err set, -1 when it is none of the scene's. */
+static int play_key(kc_scene *sc, const char *k, const char *v, char *err, size_t errsize)
+{
+	static const char *const PM_NAMES[] = {"movers", "animated", "events", "churn", "moving"};
+	uint32_t *const pm[] = {&sc->movers_pm, &sc->animated_pm, &sc->event_pm, &sc->churn_pm, &sc->players_moving_pm};
+	static const char *const COUNT_NAMES[] = {"speed", "turn", "radius", "entries", "entry_len"};
+	uint32_t *const counts[] = {&sc->speed, &sc->turn_deg, &sc->radius, &sc->entries, &sc->entry_len};
+	uint32_t on = 0u;
+	size_t i;
+
+	for (i = 0u; i < sizeof PM_NAMES / sizeof PM_NAMES[0]; i++) {
+		if (strcmp(PM_NAMES[i], k) == 0) {
+			return num32(v, pm[i], err, errsize) && (*pm[i] <= 1000u || bad(err, errsize, "per mille", v));
+		}
+	}
+	for (i = 0u; i < sizeof COUNT_NAMES / sizeof COUNT_NAMES[0]; i++) {
+		if (strcmp(COUNT_NAMES[i], k) == 0) {
+			return num32(v, counts[i], err, errsize);
+		}
+	}
+	if (strcmp(k, "crowd") != 0) {
+		return -1;
+	}
+	sc->crowd = num32(v, &on, err, errsize) && on == 1u;
+	return on <= 1u ? 1 : bad(err, errsize, "crowd", v);
+}
+
 /* One key of the world line. */
 static int world_key(esim_world_cfg *wc, const char *k, const char *v, char *err, size_t errsize)
 {
@@ -47,6 +75,13 @@ static int world_key(esim_world_cfg *wc, const char *k, const char *v, char *err
 		&wc->dump};
 	size_t i;
 
+	if (wc->scene.kind == KC_SCENE_PLAY) {
+		int played = play_key(&wc->scene, k, v, err, errsize);
+
+		if (played >= 0) {
+			return played;
+		}
+	}
 	for (i = 0u; i < sizeof NAMES / sizeof NAMES[0]; i++) {
 		if (strcmp(NAMES[i], k) == 0) {
 			return num32(v, counts[i], err, errsize);
@@ -61,17 +96,19 @@ static int world_key(esim_world_cfg *wc, const char *k, const char *v, char *err
 	return bad(err, errsize, "unknown world key", k);
 }
 
-/* world: classic <key> <value> ... */
+/* world: classic|play <key> <value> ... */
 static int parse_world(esim_scenario *sc, char **w, int n, char *err, size_t errsize)
 {
 	esim_world_cfg *wc = &sc->world;
+	bool play = n >= 2 && strcmp(w[1], "play") == 0;
 	int i;
 
-	if (n < 2 || strcmp(w[1], "classic") != 0) {
-		return bad(err, errsize, "world", "the only world is classic");
+	if (n < 2 || (!play && strcmp(w[1], "classic") != 0)) {
+		return bad(err, errsize, "world", "the worlds are classic and play");
 	}
 	memset(wc, 0, sizeof *wc);
 	wc->on = 1u;
+	wc->scene.kind = play ? KC_SCENE_PLAY : KC_SCENE_STRESS;
 	wc->edicts = REPL_EDICTS_DEFAULT;
 	wc->events = REPL_EVENTS_DEFAULT;
 	wc->settle = REPL_SETTLE_DEFAULT;
@@ -84,6 +121,7 @@ static int parse_world(esim_scenario *sc, char **w, int n, char *err, size_t err
 	if (i != n) {
 		return bad(err, errsize, "a key without a value", w[i]);
 	}
+	wc->visible = play && wc->visible == 0u ? wc->present : wc->visible;
 	if (wc->edicts < 3u || wc->edicts > REPL_EDICTS_MAX || wc->present == 0u || wc->visible == 0u) {
 		return bad(err, errsize, "world", "present and visible above 0, edicts 3 to 1024");
 	}
@@ -178,4 +216,28 @@ int esim_scenario_repl_link(const esim_scenario *sc, esim_step *s, const esim_wo
 		return bad(err, errsize, "loss per mille", w[6]);
 	}
 	return 1;
+}
+
+static bool bottleneck(const sim_link_cfg *l)
+{
+	return l->rate != 0u || l->queue_bytes != 0u;
+}
+
+int esim_scenario_repl_unavailable(const esim_scenario *sc, char *err, size_t errsize)
+{
+	const char *what = sc->world.scene.kind != KC_SCENE_STRESS ? "world: play" : NULL;
+	uint32_t i;
+
+	what = what == NULL && bottleneck(&sc->link) ? "link rate and queue" : what;
+	for (i = 0u; what == NULL && i < sc->npeers; i++) {
+		const esim_peer_cfg *p = &sc->peer[i];
+
+		what = p->fps != 0u ? "client fps" : what;
+		what = what == NULL && (bottleneck(&p->link[0]) || bottleneck(&p->link[1])) ? "link rate and queue" : what;
+	}
+	if (what == NULL) {
+		return 1;
+	}
+	snprintf(err, errsize, "%s: not available in this build", what);
+	return 0;
 }

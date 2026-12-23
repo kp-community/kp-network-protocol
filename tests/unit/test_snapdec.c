@@ -1012,7 +1012,7 @@ static kpnp_result world_deliver(kpnp_test_rand *rng, bool *complete)
    when c is given. KPNP_OK, or the first other result of the decoder. */
 static kpnp_result world_run(size_t fail_at, unsigned snaps, wcheck *c)
 {
-	kc_world_config wc = {0x5EED0505u, 1u, 90u, 60u, W_EDICTS};
+	kc_world_config wc = {0x5EED0505u, 1u, 90u, 60u, W_EDICTS, {0}};
 	kc_world *w = kc_world_create(&wc);
 	kpnp_test_rand rng = kpnp_test_rand_seed(0xB0A7u);
 	kpnp_result r;

@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The server endpoint (kpnp/kpnp.h): create and destroy, the sizes a configuration of zeros selects, the
-   statistics of a connection, and the calls of the later stages that no replication area holds (the manifest and
-   the files), which check their arguments and then return KPNP_E_NOT_IMPLEMENTED without looking at the server.
-   The rest is in the files kpnp_server_impl.h names. */
+   statistics of a connection. The rest is in the files kpnp_server_impl.h names. */
 
 #include <string.h>
 
@@ -217,26 +215,7 @@ void kpnp_server_destroy(kpnp_server *s)
 	kpnp_endmem_free(&alloc, s, &block);
 }
 
-/* ---- the calls of the later stages outside replication ---- */
-
-/* 12.1 */
-kpnp_result kpnp_server_manifest(kpnp_server *s, const kpnp_manifest_entry *e, size_t n)
-{
-	kpnp_result r;
-	size_t i;
-
-	if (s == NULL) {
-		return KPNP_E_INVALID;
-	}
-	r = kpnp_arg_array(e, n, sizeof *e, sizeof *e);
-	for (i = 0u; i < n && r == KPNP_OK; i++) {
-		kpnp_manifest_entry one;
-
-		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(e, i));
-		r = kpnp_srv_check_manifest_entry(&one);
-	}
-	return kpnp_arg_stub(r);
-}
+/* ---- the statistics ---- */
 
 /* Library interface; no section of the RFC applies. */
 kpnp_result kpnp_server_conn_stats(const kpnp_server *s, kpnp_conn_id c, kpnp_conn_stats *out)
@@ -264,22 +243,4 @@ kpnp_result kpnp_server_conn_stats(const kpnp_server *s, kpnp_conn_id c, kpnp_co
 		return kpnp_endpump_stats_none(x->opened, s->now, out);
 	}
 	return kpnp_endpump_stats(&x->conn, x->opened, out);
-}
-
-/* 12.3 */
-kpnp_result kpnp_server_file_bytes(kpnp_server *s, kpnp_conn_id c, const kpnp_file_chunk *b)
-{
-	if (s == NULL || !kpnp_conn_id_valid(c) || b == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(kpnp_args_file_chunk(b));
-}
-
-/* 12.3 */
-kpnp_result kpnp_server_file_fail(kpnp_server *s, kpnp_conn_id c, const kpnp_file_ref *f)
-{
-	if (s == NULL || !kpnp_conn_id_valid(c) || f == NULL) {
-		return KPNP_E_INVALID;
-	}
-	return kpnp_arg_stub(kpnp_args_file_ref(f));
 }

@@ -20,6 +20,7 @@
 #include "base/kpnp_arith.h"
 #include "base/kpnp_names.h"
 #include "codec/kpnp_bind.h"
+#include "codec/kpnp_layout.h"
 #include "conn/kpnp_session_decl.h"
 #include "endpoint/kpnp_server_impl.h"
 #include "sm/kpnp_schema.h"
@@ -321,6 +322,7 @@ void kpnp_srv_decl_set(kpnp_server *s, kpnp_srv_set *u, uint64_t max_entities, k
 	set->value_at = set_value_at;
 	set->class_at = set_class_at;
 	set->baseline_at = set_baseline_at;
+	kpnp_srv_files_decl_set(s, set);
 }
 
 /* ---- the calls ---- */
@@ -440,7 +442,7 @@ kpnp_result kpnp_server_table_set(kpnp_server *s, kpnp_table_id t, kpnp_table_ix
 /* 8.5: the row through the binding, the one judge of a value (kpnp_bind_from_row), into the server's wire row. */
 static kpnp_result baseline_row(kpnp_server *s, const kpnp_srv_class *k, const void *row)
 {
-	if (k == NULL || k->kind != KPNP_KIND_ENTITY || (row == NULL && k->row_size != 0u)) {
+	if (k == NULL || k->cls->kind != KPNP_KIND_ENTITY || (row == NULL && k->row_size != 0u)) {
 		return KPNP_E_INVALID; /* REQ-BASELINE-007 */
 	}
 	memset(s->wire, 0, KPNP_CLASS_MAX_FIELDS * sizeof *s->wire); /* a field the binding does not hold is 0 */

@@ -93,7 +93,7 @@ static kpnp_result snap_gate(const kpnp_server *s, const kpnp_srv_slot *x, const
 		return KPNP_E_STATE;
 	}
 	*pk = kpnp_srv_class_of(s, v->player_class);
-	if (*pk == NULL || (*pk)->kind != KPNP_KIND_PLAYER || (*pk)->binding == NULL ||
+	if (*pk == NULL || (*pk)->cls->kind != KPNP_KIND_PLAYER || (*pk)->binding == NULL ||
 	    (v->player_row == NULL && (*pk)->row_size != 0u)) {
 		return KPNP_E_INVALID;
 	}

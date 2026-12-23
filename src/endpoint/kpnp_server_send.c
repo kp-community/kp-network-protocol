@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "codec/kpnp_bind.h"
+#include "codec/kpnp_layout.h"
 #include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_events.h"
 #include "endpoint/kpnp_server_impl.h"
@@ -60,7 +61,7 @@ static kpnp_result event_wire(kpnp_server *s, const kpnp_event_out *e)
 
 	memset(&d, 0, sizeof d);
 	d.size = (uint32_t)sizeof d;
-	if (k == NULL || k->kind != KPNP_KIND_EVENT || (e->row == NULL && k->row_size != 0u) ||
+	if (k == NULL || k->cls->kind != KPNP_KIND_EVENT || (e->row == NULL && k->row_size != 0u) ||
 	    kpnp_class_info(k->cls, &d) != KPNP_OK) {
 		return KPNP_E_INVALID;
 	}

@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "endpoint/kpnp_server_impl.h"
+#include "esim_lab.h"
 #include "sm/kpnp_snapenc.h"
 #include "sm/kpnp_tickstore.h"
 
@@ -39,6 +40,55 @@ static kpnp_test_alloc *alloc_new(bool *ok)
 	return a;
 }
 
+/* The allocators of one side: the lab's counting one when it asks (esim_world.plain_alloc), else the test adapter. */
+static void side_alloc(const esim_world *w, kpnp_test_alloc **test, lab_alloc **plain, bool *ok)
+{
+	if (!w->plain_alloc) {
+		*test = alloc_new(ok);
+		return;
+	}
+	*plain = zalloc(1u, sizeof **plain, ok);
+	if (*plain != NULL) {
+		lab_alloc_init(*plain);
+	}
+}
+
+static const kpnp_allocator *side_port(kpnp_test_alloc *test, lab_alloc *plain)
+{
+	return plain != NULL ? &plain->port : &test->port;
+}
+
+void esim_repl_mem(const esim_world *w, uint32_t peer, size_t *live, size_t *peak)
+{
+	const esim_repl *r = w->repl;
+	const kpnp_test_alloc *t = w->alloc;
+	const lab_alloc *p = NULL;
+
+	*live = 0u;
+	*peak = 0u;
+	if (r != NULL && peer == ESIM_LAB_SERVER) {
+		t = r->salloc;
+		p = r->splain;
+	} else if (r != NULL && peer < w->sc->npeers) {
+		t = r->peer[peer].alloc;
+		p = r->peer[peer].plain;
+	} else if (r != NULL) {
+		return;
+	}
+	*live = p != NULL ? p->live_bytes : (t != NULL ? t->live_bytes : 0u);
+	*peak = p != NULL ? p->peak_bytes : (t != NULL ? t->peak_bytes : 0u);
+}
+
+/* The bytes live in a side's allocator. */
+static size_t live_of(const esim_world *w, uint32_t peer)
+{
+	size_t live;
+	size_t peak;
+
+	esim_repl_mem(w, peer, &live, &peak);
+	return live;
+}
+
 /* The client's stated limits: the simulator's, with what its line gives. */
 static void peer_limits(const esim_world *w, const esim_peer_cfg *c, kpnp_limits *l)
 {
@@ -56,7 +106,7 @@ static bool peer_create(esim_world *w, esim_repl *r, uint32_t i)
 	bool ok = true;
 	uint32_t k;
 
-	rp->alloc = alloc_new(&ok);
+	side_alloc(w, &rp->alloc, &rp->plain, &ok);
 	peer_limits(w, &w->sc->peer[i], &rp->lim);
 	rp->unrel_seen = zalloc((size_t)ESIM_REPL_RING * bits, 1u, &ok);
 	rp->unrel_tick = zalloc(ESIM_REPL_RING, sizeof *rp->unrel_tick, &ok);
@@ -137,7 +187,7 @@ bool esim_repl_create(esim_world *w)
 	r->tick_us = g_profile.level.tick_len.v;
 	r->stop_at = w->sc->run_until > r->cfg->settle ? w->sc->run_until - r->cfg->settle : 0u;
 	r->per_min = UINT64_MAX;
-	r->salloc = alloc_new(&ok);
+	side_alloc(w, &r->salloc, &r->splain, &ok);
 	r->peer = zalloc(w->sc->npeers, sizeof *r->peer, &ok);
 	ok = ok && world_create(w, r) && oracle_create(r);
 	for (i = 0u; ok && i < w->sc->npeers; i++) {
@@ -147,6 +197,14 @@ bool esim_repl_create(esim_world *w)
 		esim_repl_dump_open(w);
 	}
 	return ok && sim_clock_push(&w->clock, r->tick_us, SIM_EV_APP, 0u, 0u);
+}
+
+static void plain_end(esim_world *w, lab_alloc *a, const char *whose)
+{
+	if (a != NULL && a->live_bytes != 0u) {
+		esim_breach(w, "memory left at the end by %s: %llu bytes", whose, (unsigned long long)a->live_bytes);
+	}
+	free(a);
 }
 
 static void alloc_end(esim_world *w, kpnp_test_alloc *a, const char *whose)
@@ -169,6 +227,7 @@ static void peer_free(esim_world *w, esim_rpeer *rp, const char *name)
 	uint32_t k;
 
 	alloc_end(w, rp->alloc, name);
+	plain_end(w, rp->plain, name);
 	free(rp->unrel_seen);
 	free(rp->unrel_tick);
 	free(rp->run);
@@ -215,6 +274,7 @@ void esim_repl_destroy(esim_world *w)
 	}
 	esim_repl_dump_close(w);
 	alloc_end(w, r->salloc, "the server");
+	plain_end(w, r->splain, "the server");
 	for (i = 0u; r->peer != NULL && i < w->sc->npeers; i++) {
 		peer_free(w, &r->peer[i], w->sc->peer[i].name);
 	}
@@ -228,7 +288,7 @@ void esim_repl_destroy(esim_world *w)
 void esim_repl_server_config(esim_world *w, kpnp_server_config *cfg)
 {
 	if (w->repl != NULL) {
-		cfg->alloc = &w->repl->salloc->port;
+		cfg->alloc = side_port(w->repl->salloc, w->repl->splain);
 		cfg->level_arena_budget = 0u; /* the library's default: the classic level's declarations */
 		cfg->tick_store_budget = (size_t)w->repl->cfg->store;
 	}
@@ -239,7 +299,7 @@ void esim_repl_client_config(esim_world *w, esim_peer *p, kpnp_client_config *cf
 	if (w->repl != NULL) {
 		esim_rpeer *rp = &w->repl->peer[p->index];
 
-		cfg->alloc = &rp->alloc->port;
+		cfg->alloc = side_port(rp->alloc, rp->plain);
 		cfg->limits = &rp->lim;
 		cfg->level_arena_budget = 0u; /* the library's default: the classic decoder at the stated history */
 	}
@@ -268,12 +328,31 @@ static void give_baselines(esim_world *w, esim_repl *r)
 		if (r->world->class_of[e].v == 0u) {
 			continue;
 		}
-		res = kpnp_server_baseline(w->s, kpnp_entity_of(e), kpnp_class_id_of(KC_ENTITY + 1u), &r->world->stage[e].s);
+		ESIM_TIMED(w, ESIM_PH_S_LEVEL, ESIM_LAB_SERVER,
+			res = kpnp_server_baseline(w->s, kpnp_entity_of(e), kpnp_class_id_of(KC_ENTITY + 1u),
+				&r->world->stage[e].s));
 		if (res != KPNP_OK) {
 			esim_breach(w, "kpnp_server_baseline of entity %u gave %d", (unsigned)e, (int)res);
 			return;
 		}
 	}
+}
+
+/* The level's begin and its tables and classes: the lab's "level" phase, one call each. */
+static kpnp_result level_declare(esim_world *w, const esim_repl *r, const kpnp_level_desc *d)
+{
+	kpnp_result res;
+
+	ESIM_TIMED(w, ESIM_PH_S_LEVEL, ESIM_LAB_SERVER, res = kpnp_server_level_begin(w->s, d));
+	if (res == KPNP_OK) {
+		ESIM_TIMED(w, ESIM_PH_S_LEVEL, ESIM_LAB_SERVER,
+			res = kpnp_server_tables(w->s, r->profile->table, KC_TABLES));
+	}
+	if (res == KPNP_OK) {
+		ESIM_TIMED(w, ESIM_PH_S_LEVEL, ESIM_LAB_SERVER,
+			res = kpnp_server_classes(w->s, r->profile->cls, KC_CLASSES));
+	}
+	return res;
 }
 
 kpnp_result esim_repl_begin_level(esim_world *w)
@@ -286,9 +365,7 @@ kpnp_result esim_repl_begin_level(esim_world *w)
 	if (r->gen != 0u && r->cfg->next_tick != 0u) {
 		d.tick_len = kpnp_dur_of(r->cfg->next_tick);
 	}
-	res = kpnp_server_level_begin(w->s, &d);
-	res = res == KPNP_OK ? kpnp_server_tables(w->s, r->profile->table, KC_TABLES) : res;
-	res = res == KPNP_OK ? kpnp_server_classes(w->s, r->profile->cls, KC_CLASSES) : res;
+	res = level_declare(w, r, &d);
 	if (res != KPNP_OK) {
 		return res;
 	}
@@ -303,7 +380,7 @@ kpnp_result esim_repl_begin_level(esim_world *w)
 	}
 	give_baselines(w, r);
 	if (r->gen == 1u) {
-		r->server_fixed = r->salloc->live_bytes;
+		r->server_fixed = live_of(w, ESIM_LAB_SERVER);
 	}
 	return KPNP_OK;
 }
@@ -381,7 +458,7 @@ static void make_snapshot(esim_world *w, esim_peer *p)
 	memset(&a, 0, sizeof a);
 	memset(&b, 0, sizeof b);
 	kpnp_snapenc_stats_get(w->s->enc, &a);
-	res = kpnp_server_snapshot(w->s, p->cid, &v);
+	ESIM_TIMED(w, ESIM_PH_S_SNAP, p->index, res = kpnp_server_snapshot(w->s, p->cid, &v));
 	kpnp_snapenc_stats_get(w->s->enc, &b);
 	esim_line(w, "s snap %s tick %" PRIu64 " r=%d parts %" PRIu64 " held %" PRIu64, p->cfg->name, r->tick, (int)res,
 		b.parts - a.parts, b.held - a.held);
@@ -395,6 +472,7 @@ static void make_snapshot(esim_world *w, esim_peer *p)
 			p->sent.sparam++;
 			p->sent.last = w->now;
 		}
+		esim_lab_made(w, p->index, r->tick);
 		esim_repl_record_made(w, p, &v);
 		rp->made[r->tick % ESIM_REPL_RING].held = b.held - a.held;
 		snapshot_work(r, p, &a, &b);
@@ -424,7 +502,7 @@ static void send_event(esim_world *w, esim_peer *p, uint32_t e)
 	eo.tick = kpnp_tick_of(r->tick);
 	eo.row = &row;
 	eo.reliable = esim_repl_reliable(r, r->tick, e) ? 1u : 0u;
-	res = kpnp_server_send_event(w->s, p->cid, &eo);
+	ESIM_TIMED(w, ESIM_PH_S_EVENT_OUT, p->index, res = kpnp_server_send_event(w->s, p->cid, &eo));
 	if (res == KPNP_E_BUFFER) {
 		n->ev_refused++; /* no room now: the engine drops it */
 		return;
@@ -456,13 +534,23 @@ static void send_events(esim_world *w, esim_peer *p)
 	}
 }
 
+/* Whether a snapshot is due for the connection: the call is the lab's "due" phase. */
+static bool snapshot_due(esim_world *w, const esim_peer *p)
+{
+	bool due = false;
+	kpnp_result res;
+
+	ESIM_TIMED(w, ESIM_PH_S_DUE, p->index,
+		res = kpnp_server_snapshot_due(w->s, p->cid, kpnp_time_of(w->now), &due));
+	return res == KPNP_OK && due;
+}
+
 /* The server's engine for one connection: the snapshot when due, then the events of the tick. */
 static void serve(esim_world *w, esim_peer *p)
 {
 	esim_rpeer *rp = &w->repl->peer[p->index];
-	bool due = false;
 
-	if (kpnp_server_snapshot_due(w->s, p->cid, kpnp_time_of(w->now), &due) == KPNP_OK && due) {
+	if (snapshot_due(w, p)) {
 		make_snapshot(w, p);
 	}
 	if (rp->entered != 0u && rp->entered == p->sent.levels) {
@@ -475,6 +563,18 @@ static void serve(esim_world *w, esim_peer *p)
 			kpnp_session_snap_tx_counts(x->conn.sess, &rp->counts);
 		}
 	}
+}
+
+/* The client's call for one command: the lab's "command" phase, and the command's number noted when it was taken. */
+static kpnp_result give_command(esim_world *w, const esim_peer *p, const gs_usercmd *cmd, kpnp_cmd_num *num)
+{
+	kpnp_result res;
+
+	ESIM_TIMED(w, ESIM_PH_C_CMD, p->index, res = kpnp_client_command(p->c, cmd, kpnp_time_of(w->now), num));
+	if (res == KPNP_OK) {
+		esim_lab_command(w, p->index, num->v);
+	}
+	return res;
 }
 
 /* The client's engine: one command a tick once the level's classes are known (its READY taken). */
@@ -490,7 +590,7 @@ static void command(esim_world *w, esim_peer *p)
 	cmd.forwardmove = (int16_t)(w->repl->tick % 400u);
 	cmd.angles[1] = (int16_t)(p->index * 64u);
 	num.v = 0u;
-	res = kpnp_client_command(p->c, &cmd, kpnp_time_of(w->now), &num);
+	res = give_command(w, p, &cmd, &num);
 	if (res == KPNP_OK && rp->c_entered != 0u && rp->c_entered == rp->level) {
 		rp->n.cmds_sent++;
 	} else if (res != KPNP_OK && res != KPNP_E_BUFFER && res != KPNP_E_CLOSED) {
@@ -513,9 +613,26 @@ static void store_evictions(esim_world *w, esim_repl *r)
 	}
 }
 
+/* The two clocks at the start of a tick, read only when the lab is on; the lab is told at the tick's end. */
+typedef struct tick_stamp {
+	uint64_t wall, thread;
+} tick_stamp;
+
+static tick_stamp tick_begin(const esim_world *w)
+{
+	tick_stamp s = {0u, 0u};
+
+	if (w->lab != NULL) {
+		s.wall = lab_wall_ns();
+		s.thread = lab_thread_ns();
+	}
+	return s;
+}
+
 void esim_repl_tick(esim_world *w)
 {
 	esim_repl *r = w->repl;
+	tick_stamp st = tick_begin(w);
 	kpnp_rows rows;
 	kpnp_result res;
 	uint32_t i;
@@ -531,7 +648,7 @@ void esim_repl_tick(esim_world *w)
 	classes_of_tick(r);
 	kc_world_rows(r->world, &rows);
 	rows.class_of = r->cls;
-	res = kpnp_server_tick(w->s, kpnp_tick_of(r->tick), &rows);
+	ESIM_TIMED(w, ESIM_PH_S_TICK, ESIM_LAB_SERVER, res = kpnp_server_tick(w->s, kpnp_tick_of(r->tick), &rows));
 	esim_line(w, "s tick %" PRIu64 " r=%d", r->tick, (int)res);
 	if (res != KPNP_OK) {
 		esim_breach(w, "kpnp_server_tick gave %d", (int)res);
@@ -549,6 +666,7 @@ void esim_repl_tick(esim_world *w)
 			command(w, p);
 		}
 	}
+	esim_lab_tick(w, r->tick, st.wall, st.thread);
 }
 
 /* ---- the events the engines take ---- */
@@ -653,7 +771,9 @@ void esim_repl_client_event(esim_world *w, esim_peer *p, const kpnp_client_event
 		}
 		return;
 	case KPNP_CEV_SNAPSHOT:
-		esim_repl_judge(w, p, ev);
+		if (!w->judge_off) {
+			esim_repl_judge(w, p, ev);
+		}
 		return;
 	case KPNP_CEV_EVENT:
 		client_took_event(w, p, ev);

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The snapshot encoder (kpnp_snapenc.h): the base, the walk over visible and the base in rising entity order, the
-   records of the tick remembered for every client, and the faults. Parts are kpnp_snapenc_parts.c's. */
+   records of the tick remembered for every client (kpnp_snapenc_memo.c keeps them), and the faults. Parts are
+   kpnp_snapenc_parts.c's. */
 
 #include "sm/kpnp_snapenc.h"
 
@@ -12,10 +13,8 @@
 #include "codec/kpnp_record.h"
 #include "codec/kpnp_rowpack.h"
 #include "sm/kpnp_snapenc_impl.h"
+#include "sm/kpnp_snapenc_memo.h"
 
-#define BIT_REMOVE 0u
-#define BIT_REF 1u
-#define BIT_FIELD 2u
 #define FORM_INT 0u
 #define ENC_ENTITY 5u
 #define SIZE_CAP ((size_t)1 << 31)
@@ -24,42 +23,17 @@
 /* A removal's record after "step": a head of bit 0 alone (8.2, 6.1). */
 static const uint8_t REMOVAL[1] = {0x01u};
 
-/* A record of the tick: entity e from row b (0: from start) to row n, carrying ev as "event" (0: none). */
-typedef struct se_key {
-	uint32_t e;
-	uint32_t b;
-	uint32_t n;
-	uint32_t start;
-	uint64_t ev;
-} se_key;
-
-/* A remembered record: its bytes after "step" in the pool, or none (len 0: the rows are the same). */
-typedef struct se_slot {
-	se_key k;
-	uint64_t ent_max;
-	uint32_t off;
-	uint32_t len;
-	uint32_t gen;
-	uint32_t pad;
-} se_slot;
-
-/* An encoder's memory after its slots: the pool of remembered records, and with cfg.entities above 0 the work array
-   (cfg.entities x KPNP_SNAPENC_WORK_ENTRY) and the staging buffer (KPNP_SNAPENC_STAGE_BYTES) of hold-back with a
-   base; NULL when not taken. */
+/* An encoder's memory after the memo: with entities above 0 the work array (entities x KPNP_SNAPENC_WORK_ENTRY) and
+   the staging buffer (KPNP_SNAPENC_STAGE_BYTES) of hold-back with a base; NULL when not taken. */
 typedef struct se_mem {
-	uint8_t *pool;
 	kpnp_snapenc_note *work;
 	uint8_t *stage;
 } se_mem;
 
 struct kpnp_snapenc {
-	kpnp_snapenc_config cfg;
-	se_slot *slot;
+	size_t entities; /* the configuration's */
+	kpnp_snapenc_memo memo;
 	se_mem mem;
-	size_t pool_used;
-	size_t slots_used;
-	uint32_t gen;         /* a slot is of this tick when its gen is this; 0 is never one */
-	bool have_tick;       /* the memo is of this level and tick */
 	kpnp_level_serial level;
 	kpnp_tick tick;
 	const kpnp_class *ev_cls; /* the class whose "event" index ev_ix is */
@@ -131,26 +105,23 @@ size_t kpnp_snapenc_bytes(const kpnp_snapenc_config *cfg)
 	    cfg->entities > KPNP_TICKSTORE_ENTITIES_MAX) {
 		return 0u;
 	}
-	n = kpnp_size_add(round_up(sizeof(kpnp_snapenc)), kpnp_size_mul(cfg->slots, sizeof(se_slot)));
+	n = kpnp_size_add(round_up(sizeof(kpnp_snapenc)), kpnp_snapenc_memo_slots_bytes(cfg->slots));
 	n = kpnp_size_add(kpnp_size_add(n, round_up(cfg->pool_bytes)), work_bytes(cfg->entities));
 	return n != SIZE_MAX ? n : 0u;
 }
 
-/* The memory after the slots into *m (se_mem): the pool, the work array and the staging buffer, each when cfg asks
-   for it. KPNP_E_NOMEM when a holds them not. */
-static kpnp_result after_slots_alloc(kpnp_arena *a, const kpnp_snapenc_config *cfg, se_mem *m)
+/* The memory after the memo into *m (se_mem): the work array and the staging buffer, each when cfg asks for it.
+   KPNP_E_NOMEM when a holds them not. */
+static kpnp_result after_memo_alloc(kpnp_arena *a, const kpnp_snapenc_config *cfg, se_mem *m)
 {
-	void *pool = NULL;
 	void *work = NULL;
 	void *stage = NULL;
 
-	if ((cfg->pool_bytes != 0u && kpnp_arena_alloc(a, cfg->pool_bytes, ALIGN, &pool) != KPNP_OK) ||
-	    (cfg->entities != 0u &&
-	     (kpnp_arena_alloc_array(a, cfg->entities, KPNP_SNAPENC_WORK_ENTRY, ALIGN, &work) != KPNP_OK ||
-	      kpnp_arena_alloc(a, KPNP_SNAPENC_STAGE_BYTES, ALIGN, &stage) != KPNP_OK))) {
+	if (cfg->entities != 0u &&
+	    (kpnp_arena_alloc_array(a, cfg->entities, KPNP_SNAPENC_WORK_ENTRY, ALIGN, &work) != KPNP_OK ||
+	     kpnp_arena_alloc(a, KPNP_SNAPENC_STAGE_BYTES, ALIGN, &stage) != KPNP_OK)) {
 		return KPNP_E_NOMEM;
 	}
-	m->pool = (uint8_t *)pool;
 	m->work = (kpnp_snapenc_note *)work;
 	m->stage = (uint8_t *)stage;
 	return KPNP_OK;
@@ -160,8 +131,8 @@ kpnp_result kpnp_snapenc_create(kpnp_arena *a, const kpnp_snapenc_config *cfg, k
 {
 	kpnp_arena_mark m;
 	void *mem = NULL;
-	void *slots = NULL;
-	se_mem after = {NULL, NULL, NULL};
+	kpnp_snapenc_memo memo;
+	se_mem after = {NULL, NULL};
 	kpnp_snapenc *enc;
 
 	if (a == NULL || out == NULL || kpnp_snapenc_bytes(cfg) == 0u) {
@@ -169,40 +140,25 @@ kpnp_result kpnp_snapenc_create(kpnp_arena *a, const kpnp_snapenc_config *cfg, k
 	}
 	m = kpnp_arena_mark_now(a);
 	if (kpnp_arena_alloc(a, sizeof *enc, ALIGN, &mem) != KPNP_OK ||
-	    kpnp_arena_alloc_array(a, cfg->slots, sizeof(se_slot), ALIGN, &slots) != KPNP_OK ||
-	    after_slots_alloc(a, cfg, &after) != KPNP_OK || mem == NULL || slots == NULL) {
+	    kpnp_snapenc_memo_alloc(&memo, a, cfg->slots, cfg->pool_bytes) != KPNP_OK ||
+	    after_memo_alloc(a, cfg, &after) != KPNP_OK) {
 		(void)kpnp_arena_rewind(a, m);
 		return KPNP_E_NOMEM;
 	}
 	enc = (kpnp_snapenc *)mem;
-	memset(enc, 0, sizeof *enc);
-	enc->slot = (se_slot *)slots;
-	memset(enc->slot, 0, cfg->slots * sizeof(se_slot));
+	enc->memo = memo;
 	enc->mem = after;
-	enc->cfg = *cfg;
-	enc->gen = 1u;
+	enc->entities = cfg->entities;
 	enc->ev_ix = KPNP_ROWPACK_NONE;
 	*out = enc;
 	return KPNP_OK;
 }
 
-/* Forgets every remembered record: a new generation, the slots cleared when the count wraps. */
-static void forget(kpnp_snapenc *enc)
-{
-	enc->gen++;
-	if (enc->gen == 0u) {
-		memset(enc->slot, 0, enc->cfg.slots * sizeof(se_slot));
-		enc->gen = 1u;
-	}
-	enc->pool_used = 0u;
-	enc->slots_used = 0u;
-}
-
 void kpnp_snapenc_level(kpnp_snapenc *enc)
 {
 	if (enc != NULL) {
-		forget(enc);
-		enc->have_tick = false;
+		kpnp_snapenc_memo_forget(&enc->memo);
+		enc->memo.have_tick = false;
 		enc->ev_cls = NULL; /* a class of the new level may lie where one of the old did */
 		enc->ev_ix = KPNP_ROWPACK_NONE;
 	}
@@ -217,63 +173,10 @@ void kpnp_snapenc_stats_get(const kpnp_snapenc *enc, kpnp_snapenc_stats *out)
 
 size_t kpnp_snapenc_entities(const kpnp_snapenc *enc)
 {
-	return enc != NULL ? enc->cfg.entities : 0u;
+	return enc != NULL ? enc->entities : 0u;
 }
 
 /* ---- the records of the tick ---- */
-
-static size_t key_hash(const se_key *k, size_t mask)
-{
-	uint64_t h = (uint64_t)k->e * UINT64_C(0x9E3779B97F4A7C15);
-
-	h ^= ((uint64_t)k->b << 32 | k->n) * UINT64_C(0xC2B2AE3D27D4EB4F);
-	h ^= (k->ev + k->start) * UINT64_C(0x165667B19E3779F9);
-	h ^= h >> 29;
-	return (size_t)h & mask;
-}
-
-static bool key_eq(const se_key *a, const se_key *b)
-{
-	return a->e == b->e && a->b == b->b && a->n == b->n && a->start == b->start && a->ev == b->ev;
-}
-
-/* The slot of k: one that holds it, or the empty one where it would go; NULL when the table is too full to add. */
-static se_slot *slot_find(kpnp_snapenc *enc, const se_key *k)
-{
-	size_t mask = enc->cfg.slots - 1u;
-	size_t i = key_hash(k, mask);
-	size_t probes;
-
-	for (probes = 0u; probes < enc->cfg.slots; probes++) {
-		se_slot *s = &enc->slot[i];
-
-		if (s->gen != enc->gen || key_eq(&s->k, k)) {
-			return s;
-		}
-		i = (i + 1u) & mask;
-	}
-	return NULL;
-}
-
-/* Keeps a record just computed, when the slots and the pool have room. */
-static void remember(kpnp_snapenc *enc, se_slot *s, const se_key *k, const se_rec *rec)
-{
-	if (s == NULL || enc->slots_used + 1u > enc->cfg.slots / 4u * 3u ||
-	    rec->bytes.n > enc->cfg.pool_bytes - enc->pool_used) {
-		enc->st.not_remembered++;
-		return;
-	}
-	s->k = *k;
-	s->gen = enc->gen;
-	s->ent_max = rec->ent_max;
-	s->off = (uint32_t)enc->pool_used;
-	s->len = (uint32_t)rec->bytes.n;
-	if (rec->bytes.n != 0u) {
-		memcpy(enc->mem.pool + enc->pool_used, rec->bytes.p, rec->bytes.n);
-	}
-	enc->pool_used += rec->bytes.n;
-	enc->slots_used++;
-}
 
 /* The index of "event" in class c (16), worked out once a class. */
 static size_t event_index(kpnp_snapenc *enc, const kpnp_class *c)
@@ -285,6 +188,12 @@ static size_t event_index(kpnp_snapenc *enc, const kpnp_class *c)
 	return enc->ev_ix;
 }
 
+/* Whether the head sends field i, an integer of encoding 5 (an entity number). */
+static bool sends_entity(const kpnp_lfield *f, const kpnp_bits *head, size_t i)
+{
+	return f->form == FORM_INT && f->enc == ENC_ENTITY && kpnp_bits_test(head, KPNP_REC_BIT_FIRST_FIELD + i);
+}
+
 /* The greatest value of an entity field (7.3, encoding 5) the head sends; 0 when it sends none. */
 static uint64_t entity_field_max(const kpnp_class *c, const kpnp_bits *head, const kpnp_wval *row)
 {
@@ -294,7 +203,7 @@ static uint64_t entity_field_max(const kpnp_class *c, const kpnp_bits *head, con
 	for (i = 0u; i < c->field_count; i++) {
 		const kpnp_lfield *f = &c->fields[i];
 
-		if (f->form == FORM_INT && f->enc == ENC_ENTITY && kpnp_bits_test(head, BIT_FIELD + i) && row[i].v > most) {
+		if (sends_entity(f, head, i) && row[i].v > most) {
 			most = row[i].v;
 		}
 	}
@@ -330,7 +239,7 @@ static kpnp_result write_scratch(se_walk *w, const kpnp_record *rec, const kpnp_
 /* The row a record that does not start from the base starts from: zero (NULL) or the entity's baseline, fetched
    through start_of (counted in baseline_rows). KPNP_EMPTY when the entity has no baseline of class cls: no
    baseline, one of another class, or any other answer of start_of. */
-static kpnp_result fresh_row(se_walk *w, const se_key *k, const kpnp_class *cls, const kpnp_wval **start)
+static kpnp_result fresh_row(se_walk *w, const kpnp_snapenc_memo_key *k, const kpnp_class *cls, const kpnp_wval **start)
 {
 	const kpnp_rec_ctx *ctx = w->in->ctx;
 	kpnp_class_id got = {0u};
@@ -352,14 +261,14 @@ static kpnp_result fresh_row(se_walk *w, const se_key *k, const kpnp_class *cls,
 }
 
 /* The start of the record and its head before the fields: from the base's row b, or fresh (head bit 1). */
-static kpnp_result record_start(se_walk *w, const se_key *k, const kpnp_class *cls, kpnp_record *rec,
+static kpnp_result record_start(se_walk *w, const kpnp_snapenc_memo_key *k, const kpnp_class *cls, kpnp_record *rec,
                                 const kpnp_wval **start)
 {
 	kpnp_tickstore_ref b = {k->b};
 	kpnp_tickstore_row rb;
 
 	if (k->start != KPNP_START_BASE) {
-		kpnp_bits_set(&rec->head, BIT_REF);
+		kpnp_bits_set(&rec->head, KPNP_REC_BIT_REF);
 		rec->ref = (uint64_t)cls->id.v * 2u + (k->start == KPNP_START_BASELINE ? 1u : 0u);
 		return fresh_row(w, k, cls, start);
 	}
@@ -373,7 +282,7 @@ static kpnp_result record_start(se_walk *w, const se_key *k, const kpnp_class *c
 }
 
 /* Computes the record of k for entity rows b (the base's) and n (the newest tick's) of class cls. */
-static kpnp_result encode(se_walk *w, const se_key *k, const kpnp_class *cls, se_rec *out)
+static kpnp_result encode(se_walk *w, const kpnp_snapenc_memo_key *k, const kpnp_class *cls, se_rec *out)
 {
 	kpnp_snapenc *enc = w->enc;
 	kpnp_tickstore_ref n = {k->n};
@@ -410,7 +319,7 @@ static kpnp_result encode(se_walk *w, const se_key *k, const kpnp_class *cls, se
 		return KPNP_OK;
 	}
 	if (k->start != KPNP_START_BASE) {
-		kpnp_bits_set(&found, BIT_REF);
+		kpnp_bits_set(&found, KPNP_REC_BIT_REF);
 	}
 	rec.head = found;
 	out->ent_max = entity_field_max(cls, &found, enc->row_new);
@@ -425,20 +334,18 @@ static kpnp_result encode(se_walk *w, const se_key *k, const kpnp_class *cls, se
 /* The record of k: remembered, else computed (and remembered). Rows of the base that the store holds as the same
    bytes give none without a decode. A record from a baseline the entity does not have (fresh_row, KPNP_EMPTY)
    gives none, and is remembered as an empty record, which a later lookup of k gives as none too. */
-static kpnp_result entity_record(se_walk *w, const se_key *k, const kpnp_class *cls, se_rec *out)
+static kpnp_result entity_record(se_walk *w, const kpnp_snapenc_memo_key *k, const kpnp_class *cls, se_rec *out)
 {
 	kpnp_tickstore_ref b = {k->b};
 	kpnp_tickstore_ref n = {k->n};
 	kpnp_snapenc *enc = w->enc;
-	se_slot *s = slot_find(enc, k);
+	kpnp_snapenc_memo_slot *s = kpnp_snapenc_memo_find(&enc->memo, k);
 	kpnp_result r = KPNP_OK;
 
 	memset(out, 0, sizeof *out);
-	if (s != NULL && s->gen == enc->gen) {
+	if (kpnp_snapenc_memo_hit(&enc->memo, s, &out->bytes, &out->ent_max)) {
 		enc->st.records_remembered++;
-		out->bytes = kpnp_span_of(enc->mem.pool + s->off, s->len);
-		out->ent_max = s->ent_max;
-		out->none = s->len == 0u;
+		out->none = out->bytes.n == 0u;
 		return KPNP_OK;
 	}
 	if (k->start == KPNP_START_BASE && k->ev == 0u && kpnp_tickstore_same(w->ts, b, n)) {
@@ -450,8 +357,8 @@ static kpnp_result entity_record(se_walk *w, const se_key *k, const kpnp_class *
 		out->none = true;
 		r = KPNP_OK;
 	}
-	if (r == KPNP_OK) {
-		remember(enc, s, k, out);
+	if (r == KPNP_OK && !kpnp_snapenc_memo_put(&enc->memo, s, k, out->bytes, out->ent_max)) {
+		enc->st.not_remembered++;
 	}
 	return r;
 }
@@ -461,10 +368,10 @@ static kpnp_result entity_record(se_walk *w, const se_key *k, const kpnp_class *
    remembered under its own key, and the baseline's is used only when it is shorter (a tie goes to zero), computed
    again when the zero record overwrote it in the scratch. k->start is the start used. Any other start is
    entity_record's. */
-static kpnp_result fresh_record(se_walk *w, se_key *k, const kpnp_class *cls, se_rec *out)
+static kpnp_result fresh_record(se_walk *w, kpnp_snapenc_memo_key *k, const kpnp_class *cls, se_rec *out)
 {
 	const uint8_t *scratch = w->enc->scratch + 1u;
-	se_key zk = *k;
+	kpnp_snapenc_memo_key zk = *k;
 	se_rec zero;
 	kpnp_result r;
 
@@ -581,7 +488,7 @@ static kpnp_result record_faults(se_walk *w, kpnp_entity e, const kpnp_class *cl
 static kpnp_result shown(se_walk *w, kpnp_entity e, const kpnp_class *cls, kpnp_tickstore_ref b,
                          kpnp_tickstore_ref n)
 {
-	se_key k = {e.v, 0u, n.h, 0u, due_event(w, e, cls)};
+	kpnp_snapenc_memo_key k = {e.v, 0u, n.h, 0u, due_event(w, e, cls)};
 	kpnp_tickstore_row rb;
 	se_rec rec;
 	kpnp_result r;
@@ -640,7 +547,7 @@ static kpnp_result note_entity(se_walk *w, kpnp_entity e, const kpnp_class *cls,
 	kpnp_tickstore_row rb;
 	uint64_t ev = 0u;
 
-	if (e.v >= w->enc->cfg.entities) {
+	if (e.v >= w->enc->entities) {
 		w->unranked = true;
 		return KPNP_E_RANGE;
 	}
@@ -717,7 +624,7 @@ static kpnp_result walk(se_walk *w)
 static kpnp_result stage_record(void *user, kpnp_snapenc_note *t, kpnp_mspan room, size_t *len)
 {
 	se_walk *w = (se_walk *)user;
-	se_key k = {t->e.v, t->start == KPNP_START_BASE ? t->b.h : 0u, t->n.h, t->start, 0u};
+	kpnp_snapenc_memo_key k = {t->e.v, t->start == KPNP_START_BASE ? t->b.h : 0u, t->n.h, t->start, 0u};
 	const kpnp_class *cls = NULL;
 	kpnp_tickstore_row rn;
 	se_rec rec;
@@ -801,7 +708,7 @@ static kpnp_result ranked(se_walk *w)
    number the walk may meet and the states in the client's block. */
 static bool notes_ready(se_walk *w)
 {
-	size_t entities = w->enc->cfg.entities;
+	size_t entities = w->enc->entities;
 	void *ages = kpnp_tickstore_client_block(w->ts, w->in->client);
 
 	if (entities == 0u || w->count > entities || ages == NULL ||
@@ -908,10 +815,10 @@ static kpnp_result player_record(se_walk *w, kpnp_span *bytes)
 			r = r == KPNP_OK ? kpnp_record_diff(&rec, cls, start, in->player.row, &rec.head) : r;
 		}
 	} else {
-		kpnp_bits_set(&rec.head, BIT_REF);
+		kpnp_bits_set(&rec.head, KPNP_REC_BIT_REF);
 		rec.ref = (uint64_t)cls->id.v * 2u;
 		r = kpnp_record_diff(&rec, cls, NULL, in->player.row, &rec.head);
-		kpnp_bits_set(&rec.head, BIT_REF);
+		kpnp_bits_set(&rec.head, KPNP_REC_BIT_REF);
 	}
 	if (r != KPNP_OK) {
 		return r;
@@ -983,7 +890,7 @@ static kpnp_result build(se_walk *w)
 static void count_kept(kpnp_snapenc *enc, const kpnp_snapenc_out *out, const se_walk *w)
 {
 	if (w->notes != NULL) {
-		kpnp_snapenc_ages_write(w->ages, enc->cfg.entities, w->notes, w->noted);
+		kpnp_snapenc_ages_write(w->ages, enc->entities, w->notes, w->noted);
 	}
 	enc->st.snapshots++; /* counted for a snapshot kept, not for one that faults */
 	enc->st.parts += out->parts;
@@ -1014,12 +921,12 @@ kpnp_result kpnp_snapenc_make(kpnp_snapenc *enc, kpnp_tickstore *ts, const kpnp_
 	if (kpnp_tickstore_newest(ts, &w.newest) != KPNP_OK || !class_acked(in, in->player.cls->id)) {
 		return KPNP_E_STATE;
 	}
-	if (!enc->have_tick || enc->level.v != in->level.v) {
+	if (!enc->memo.have_tick || enc->level.v != in->level.v) {
 		kpnp_snapenc_level(enc); /* a level the encoder was not told of: nothing of the one before is used */
 	}
-	if (!enc->have_tick || enc->tick.v != w.newest.v) {
-		forget(enc);
-		enc->have_tick = true;
+	if (!enc->memo.have_tick || enc->tick.v != w.newest.v) {
+		kpnp_snapenc_memo_forget(&enc->memo);
+		enc->memo.have_tick = true;
 		enc->level = in->level;
 		enc->tick = w.newest;
 	}

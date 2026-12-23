@@ -217,10 +217,10 @@ kpnp_stream_off kpnp_delivery_unacked(const kpnp_delivery *d, kpnp_stream_id s);
 /* D of stream s this side receives (Section 2, "delivered"); zero for a stream it does not receive. */
 kpnp_stream_off kpnp_delivery_delivered(const kpnp_delivery *d, kpnp_stream_id s);
 
-/* The bytes of whole messages (type, length and body) stream s this side sends can still queue
-   (kpnp_stream_tx_room); zero for a stream it does not send, and once the connection is closing or has ended. A
-   message that fits is still refused for its length past the peer's max_message (KPNP_E_LIMIT), and on stream 1 for
-   the window. */
+/* The bytes of whole messages (type, length and body) stream s takes now: its queue's room, and on stream 1 no more
+   than the peer's window allows past what is queued (6.4); zero for a stream it does not send, and once the
+   connection is closing or has ended. A message that fits is still refused for its length past the peer's
+   max_message (KPNP_E_LIMIT). */
 size_t kpnp_delivery_stream_room(const kpnp_delivery *d, kpnp_stream_id s);
 
 /* 5.6: the connection has ended and has nothing more to send: the peer's CLOSE was received, it was given up, or

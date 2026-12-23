@@ -163,7 +163,10 @@ enum {
 	KPNP_DIAG_DECL_LIMIT = 61,         /* 7.6: the server passed a limit the client stated */
 	KPNP_DIAG_UNIT_REFUSED = 62,       /* 9.2: a unit whose first byte 9.2 does not list, not sent */
 	KPNP_DIAG_NOT_ENTERED = 63,        /* 11.1: an unreliable event or unit for a client not yet entered, not sent */
-	KPNP_DIAG_BASE_EVICTED = 64        /* 8.3: a delta base given up at the budget; a snapshot with no base follows */
+	KPNP_DIAG_BASE_EVICTED = 64,       /* 8.3: a delta base given up at the budget; a snapshot with no base follows */
+	KPNP_DIAG_FILEREQ_BAD = 65,        /* 12.3: a malformed FILEREQ, an entry not listed, an offset past its size */
+	KPNP_DIAG_FILEDATA_BAD = 66,       /* 12.3: a malformed FILEDATA, or one with more than 16384 bytes of data */
+	KPNP_DIAG_FILEDATA_STALE = 67      /* 12.3: a FILEDATA the newest request does not lead the client to expect */
 };
 
 /* What a diagnostic is (kpnp_diag_info.kind). */

@@ -29,22 +29,9 @@
    stays there; a client's (and a demo player's) only, never a server's. */
 #define KPNP_SESSION_DECL_STAGE (KPNP_SCHEMA_STAGE + KPNP_SCHEMA_STAGE_ALIGN - 1u)
 
-/* 7.2: what tells the classes of one level apart: number, kind (KPNP_KIND_NONE for one this document does not
-   define, 7.2: a CLASSDEF may carry any kind) and name. */
-typedef struct kpnp_session_class_key {
-	kpnp_class_id id;
-	kpnp_class_kind kind;
-	kpnp_name name;
-} kpnp_session_class_key;
-
-/* 7.2: the key of a declared class; a kind this document does not define is KPNP_KIND_NONE, which no binding names
-   and READY does not count. */
-kpnp_session_class_key kpnp_session_class_key_of(const kpnp_classdef *d);
-
-/* 7.2, REQ-CLASS-006, -007, -009: whether two classes of one level clash: one number, one name, or both of kind 4.
-   The rule a server's level batch is judged by (kpnp_session_send_level); the schema keeps it for the classes it
-   takes. */
-bool kpnp_session_class_keys_clash(const kpnp_session_class_key *a, const kpnp_session_class_key *b);
+/* 7.2: the kind of a declared class; a kind this document does not define is KPNP_KIND_NONE, which no binding
+   names and READY does not count. */
+kpnp_class_kind kpnp_session_class_kind_of(const kpnp_classdef *d);
 
 /* ---- the hooks (kpnp_session_repl.h) ---- */
 

@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_files (tools/check.py passes it with -dict): the operation selectors, the
+# FILEDATA statuses and the smallest MANIFEST entry (an empty path, size 0, a hash, no flags).
+op_manifest_raw="\x00"
+op_manifest_written="\x01"
+op_add="\x02"
+op_offer="\x03"
+op_answer="\x04"
+op_fetch_next="\x05"
+op_request="\x06"
+op_send_request="\x07"
+op_ask="\x08"
+op_piece="\x09"
+op_send_end="\x0A"
+op_data="\x0B"
+op_bytes="\x0C"
+op_http_end="\x0D"
+op_level="\x0E"
+status_ok="\x00"
+status_cannot="\x01"
+room_most="\xFF\xFF"
+entry_min="\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"

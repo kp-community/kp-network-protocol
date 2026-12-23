@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* What the session does with a message delivery hands it (4.5, 4.6, 6.3, 6.5, 11.1): the side, place and HELLO
    order checks, then one handler for each type, by table. Here: HELLO, PARAM, READY, ENTER and the level prefix;
-   LEVEL and MANIFEST are in kpnp_session_level.c, COMMAND and USERINFO in kpnp_session_hold.c, and the rest go to
-   the replication area that reads them (kpnp_session_repl.h). */
+   LEVEL is in kpnp_session_level.c, COMMAND and USERINFO in kpnp_session_hold.c, and the rest go to the
+   replication area that reads them (kpnp_session_repl.h): MANIFEST, FILEREQ and FILEDATA, whole bodies, to the
+   files area. */
 
 #include "conn/kpnp_session_impl.h"
 
@@ -11,6 +12,7 @@
 #include "codec/kpnp_frame.h"
 #include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_events.h"
+#include "conn/kpnp_session_files.h"
 #include "conn/kpnp_session_gamebytes.h"
 #include "conn/kpnp_session_hold.h"
 #include "conn/kpnp_session_input.h"
@@ -173,8 +175,7 @@ static kpnp_result rx_gamebytes(kpnp_session *s, kpnp_msg_type t, kpnp_span body
 	return rx_prefixed(s, t, body, kpnp_session_gamebytes_rx);
 }
 
-/* Every type the frame rule lets through that rx_table does not list: PAD, and the files the session does not
-   keep. Taken without effect. */
+/* Every type the frame rule lets through that rx_table does not list: PAD. Taken without effect. */
 static kpnp_result rx_ignore(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
 {
 	(void)s;
@@ -201,7 +202,7 @@ static const rx_row rx_table[] = {
 	{{KPNP_MSG_TABLEDEF}, kpnp_session_decl_rx},
 	{{KPNP_MSG_TABLESET}, kpnp_session_decl_rx},
 	{{KPNP_MSG_BASELINE}, kpnp_session_decl_rx},
-	{{KPNP_MSG_MANIFEST}, kpnp_session_rx_manifest},
+	{{KPNP_MSG_MANIFEST}, kpnp_session_files_rx},
 	{{KPNP_MSG_READY}, rx_ready},
 	{{KPNP_MSG_ENTER}, rx_enter},
 	{{KPNP_MSG_LEGACY}, rx_gamebytes},
@@ -210,6 +211,8 @@ static const rx_row rx_table[] = {
 	{{KPNP_MSG_PARAM}, rx_param},
 	{{KPNP_MSG_GAMEDATA}, rx_gamebytes},
 	{{KPNP_MSG_CEVENT}, rx_events},
+	{{KPNP_MSG_FILEREQ}, kpnp_session_files_rx},
+	{{KPNP_MSG_FILEDATA}, kpnp_session_files_rx},
 };
 
 static kpnp_session_rx_fn handler_of(kpnp_msg_type t)

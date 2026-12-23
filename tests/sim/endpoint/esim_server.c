@@ -5,17 +5,20 @@
 #include <inttypes.h>
 #include <string.h>
 
+#include "esim_lab.h"
 #include "esim_repl.h"
 #include "esim_world.h"
 #include "sim_dg.h"
 
 void esim_server_level(esim_world *w, esim_peer *p)
 {
-	kpnp_result r = kpnp_server_level(w->s, p->cid, esim_repl_player(w, p));
+	kpnp_result r;
 
+	ESIM_TIMED(w, ESIM_PH_S_LEVEL, p->index, r = kpnp_server_level(w->s, p->cid, esim_repl_player(w, p)));
 	esim_line(w, "s level %s r=%d", p->cfg->name, (int)r);
 	p->level_due = r == KPNP_E_BUFFER;
 	if (r == KPNP_OK) {
+		esim_lab_level(w, p->index);
 		p->sent.levels++;
 		p->sent.last = w->now;
 	}
@@ -100,6 +103,7 @@ void esim_server_event(esim_world *w, const kpnp_server_event *ev)
 	esim_peer *p = esim_peer_of_cid(w, ev->kind == KPNP_SEV_REPLACED ? ev->u.replaced.old_conn : ev->conn);
 
 	w->events++;
+	esim_lab_server_event(w, p != NULL ? p->index : ESIM_LAB_SERVER, ev);
 	if (p == NULL) {
 		esim_breach(w, "a server event of kind %u for an unknown identifier", ev->kind);
 	} else if (ev->kind == KPNP_SEV_CLOSED) {
@@ -130,7 +134,7 @@ static bool server_poll_one(esim_world *w, esim_peer *p)
 	out.buf = kpnp_mspan_of(w->dg, sizeof w->dg);
 	memset(&to, 0, sizeof to);
 	to.size = (uint32_t)sizeof to;
-	r = kpnp_server_poll(w->s, p->cid, kpnp_time_of(w->now), &out, &to);
+	ESIM_TIMED(w, ESIM_PH_S_POLL, p->index, r = kpnp_server_poll(w->s, p->cid, kpnp_time_of(w->now), &out, &to));
 	if (r != KPNP_OK) {
 		if (r != KPNP_EMPTY && r != KPNP_E_CLOSED) {
 			esim_breach(w, "%s: server poll gave %d", p->cfg->name, (int)r);
@@ -177,6 +181,7 @@ bool esim_server_events(esim_world *w)
 	uint32_t take = w->sc->server.take;
 	uint32_t k = 0u;
 	kpnp_server_event ev;
+	kpnp_result er;
 
 	if (w->now < w->s_take_at) {
 		w->s_drained = false;
@@ -186,7 +191,8 @@ bool esim_server_events(esim_world *w)
 	while (take == 0u || k < take) {
 		memset(&ev, 0, sizeof ev);
 		ev.size = (uint32_t)sizeof ev;
-		if (kpnp_server_next_event(w->s, &ev) != KPNP_OK) {
+		ESIM_TIMED(w, ESIM_PH_S_EVENTS, ESIM_LAB_SERVER, er = kpnp_server_next_event(w->s, &ev));
+		if (er != KPNP_OK) {
 			w->s_drained = true;
 			return k != 0u;
 		}
@@ -248,9 +254,11 @@ static void server_took(esim_world *w, esim_peer *p, const kpnp_addr *from, cons
 
 void esim_arrive_server(esim_world *w, esim_peer *p, const kpnp_addr *from, const uint8_t *b, size_t n)
 {
-	kpnp_result r = kpnp_server_datagram(w->s, from, kpnp_span_of(b, n), kpnp_time_of(w->now));
+	kpnp_result r;
 	bool kpnp = p->cfg->kind == ESIM_PEER_KPNP;
 
+	ESIM_TIMED(w, ESIM_PH_S_RECV, p->index,
+		r = kpnp_server_datagram(w->s, from, kpnp_span_of(b, n), kpnp_time_of(w->now)));
 	esim_line(w, "s takes from %s port %u r=%d", p->cfg->name, (unsigned)from->port, (int)r);
 	if (r == KPNP_NOT_MINE) {
 		if (esim_connless(b, n)) {

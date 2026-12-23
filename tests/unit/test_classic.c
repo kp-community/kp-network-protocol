@@ -285,7 +285,7 @@ static void bindings_hold(void)
    a tick of the world's rows. Nothing is refused. */
 static void engine_calls(void)
 {
-	kc_world_config cfg = {7u, 2u, 20u, 8u, 64u};
+	kc_world_config cfg = {7u, 2u, 20u, 8u, 64u, {0}};
 	kc_world *w;
 	kpnp_server *s;
 	kpnp_rows rows;
@@ -347,8 +347,8 @@ static void check_tick(const kc_world *w)
 /* The world's shape over 100 ticks of 8 clients, and 10 ticks of 64 clients. */
 static void world_shape(void)
 {
-	kc_world_config cfg = {3u, 8u, 200u, 64u, 512u};
-	kc_world_config big = {4u, KC_MAX_CLIENTS, 600u, 128u, KC_MAX_EDICTS};
+	kc_world_config cfg = {3u, 8u, 200u, 64u, 512u, {0}};
+	kc_world_config big = {4u, KC_MAX_CLIENTS, 600u, 128u, KC_MAX_EDICTS, {0}};
 	kc_world *w = kc_world_create(&cfg);
 	kpnp_rows rows;
 	unsigned t;
@@ -431,7 +431,7 @@ static void world_on_step(const kc_world *w)
 
 static void world_hash(void)
 {
-	kc_world_config cfg = {1u, 4u, 100u, 32u, 256u};
+	kc_world_config cfg = {1u, 4u, 100u, 32u, 256u, {0}};
 	kc_world *w = kc_world_create(&cfg);
 	kref_model *m = kref_model_create(cfg.edicts, KC_MAX_FIELDS);
 	kref_map *map = kref_map_create(cfg.edicts, KC_MAX_FIELDS, 65536u);
@@ -463,7 +463,7 @@ static void world_hash(void)
    at its own step, for every entity and client of a tick. */
 static void world_wire_values(void)
 {
-	kc_world_config cfg = {9u, 3u, 50u, 16u, 128u};
+	kc_world_config cfg = {9u, 3u, 50u, 16u, 128u, {0}};
 	kc_world *w = kc_world_create(&cfg);
 	kref_map *map = kref_map_create(cfg.edicts, KC_MAX_FIELDS, 65536u);
 	uint32_t e;

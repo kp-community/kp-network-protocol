@@ -1,0 +1,12 @@
+{"component": "files",
+ "files": ["src/sm/kpnp_files.h", "src/sm/kpnp_files_impl.h", "src/sm/kpnp_files_xfer.c"],
+ "r7_reviewed": [
+  {"function": "kpnp_files_table_need", "param": "cap",
+   "reason": "a max_manifest as 4.5 gives it: a varint in the range of the registry, bytes of MANIFEST bodies"},
+  {"function": "kpnp_files_table_create", "param": "cap",
+   "reason": "a max_manifest as 4.5 gives it: a varint in the range of the registry, bytes of MANIFEST bodies"},
+  {"function": "kpnp_files_queue", "param": "urls",
+   "reason": "the count of base URLs KP_DRAFT_HASHFETCH_1 gives (12.4), 0 to 4: a count, not a quantity with a unit"},
+  {"function": "kpnp_files_fetch_next", "param": "urls",
+   "reason": "the count of base URLs KP_DRAFT_HASHFETCH_1 gives (12.4), 0 to 4: a count, not a quantity with a unit"}
+ ]}

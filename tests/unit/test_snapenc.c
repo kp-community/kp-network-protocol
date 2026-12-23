@@ -170,7 +170,7 @@ static void create_refusals(void)
    seventh, with no base; each applied by the reference model and compared with what the client is shown. */
 static void world_chain(const char *name, size_t slots, size_t pool)
 {
-	kc_world_config wc = {0x5EED0402u, 4u, 160u, 60u, 512u};
+	kc_world_config wc = {0x5EED0402u, 4u, 160u, 60u, 512u, {0}};
 	kc_world *w = NULL;
 	kref_map *want = NULL;
 	kref_map *have[2] = {NULL, NULL};

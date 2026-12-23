@@ -109,7 +109,6 @@ kpnp_result kpnp_schema_create(kpnp_arena *level, const kpnp_schema_limits *lim,
 		return r;
 	}
 	sc = p;
-	memset(sc, 0, sizeof *sc);
 	sc->level = level;
 	sc->lim = *lim;
 	kpnp_schema_tables_init(sc);
@@ -217,10 +216,10 @@ kpnp_result kpnp_schema_class_add(kpnp_schema *sc, const kpnp_schema_class_in *i
 	}
 	mark = kpnp_arena_mark_now(sc->level);
 	r = class_take(sc, in, out, &c);
-	if (r != KPNP_OK || c == NULL) {
+	if (r != KPNP_OK) {
 		(void)kpnp_arena_rewind(sc->level, mark);
 		memset(out, 0, sizeof *out);
-		return r != KPNP_OK ? r : KPNP_E_NOMEM; /* c is set whenever r is KPNP_OK */
+		return r;
 	}
 	c->decl = in->decl;
 	class_link(sc, c, in->d);
@@ -407,11 +406,11 @@ kpnp_result kpnp_schema_baseline_add(kpnp_schema *sc, kpnp_entity e, kpnp_class_
 	before = sc->baselines;
 	mark = kpnp_arena_mark_now(sc->level);
 	r = baseline_take(sc, cls, row, size, &b);
-	if (r != KPNP_OK || b == NULL) {
+	if (r != KPNP_OK) {
 		(void)kpnp_arena_rewind(sc->level, mark);
 		sc->baselines = before;
 		sc->start = before != NULL ? sc->start : NULL;
-		return r != KPNP_OK ? r : KPNP_E_NOMEM;
+		return r;
 	}
 	b->id = id;
 	b->decl = decl;

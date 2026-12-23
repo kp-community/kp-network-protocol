@@ -886,6 +886,43 @@ static void stream1_offsets_below_limit(void)
 	free(zero);
 }
 
+static void room_under_follows_the_window(void)
+{
+	/* 6.4, REQ-STREAM-007: the room under a limit is what kpnp_stream_tx_message takes: a message of that many bytes
+	   goes in, one byte more is refused; stream 1 counts the window, stream 0 does not */
+	kpnp_stream_tx *one = tx_new(1u, 1000u, 8u);
+	kpnp_stream_tx *zero = tx_new(0u, 1000u, 8u);
+	uint8_t body[1000];
+	sent_ranges sr;
+
+	memset(body, 7, sizeof body);
+	TEST_CHECK(kpnp_stream_tx_room_under(NULL, off_of(700u)) == 0u);
+	TEST_CHECK(kpnp_stream_tx_room_under(one, off_of(700u)) == 700u);
+	TEST_CHECK(kpnp_stream_tx_room_under(one, off_of(5000u)) == 1000u); /* the queue holds less than the window */
+	TEST_CHECK(kpnp_stream_tx_room_under(one, off_of(0u)) == 0u);
+	/* 700 bytes of room: a type of 1 byte, a length of 2 and 697 of body fill it exactly */
+	TEST_CHECK(kpnp_stream_tx_message(one, kpnp_msg_type_of(35u), kpnp_span_of(body, 698u), 4096u, off_of(700u)) ==
+		KPNP_E_BUFFER);
+	TEST_CHECK(kpnp_stream_tx_message(one, kpnp_msg_type_of(35u), kpnp_span_of(body, 697u), 4096u, off_of(700u)) ==
+		KPNP_OK);
+	TEST_CHECK(kpnp_stream_tx_room_under(one, off_of(700u)) == 0u);
+	TEST_CHECK(kpnp_stream_tx_room_under(one, off_of(1500u)) == 300u); /* the queue's 1000 less 700 held, window 800 */
+	TEST_CHECK(kpnp_stream_tx_room_under(one, off_of(900u)) == 200u);  /* the window's 200 is the less */
+	TEST_CHECK(kpnp_stream_tx_room_under(one, off_of(600u)) == 0u);    /* a limit already passed */
+	/* what goes out and is acknowledged frees the queue, and the limit moves with U */
+	fill_all(one, 700u, KPNP_MTU_MAX, &sr);
+	kpnp_stream_tx_acked(one, &sr.r[0]);
+	TEST_CHECK(kpnp_stream_tx_room_under(one, off_of(kpnp_stream_tx_unacked(one).v + 700u)) == 700u);
+	/* stream 0: the limit is not read */
+	TEST_CHECK(kpnp_stream_tx_room_under(zero, off_of(0u)) == kpnp_stream_tx_room(zero));
+	TEST_CHECK(kpnp_stream_tx_room_under(zero, off_of(0u)) == 1000u);
+	TEST_CHECK(kpnp_stream_tx_message(zero, kpnp_msg_type_of(35u), kpnp_span_of(body, 297u), 4096u, off_of(0u)) ==
+		KPNP_OK);
+	TEST_CHECK(kpnp_stream_tx_room_under(zero, off_of(0u)) == 700u);
+	free(one);
+	free(zero);
+}
+
 static void lost_first_and_cut_differently(void)
 {
 	/* 6.4, REQ-STREAM-002: lost bytes go before new ones, and may be cut differently; the back-off of the lost
@@ -1149,6 +1186,7 @@ TEST_LIST = {
 	{ "queue_full", queue_full },
 	{ "body_over_peer_max_message", body_over_peer_max_message },
 	{ "stream1_offsets_below_limit", stream1_offsets_below_limit },
+	{ "room_under_follows_the_window", room_under_follows_the_window },
 	{ "lost_first_and_cut_differently", lost_first_and_cut_differently },
 	{ "acks_move_unacked", acks_move_unacked },
 	{ "table_full_still_completes", table_full_still_completes },

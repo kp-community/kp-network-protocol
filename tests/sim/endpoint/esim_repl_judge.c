@@ -9,6 +9,7 @@
 #include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_snap_rx.h"
 #include "endpoint/kpnp_client_impl.h"
+#include "esim_lab.h"
 #include "esim_repl.h"
 
 #define FNV_BASIS UINT64_C(0xCBF29CE484222325)
@@ -470,7 +471,7 @@ static void judge_read(esim_world *w, esim_peer *p, const kpnp_client_event *ev)
 	out.rows = r->rb.rows;
 	out.row_stride = ESIM_REPL_STRIDE;
 	out.capacity = r->edicts;
-	res = kpnp_client_snapshot_read(p->c, ev->u.snapshot.number, &out);
+	ESIM_TIMED(w, ESIM_PH_C_READ, p->index, res = kpnp_client_snapshot_read(p->c, ev->u.snapshot.number, &out));
 	if (res != KPNP_OK || out.count != ev->u.snapshot.entities) {
 		esim_breach(w, "%s: the read of snapshot %" PRIu64 " gave %d and %zu entities, the event %zu", p->cfg->name,
 			ev->u.snapshot.number.v, (int)res, out.count, ev->u.snapshot.entities);

@@ -11,6 +11,7 @@
 #include "base/kpnp_bytes.h"
 #include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_events.h"
+#include "conn/kpnp_session_files.h"
 #include "conn/kpnp_session_gamebytes.h"
 #include "conn/kpnp_session_hold.h"
 #include "conn/kpnp_session_input.h"
@@ -24,6 +25,7 @@
    HELLO answer, or a send; and events for every held message released plus one more. */
 _Static_assert(KPNP_SESSION_ACTIONS >= 2u, "the most actions one call queues");
 _Static_assert(KPNP_SESSION_EVENTS >= KPNP_SESSION_HOLD + 1u, "the most events one call queues");
+_Static_assert(KPNP_SESSION_EVENTS >= KPNP_SESSION_FILES_EVENTS, "the most events one file call queues");
 
 /* The slot for the next entry of a ring of cap entries holding *n from head, or cap when the ring is full. */
 static uint32_t ring_slot(uint32_t head, uint32_t *n, uint32_t cap)
@@ -73,6 +75,20 @@ kpnp_result kpnp_session_gate_send(const kpnp_session *s, kpnp_time_us now)
 		return KPNP_E_STATE;
 	}
 	return KPNP_OK;
+}
+
+kpnp_result kpnp_session_gate_files(const kpnp_session *s, kpnp_time_us now)
+{
+	if (s == NULL || kpnp_time_lt(now, s->now)) {
+		return KPNP_E_INVALID;
+	}
+	if (s->dead) {
+		return KPNP_E_CLOSED;
+	}
+	if (!s->started || s->act_n > 0u || s->batch.on) {
+		return KPNP_E_STATE;
+	}
+	return KPNP_SESSION_EVENTS - s->ev_n < KPNP_SESSION_FILES_EVENTS ? KPNP_E_BUFFER : KPNP_OK;
 }
 
 kpnp_session_action *kpnp_session_act(kpnp_session *s, kpnp_session_action_kind kind, kpnp_msg_type t)
@@ -320,7 +336,8 @@ size_t kpnp_session_repl_need(const kpnp_params_config *cfg)
 	n = kpnp_size_add(n, kpnp_session_input_need(cfg));
 	n = kpnp_size_add(n, kpnp_session_decl_need(cfg));
 	n = kpnp_size_add(n, kpnp_session_events_need(cfg));
-	return kpnp_size_add(n, kpnp_session_gamebytes_need(cfg));
+	n = kpnp_size_add(n, kpnp_session_gamebytes_need(cfg));
+	return kpnp_size_add(n, kpnp_session_files_need(cfg));
 }
 
 /* The side's struct of areas, empty. */
@@ -364,6 +381,9 @@ kpnp_result kpnp_session_repl_create(kpnp_session *s)
 	if (r == KPNP_OK) {
 		r = kpnp_session_gamebytes_create(s);
 	}
+	if (r == KPNP_OK) {
+		r = kpnp_session_files_create(s);
+	}
 	return r;
 }
 
@@ -381,6 +401,7 @@ void kpnp_session_repl_on_level(kpnp_session *s, kpnp_level_serial serial)
 	}
 	kpnp_session_events_on_level(s, serial, level);
 	kpnp_session_gamebytes_on_level(s, serial, level);
+	kpnp_session_files_on_level(s, serial, level);
 }
 
 kpnp_result kpnp_session_repl_next_event(kpnp_session *s, kpnp_session_event *out)
@@ -394,13 +415,16 @@ kpnp_result kpnp_session_repl_next_event(kpnp_session *s, kpnp_session_event *ou
 	if (r == KPNP_E_STATE) {
 		r = kpnp_session_gamebytes_next_event(s, out);
 	}
+	if (r == KPNP_E_STATE) {
+		r = kpnp_session_files_next_event(s, out);
+	}
 	return r;
 }
 
 bool kpnp_session_repl_waiting(const kpnp_session *s)
 {
 	return kpnp_session_input_waiting(s) || kpnp_session_events_waiting(s) || kpnp_session_gamebytes_waiting(s) ||
-	       kpnp_session_snap_tx_waiting(s);
+	       kpnp_session_files_waiting(s) || kpnp_session_snap_tx_waiting(s);
 }
 
 /* ---- the tick ---- */
