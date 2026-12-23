@@ -224,9 +224,8 @@ kpnp_result kpnp_session_send_enter(kpnp_session *s, kpnp_level_serial serial, k
 /* 4.6: sends a PARAM change, after this side's HELLO (KPNP_E_STATE before); kpnp_params_write_param's refusals. */
 kpnp_result kpnp_session_send_param(kpnp_session *s, const kpnp_param_update *p, kpnp_time_us now);
 
-/* 10: client: sends a COMMAND after command number after, once its HELLO is sent (KPNP_E_STATE before). A protocol
-   32 sign-on or download command (REQ-INPUT-016) and a text the COMMAND writer refuses are KPNP_E_INVALID, and so
-   is a call from a server. */
+/* 10: client: sends a COMMAND after command number after, once its HELLO is sent (KPNP_E_STATE before). A text the
+   COMMAND writer refuses is KPNP_E_INVALID, and so is a call from a server. */
 kpnp_result kpnp_session_send_command(kpnp_session *s, kpnp_cmd_num after, kpnp_span text, kpnp_time_us now);
 
 /* 10: client: sends USERINFO, once its HELLO is sent; a text the writer refuses, or a server, is KPNP_E_INVALID. */

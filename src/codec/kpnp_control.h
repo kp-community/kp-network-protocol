@@ -53,7 +53,8 @@ static inline bool kpnp_reg_value_ok(const kpnp_reg_param *reg, uint64_t v)
 }
 
 /* 4.5, REQ-HELLO-004, REQ-HELLO-005: the value of a parameter the registry types "varint": exactly one varint
-   (anything else is KPNP_E_MALFORMED), within the range of the registry (KPNP_E_RANGE). */
+   (anything else is KPNP_E_MALFORMED), within the range of the registry (KPNP_E_RANGE). One of the eight client limits above its greatest is read as the
+   greatest (REQ-HELLO-025), in a HELLO only: a PARAM carries none of them. */
 kpnp_result kpnp_param_varint_read(const kpnp_reg_param *reg, kpnp_span value, uint64_t *out);
 
 /* 4.5, 4.6: whether a parameter before `later` among the first `count` parameters of body has its identifier
@@ -68,8 +69,17 @@ kpnp_reg_param kpnp_param_reg_for(const kpnp_reg_param *reg, kpnp_reg_from from)
 /* 4.5: a parameter whose value is one varint. */
 void kpnp_param_put_varint(kpnp_writer *w, uint64_t id, uint64_t v);
 
+/* 4.5, REQ-HELLO-018, REQ-HELLO-027: the most bytes of a HELLO body a side sends: a client's HELLO, with its type and length, ends
+   by offset 4095 of its stream 0, so its body is at most 4093; a server's is at most KPNP_HELLO_BODY_MAX. */
+#define KPNP_HELLO_BODY_CLIENT_MAX (KPNP_HELLO_BODY_MAX - 3u) /* the type byte and a two-byte length */
+
+static inline size_t kpnp_hello_body_most(kpnp_reg_from from)
+{
+	return from == KPNP_FROM_CLIENT ? KPNP_HELLO_BODY_CLIENT_MAX : KPNP_HELLO_BODY_MAX;
+}
+
 /* 4.5: the rules of kpnp_hello_write without the writing: KPNP_OK with *len the body's bytes, or the result the
-   writer gives a HELLO it refuses (KPNP_E_INVALID, a body over KPNP_HELLO_BODY_MAX bytes included), with *len 0.
+   writer gives a HELLO it refuses (KPNP_E_INVALID, a body over kpnp_hello_body_most(from) bytes included), with *len 0.
    It writes nothing else, so a configuration can be judged before any memory is taken. h and len are not NULL. */
 kpnp_result kpnp_hello_check(const kpnp_hello *h, kpnp_reg_from from, size_t *len);
 

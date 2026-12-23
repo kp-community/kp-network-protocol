@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-13",
- "source_sha256": "42b4cff0b1fa278855549d5998dcaf85ae043465d82e649ff3548f02b60ac343",
+ "draft": "-14",
+ "source_sha256": "edec535f49b87658209d76973f2ad1f9632a2fb1d34ff14af7c471f81c02a5e0",
  "messages": [
   {
    "type": 0,
@@ -2571,7 +2571,7 @@
    {
     "name": "cmd",
     "takes": "a text",
-    "action": "\"cmd\" and a text. A \"cmd\" with no further word by the argument split (Section 4.1.1) sends nothing. Otherwise the text is the bytes of the command after the first word, without the separator bytes that precede and follow it; double quotes and every other byte are kept as they are, and nothing is expanded. The client sends the text to the server as a COMMAND (Section 10). A text that Section 10 counts as a sign-on command of protocol 32, which a client does not send, makes the command a discarded one (Section 9.4), and nothing is sent. A text longer than the 1023 bytes that COMMAND can carry makes the command a discarded one (Section 9.4), and nothing is sent. Appendix A.2 has examples.",
+    "action": "\"cmd\" and a text. A \"cmd\" with no further word by the argument split (Section 4.1.1) sends nothing. Otherwise the text is the bytes of the command after the first word, without the separator bytes that precede and follow it; double quotes and every other byte are kept as they are, and nothing is expanded. The client sends the text to the server as a COMMAND (Section 10). A text longer than the 1023 bytes that COMMAND can carry makes the command a discarded one (Section 9.4), and nothing is sent. Appendix A.2 has examples.",
     "section": "16"
    },
    {

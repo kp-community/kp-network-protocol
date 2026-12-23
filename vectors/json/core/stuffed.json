@@ -437,28 +437,25 @@
     "10"
    ],
    "req": [
-    "REQ-REG-015"
+    "REQ-REG-011"
    ],
    "kind": "stuffed",
    "from": "server",
    "bytes": "636D6420626567696E",
    "outcome": "accept",
-   "policy": [
-    "B.45"
-   ],
-   "why": "the text of \"cmd begin\" is the sign-on command \"begin\" of protocol 32, which a client does not send, so the command is discarded",
+   "why": "the text of \"cmd begin\" is sent as a COMMAND: KPNP does not interpret command text (Section 10)",
    "origin": "hand",
    "value": {
     "commands": [
      {
       "action": {
-       "sym": "discarded"
+       "sym": "cmd"
       },
       "command": {
        "str": "636D64"
       },
       "arg": {
-       "none": true
+       "str": "626567696E"
       }
      }
     ]
@@ -471,28 +468,25 @@
     "10"
    ],
    "req": [
-    "REQ-REG-015"
+    "REQ-REG-010"
    ],
    "kind": "stuffed",
    "from": "server",
    "bytes": "636D642022626567696E222031",
    "outcome": "accept",
-   "policy": [
-    "B.45"
-   ],
-   "why": "the first word of the text by the argument split is begin, whose quotes the split removes, so the command is discarded",
+   "why": "the text keeps its quotes and every other byte",
    "origin": "hand",
    "value": {
     "commands": [
      {
       "action": {
-       "sym": "discarded"
+       "sym": "cmd"
       },
       "command": {
        "str": "636D64"
       },
       "arg": {
-       "none": true
+       "str": "22626567696E222031"
       }
      }
     ]
@@ -505,16 +499,13 @@
     "10"
    ],
    "req": [
-    "REQ-REG-015"
+    "REQ-REG-011"
    ],
    "kind": "stuffed",
    "from": "server",
    "bytes": "636D6420426567696E",
    "outcome": "accept",
-   "policy": [
-    "B.45"
-   ],
-   "why": "protocol 32 servers compare the sign-on words with letter case, so \"Begin\" is an ordinary command and is sent",
+   "why": "the text \"Begin\" is sent as a COMMAND",
    "origin": "hand",
    "value": {
     "commands": [

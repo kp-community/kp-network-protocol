@@ -586,7 +586,7 @@ kpnp_result kpnp_hello_check(const kpnp_hello *h, kpnp_reg_from from, size_t *le
 	if (h->reserved_id != 0u) {
 		n += kpnp_varint_size(h->reserved_id) + kpnp_varint_size(0u);
 	}
-	if (n > KPNP_HELLO_BODY_MAX) {
+	if (n > kpnp_hello_body_most(from)) {
 		return KPNP_E_INVALID;
 	}
 	*len = n;
@@ -594,7 +594,7 @@ kpnp_result kpnp_hello_check(const kpnp_hello *h, kpnp_reg_from from, size_t *le
 }
 
 /* 4.5, REQ-HELLO-006, REQ-HELLO-014, REQ-HELLO-018. The body is refused (KPNP_E_INVALID) when it would pass 4096
-   bytes. */
+   bytes, from a client 4093 (REQ-HELLO-027). */
 kpnp_result kpnp_hello_write(const kpnp_hello *h, kpnp_reg_from from, kpnp_mspan out, size_t *len)
 {
 	kpnp_writer w;

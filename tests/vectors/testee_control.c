@@ -84,7 +84,14 @@ static kpnp_result put_hello_param(tv_out *o, kpnp_hello *h, const kpnp_param_vi
 		tv_put_hexf(o, e.bytes, "params/%u/data", i);
 		tv_put_uintf(o, e.name_ok, "params/%u/name_ok", i);
 	} else if (slot != NULL) {
-		tv_put_uintf(o, *slot, "params/%u/value", i);
+		uint64_t wire = *slot;
+		size_t used = 0u;
+
+		/* The value as the bytes carry it: a client limit above its greatest is read as the greatest. */
+		if (kpnp_varint_decode(p->value, &wire, &used) != KPNP_OK) {
+			wire = *slot;
+		}
+		tv_put_uintf(o, wire, "params/%u/value", i);
 	} else {
 		tv_put_hexf(o, p->value, "params/%u/raw", i);
 	}

@@ -478,20 +478,15 @@ static kpnp_span stuffed_items(const char *text)
 	return kpnp_span_of(g_body.b, g_body.n);
 }
 
-/* 9.4, REQ-STUFF-004: a stuffed text of a protocol 32 sign-on or level change is not sent, nor counted, as LEGACY or
-   as GAMEDATA, whether the command, the "cmd" or its sign-on word is quoted or a byte from 0x80 on comes before the
-   word or the word runs on from a closing quote (REQ-REG-015); one of other commands is, and so is a text whose
-   sign-on word lies past its zero byte, and a "cmd", quoted or not, discarded only for its length (REQ-REG-012). A
-   "cmd" over the length whose text is a sign-on is refused. */
-static void signon_stuffed_text_refused(void)
+/* 9.2, 9.4: a stuffed text is game text. Nothing past the first byte of a unit is read, so as LEGACY and as GAMEDATA
+   each text goes out whatever it says: the commands of protocol 32's sign-on and level change in their quoted and
+   high-byte forms, other commands, a text with a word past its zero byte, and a "cmd" over the length of a COMMAND. */
+static void stuffed_text_sent_whatever_it_says(void)
 {
-	/* cmd "begin" and cmd 0xFF begin were refused before a quoted "cmd" was judged as the client parses it: they show
-	   the sign-on word's own forms (REQ-REG-015); the quoted "cmd" forms show the quoted command word */
-	static const char *const refused[] = {"precache\n", "cmd configstrings 1 0\n", "echo a;CHANGING\n", "Reconnect",
+	static const char *const texts[] = {"precache\n", "cmd configstrings 1 0\n", "echo a;CHANGING\n", "Reconnect",
 		"cmd baselines 1 0\n", "cmd new\n", "\"cmd\" begin\n", "\"cmd\" \"begin\"\n", "cmd \"begin\"\n",
 		("cmd \xff" "begin\n"), ("cmd \xff" " begin\n"), "\"precache\"\n", "\"changing\"\n", "\"reconnect\"\n",
-		"\"cmd\"begin\n"};
-	static const char *const sent[] = {"play misc/talk\n", "echo precache\n", "cmd say hi\n", "\"cmd\" say hi\n", ""};
+		"\"cmd\"begin\n", "play misc/talk\n", "echo precache\n", "cmd say hi\n", "\"cmd\" say hi\n", ""};
 	static const uint8_t past_zero[] = {13u, 'p', 'l', 'a', 'y', ' ', 'x', 0u, 'c', 'h', 'a', 'n', 'g', 'i', 'n', 'g'};
 	static char long_cmd[1100];
 	uint32_t verdict = 0u;
@@ -499,38 +494,27 @@ static void signon_stuffed_text_refused(void)
 	size_t i;
 
 	entered_pair();
-	for (i = 0u; i < sizeof refused / sizeof refused[0]; i++) {
-		TEST_CHECK(send_unit(legacy(), stuffed(refused[i]), true, &verdict) == KPNP_E_INVALID);
+	for (i = 0u; i < sizeof texts / sizeof texts[0]; i++) {
+		TEST_CHECK(send_unit(legacy(), stuffed(texts[i]), true, &verdict) == KPNP_OK);
+		TEST_CHECK(verdict == KPNP_UNIT_SEND);
 		t = take();
-		TEST_CHECK(verdict == KPNP_UNIT_NEVER && t.sends == 0u && t.diags == 0u);
-		TEST_CHECK(send_unit(gamedata(), stuffed_items(refused[i]), true, &verdict) == KPNP_E_INVALID);
+		TEST_CHECK(t.sends == 1u && t.diags == 0u);
+		TEST_CHECK(send_unit(gamedata(), stuffed_items(texts[i]), true, &verdict) == KPNP_OK);
+		TEST_CHECK(verdict == KPNP_UNIT_SEND);
 		t = take();
-		TEST_CHECK(verdict == KPNP_UNIT_NEVER && t.sends == 0u && t.diags == 0u);
-		TEST_MSG("refused: %s", refused[i]);
-	}
-	for (i = 0u; i < sizeof sent / sizeof sent[0]; i++) {
-		TEST_CHECK(send_unit(legacy(), stuffed(sent[i]), true, &verdict) == KPNP_OK);
-		TEST_CHECK(verdict == KPNP_UNIT_SEND && take().sends == 1u);
-		TEST_CHECK(send_unit(gamedata(), stuffed_items(sent[i]), true, &verdict) == KPNP_OK);
-		TEST_CHECK(verdict == KPNP_UNIT_SEND && take().sends == 1u);
-		TEST_MSG("sent: %s", sent[i]);
+		TEST_CHECK(t.sends == 1u && t.diags == 0u);
+		TEST_MSG("text: %s", texts[i]);
 	}
 	TEST_CHECK(send_unit(legacy(), kpnp_span_of(past_zero, sizeof past_zero), false, NULL) == KPNP_OK);
 	TEST_CHECK(take().sends == 1u);
 	memset(long_cmd, 'a', sizeof long_cmd - 1u);
-	memcpy(long_cmd, "cmd say ", 8u);
+	memcpy(long_cmd, "cmd begin ", 10u);
 	long_cmd[sizeof long_cmd - 1u] = '\0';
 	TEST_CHECK(send_unit(legacy(), stuffed(long_cmd), true, &verdict) == KPNP_OK);
-	TEST_CHECK(verdict == KPNP_UNIT_SEND && take().sends == 1u);
-	memcpy(long_cmd, "\"cmd\" say ", 10u);
-	TEST_CHECK(send_unit(legacy(), stuffed(long_cmd), true, &verdict) == KPNP_OK);
-	TEST_CHECK(verdict == KPNP_UNIT_SEND && take().sends == 1u);
-	TEST_MSG("a quoted \"cmd\" over the length is sent");
-	memcpy(long_cmd, "cmd begin ", 10u);
-	TEST_CHECK(send_unit(legacy(), stuffed(long_cmd), true, &verdict) == KPNP_E_INVALID);
+	TEST_CHECK(verdict == KPNP_UNIT_SEND);
 	t = take();
-	TEST_CHECK(verdict == KPNP_UNIT_NEVER && t.sends == 0u && t.diags == 0u);
-	TEST_MSG("a \"cmd\" over the length whose text is a sign-on is refused");
+	TEST_CHECK(t.sends == 1u && t.diags == 0u);
+	TEST_MSG("a \"cmd\" over the length whose text is a sign-on word is sent");
 }
 
 /* 9.2, REQ-LEGACY-003: units sent reliably and unreliably in turn, each flushed before the next, each go as a
@@ -883,7 +867,7 @@ TEST_LIST = {
 	{"no_unreliable_bytes_before_enter", no_unreliable_bytes_before_enter},
 	{"room_refused_nothing_queued", room_refused_nothing_queued},
 	{"body_past_limits", body_past_limits},
-	{"signon_stuffed_text_refused", signon_stuffed_text_refused},
+	{"stuffed_text_sent_whatever_it_says", stuffed_text_sent_whatever_it_says},
 	{"order_kept_each_way", order_kept_each_way},
 	{"units_joined_until_the_flush", units_joined_until_the_flush},
 	{"order_kept_across_types", order_kept_across_types},

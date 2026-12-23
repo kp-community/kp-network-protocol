@@ -29,7 +29,7 @@
     {"id": "fields", "level": 1, "codec": true, "files": ["src/codec/kpnp_fields.c", "src/codec/kpnp_fields.h"]},
     {"id": "records", "level": 1, "codec": true, "files": ["src/codec/kpnp_record.c", "src/codec/kpnp_record.h", "src/codec/kpnp_record_args.h"]},
     {"id": "payload", "level": 1, "codec": true, "files": ["src/codec/kpnp_payload.c", "src/codec/kpnp_payload_misc.c"]},
-    {"id": "gamebytes", "level": 1, "codec": true, "files": ["src/codec/kpnp_gamebytes.c", "src/codec/kpnp_stuffed.c", "src/codec/kpnp_stuffed.h"]},
+    {"id": "gamebytes", "level": 1, "codec": true, "files": ["src/codec/kpnp_gamebytes.c", "src/codec/kpnp_stuffed.c"]},
     {"id": "demofmt", "level": 1, "codec": true, "files": ["src/codec/kpnp_demofmt.c"]},
     {"id": "ackwin", "level": 2, "codec": false, "files": ["src/sm/kpnp_ackwin.c", "src/sm/kpnp_ackwin.h"]},
     {"id": "streams", "level": 2, "codec": false, "files": ["src/sm/kpnp_streams.c", "src/sm/kpnp_streams.h"]},

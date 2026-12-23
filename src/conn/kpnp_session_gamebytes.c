@@ -7,15 +7,9 @@
 
 #include "base/kpnp_arith.h"
 #include "base/kpnp_bytes.h"
-#include "base/kpnp_registry.h"
-#include "codec/kpnp_stuffed.h"
 #include "conn/kpnp_session_events.h"
 #include "conn/kpnp_session_impl.h"
 #include "kpnp/codec/gamebytes.h"
-#include "kpnp/codec/payload.h"
-
-/* 9.2: the protocol 32 message whose text the client reads as commands (9.4). */
-#define GB_STUFFED_TEXT 13u
 
 struct kpnp_session_gamebytes {
 	bool waiting;             /* client: the event of the latest message waits */
@@ -109,75 +103,6 @@ bool kpnp_session_gamebytes_waiting(const kpnp_session *s)
 
 /* ---- the server's units ---- */
 
-/* 9.4, REQ-STUFF-004: a command of a protocol 32 sign-on or level change, which Section 11 replaces: one whose first
-   word is "precache", "changing" or "reconnect", or a "cmd" whose first argument is a sign-on or download command
-   (16, REQ-REG-015). A "cmd" discarded only for its length (REQ-REG-012) is not one. */
-static bool signon_command(const kpnp_stuffed_cmd *c)
-{
-	if (kpnp_reg_word_is(c->command, "precache") || kpnp_reg_word_is(c->command, "changing") ||
-	    kpnp_reg_word_is(c->command, "reconnect")) {
-		return true;
-	}
-	if (!kpnp_reg_word_is(c->command, "cmd")) {
-		return false;
-	}
-	/* a discarded command's arg is the whole command, its first word included, quoted or not: its text is taken again
-	   as the splitter took it, with no offset into the arg. A kept one's arg is its text already. */
-	if (c->action == KPNP_STUFF_DISCARDED) {
-		return kpnp_cmd_is_p32_signon(kpnp_stuffed_cmd_text(c->arg));
-	}
-	return kpnp_cmd_is_p32_signon(c->arg);
-}
-
-/* Whether the text of a stuffed text (up to its zero byte, or its end) holds a sign-on command. */
-static bool signon_text(kpnp_span text)
-{
-	const uint8_t *z = text.n != 0u ? memchr(text.p, 0, text.n) : NULL;
-	kpnp_stuffed_iter it;
-	kpnp_stuffed_cmd c;
-
-	if (z != NULL) {
-		text.n = (size_t)(z - text.p);
-	}
-	memset(&it, 0, sizeof it);
-	it.size = (uint32_t)sizeof it;
-	if (kpnp_stuffed_begin(&it, text) != KPNP_OK) {
-		return false;
-	}
-	memset(&c, 0, sizeof c);
-	c.size = (uint32_t)sizeof c;
-	while (kpnp_stuffed_next(&it, &c) == KPNP_OK) {
-		if (signon_command(&c)) {
-			return true;
-		}
-	}
-	return false;
-}
-
-/* 9.4: whether unit, which the test lets through, is a stuffed text of a sign-on. A LEGACY one begins with the byte
-   13 and its text; a GAMEDATA one with an item holding 13 (the test has read it) and a string item, its text. */
-static bool signon_unit(kpnp_msg_type t, kpnp_span unit)
-{
-	kpnp_gamedata_item item;
-	size_t used = 0u;
-
-	if (t.v == KPNP_MSG_LEGACY) {
-		return unit.p[0] == GB_STUFFED_TEXT && signon_text(kpnp_span_of(unit.p + 1u, unit.n - 1u));
-	}
-	memset(&item, 0, sizeof item);
-	item.size = (uint32_t)sizeof item;
-	if (kpnp_gamedata_read(unit, &item, &used) != KPNP_OK || ((uint64_t)item.num & 0xFFu) != GB_STUFFED_TEXT) {
-		return false;
-	}
-	memset(&item, 0, sizeof item);
-	item.size = (uint32_t)sizeof item;
-	if (kpnp_gamedata_read(kpnp_span_of(unit.p + used, unit.n - used), &item, &used) != KPNP_OK ||
-	    item.kind != KPNP_GD_STRING) {
-		return false;
-	}
-	return signon_text(item.text);
-}
-
 /* 9.2, 9.3: the test of unit (not empty), its verdict in *v: KPNP_OK, or the GAMEDATA reader's refusal of a first
    item of kind 1 to 3, which is no verdict (9.3, REQ-GAMEDATA-008). A GAMEDATA unit is judged by the byte protocol
    32 would have written first, as a LEGACY one by its first byte. */
@@ -209,7 +134,7 @@ static kpnp_result queue_unit(kpnp_session *s, const kpnp_session_unit *u, kpnp_
 
 /* What the test makes of u (not empty), its verdict in *v: KPNP_EMPTY when it is to be sent, else the call's
    result. 9 and 10 end the connection (the caller closes it), an unlisted number is counted and refused, both
-   taking the call's time; a reader's refusal and a sign-on text are refused, counted as nothing. */
+   taking the call's time; a reader's refusal is refused, counted as nothing. */
 static kpnp_result judge(kpnp_session *s, const kpnp_session_unit *u, kpnp_time_us now, uint32_t *v)
 {
 	if (unit_test(u->type, u->bytes, v) != KPNP_OK) {
@@ -217,10 +142,6 @@ static kpnp_result judge(kpnp_session *s, const kpnp_session_unit *u, kpnp_time_
 		return KPNP_E_INVALID; /* 9.3: not sent, and the call reports the reader's fault */
 	}
 	if (*v == KPNP_UNIT_SEND) {
-		if (signon_unit(u->type, u->bytes)) {
-			*v = KPNP_UNIT_NEVER;
-			return KPNP_E_INVALID; /* 9.4, REQ-STUFF-004 */
-		}
 		return KPNP_EMPTY;
 	}
 	s->now = now;

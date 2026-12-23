@@ -3,18 +3,15 @@
    commands, each into words by the argument split of 4.1.1, and classifies each command by the registry's
    stuffed-text words. It never runs anything.
 
-   Five rules rest on the policy choices of Appendix B; each is one function below:
+   Four rules rest on the policy choices of Appendix B; each is one function below:
      B.32  a command never continues into the next message (kpnp_stuffed_begin: one text, one walk);
      B.36  "play" takes every further word (play_arg, kpnp_stuffed_sound);
      B.38  a registered word acts only with the words its entry takes (action_of);
-     B.40  a "cmd" text longer than 1023 bytes is discarded, not cut (cmd_text_fits);
-     B.45  a "cmd" text that is a sign-on command of protocol 32 is discarded (kpnp_cmd_is_p32_signon). */
+     B.40  a "cmd" text longer than 1023 bytes is discarded, not cut (cmd_text_fits). */
 
 #include <string.h>
 
 #include "base/kpnp_argcheck.h"
-#include "base/kpnp_count.h"
-#include "codec/kpnp_stuffed.h"
 #include "kpnp/codec/gamebytes.h"
 #include "kpnp/codec/negotiate.h"
 #include "kpnp_negotiate.h"
@@ -149,79 +146,6 @@ static kpnp_span cmd_arg(kpnp_span after_word)
 	return split_first(after_word, &word, &rest) ? trim(after_word) : kpnp_span_of(NULL, 0u);
 }
 
-/* 16 "cmd": the text of command after its first word as cmd_arg takes it, so a caller tests the bytes the splitter
-   tested, whether that word was quoted or not. Nothing when command has no word. */
-kpnp_span kpnp_stuffed_cmd_text(kpnp_span command)
-{
-	kpnp_span word;
-	kpnp_span after_word;
-
-	return split_first(command, &word, &after_word) ? cmd_arg(after_word) : kpnp_span_of(NULL, 0u);
-}
-
-/* 10, 16 "cmd", B.45: the console commands that drive the sign-on and the file transfer of protocol 32. A client does
-   not send them, and a protocol 32 server compares them letter case included. */
-static const char *const signon_words[] = {"new",      "configstrings", "baselines", "begin",
-                                           "download", "nextdl",        "download5", "nextdl2"};
-
-/* REQ-INPUT-016, B.45: some protocol 32 servers read every byte from 0x80 on as a separator, as they do 0x01 to
-   0x20. */
-static bool signon_separates(uint8_t b)
-{
-	return kpnp_is_separator(b) || b >= 0x80u;
-}
-
-/* REQ-INPUT-016, B.45: the first word of s as such a server finds it: the split of 4.1.1 ("//" ends the line,
-   a quoted word runs to the next quote without its quotes), with every byte from 0x80 on a separator too, before the
-   word and to end it. False when s has no word. */
-static bool signon_first_word(kpnp_span s, kpnp_span *word)
-{
-	size_t k = 0u;
-	size_t n = 0u;
-
-	while (k < s.n && signon_separates(s.p[k])) {
-		k++;
-	}
-	s = kpnp_span_after(s, k);
-	if (s.n == 0u || (s.n >= 2u && s.p[0] == '/' && s.p[1] == '/')) {
-		return false;
-	}
-	if (s.p[0] == '"') {
-		s = kpnp_span_after(s, 1u);
-		while (n < s.n && s.p[n] != '"') {
-			n++;
-		}
-	} else {
-		while (n < s.n && !signon_separates(s.p[n])) {
-			n++;
-		}
-	}
-	*word = kpnp_span_of(s.p, n);
-	return true;
-}
-
-/* 10, 16 "cmd", REQ-REG-015, REQ-INPUT-016, B.45: whether the first word of text is one of the sign-on words, case
-   included. The word is the one such a server would run (signon_first_word), so a byte from 0x80 on before or after
-   it does not hide it; the quotes of a quoted word are removed, so "begin" is the word begin. A server drops such a
-   COMMAND, a client refuses to send it, and a client discards a stuffed "cmd" whose text it is. */
-bool kpnp_cmd_is_p32_signon(kpnp_span text)
-{
-	kpnp_span word;
-	size_t i;
-
-	if (!kpnp_span_valid(text) || !signon_first_word(text, &word)) {
-		return false;
-	}
-	for (i = 0u; i < COUNT_OF(signon_words); i++) {
-		size_t n = strlen(signon_words[i]);
-
-		if (word.n == n && memcmp(word.p, signon_words[i], n) == 0) {
-			return true;
-		}
-	}
-	return false;
-}
-
 /* 9.4 steps 4 and 5, 16: fills *out for a command that has a word. A discarded command's arg is the whole command,
    REQ-STUFF-002, REQ-STUFF-005; a "disconnect" has none, REQ-REG-003. */
 static void classify(kpnp_span command, kpnp_span word, kpnp_span after_word, kpnp_stuffed_cmd *out)
@@ -233,7 +157,7 @@ static void classify(kpnp_span command, kpnp_span word, kpnp_span after_word, kp
 		arg = play_arg(after_word);
 	} else if (action == KPNP_STUFF_CMD) {
 		arg = cmd_arg(after_word);
-		if (!cmd_text_fits(arg) || kpnp_cmd_is_p32_signon(arg)) {
+		if (!cmd_text_fits(arg)) {
 			action = KPNP_STUFF_DISCARDED;
 			arg = command;
 		}

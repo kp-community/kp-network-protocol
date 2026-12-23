@@ -1,14 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.delivery_bridge: delivery helpers used by the session and endpoints (protocol_error, note_survived, now,
-   diag_counts, rx_was_newest, stream_room, finished, out_need, the sequence of a message handed up) and the shared
-   kpnp_cmd_is_p32_signon helper. */
+   diag_counts, rx_was_newest, stream_room, finished, out_need, the sequence of a message handed up). */
 
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 #include "base/kpnp_count.h"
-#include "codec/kpnp_stuffed.h"
 #include "kpnp_test_dsend.h"
 
 static kpnp_span text_span(const char *s)
@@ -116,7 +114,7 @@ static void note_survived_and_count_only(void)
 	           KPNP_E_INVALID);
 	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_OWN_FAULT, KPNP_E_CLOSED, NULL, AT(600u)) ==
 	           KPNP_E_INVALID);
-	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_FORBIDDEN_CMD, KPNP_OK, &t, AT(499u)) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_COMMAND_RATE, KPNP_OK, &t, AT(499u)) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_delivery_next_diag(dl, &gd) == KPNP_EMPTY);
 	TEST_CHECK(kpnp_delivery_now(dl).v == 500u && ds_open_still());
 
@@ -125,22 +123,22 @@ static void note_survived_and_count_only(void)
 	TEST_CHECK(kpnp_delivery_next_diag(dl, &gd) == KPNP_EMPTY);
 
 	/* Survived queues an event at the time given. */
-	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_FORBIDDEN_CMD, KPNP_OK, &t, AT(600u)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_COMMAND_RATE, KPNP_OK, &t, AT(600u)) == KPNP_OK);
 	TEST_CHECK(kpnp_delivery_next_diag(dl, &gd) == KPNP_OK);
-	TEST_CHECK(gd.diag == KPNP_DIAG_FORBIDDEN_CMD && gd.code == KPNP_OK && gd.when.v == 600u);
+	TEST_CHECK(gd.diag == KPNP_DIAG_COMMAND_RATE && gd.code == KPNP_OK && gd.when.v == 600u);
 	TEST_CHECK(gd.has_msg_type == 1u && gd.msg_type.v == KPNP_MSG_COMMAND);
 	TEST_CHECK(kpnp_delivery_now(dl).v == 600u);
 
 	/* Forward now advances clock; rate limit suppresses immediate repeat. */
-	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_FORBIDDEN_CMD, KPNP_OK, &t, AT(1000u)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_COMMAND_RATE, KPNP_OK, &t, AT(1000u)) == KPNP_OK);
 	TEST_CHECK(kpnp_delivery_next_diag(dl, &gd) == KPNP_EMPTY);
-	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_FORBIDDEN_CMD, KPNP_OK, &t, AT(1000600u)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_note_survived(dl, KPNP_DIAG_COMMAND_RATE, KPNP_OK, &t, AT(1000600u)) == KPNP_OK);
 	TEST_CHECK(kpnp_delivery_next_diag(dl, &gd) == KPNP_OK && gd.when.v == 1000600u);
 
 	dc = kpnp_delivery_diag_counts(dl, &count);
 	TEST_ASSERT(dc != NULL);
 	TEST_CHECK(dc[KPNP_DIAG_STALE_LEVEL] == 1u);
-	TEST_CHECK(dc[KPNP_DIAG_FORBIDDEN_CMD] == 3u);
+	TEST_CHECK(dc[KPNP_DIAG_COMMAND_RATE] == 3u);
 	TEST_CHECK(dc[KPNP_DIAG_HELLO_BAD] == 0u && dc[KPNP_DIAG_OWN_FAULT] == 0u && dc[KPNP_DIAG_PORT_MOVED] == 0u);
 }
 
@@ -290,49 +288,6 @@ static void rx_was_newest_wrap_and_window(void)
 	TEST_CHECK(kpnp_delivery_rx_was_newest(dl));
 	TEST_CHECK(ds_feed(200u, 10u, -1, 0u) == KPNP_DISCARDED);
 	TEST_CHECK(!kpnp_delivery_rx_was_newest(dl));
-}
-
-static void p32_signon_helper(void)
-{
-	static const char *const blocked[] = {
-		"new",       "configstrings", "baselines", "begin",
-		"download",  "nextdl",        "download5", "nextdl2",
-		"\"begin\"", "  new extra",   "download maps/a.bsp"
-	};
-	static const char *const allowed[] = {
-		"", "   ", "Begin", "NEW", "say new", "newest", "downloads", "say hello"
-	};
-	size_t i;
-
-	for (i = 0u; i < COUNT_OF(blocked); i++) {
-		TEST_CHECK_(kpnp_cmd_is_p32_signon(text_span(blocked[i])), "blocked: %s", blocked[i]);
-	}
-	for (i = 0u; i < COUNT_OF(allowed); i++) {
-		TEST_CHECK_(!kpnp_cmd_is_p32_signon(text_span(allowed[i])), "allowed: %s", allowed[i]);
-	}
-}
-
-/* REQ-INPUT-016, REQ-REG-015, B.45: some protocol 32 servers read every byte from 0x80 on as a separator, before the
-   first word and at its end; "//", the quotes of a quoted word and the letter case are kept from 4.1.1. 0x7F is no
-   separator, and a byte from 0x80 on inside double quotes is part of the word. */
-static void p32_signon_high_bytes_separate(void)
-{
-	static const char *const blocked[] = {
-		("\xff" "begin 5"), ("begin" "\xff" "5"), ("\x80" "new"), ("\xff" "\"download\" x"), ("\xa0" "nextdl2"),
-		"\xff\"begin", "\xff \x80\tbegin"
-	};
-	static const char *const allowed[] = {
-		("say \xff" "begin"), "Begin", "beginx", "", "// begin", "\xff\xff", "\xff// begin", ("\x7f" "begin"),
-		"begin\x7f", "\"begin\xff\"", ("\xff" "Begin")
-	};
-	size_t i;
-
-	for (i = 0u; i < COUNT_OF(blocked); i++) {
-		TEST_CHECK_(kpnp_cmd_is_p32_signon(text_span(blocked[i])), "blocked case %u", (unsigned)i);
-	}
-	for (i = 0u; i < COUNT_OF(allowed); i++) {
-		TEST_CHECK_(!kpnp_cmd_is_p32_signon(text_span(allowed[i])), "allowed case %u", (unsigned)i);
-	}
 }
 
 /* A queue of 16384 bytes per stream: a message takes its type, its length and its body; the room comes back when
@@ -488,8 +443,6 @@ TEST_LIST = {
 	{"rx_was_newest_edges", rx_was_newest_edges},
 	{"rx_was_newest_kept_by_refused_calls", rx_was_newest_kept_by_refused_calls},
 	{"rx_was_newest_wrap_and_window", rx_was_newest_wrap_and_window},
-	{"p32_signon_helper", p32_signon_helper},
-	{"p32_signon_high_bytes_separate", p32_signon_high_bytes_separate},
 	{"stream_room_counts_whole_messages", stream_room_counts_whole_messages},
 	{"finished_after_close_copies", finished_after_close_copies},
 	{"out_need_follows_peer_mtu", out_need_follows_peer_mtu},

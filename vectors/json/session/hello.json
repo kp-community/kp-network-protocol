@@ -903,6 +903,50 @@
    "end": 1000000
   },
   {
+   "name": "hello-server-max-parts-256-read-as-255",
+   "rfc": [
+    "4.5"
+   ],
+   "req": [
+    "REQ-HELLO-025"
+   ],
+   "kind": "session",
+   "origin": "hand",
+   "why": "a \"max_parts\" of 256 is above the greatest of 255 and is read as 255, not refused: the HELLO is read and answered",
+   "setup": {
+    "side": "server",
+    "conn": 1577173671,
+    "own": {}
+   },
+   "steps": [
+    {
+     "at": 0,
+     "op": "recv",
+     "bytes": {
+      "hex": "40A7C2015E0000010B0000090701010110028002"
+     },
+     "outcome": "accept"
+    },
+    {
+     "at": 0,
+     "op": "expect_event",
+     "kind": "hello",
+     "values": {}
+    },
+    {
+     "at": 500000,
+     "op": "expect_sent",
+     "type": 9
+    },
+    {
+     "at": 1000000,
+     "op": "expect_ended",
+     "cause": "open"
+    }
+   ],
+   "end": 1000000
+  },
+  {
    "name": "hello-server-param-twice",
    "rfc": [
     "4.5"

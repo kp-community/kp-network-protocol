@@ -886,42 +886,46 @@ static void command_rate_cap(void)
 	TEST_CHECK(kpnp_test_pair_events(srv(), KPNP_SESEV_COMMAND) == KPNP_SESSION_CMD_PER_SEC + 1u);
 }
 
-/* 10, REQ-INPUT-016: a client refuses to send the protocol 32 sign-on and download commands; a server ignores
-   them with a DIAG. The first word decides, in its letter case. */
-static void forbidden_cmd_both_sides(void)
+/* 10: the text of a COMMAND is game text. A client sends the commands of protocol 32's sign-on and file transfer,
+   with a byte from 0x80 on before the word or quotes around it, like any other text (KPNP_OK), and the server gives
+   each to its game as a COMMAND event with the text byte for byte, counting nothing. A server does not send a
+   COMMAND (KPNP_E_INVALID). */
+static void command_text_any_words(void)
 {
-	static const char *const forbidden[] = {"new", "configstrings", "baselines 1", "begin 3", "download a.bsp",
-		"nextdl", "download5 x", "nextdl2"};
+	static const char *const texts[] = {"new", "configstrings", "baselines 1", "begin 3", "download a.bsp", "nextdl",
+		"download5 x", "nextdl2", ("\xff" "begin 5"), "\"begin\"", "New"};
 	size_t i;
 
 	connect_pair();
-	for (i = 0u; i < COUNT_OF(forbidden); i++) {
-		kpnp_span t = kpnp_span_of(forbidden[i], strlen(forbidden[i]));
+	for (i = 0u; i < COUNT_OF(texts); i++) {
+		kpnp_span t = kpnp_span_of(texts[i], strlen(texts[i]));
 
-		TEST_CHECK(kpnp_session_send_command(cli()->s, kpnp_cmd_num_of(0u), t, step(1u)) == KPNP_E_INVALID);
-		TEST_CHECK(to_server(KPNP_PLACE_S0, KPNP_MSG_COMMAND, command_body(0u, forbidden[i])) == KPNP_OK);
+		TEST_CHECK(kpnp_session_send_command(cli()->s, kpnp_cmd_num_of(0u), t, step(1u + i)) == KPNP_OK);
+		kpnp_test_session_pair_pump(&g_pair);
 	}
-	TEST_CHECK(kpnp_test_pair_diags(srv(), KPNP_DIAG_FORBIDDEN_CMD) == COUNT_OF(forbidden));
-	TEST_CHECK(srv()->ev_n == 0u && cli()->sent_n == 0u);
-	TEST_CHECK(kpnp_session_send_command(cli()->s, kpnp_cmd_num_of(0u), kpnp_span_of("New", 3u), step(2u)) ==
-		KPNP_OK);
-	kpnp_test_session_pair_pump(&g_pair);
-	TEST_CHECK(kpnp_test_pair_events(srv(), KPNP_SESEV_COMMAND) == 1u);
-	TEST_CHECK(kpnp_session_send_command(srv()->s, kpnp_cmd_num_of(0u), kpnp_span_of("say", 3u), step(3u)) ==
-		KPNP_E_INVALID);
+	TEST_CHECK(kpnp_test_pair_events(srv(), KPNP_SESEV_COMMAND) == COUNT_OF(texts));
+	TEST_CHECK(srv()->ev_n == COUNT_OF(texts) && texts_are(texts, COUNT_OF(texts)) == COUNT_OF(texts));
+	TEST_CHECK(kpnp_test_pair_diags(srv(), KPNP_DIAG_FORBIDDEN_CMD) == 0u && srv()->rx_result == KPNP_OK);
+	/* the same time is fine for the client, so the server's refusal is for its side, not for the time */
+	TEST_CHECK(kpnp_session_send_command(cli()->s, kpnp_cmd_num_of(0u), kpnp_span_of("say", 3u),
+		step(COUNT_OF(texts) + 1u)) == KPNP_OK);
+	TEST_CHECK(kpnp_session_send_command(srv()->s, kpnp_cmd_num_of(0u), kpnp_span_of("say", 3u),
+		step(COUNT_OF(texts) + 1u)) == KPNP_E_INVALID);
 }
 
-/* REQ-INPUT-016: some protocol 32 servers read every byte from 0x80 on as a separator, so "\xff" before "begin" does
-   not hide it; the client refuses to send it, and the server ignores the COMMAND with a DIAG. */
-static void forbidden_cmd_after_high_byte(void)
+/* 10, REQ-INPUT-007: the rate limit counts every COMMAND, whatever its words: of KPNP_SESSION_CMD_PER_SEC + 1
+   COMMANDs of "begin" in one second the last is ignored with a DIAG. */
+static void command_rate_any_words(void)
 {
+	size_t i;
+
 	connect_pair();
-	TEST_CHECK(kpnp_session_send_command(cli()->s, kpnp_cmd_num_of(0u), kpnp_span_of("\xff" "begin", 6u), step(1u)) ==
-		KPNP_E_INVALID);
-	TEST_CHECK(cli()->sent_n == 0u);
-	TEST_CHECK(to_server(KPNP_PLACE_S0, KPNP_MSG_COMMAND, command_body(0u, "\xff" "begin 5")) == KPNP_OK);
-	TEST_CHECK(kpnp_test_pair_diags(srv(), KPNP_DIAG_FORBIDDEN_CMD) == 1u);
-	TEST_CHECK(kpnp_test_pair_events(srv(), KPNP_SESEV_COMMAND) == 0u && srv()->rx_result == KPNP_OK);
+	for (i = 0u; i < KPNP_SESSION_CMD_PER_SEC + 1u; i++) {
+		TEST_CHECK(to_server(KPNP_PLACE_S0, KPNP_MSG_COMMAND, command_body(0u, "begin")) == KPNP_OK);
+	}
+	TEST_CHECK(kpnp_test_pair_events(srv(), KPNP_SESEV_COMMAND) == KPNP_SESSION_CMD_PER_SEC);
+	TEST_CHECK(kpnp_test_pair_diags(srv(), KPNP_DIAG_COMMAND_RATE) == 1u && srv()->rx_result == KPNP_OK);
+	TEST_CHECK(kpnp_test_pair_diags(srv(), KPNP_DIAG_FORBIDDEN_CMD) == 0u);
 }
 
 /* ---- close reasons ---- */
@@ -1729,8 +1733,8 @@ TEST_LIST = {
 	{"command_fifo_order", command_fifo_order},
 	{"command_fifo_overflow_releases_head", command_fifo_overflow_releases_head},
 	{"command_rate_cap", command_rate_cap},
-	{"forbidden_cmd_both_sides", forbidden_cmd_both_sides},
-	{"forbidden_cmd_after_high_byte", forbidden_cmd_after_high_byte},
+	{"command_text_any_words", command_text_any_words},
+	{"command_rate_any_words", command_rate_any_words},
 	{"close_reason_allowed", close_reason_allowed},
 	{"map_peer_close", map_peer_close},
 	{"drain_contract", drain_contract},

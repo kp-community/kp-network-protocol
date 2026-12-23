@@ -55,10 +55,8 @@ bool kpnp_session_gamebytes_waiting(const kpnp_session *s);
    9 is KPNP_OK with KPNP_UNIT_CLOSE_FINISHED and 10 with KPNP_UNIT_CLOSE_RESTART, nothing sent, and the caller closes
    the connection with reason 0 or 6; a number 9.2 does not list is KPNP_E_INVALID with a KPNP_DIAG_UNIT_REFUSED
    action, the call taking its time. A GAMEDATA first item of kind 1 to 3 the reader refuses is KPNP_E_INVALID with
-   nothing counted (9.3, REQ-GAMEDATA-008). A stuffed text (the number 13, then for LEGACY its text and for GAMEDATA
-   a string item) whose text holds a command of a protocol 32 sign-on or level change is KPNP_E_INVALID with nothing
-   counted (9.4): a first word "precache", "changing" or "reconnect", ASCII case blind, or a "cmd" whose first
-   argument is one of the sign-on and download commands of 16 ("new", "configstrings", "baselines" and the rest).
+   nothing counted (9.3, REQ-GAMEDATA-008). Nothing past the first byte (for GAMEDATA, the first item) is read (9.2): a
+   stuffed text is sent whatever it says.
    KPNP_E_STATE before READY of a level was sent. Before the client's ENTER of it a reliable unit goes on stream 0,
    behind READY, and an unreliable one is not sent: KPNP_OK with a KPNP_DIAG_NOT_ENTERED action.
    KPNP_E_LIMIT for a body (serial and unit) past the peer's max_message or the session's scratch. KPNP_E_BUFFER when

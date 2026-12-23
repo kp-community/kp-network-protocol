@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # KPNP test vectors
 
-Test vectors for the Kingpin Network Protocol, KP-RFC 0003 (Draft -13): encoded bytes with their meaning, for anyone
+Test vectors for the Kingpin Network Protocol, KP-RFC 0003 (Draft -14): encoded bytes with their meaning, for anyone
 who implements the protocol, in any language. A vector says: these bytes, read as this kind of thing, give these
 values, or are refused in this way; and, for most, an encoder given these values writes exactly these bytes.
 

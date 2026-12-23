@@ -593,12 +593,17 @@ class Hello(unittest.TestCase):
             (15, 1024),
             (16, 1),
             (16, 255),
+            (7, 4294967296),  # 4.5: a client limit above the greatest reads as the greatest
+            (15, 1025),
+            (16, 256),
             (18, 0),
             (18, 100),
             (4, 4294967295),  # 4.5 (B.42)
         ]
         for pid, value in good:
             self.hello(off, (pid, v(value)))
+        self.assertEqual(self.hello(off, (16, v(256)))["max_parts"], 255)
+        self.assertEqual(self.hello(off, (7, v(4294967296)))["max_classes"], 4294967295)
         bad = [
             [],  # offered absent
             [(1, b"")],
@@ -609,12 +614,9 @@ class Hello(unittest.TestCase):
             [off, (4, v(4095))],
             [off, (5, v(4095))],
             [off, (6, v(0))],
-            [off, (7, v(4294967296))],
             [off, (12, v(1000001))],
             [off, (15, v(15))],
-            [off, (15, v(1025))],
             [off, (16, v(0))],
-            [off, (16, v(256))],
             [off, (18, v(101))],
             [off, (2, v(1200) + b"\x00")],  # other bytes in the value
             [off, (2, b"")],
@@ -2201,43 +2203,6 @@ class Draft10Messages(unittest.TestCase):
     def test_9_5_cevent_without_a_record(self):
         self.assertEqual(k.decode_body("CEVENT", V(1) + V(0), make_ctx(), "client")["records"], [])
 
-    def test_10_signon_commands(self):
-        for text in (
-            b"new",
-            b"configstrings 1 2",
-            b"baselines",
-            b"begin 5",
-            b"download x",
-            b"nextdl",
-            b"download5 y",
-            b"nextdl2",
-        ):
-            self.assertTrue(k.is_signon_command(text), text)
-        self.assertTrue(k.is_signon_command(b'  "begin" now'))
-        for text in (b"NEW", b"Begin", b"newx", b"say new", b"", b"// new", b"downloads"):
-            self.assertFalse(k.is_signon_command(text), text)
-        for text in (
-            b"\xffbegin 5",
-            b"begin\xff5",
-            b"\x80new",
-            b'\xff"download" x',
-            b"\xa0nextdl2",
-            b'\xff"begin',
-            b"\xff \x80\tbegin",
-        ):
-            self.assertTrue(k.is_signon_command(text), text)
-        for text in (
-            b"say \xffbegin",
-            b"beginx",
-            b"\xff\xff",
-            b"\xff// begin",
-            b"\x7fbegin",
-            b"begin\x7f",
-            b'"begin\xff"',
-            b"\xffBegin",
-        ):
-            self.assertFalse(k.is_signon_command(text), text)
-
     def test_11_1_the_serial_of_ready_is_tested_first(self):
         with self.assertRaises(Ignore):
             k.decode_body("READY", V(9), make_ctx(), "server")
@@ -2288,9 +2253,15 @@ class Draft10Messages(unittest.TestCase):
         self.assertEqual(s(b"dir/a"), b"dir/a.wav")
         out = k.stuffed_commands(b'play "" a dir/ b')
         self.assertEqual(out[0]["sounds"], [b"a.wav", b"b.wav"])
-        # a "cmd" whose text is a sign-on command is discarded
-        for text in (b"cmd new", b"cmd begin 1", b'cmd "download" x', b"cmd nextdl2;play a"):
-            self.assertEqual(k.stuffed_commands(text)[0]["action"], "discard", text)
+        # a "cmd" text is game text: the words of protocol 32's sign-on are carried like any other (16)
+        for text, want in (
+            (b"cmd new", b"new"),
+            (b"cmd begin 1", b"begin 1"),
+            (b'cmd "download" x', b'"download" x'),
+            (b"cmd nextdl2;play a", b"nextdl2"),
+        ):
+            out = k.stuffed_commands(text)[0]
+            self.assertEqual((out["action"], out["text"]), ("cmd", want), text)
         self.assertEqual(k.stuffed_commands(b"cmd NEW")[0]["action"], "cmd")
         self.assertEqual(k.stuffed_commands(b"cmd say new")[0]["text"], b"say new")
         self.assertEqual(k.stuffed_commands(b"cmd nextdl2;play a")[1]["action"], "play")

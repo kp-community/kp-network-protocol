@@ -30,6 +30,7 @@
   {"test": "vectors.s", "case": "hello-server-mtu-1393", "level": "L2x", "covers": ["REQ-HELLO-005"], "presets": "all", "reference": null},
   {"test": "vectors.s", "case": "hello-client-ack-delay-101", "level": "L2x", "covers": ["REQ-HELLO-005"], "presets": "all", "reference": null},
   {"test": "vectors.s", "case": "hello-server-rate-100-read-as-2500", "level": "L2x", "covers": ["REQ-HELLO-005"], "presets": "all", "reference": null},
+  {"test": "vectors.s", "case": "hello-server-max-parts-256-read-as-255", "level": "L2x", "covers": ["REQ-HELLO-025"], "presets": "all", "reference": null},
   {"test": "vectors.s", "case": "hello-server-param-twice", "level": "L2x", "covers": ["REQ-HELLO-003"], "presets": "all", "reference": null},
   {"test": "vectors.s", "case": "level-first-serial-1", "level": "L2x", "covers": ["REQ-LEVEL-007"], "presets": "all", "reference": null},
   {"test": "vectors.s", "case": "level-serial-1-then-2", "level": "L2x", "covers": ["REQ-LEVEL-007"], "presets": "all", "reference": null},

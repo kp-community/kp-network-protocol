@@ -226,7 +226,14 @@ static void fuzz_hello(kpnp_span body, kpnp_reg_from side)
 	if (body.n <= SHORT_BODY) {
 		check_no_repeats(body, true);
 	}
-	CHECK(write_back(&h, side, ext, first, &len1) == KPNP_OK);
+	r = write_back(&h, side, ext, first, &len1);
+	if (side == KPNP_FROM_CLIENT && body.n > 4093u) {
+		CHECK(r == KPNP_OK || r == KPNP_E_INVALID); /* 4.5: a client's HELLO body is written up to 4093 bytes */
+		if (r != KPNP_OK) {
+			return;
+		}
+	}
+	CHECK(r == KPNP_OK);
 	CHECK(len1 <= body.n && len1 >= 3u);
 	memset(&again, 0, sizeof again);
 	again.size = (uint32_t)sizeof again;

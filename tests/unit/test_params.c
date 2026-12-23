@@ -443,6 +443,37 @@ static void config_check_whole_hello(void)
 	TEST_CHECK(kpnp_params_config_check(NULL) == KPNP_E_INVALID);
 }
 
+/* The most bytes of the second extension that a configuration of two extensions holds, from one side. */
+static size_t config_ext_most(kpnp_reg_from side)
+{
+	static uint8_t big[4096];
+	kpnp_params_config c = config(side, 1u);
+	size_t n = 0u;
+
+	memset(big, 'x', sizeof big);
+	g_ext[0] = ext_of(EXT_B, true, kpnp_span_of(big, 1u));
+	c.ext = g_ext;
+	c.ext_count = 2u;
+	for (;;) {
+		g_ext[1] = ext_of(EXT_C, false, kpnp_span_of(big, n + 1u));
+		if (kpnp_params_config_check(&c) != KPNP_OK) {
+			return n;
+		}
+		n++;
+	}
+}
+
+/* 4.5, REQ-HELLO-018, REQ-HELLO-027: a client's HELLO is refused past 4093 bytes, a server's past 4096: the room for extensions
+   differs by the three bytes of a type and a two-byte length. */
+static void config_check_client_bound(void)
+{
+	size_t client = config_ext_most(KPNP_FROM_CLIENT);
+	size_t server = config_ext_most(KPNP_FROM_SERVER);
+
+	TEST_CHECK(client > 1000u && server == client + 3u);
+	TEST_MSG("client %u, server %u", (unsigned)client, (unsigned)server);
+}
+
 /* An arena too small for the state: KPNP_E_NOMEM, nothing kept. */
 static void create_out_of_memory(void)
 {
@@ -708,12 +739,37 @@ static const struct {
 	{"snap_usec 1000001", 12u, 1000001u, KPNP_E_PROTOCOL},
 	{"history 15", 15u, 15u, KPNP_E_PROTOCOL},
 	{"history 16", 15u, 16u, KPNP_OK},
-	{"history 1025", 15u, 1025u, KPNP_E_PROTOCOL},
+	{"history 1025, read as 1024", 15u, 1025u, KPNP_OK},
 	{"max_parts 255", 16u, 255u, KPNP_OK},
-	{"max_parts 256", 16u, 256u, KPNP_E_PROTOCOL},
+	{"max_parts 256, read as 255", 16u, 256u, KPNP_OK},
+	{"max_classes 2^32, read as 2^32 - 1", 7u, U32_MAX + 1u, KPNP_OK},
+	{"max_manifest 2^32, read as 2^32 - 1", 17u, U32_MAX + 1u, KPNP_OK},
+	{"max_parts 0", 16u, 0u, KPNP_E_PROTOCOL},
 	{"ack_delay 0", 18u, 0u, KPNP_OK},
 	{"ack_delay 101", 18u, 101u, KPNP_E_PROTOCOL},
 };
+
+/* 4.5, REQ-HELLO-025: a client limit above its greatest is read as the greatest. */
+static void hello_client_limit_clamped(void)
+{
+	kpnp_params *p;
+	const kpnp_param_limits *l;
+	body o;
+	uint32_t diag = 99u;
+
+	arena_fresh();
+	p = plain(KPNP_FROM_SERVER);
+	memset(&o, 0, sizeof o);
+	offered_one(&o, 1u);
+	num(&o, 15u, 1025u);
+	num(&o, 16u, 4000u);
+	num(&o, 7u, U32_MAX + 7u);
+	num(&o, 17u, UINT64_C(1) << 40);
+	TEST_CHECK(hello_in(p, &o, &diag) == KPNP_OK);
+	l = kpnp_params_peer_limits(p);
+	TEST_CHECK(l != NULL && l->history == 1024u && l->max_parts == 255u);
+	TEST_CHECK(l != NULL && l->max_classes == U32_MAX && l->max_manifest == U32_MAX);
+}
 
 /* 4.5, REQ-HELLO-005, REQ-HELLO-022: a value outside its range closes the connection; one at a bound does not. */
 static void hello_values_in_range(void)
@@ -1623,6 +1679,8 @@ TEST_LIST = {
 	{"offered_must_match", offered_must_match},
 	{"hello_rate_floor", hello_rate_floor},
 	{"hello_values_in_range", hello_values_in_range},
+	{"hello_client_limit_clamped", hello_client_limit_clamped},
+	{"config_check_client_bound", config_check_client_bound},
 	{"hello_refusal_names_the_parameter", hello_refusal_names_the_parameter},
 	{"peer_limits_as_read", peer_limits_as_read},
 	{"second_hello_refused", second_hello_refused},

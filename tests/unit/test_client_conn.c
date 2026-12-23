@@ -374,23 +374,23 @@ static void param_both_ways(void)
 
 /* ---- what the caller sends ---- */
 
-/* REQ-INPUT-016: the protocol 32 sign-on and download commands are refused, in their case as written. */
-static void console_forbidden_eight_invalid(void)
+/* 10: a console text is game text: each of the commands of protocol 32's sign-on and file transfer is sent like any
+   other, and every call takes a framed COMMAND from the room of stream 0. */
+static void console_any_words_sent(void)
 {
-	static const char *const forbidden[] = {"new", "configstrings", "baselines 1 0", "begin 1", "download x.bsp",
-		"nextdl", "download5 x.bsp 0", "nextdl2"};
+	static const char *const texts[] = {"new", "configstrings", "baselines 1 0", "begin 1", "download x.bsp",
+		"nextdl", "download5 x.bsp 0", "nextdl2", "New"};
 	size_t room;
 	size_t i;
 
 	ch_config(&g);
 	TEST_ASSERT(ch_create(&g) == KPNP_OK);
 	TEST_ASSERT(ch_connected(&g) == KPNP_OK);
-	room = kpnp_delivery_stream_room(g.c->conn.d, kpnp_stream_id_of(0u));
-	for (i = 0u; i < sizeof forbidden / sizeof forbidden[0]; i++) {
-		TEST_CHECK_(kpnp_client_console(g.c, forbidden[i]) == KPNP_E_INVALID, "%s", forbidden[i]);
+	for (i = 0u; i < sizeof texts / sizeof texts[0]; i++) {
+		room = kpnp_delivery_stream_room(g.c->conn.d, kpnp_stream_id_of(0u));
+		TEST_CHECK_(kpnp_client_console(g.c, texts[i]) == KPNP_OK, "%s", texts[i]);
+		TEST_CHECK_(kpnp_delivery_stream_room(g.c->conn.d, kpnp_stream_id_of(0u)) < room, "%s", texts[i]);
 	}
-	TEST_CHECK(kpnp_delivery_stream_room(g.c->conn.d, kpnp_stream_id_of(0u)) == room);
-	TEST_CHECK(kpnp_client_console(g.c, "New") == KPNP_OK);
 	TEST_CHECK(kpnp_client_console(g.c, "say hi") == KPNP_OK);
 	TEST_CHECK(kpnp_client_userinfo(g.c, "\\name\\x") == KPNP_OK);
 	TEST_CHECK(g.c->state == KPNP_CLI_KPNP && !kpnp_endpump_closing(&g.c->conn));
@@ -642,7 +642,7 @@ TEST_LIST = {
 	{"close_ext_reason_inactive_invalid", close_ext_reason_inactive_invalid},
 	{"connected_values", connected_values},
 	{"param_both_ways", param_both_ways},
-	{"console_forbidden_eight_invalid", console_forbidden_eight_invalid},
+	{"console_any_words_sent", console_any_words_sent},
 	{"sends_before_connected_state", sends_before_connected_state},
 	{"sends_stream0_full_buffer", sends_stream0_full_buffer},
 	{"poll_short_buffer_need", poll_short_buffer_need},

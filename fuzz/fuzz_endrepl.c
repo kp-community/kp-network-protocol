@@ -39,11 +39,8 @@
      - while the client has taken no changed datagram: every snapshot reads, the EVENTs sent reliably arrive at most
        once each and in the order sent (one given just before a LEVEL may be dropped and counted), and the LEGACY
        units sent reliably arrive whole, once each, in the order sent, none left out before one that arrives;
-     - a console text whose first word, found with every byte from 0x80 on separating as well, is a protocol 32
-       sign-on or download command is refused with KPNP_E_INVALID, and no other text is [kpnp_client_console];
-       a LEGACY unit of a stuffed text holding a sign-on or level-change command, a quoted "cmd" or a quoted
-       sign-on word included, is refused with KPNP_E_INVALID, and one of other commands is not
-       [kpnp_server_game_bytes];
+     - a console text within KPNP_COMMAND_TEXT_MAX is never refused for its words [kpnp_client_console]; a LEGACY
+       unit of a stuffed text is never refused for its text [kpnp_server_game_bytes];
      - KPNP_E_NOMEM only from the calls whose text names it; with this allocator and the default budgets it is
        reported on stderr once, not asserted absent;
      - at the end both sides are destroyed, nothing is left allocated, and no block was released twice or with
@@ -539,7 +536,7 @@ static void client_event(const kpnp_client_event *e)
 	/* kpnp.h, kpnp_client_enter, and Sending (above kpnp_client_create): KPNP_E_BUFFER when stream 0 has no room */
 	static const kpnp_result enter[] = {KPNP_OK, KPNP_E_STATE, KPNP_E_BUFFER, KPNP_E_CLOSED};
 
-	CHECK(e->kind >= KPNP_CEV_CONNECTED && e->kind <= KPNP_CEV_DIAGNOSTIC);
+	CHECK(e->kind >= KPNP_CEV_CONNECTED && e->kind <= KPNP_CEV_FILE_RESUME);
 	switch (e->kind) {
 	case KPNP_CEV_CLOSED:
 		judge_closed(&e->u.closed, false);
@@ -805,20 +802,14 @@ static void op_event(reader *in)
 	}
 }
 
-/* 9.4: the stuffed texts a LEGACY unit (13, the text, a zero byte) carries, and whether kpnp_server_game_bytes
-   refuses it with KPNP_E_INVALID: a sign-on or level-change command (precache, changing, reconnect, and a "cmd" of a
-   protocol 32 sign-on or download command, the "cmd" or its word quoted, its word behind a byte from 0x80 on), as
-   kpnp_client_console judges a console text; a text of other commands is sent. */
-static const struct {
-	const char *text;
-	bool refused;
-} g_stuffed[] = {
-	{"precache\n", true},             {"echo a;CHANGING\n", true},       {"Reconnect", true},
-	{"cmd configstrings 1 0\n", true}, {"cmd new\n", true},              {"\"cmd\" begin\n", true},
-	{"\"cmd\" \"begin\"\n", true},     {"cmd \"begin\"\n", true},         {("cmd \xff" "begin\n"), true},
-	{"cmd baselines 1 0\n", true},    {"play misc/talk\n", false},       {"echo precache\n", false},
-	{"cmd say hi\n", false},          {"\"cmd\" say hi\n", false},       {"cmd BEGIN\n", false},
-	{"cmd a\x80" "begin\n", false},
+/* 9.2, 9.4: the stuffed texts a LEGACY unit (13, the text, a zero byte) carries. Nothing past the first byte of a unit
+   is read, so kpnp_server_game_bytes sends each whatever it says, the commands of protocol 32's sign-on and level
+   change included. */
+static const char *const g_stuffed[] = {
+	"precache\n",       "echo a;CHANGING\n", "Reconnect",        "cmd configstrings 1 0\n", "cmd new\n",
+	"\"cmd\" begin\n",  "\"cmd\" \"begin\"\n", "cmd \"begin\"\n", ("cmd \xff" "begin\n"),   "cmd baselines 1 0\n",
+	"play misc/talk\n", "echo precache\n",   "cmd say hi\n",     "\"cmd\" say hi\n",         "cmd BEGIN\n",
+	("cmd a\x80" "begin\n"),
 };
 
 /* A numbered LEGACY unit (12, the mark, its number in hexadecimal, a zero byte), reliable or not, in b; its length. */
@@ -834,12 +825,12 @@ static size_t unit_numbered(uint8_t *b, size_t cap, bool reliable)
 /* The stuffed text i of g_stuffed as a LEGACY unit in b; its length. */
 static size_t unit_stuffed(uint8_t *b, size_t cap, size_t i)
 {
-	size_t n = strlen(g_stuffed[i].text);
+	size_t n = strlen(g_stuffed[i]);
 
 	CHECK(n + 2u <= cap);
 	b[0] = 13u;
 	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): the text's bytes; the zero is written after them */
-	memcpy(b + 1u, g_stuffed[i].text, n);
+	memcpy(b + 1u, g_stuffed[i], n);
 	b[n + 1u] = 0u;
 	return n + 2u;
 }
@@ -898,8 +889,8 @@ static void op_unit(reader *in)
 	}
 	r = kpnp_server_game_bytes(g_r.s.s, g_r.cid, &g);
 	CHECK_IN(r, unit);
-	if (stuffed && (r == KPNP_OK || r == KPNP_E_INVALID)) {
-		CHECK(g_stuffed[which].refused == (r == KPNP_E_INVALID)); /* 9.4, REQ-STUFF-004, REQ-REG-015 */
+	if (stuffed) {
+		CHECK(r != KPNP_E_INVALID); /* 9.2: nothing past the first byte is read */
 	}
 	if (r == KPNP_OK && (mode & 7u) == 3u) {
 		g_o.unit_sent++;
@@ -1000,26 +991,19 @@ static void op_command(reader *in)
 	}
 }
 
-/* 10: a console command; those whose first word, every byte from 0x80 on separating as well and a quoted word's
-   quotes removed, is a protocol 32 sign-on or download command, letter case included, are refused with
-   KPNP_E_INVALID (the second member), and no other text is. */
+/* 10: a console command is game text: none is refused for its words, the commands of protocol 32's sign-on and file
+   transfer included. */
 static void op_console(reader *in)
 {
-	static const struct {
-		const char *text;
-		bool refused;
-	} texts[] = {
-		{"say hi", false},        {"begin", true},           {"\x80" "begin 3", true}, {"begin\xff" "1", true},
-		{"a\x80" "begin", false}, {"\"begin\"", true},      {"BEGIN", false},        {"configstrings", true},
-		{"nextdl2", true},        {"downloads", false},     {"  new", true},          {"\x81\xfe" "baselines", true},
+	static const char *const texts[] = {
+		"say hi", "begin", ("\x80" "begin 3"), ("begin\xff" "1"), ("a\x80" "begin"), "\"begin\"", "BEGIN",
+		"configstrings", "nextdl2", "downloads", "  new", ("\x81\xfe" "baselines"),
 	};
 	static const kpnp_result busy[] = {KPNP_E_STATE, KPNP_E_CLOSED, KPNP_E_BUFFER};
 	size_t i = next_byte(in) % COUNT_OF(texts);
-	kpnp_result r = kpnp_client_console(g_r.c.c, texts[i].text);
+	kpnp_result r = kpnp_client_console(g_r.c.c, texts[i]);
 
-	if (r == KPNP_OK || r == KPNP_E_INVALID) {
-		CHECK(texts[i].refused == (r == KPNP_E_INVALID));
-	} else {
+	if (r != KPNP_OK) {
 		CHECK_IN(r, busy);
 	}
 }

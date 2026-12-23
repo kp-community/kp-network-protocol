@@ -46,7 +46,7 @@
   {"test": "unit.client_conn", "case": "close_ext_reason_inactive_invalid", "level": "L2", "covers": ["api:kpnp_client_close", "param:ext"], "presets": "all", "reference": null},
   {"test": "unit.client_conn", "case": "connected_values", "level": "L2", "covers": ["msg:HELLO", "param:ext", "api:kpnp_client_next_event"], "presets": "all", "reference": null},
   {"test": "unit.client_conn", "case": "param_both_ways", "level": "L2", "covers": ["msg:PARAM", "api:kpnp_client_param"], "presets": "all", "reference": null},
-  {"test": "unit.client_conn", "case": "console_forbidden_eight_invalid", "level": "L2", "covers": ["REQ-INPUT-016", "msg:COMMAND", "api:kpnp_client_console"], "presets": "all", "reference": null},
+  {"test": "unit.client_conn", "case": "console_any_words_sent", "level": "L2", "covers": ["msg:COMMAND", "api:kpnp_client_console"], "presets": "all", "reference": null},
   {"test": "unit.client_conn", "case": "sends_before_connected_state", "level": "L2", "covers": ["api:kpnp_client_console", "api:kpnp_client_userinfo", "api:kpnp_client_param"], "presets": "all", "reference": null},
   {"test": "unit.client_conn", "case": "sends_stream0_full_buffer", "level": "L2", "covers": ["api:kpnp_client_userinfo", "api:kpnp_client_console"], "presets": "all", "reference": null},
   {"test": "unit.client_conn", "case": "poll_short_buffer_need", "level": "L2", "covers": ["api:kpnp_client_poll"], "presets": "all", "reference": null},

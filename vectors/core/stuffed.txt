@@ -184,44 +184,41 @@ value:
 
 vector: stuffed-cmd-begin
 section: 16,10
-req: REQ-REG-015
+req: REQ-REG-011
 kind: stuffed
 from: server
 bytes: 63 6D 64 20 62 65 67 69 6E
 outcome: accept
-policy: B.45
 origin: hand
-why: the text of "cmd begin" is the sign-on command "begin" of protocol 32, which a client does not send, so the command is discarded
+why: the text of "cmd begin" is sent as a COMMAND: KPNP does not interpret command text (Section 10)
 value:
-  commands/0/action = discarded
+  commands/0/action = cmd
   commands/0/command = "cmd"
-  commands/0/arg = none
+  commands/0/arg = "begin"
 
 vector: stuffed-cmd-begin-quoted
 section: 16,10
-req: REQ-REG-015
+req: REQ-REG-010
 kind: stuffed
 from: server
 bytes: 63 6D 64 20 22 62 65 67 69 6E 22 20 31
 outcome: accept
-policy: B.45
 origin: hand
-why: the first word of the text by the argument split is begin, whose quotes the split removes, so the command is discarded
+why: the text keeps its quotes and every other byte
 value:
-  commands/0/action = discarded
+  commands/0/action = cmd
   commands/0/command = "cmd"
-  commands/0/arg = none
+  commands/0/arg = "\"begin\" 1"
 
 vector: stuffed-cmd-capital-begin
 section: 16,10
-req: REQ-REG-015
+req: REQ-REG-011
 kind: stuffed
 from: server
 bytes: 63 6D 64 20 42 65 67 69 6E
 outcome: accept
-policy: B.45
 origin: hand
-why: protocol 32 servers compare the sign-on words with letter case, so "Begin" is an ordinary command and is sent
+why: the text "Begin" is sent as a COMMAND
 value:
   commands/0/action = cmd
   commands/0/command = "cmd"

@@ -319,6 +319,12 @@ static bool in_range(const range_row *r, uint64_t v)
 	return v >= r->min && (!r->has_max || v <= r->max);
 }
 
+/* 4.5, REQ-HELLO-025: the eight limits a client states, which a server reads at the greatest when above it. */
+static bool clamps_above(const range_row *r)
+{
+	return r->id == 6u || r->id == 7u || r->id == 8u || r->id == 9u || (r->id >= 14u && r->id <= 17u);
+}
+
 /* One value of one parameter, read from one side. A parameter its sender sends is read, in range or RANGE; one that
    is the other side's is ignored whatever the value (REQ-HELLO-002). */
 static void check_value(const range_row *r, kpnp_reg_from side, uint64_t v)
@@ -338,6 +344,9 @@ static void check_value(const range_row *r, kpnp_reg_from side, uint64_t v)
 	} else if (in_range(r, v)) {
 		TEST_CHECK_(got == KPNP_OK && member_of(&h, r) == v && ((h.present >> r->id) & 1u) == 1u,
 		            "%s = %llu from side %d is read", r->name, (unsigned long long)v, (int)side);
+	} else if (clamps_above(r) && side == KPNP_FROM_CLIENT && v > r->max) {
+		TEST_CHECK_(got == KPNP_OK && member_of(&h, r) == r->max && ((h.present >> r->id) & 1u) == 1u, "%s = %llu from side %d is read as %llu", r->name,
+		            (unsigned long long)v, (int)side, (unsigned long long)r->max);
 	} else {
 		TEST_CHECK_(got == KPNP_E_RANGE, "%s = %llu from side %d is a range error, got %d", r->name,
 		            (unsigned long long)v, (int)side, (int)got);
@@ -1148,7 +1157,7 @@ static void write_ext_refusals(void)
 	TEST_CHECK(hello_write(&h, KPNP_FROM_SERVER, &o) == KPNP_E_INVALID);
 }
 
-/* 4.5, REQ-HELLO-018: a body of 4096 bytes is written, one byte more is refused. */
+/* 4.5, REQ-HELLO-027: a client's body stops at 4093 bytes. */
 static void write_body_bound(void)
 {
 	static uint8_t big[4096];
@@ -1160,7 +1169,9 @@ static void write_body_bound(void)
 	e = ext_in(0u, "KP_A_V1", kpnp_span_of(big, 4096u - 15u));
 	h.ext = &e;
 	h.ext_count = 1u;
-	TEST_CHECK(hello_write(&h, KPNP_FROM_CLIENT, &o) == KPNP_OK && o.n == 4096u);
+	TEST_CHECK(hello_write(&h, KPNP_FROM_CLIENT, &o) == KPNP_E_INVALID);
+	e.bytes.n -= 3u;
+	TEST_CHECK(hello_write(&h, KPNP_FROM_CLIENT, &o) == KPNP_OK && o.n == 4093u);
 	e.bytes.n++;
 	TEST_CHECK(hello_write(&h, KPNP_FROM_CLIENT, &o) == KPNP_E_INVALID);
 }
@@ -1913,6 +1924,31 @@ static void hello_check_matches_write(void)
 	}
 }
 
+/* 4.5, REQ-HELLO-018, REQ-HELLO-027: the most a body is written at: 4096 bytes from a server, 4093 from a client, one more refused. */
+static void write_body_bound_by_side(void)
+{
+	static uint8_t big[4096];
+	static uint8_t out[8192];
+	static const kpnp_reg_from sides[] = {KPNP_FROM_SERVER, KPNP_FROM_CLIENT};
+	static const size_t most[] = {4096u, 4093u};
+	size_t i;
+
+	memset(big, 'x', sizeof big);
+	for (i = 0u; i < COUNT_OF(sides); i++) {
+		kpnp_ext_view ext[3];
+		kpnp_hello h;
+		size_t need = 0u;
+		size_t len = 0u;
+
+		full_hello(&h, sides[i], ext, kpnp_span_of(big, 3000u));
+		TEST_CHECK(kpnp_hello_check(&h, sides[i], &need) == KPNP_OK && need < most[i]);
+		ext[2].bytes.n += most[i] - need; /* the length varints stay at two bytes from here to the bound */
+		TEST_CHECK(kpnp_hello_write(&h, sides[i], kpnp_mspan_of(out, sizeof out), &len) == KPNP_OK && len == most[i]);
+		ext[2].bytes.n++;
+		TEST_CHECK(kpnp_hello_write(&h, sides[i], kpnp_mspan_of(out, sizeof out), &len) == KPNP_E_INVALID);
+	}
+}
+
 TEST_LIST = {
 	{"a2_hello_client", a2_hello_client},
 	{"a2_hello_server", a2_hello_server},
@@ -1921,6 +1957,7 @@ TEST_LIST = {
 	{"hello_param_ranges", hello_param_ranges},
 	{"hello_limit_bounds", hello_limit_bounds},
 	{"hello_check_matches_write", hello_check_matches_write},
+	{"write_body_bound_by_side", write_body_bound_by_side},
 	{"hello_rate_raw", hello_rate_raw},
 	{"ignored_param_unchecked", ignored_param_unchecked},
 	{"hello_varint_values", hello_varint_values},

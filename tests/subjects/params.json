@@ -2,6 +2,8 @@
  "subjects": [
   {"test": "unit.params", "case": "create_refuses_bad_config", "level": "L2", "covers": ["param:offered", "param:software", "param:ext"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "config_check_whole_hello", "level": "L2", "covers": ["REQ-HELLO-018", "param:ext"], "presets": "all", "reference": null},
+  {"test": "unit.params", "case": "config_check_client_bound", "level": "L2", "covers": ["REQ-HELLO-018", "REQ-HELLO-027", "param:ext"], "presets": "all", "reference": null},
+  {"test": "unit.params", "case": "hello_client_limit_clamped", "level": "L2", "covers": ["REQ-HELLO-025", "param:history", "param:max_parts", "param:max_classes", "param:max_manifest"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "create_out_of_memory", "level": "L2", "covers": ["type:kpnp_arena"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "create_32_extensions", "level": "L2", "covers": ["param:ext"], "presets": "all", "reference": null},
   {"test": "unit.params", "case": "params_need_bounds", "level": "L2", "covers": ["type:kpnp_arena", "REQ-HELLO-018"], "presets": "all", "reference": null},

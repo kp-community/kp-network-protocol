@@ -27,7 +27,27 @@ bool kpnp_control_side_ok(kpnp_reg_from from)
 	return from == KPNP_FROM_CLIENT || from == KPNP_FROM_SERVER;
 }
 
-/* 4.5, REQ-HELLO-004, REQ-HELLO-005 */
+/* 4.5, REQ-HELLO-025: whether the parameter is one of the eight limits a client states ("max_entities",
+   "max_classes", "max_table_bytes", "max_table_entries", "max_tables", "history", "max_parts", "max_manifest"),
+   which a server reads at the greatest value it knows when the client states more. */
+static bool param_limit_clamps(const kpnp_reg_param *reg)
+{
+	switch (reg->id.v) {
+	case KPNP_PID_MAX_ENTITIES:
+	case KPNP_PID_MAX_CLASSES:
+	case KPNP_PID_MAX_TABLE_BYTES:
+	case KPNP_PID_MAX_TABLE_ENTRIES:
+	case KPNP_PID_MAX_TABLES:
+	case KPNP_PID_HISTORY:
+	case KPNP_PID_MAX_PARTS:
+	case KPNP_PID_MAX_MANIFEST:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/* 4.5, REQ-HELLO-004, REQ-HELLO-005, REQ-HELLO-025: a client limit above its greatest is read as the greatest. */
 kpnp_result kpnp_param_varint_read(const kpnp_reg_param *reg, kpnp_span value, uint64_t *out)
 {
 	kpnp_reader r;
@@ -37,6 +57,9 @@ kpnp_result kpnp_param_varint_read(const kpnp_reg_param *reg, kpnp_span value, u
 	v = kpnp_read_varint(&r);
 	if (kpnp_reader_result(&r) != KPNP_OK || !kpnp_reader_at_end(&r)) {
 		return KPNP_E_MALFORMED;
+	}
+	if (param_limit_clamps(reg) && v > reg->max) {
+		v = reg->max;
 	}
 	if (!kpnp_reg_value_ok(reg, v)) {
 		return KPNP_E_RANGE;

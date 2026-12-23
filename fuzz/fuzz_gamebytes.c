@@ -5,9 +5,8 @@
      0  the text of one stuffed-text message (9.4): the walk of its commands is checked against rules worked out apart
         from the splitter: every span lies in the text, the words come in order and none crosses the end of the text,
         the commands are the cuts of the text that hold a word, the action follows a case-blind compare of the first
-        word (a "cmd" text over 1023 bytes or whose first word is a sign-on word of Section 10, and an unregistered
-        word, are discarded, with the whole command as arg), an
-        arg obeys the rules of its action (16), and every word of a "play" arg goes through kpnp_stuffed_sound;
+        word (a "cmd" text over 1023 bytes, and an unregistered word, are discarded, with the whole command as arg),
+        an arg obeys the rules of its action (16), and every word of a "play" arg goes through kpnp_stuffed_sound;
      1  GAMEDATA items (9.3): items are read one after another from the bytes; each one written back must give the
         bytes it was read from (the reader accepts only the one form), in exactly that room and not in one byte less, and
         the item cut one byte short is KPNP_E_SHORT;
@@ -148,47 +147,6 @@ static bool model_cmd_too_long(kpnp_span whole, kpnp_span word)
 	return t.n > KPNP_COMMAND_TEXT_MAX && !(t.n >= 2u && t.p[0] == '/' && t.p[1] == '/');
 }
 
-/* 16 "cmd", B.45, REQ-INPUT-016: some protocol 32 servers read every byte from 0x80 on as a separator. */
-static bool is_signon_sep(uint8_t b)
-{
-	return is_sep(b) || b >= 0x80u;
-}
-
-/* 16 "cmd", B.45: whether the first word of the text, by the argument split with every byte from 0x80 on a separator
-   as well, is one of the eight sign-on words of Section 10, letter case included. */
-static bool model_cmd_signon(kpnp_span whole, kpnp_span word)
-{
-	static const char *const words[] = {"new",      "configstrings", "baselines", "begin",
-	                                    "download", "nextdl",        "download5", "nextdl2"};
-	kpnp_span t = model_cmd_text(whole, word);
-	size_t at = 0u;
-	size_t n = 0u;
-	size_t i;
-
-	while (at < t.n && is_signon_sep(t.p[at])) {
-		at++;
-	}
-	if (at == t.n || (t.n - at >= 2u && t.p[at] == '/' && t.p[at + 1u] == '/')) {
-		return false;
-	}
-	if (t.p[at] == '"') {
-		at++;
-		while (at + n < t.n && t.p[at + n] != '"') {
-			n++;
-		}
-	} else {
-		while (at + n < t.n && !is_signon_sep(t.p[at + n])) {
-			n++;
-		}
-	}
-	for (i = 0u; i < COUNT_OF(words); i++) {
-		if (n == strlen(words[i]) && memcmp(t.p + at, words[i], n) == 0) {
-			return true;
-		}
-	}
-	return false;
-}
-
 static void check_command(const kpnp_stuffed_cmd *c, kpnp_span whole, kpnp_span text, const uint8_t *prev_end)
 {
 	uint32_t base = model_action(c->command);
@@ -196,7 +154,7 @@ static void check_command(const kpnp_stuffed_cmd *c, kpnp_span whole, kpnp_span 
 	CHECK(inside(c->command, text) && inside(c->arg, text) && inside(c->command, whole));
 	CHECK(c->command.p >= prev_end);
 	if (base == KPNP_STUFF_CMD) {
-		bool refused = model_cmd_too_long(whole, c->command) || model_cmd_signon(whole, c->command);
+		bool refused = model_cmd_too_long(whole, c->command);
 
 		CHECK((c->action == KPNP_STUFF_DISCARDED) == refused);
 	}

@@ -671,7 +671,8 @@ typedef struct kpnp_server_config {
 
 /* The client's configuration. versions: 1 to KPNP_CONNECT_VERSIONS_MAX versions for the connect word, preferred
    first. Each is a version this library implements (version 1 only) and none is listed twice; otherwise
-   KPNP_E_INVALID. ext lists the extensions the client offers (4.7). A non-zero level_arena_budget is at least
+   KPNP_E_INVALID. ext lists the extensions the client offers (4.7); a configuration whose HELLO body would pass
+   4093 bytes is KPNP_E_INVALID. A non-zero level_arena_budget is at least
    limits->max_table_bytes + limits->max_manifest. A value of 0 for conn_arena_budget or level_arena_budget selects
    the library default, sized from limits; a level a non-zero budget cannot hold ends the connection with
    KPNP_CAUSE_FAULT. A non-zero conn_arena_budget below what a connection requires is KPNP_E_INVALID.
@@ -854,6 +855,10 @@ typedef struct kpnp_server_event {
 		} input;
 		struct {
 			kpnp_cmd_num after;
+			/* The console command as the client sent it (10), not interpreted by the library. A server built from
+			   a protocol 32 engine should ignore, in its own command handling, the commands that drive protocol
+			   32's sign-on and file transfer ("new", "configstrings", "baselines", "begin", "download", "nextdl",
+			   "download5", "nextdl2"). */
 			kpnp_span text;
 		} command;
 		struct {
@@ -1202,10 +1207,11 @@ KPNP_API kpnp_result kpnp_server_send_event(kpnp_server *s, kpnp_conn_id c, cons
    first (9.2, 9.3): a unit whose first byte is 9 closes the connection with reason 0, and 10 with reason 6, and the
    call returns KPNP_OK; a unit whose first byte 9.2 does not list is not sent and the call returns KPNP_E_INVALID,
    which counts KPNP_DIAG_UNIT_REFUSED and may queue its diagnostic event: the one exception to Failure above, which
-   leaves the object as it was. A KPNP_GB_GAMEDATA unit whose first item its reader refuses (9.3), and a unit that
-   begins with a stuffed text holding a protocol 32 sign-on or level-change command (9.4), are KPNP_E_INVALID, with
-   nothing counted. Before the client's ENTER for the level (11.1) a reliable unit is queued on stream 0, behind
-   READY, and an unreliable one is not sent: the call returns KPNP_OK and counts KPNP_DIAG_NOT_ENTERED. KPNP_E_LIMIT:
+   leaves the object as it was. A KPNP_GB_GAMEDATA unit whose first item its reader refuses (9.3) is KPNP_E_INVALID,
+   with nothing counted. Nothing past the first byte (for KPNP_GB_GAMEDATA, the first item) is read: a stuffed text
+   (13) is sent whatever its text says. The stuffed text of protocol 32's own sign-on and level change is not for a
+   KPNP connection (9.4); the engine's code that composes it does not hand it over here. Before the client's ENTER
+   for the level (11.1) a reliable unit is queued on stream 0, behind READY, and an unreliable one is not sent: the call returns KPNP_OK and counts KPNP_DIAG_NOT_ENTERED. KPNP_E_LIMIT:
    the unit's message would pass the client's max_message. KPNP_E_BUFFER: stream 0, or for an unreliable unit the
    direct queue, has no room for it now; nothing is queued. An unreliable unit not sent within the larger of the
    client's snapshot interval and one tick of the level is dropped. Units sent the same way may be joined into one
@@ -1310,12 +1316,10 @@ KPNP_API kpnp_result kpnp_client_enter(kpnp_client *c, kpnp_level_serial s);
    room for its INPUT now. KPNP_E_NOMEM: the level arena cannot hold the commands kept. Nothing is queued, and no
    number given, on a refusal. */
 KPNP_API kpnp_result kpnp_client_command(kpnp_client *c, const void *cmd_row, kpnp_time_us now, kpnp_cmd_num *num);
-/* 10: a console command for the server, at most KPNP_COMMAND_TEXT_MAX bytes. Text whose first word, found with every
-   byte from 0x80 on separating as well (before the word and at its end, not inside double quotes), letter case
-   included, is one of the protocol 32 sign-on or download commands ("new", "configstrings",
-   "baselines", "begin", "download", "nextdl", "download5", "nextdl2") is refused with KPNP_E_INVALID. */
+/* 10: a console command for the server, at most KPNP_COMMAND_TEXT_MAX bytes. The text is game text: the library sends
+   it as given and refuses none for what it says. */
 KPNP_API kpnp_result kpnp_client_console(kpnp_client *c, const char *text);
-/* 10: the client's user information, at most KPNP_USERINFO_MAX bytes. */
+/* 10: the client's user information, at most KPNP_USERINFO_MAX bytes, sent as given (game text). */
 KPNP_API kpnp_result kpnp_client_userinfo(kpnp_client *c, const char *text);
 /* 9.5: an event the client sends. KPNP_E_STATE before the CLASSDEF of the class has been read; it may be sent
    before ENTER (9.5). KPNP_E_CANNOT_HOLD: the class was declared but no binding of the caller holds it (its

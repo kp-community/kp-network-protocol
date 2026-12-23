@@ -334,7 +334,7 @@ static uint8_t ascii_lower(uint8_t c)
 	return c >= (uint8_t)'A' && c <= (uint8_t)'Z' ? (uint8_t)(c + ('a' - 'A')) : c;
 }
 
-bool kpnp_reg_word_is(kpnp_span word, const char *s)
+static bool kpnp_reg_word_is(kpnp_span word, const char *s)
 {
 	size_t n = strlen(s);
 

@@ -28,7 +28,7 @@ if HERE not in sys.path:
 import kpnp_xd11 as kpnp  # noqa: E402
 
 TESTEE = "xd11"
-DRAFT = "-13"  # the draft that the first lines of KP-RFC 0003 name
+DRAFT = "-14"  # the draft that the first lines of KP-RFC 0003 name
 
 
 class BadRequest(Exception):

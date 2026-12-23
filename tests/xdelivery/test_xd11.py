@@ -1801,7 +1801,7 @@ class Adapter(unittest.TestCase):
 
     def test_hello(self):
         out = self.talk("op hello\nend\n")
-        self.assertEqual(out, [("ok", {"testee": '"xd11"', "draft": '"-13"'})])
+        self.assertEqual(out, [("ok", {"testee": '"xd11"', "draft": '"-14"'})])
 
     def test_empty_input(self):
         self.assertEqual(self.talk(""), [])

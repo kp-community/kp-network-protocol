@@ -146,7 +146,8 @@ KPNP_API kpnp_result kpnp_params_next(kpnp_param_iter *it, kpnp_param_view *p);
    table marks for the other side only, are ignored, their format and range not checked (REQ-HELLO-002); a second
    parameter with the same id, other than 10, is KPNP_E_RANGE, ignored ones included (REQ-HELLO-003); a "varint"
    value that is not exactly one varint is KPNP_E_MALFORMED (REQ-HELLO-004); a value outside the range of 4.5 is
-   KPNP_E_RANGE (REQ-HELLO-005), and "rate", "window" and "max_message" above 4294967295 are (REQ-HELLO-022), "rate"
+   KPNP_E_RANGE (REQ-HELLO-005), except that one of the eight client limits above its greatest is read as the
+   greatest (REQ-HELLO-025; the member holds it; the bytes keep what was sent), and "rate", "window" and "max_message" above 4294967295 are (REQ-HELLO-022), "rate"
    below 2500 never; "offered" absent is KPNP_E_RANGE (REQ-HELLO-006, REQ-HELLO-007), and so
    are more than eight offered versions from a client, more than one from a server (the version in use, 4.5), an empty
    "offered" and a version of 0 or above 999; "software" over 64 bytes
@@ -161,7 +162,8 @@ KPNP_API kpnp_result kpnp_hello_read(kpnp_span body, kpnp_reg_from from, kpnp_he
 KPNP_API kpnp_result kpnp_hello_ext(const kpnp_hello *h, size_t i, kpnp_ext_view *out);
 /* 4.5: writes a HELLO body in the order of the table, the "ext" entries at 10's place and the reserved identifier
    last. It refuses (KPNP_E_INVALID) what its own reader would refuse, a parameter that the table does not give to
-   `from`, a bit 10 of present with no extensions to send, and (from a server) an offered_count other than 1. */
+   `from`, a bit 10 of present with no extensions to send, and (from a server) an offered_count other than 1. A body over KPNP_HELLO_BODY_MAX bytes, from a client over
+   4093 (REQ-HELLO-027), is KPNP_E_INVALID. */
 KPNP_API kpnp_result kpnp_hello_write(const kpnp_hello *h, kpnp_reg_from from, kpnp_mspan out, size_t *len);
 /* 4.6: reads a PARAM. A body over KPNP_HELLO_BODY_MAX (4096) bytes is KPNP_E_LIMIT (REQ-PARAM-008). Only "rate" (3)
    and "snap_usec" (12) are read, others are ignored, their values unchecked (REQ-PARAM-002); any id twice, "ext"

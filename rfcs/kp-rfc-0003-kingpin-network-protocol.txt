@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -13
+Category: Standards Track                                      Draft -14
 Updates: none                                              December 2026
 
 
@@ -489,11 +489,14 @@ Table of Contents
 
 4.3.  Fallback and Refusal
 
-   A KPNP client that sent the connect word reads the server's answer
-   as follows.  The line of the answer is its text up to the first
-   line feed, zero byte or byte 0xFF, as Section 4.1 defines the line
-   of a connect request, and its words are the arguments that the
-   argument split (Section 4.1.1) finds in that line.
+   A KPNP client reads the server's answer as follows, whether it sent
+   the connect word or left it out because of the limit of Section 4.1.
+   The line of the answer is its text up to the first line feed, zero
+   byte or byte 0xFF, as Section 4.1 defines the line of a connect
+   request, and its words are the arguments that the argument split
+   (Section 4.1.1) finds in that line.  A client that left the word out
+   listed no version, so an answer with the tokens of Section 4.2 is for
+   it the third reading below.
 
    1.  The first word is "client_connect" and no later word begins
        with "kpnp=" or "cid=".  The client MUST continue as a protocol
@@ -564,31 +567,44 @@ Table of Contents
    that receives no answer repeats the exchange from the challenge
    request, as [P32] defines.
 
-   From the moment a server sends the tokens until it receives the
-   first datagram, the connection is pending.  A server that receives,
-   for a pending connection, another connect request from the same
-   network address and port with the same connect word MUST send the
-   same answer with the same connection identifier, and MUST treat
-   the two requests as one attempt.  A request from that address and
-   port with a different connect word, or with none, is a fresh
-   attempt: the server removes the pending connection and handles the
-   request as if it were the first.  A server MUST remove a pending
-   connection that has received no datagram five seconds after its
-   last answer.
+   From the moment a server sends the tokens until it receives the first
+   datagram, the connection is pending.  A server that receives, for a
+   pending connection, another connect request from the same network
+   address and port with the same connect word MUST send the same answer
+   with the same connection identifier, and MUST treat the two requests
+   as one attempt.  A request from that address and port with a
+   different connect word, or with none, is a fresh attempt: the server
+   removes the pending connection and handles the request as if it were
+   the first.  The pending connection stays removed when the server then
+   refuses the request (Sections 4.2 and 4.3).  A server MUST remove a
+   pending connection that has received no datagram five seconds after
+   its last answer.
 
    A connect request from the network address and port of a connection
-   that is not pending is a fresh attempt: the server ends the old
-   connection as [P32] has it end a protocol 32 connection in the
-   same case, and the answer carries another identifier.
+   that is not pending, and that the server accepts, as KPNP or as
+   protocol 32, is a fresh attempt: the server ends the old connection
+   as [P32] has it end a protocol 32 connection in the same case, and a
+   KPNP answer carries another identifier.  For five seconds the server
+   then still discards the datagrams that carry the old identifier, but
+   not those from that address and port (Section 5.2).  A request that
+   the server refuses, for a reason of protocol 32 (Section 4.2) or
+   with the refusal of Section 4.3, does not end a connection that is
+   not pending.
 
    A client that has received the tokens sends its first datagram at
    once and applies the loss rule of Section 5.4 to it, so the
    datagram's content is sent again after about 300 milliseconds, then
    after 600, and so on.  A client that has received no datagram from
-   the server five seconds after the answer MUST abandon the
-   connection and MAY start again from the challenge request.  A
-   client MUST ignore a second "client_connect" for a connection on
-   which it has received a datagram.
+   the server five seconds after the first answer it took MUST abandon
+   the connection and MAY start again from the challenge request.
+   Before it has received a datagram, a client ignores an answer that
+   repeats the accept-line it took, with the same version and
+   identifier, and does not start the five seconds again; it MUST
+   abandon the attempt on any other answer of the second or third
+   reading of Section 4.3.  On an answer of the first reading it
+   continues as a protocol 32 client, as that reading says.  A client
+   MUST ignore a second "client_connect" for a connection on which it
+   has received a datagram.
 
 4.5.  Hello Messages
 
@@ -601,13 +617,13 @@ Table of Contents
 
    The body of HELLO is a list of parameters.  Each parameter is an
    identifier (varint), a length in bytes (varint) and a value of that
-   length.  A receiver MUST ignore a parameter whose identifier it
-   does not know, and one that the table below marks for the other
-   side only.  A parameter that is absent has its default.  A second
-   parameter with the same identifier, other than identifier 10, is a
-   protocol error.  This holds for every identifier, those the
-   receiver ignores included; the receiver does not check the value of
-   a parameter it ignores.
+   length.  A receiver MUST ignore a parameter whose identifier it does
+   not know, and one that the table below marks for the other side only.
+   A parameter that is absent has its default, and a sender MAY leave
+   out a parameter whose value is its default.  A second parameter with
+   the same identifier, other than identifier 10, is a protocol error.
+   This holds for every identifier, those the receiver ignores included;
+   the receiver does not check the value of a parameter it ignores.
 
      Id  Name               From    Value            Default
      --  -----------------  ------  ---------------  ---------
@@ -629,11 +645,16 @@ Table of Contents
      17  max_manifest       client  varint, bytes    1048576
      18  ack_delay          both    varint, msec     25
 
-   Each value marked "varint" is exactly one varint; other bytes in
-   the value are a protocol error.  A value outside the range given
-   below is a protocol error, except where the text says how it is
-   read.  The table says who sends a parameter in a HELLO; Section 4.6
-   says which of them a PARAM message carries, and from whom.
+   Each value marked "varint" is exactly one varint; other bytes in the
+   value are a protocol error.  A value outside the range given below is
+   a protocol error, except where the text says how it is read.  A value
+   of a client limit ("max_entities", "max_classes", "max_tables",
+   "max_table_entries", "max_table_bytes", "max_manifest", "history" or
+   "max_parts") that is above the greatest value this document gives for
+   it is read as that greatest value, so that a later revision can raise
+   a limit and its clients still connect to servers built before it.
+   The table says who sends a parameter in a HELLO; Section 4.6 says
+   which of them a PARAM message carries, and from whom.
 
    offered:  From the client: every version it listed in the connect
       word, one to eight, in the same order, as varints that fill the
@@ -716,9 +737,17 @@ Table of Contents
       0 to 100.
 
    A side MUST NOT send any message other than HELLO on stream 0 before
-   its own HELLO; a first message of another type is a protocol error.
-   A HELLO body longer than 4096 bytes, or a second HELLO, is a
-   protocol error.
+   its own HELLO; a first message of another type is a protocol error,
+   unless the receiver skips it by Section 6.3.  A message the receiver
+   skips is not counted, and the next message is then the first.  A
+   HELLO body longer than 4096 bytes, or a second HELLO, is a protocol
+   error.  A client MUST NOT send a HELLO message that, with its type
+   and length, passes offset 4095 of its stream 0, so its body is at
+   most 4093 bytes: the rule below holds back every byte at offset 4096
+   or more until the client has read the server's HELLO, and the server
+   sends that only after it has read the client's whole HELLO.  The rule
+   below does not bound the server's HELLO, which is sent after the
+   client's has been read.
 
    Until a side has read the peer's HELLO it MUST NOT send a datagram
    longer than 576 bytes, nor a stream byte at an offset of 4096 or
@@ -756,18 +785,23 @@ Table of Contents
    parameters with the same identifier in one PARAM are a protocol
    error.  The test covers every identifier.  A PARAM body longer than
    4096 bytes is a protocol error, as a HELLO body is.  A "rate" below
-   2500 is read as 2500 and one above 4294967295 is a protocol error,
-   as in a HELLO.  A "snap_usec" from the server is never zero, and a
-   client reads one that is zero, or not a whole number of ticks, as
-   the next whole number of ticks above it.  The bound of the server's
-   "snap_usec" is tested on the value as sent, not on the value so
-   read.  A client that has read no LEVEL has no tick length to apply:
-   it keeps the value as sent until it reads one.  The server MUST send
-   a PARAM with "snap_usec" before the first snapshot of a connection
-   and whenever the interval it uses changes, a change of tick length
-   at a level change included.  A snapshot after a change needs no
-   special treatment, because snapshot numbers do not depend on the
-   interval (Section 8.1).
+   2500 is read as 2500 and one above 4294967295 is a protocol error, as
+   in a HELLO.  A "snap_usec" from the server is never zero, and a
+   client reads one that is zero, or not a whole number of ticks, as the
+   next whole number of ticks above it.  The bound of the server's
+   "snap_usec" is tested on the value as sent, not on the value so read.
+   A client that has read no LEVEL has no tick length to apply: it keeps
+   the value as sent until it reads one.  At every LEVEL it reads the
+   value again, from the value as sent, with the tick length of that
+   level.  The server MUST send a PARAM with "snap_usec" before the
+   first snapshot of a connection and whenever the interval it uses
+   changes, a change of tick length at a level change included.
+   "Before" is the order of sending: the server places the PARAM in
+   stream 0 before it sends the datagram of that snapshot.  The PARAM
+   can still be delivered after the snapshot has arrived, and a client
+   that reads the snapshot first uses it as it uses any other.  A
+   snapshot after a change needs no special treatment, because snapshot
+   numbers do not depend on the interval (Section 8.1).
 
    The "rate" key of the user information string has no effect on a
    KPNP connection.
@@ -936,17 +970,25 @@ Table of Contents
 
    3.  The datagram is at least seven bytes long, bit 6 of its first
        byte is one and bit 7 is zero, and bytes 1 to 4 are the
-       identifier of a KPNP connection whose network address, without
-       the port, is the sender's.  The datagram belongs to that
-       connection.  If the datagram is received (Section 2) and its
-       sequence is newer than any the connection has received, the
-       server MUST from then on send to the sender's port, because
-       address translators change the port during a connection.
+       identifier of a KPNP connection, a pending one included, whose
+       network address, without the port, is the sender's.  The datagram
+       belongs to that connection.  If the datagram is received
+       (Section 2) and its sequence is newer than any the connection
+       has received, the server MUST from then on send to the sender's
+       port, because address translators change the port during a
+       connection.  The first datagram that a connection receives is
+       newer than any it has received.
 
-   4.  The network address and port, or the identifier and network
-       address, are those of a connection closed less than five
-       seconds earlier (Section 5.6).  The server discards the
-       datagram.
+   4.  The datagram belongs to a connection closed less than five
+       seconds earlier (Section 5.6): its network address and port are
+       those of that connection, or it has the form that test 3 requires
+       and bytes 1 to 4 and the network address are the identifier and
+       network address of that connection.  The server discards the
+       datagram.  The test by address and port ends early: once the
+       server has accepted a later connect request from that network
+       address and port, as KPNP or as protocol 32 (Section 4.4), it no
+       longer discards a datagram from them by this test.  The test by
+       identifier runs its five seconds.
 
    5.  Otherwise the datagram is handled as protocol 32 handles a
        sequenced packet.
@@ -1060,16 +1102,22 @@ Table of Contents
    lost by the second rule, the period for the datagram that carries its
    stream bytes again is twice the period that just ran out, up to two
    seconds; the doubling applies to the whole of P and ends for those
-   bytes when they are acknowledged.  The period after a doubling is
-   the smaller of twice the period that ran out and two seconds, and is
+   bytes when they are acknowledged.  The period after a doubling is the
+   smaller of twice the period that ran out and two seconds, and is
    never shorter than P as it then stands: when P is longer than that,
-   the period is P.  A datagram that carries again the bytes of several
-   lost datagrams takes the longest of their periods.  Whether a sender
-   works P out once, when it sends a datagram, or lets P follow the
-   round-trip time while the datagram is unacknowledged is its own
-   choice.  Two senders that differ in these details still
-   interoperate; the values are given so that their behaviour under
-   loss is alike.
+   the period is P.  A datagram lost by the first rule does no doubling
+   of its own: the datagram that carries its bytes again takes the
+   period the lost one had when that was a doubled period, never shorter
+   than P as it then stands, and P otherwise.  A datagram that carries
+   again the bytes of several lost datagrams takes the longest of the
+   periods that they pass on, so a datagram lost by the first rule that
+   had the period P counts as P.  One that carries new stream bytes
+   beside bytes sent again takes the period of the bytes sent again; new
+   bytes alone have the period P.  Whether a sender works P out once,
+   when it sends a datagram, or lets P follow the round-trip time while
+   the datagram is unacknowledged is its own choice.  Two senders that
+   differ in these details still interoperate; the values are given so
+   that their behaviour under loss is alike.
 
    The second rule does not wait for later datagrams, so the last
    datagram before a pause (a HELLO, an ENTER, a COMMAND, the end of
@@ -1166,7 +1214,9 @@ Table of Contents
    sends it when it restarts or changes game directory and expects its
    clients back (Section 11.3).  A client MUST NOT connect again by
    itself after any other reason.  A client reads a reason it does not
-   know as reason 1, and so does not connect again after one.
+   know as reason 1, and so does not connect again after one.  A server
+   reads a reason it does not know as it was sent: the connection ends
+   as for any CLOSE.
 
    A client sends reason 7 when the server declares or sends, within the
    rules of this document, something that the client cannot hold or hand
@@ -1178,6 +1228,10 @@ Table of Contents
    accept, or for anything within the limits it stated in its HELLO.  A
    client whose movement code works at another divisor than an exact
    field does not close: it does not predict (Section 7.1).
+
+   A side that cannot go on because of a fault of its own, such as a
+   lack of memory for what lies within the limits it stated, closes the
+   connection with reason 1.
 
    CLOSE is not acknowledged.  The sender SHOULD send it in three
    datagrams, because a single one can be lost and the peer would then
@@ -1424,8 +1478,11 @@ Table of Contents
    message whose serial is not that of its current level.  It reads the
    serial before anything else in the body.  No level has the serial
    zero, so before the first LEVEL a receiver discards every such
-   message, whatever its serial.  A datagram of the level before that
-   arrives late, after a level change, is thus never read against the
+   message, whatever its serial.  That holds for a serial the receiver
+   has read: a serial that is malformed, or that the end of the body
+   cuts short, is a protocol error (Sections 6.1 and 6.2), before the
+   first LEVEL as after it.  A datagram of the level before that arrives
+   late, after a level change, is thus never read against the
    declarations of the next level.
 
 7.  Declarations
@@ -1651,12 +1708,15 @@ Table of Contents
    registered default is read as Section 7.4 says.
 
    A client holds a form 0 value as 64 bits.  Encodings 0, 4 and 5 read
-   them as an unsigned number; encodings 1, 2 and 3 read them as a two's
-   complement number.  A form 1 value can be any 32 bits; a client reads
-   one that is not a finite number as zero where the registry gives the
-   field the type "real" or "angle", and hands it on unchanged in an
-   exact field (Section 7.4).  A server reads the values of a client
-   event in the same way.
+   them as an unsigned number, and encodings 1 and 2 as a two's
+   complement number.  Encoding 3 holds an angle from 0 to 2^bits - 1:
+   the difference sent is a signed number, and the sum is reduced modulo
+   2^bits, as described above, so the value held is never negative.  A
+   form 1 value can be any 32 bits; a client reads one that is not a
+   finite number as zero where the registry gives the field the type
+   "real" or "angle", and hands it on unchanged in an exact field
+   (Section 7.4).  A server reads the values of a client event in the
+   same way.
 
    Encodings are numbered separately in each form: encoding 0 of form
    0 and encoding 0 of form 2 are different things.  A receiver that
@@ -1823,7 +1883,9 @@ Table of Contents
    The client states in its HELLO what it can hold, and the server
    keeps within it for the whole level.  The server MUST NOT:
 
-   o  send an entity number at or above "max_entities";
+   o  send an entity number at or above "max_entities", as the number
+      of a record or of a baseline, or as the value of an entity field
+      (Section 7.3);
 
    o  declare more than "max_classes" classes in a level;
 
@@ -1970,13 +2032,14 @@ Table of Contents
    a part that has arrived (Section 8.4).
 
    A client that needs a snapshot with no base, for instance when it
-   starts recording a demo, sends zero as the acknowledged number in
-   its INPUT messages until a snapshot with no base is complete.
-   While the newest INPUT the server has received carries zero, the
-   server sends snapshots with no base.  The newest INPUT is the one
-   from the datagram with the newest sequence (Section 5.3), not the
-   one that arrived last; a server MUST ignore the "snap" of an INPUT
-   from a datagram older than one whose INPUT it has read.
+   starts recording a demo, sends zero as the acknowledged number in its
+   INPUT messages until a snapshot with no base is complete.  While the
+   newest INPUT the server has received carries zero, the server sends
+   snapshots with no base.  The newest INPUT is the one from the
+   datagram with the newest sequence (Section 5.3), not the one that
+   arrived last; a server MUST ignore the "snap" of an INPUT from a
+   datagram older than one whose INPUT it has read.  Of two INPUT
+   messages in one datagram, the later in the datagram is the newer.
 
    The memory a client needs for snapshots is bounded by its own
    "history" and "max_entities".
@@ -2016,14 +2079,24 @@ Table of Contents
    a message of its own (Appendix B).
 
    A snapshot states what the server chose to tell this client.  A
-   server MAY hold back the creation, change or removal of an entity,
-   to keep within the client's rate or to send fewer parts; it then
-   treats that entity in the snapshot it sends as unchanged from the
-   base, and sends the change in a later snapshot.  It MUST NOT hold
-   back the player record.  A server MUST NOT write a record for an
-   entity for which it has nothing to send.  In a snapshot with no
-   base, an entity that is left out does not exist for the client
-   until a later snapshot adds it.
+   server MAY hold back the creation, change or removal of an entity, to
+   keep within the client's rate or to send fewer parts; it then treats
+   that entity in the snapshot it sends as unchanged from the base, and
+   sends the change in a later snapshot.  It MUST NOT hold back the
+   player record.  A server MUST NOT write a record for an entity for
+   which it has nothing to send.  In a snapshot with no base, an entity
+   that is left out does not exist for the client until a later snapshot
+   adds it.  With a base, an entity that is held back is shown as the
+   base has it, which can be older than what the snapshot before showed:
+   until its turn comes, the client can see it step back to a value up
+   to about one round trip old.
+
+   A snapshot that would need more parts than the client's "max_parts"
+   is not an error of either side.  The server sends as many parts as
+   the client accepts, holds back the other entities as above, and sends
+   them in later snapshots.  Which entities wait is the server's choice.
+   A server that knows where the entities are can prefer those nearest
+   the client's view, as long as each waiting entity gets its turn.
 
    Each choice has a cost, and the balance is the server's.  A
    snapshot of n parts arrives complete only when all n datagrams do:
@@ -2044,12 +2117,12 @@ Table of Contents
 
    An entity number has at most one baseline in a level.  A second
    BASELINE for the same entity number is a protocol error, as is one
-   for entity number zero, for a number at or above "max_entities",
-   or for a class that is not of kind 1.  The server MAY send a
-   baseline for an entity number that has none at any time.  A
-   baseline lasts for the level: the client keeps it when the entity
-   is removed, and a later entity with the same number and class can
-   start from it.
+   for entity number zero, for a number at or above "max_entities", for
+   a class that is not of kind 1, or with head bit 0 or 1 set.  The
+   server MAY send a baseline for an entity number that has none at any
+   time.  A baseline lasts for the level: the client keeps it when the
+   entity is removed, and a later entity with the same number and class
+   can start from it.
 
    A record says in its "ref" whether it starts from the baseline, so
    a client never has to guess whether the server had counted on a
@@ -2286,10 +2359,12 @@ Table of Contents
    behave as its author meant and the user would otherwise have no
    way to see why.
 
-   A KPNP server MUST NOT send, on a KPNP connection, the stuffed text
-   that a protocol 32 server uses for its own sign-on and level change
-   ("precache", "changing", "reconnect", "cmd configstrings", "cmd
-   baselines" and the like); Section 11 replaces them.
+   A KPNP server MUST NOT run the sign-on and level change of protocol
+   32 on a KPNP connection, because Section 11 replaces them, and so
+   sends none of the stuffed text with which it would drive them itself.
+   Stuffed text that a game module writes is carried as the module gave
+   it (Section 9.2), and a KPNP client discards what the registry does
+   not hold.
 
 9.5.  Client Events
 
@@ -2322,17 +2397,22 @@ Table of Contents
    the two: what they tell each other, the names and versions of
    their code included, is the mod's own data.
 
-   The server MUST discard, without error, a CEVENT whose serial is
-   not that of the last LEVEL it sent to the client.  A client MUST
-   NOT send more records of a class in any one second than the "rate"
-   of the class.  A server discards the records beyond that rate, and
-   MAY close the connection of a client that keeps sending them.  The
-   greatest size of a record follows from its class, as Section 9.1
-   says for events except that a client event record has no "cmd"
-   (three bytes of class number and 37 of head, then the fields), so
-   the server that declares a class also decides how large a client's
-   record of it can be.  The server acts on a CEVENT in step with the
-   client's commands, as Section 10 says for COMMAND.
+   The server MUST discard, without error, a CEVENT whose serial is not
+   that of the last LEVEL it sent to the client.  A client MUST NOT send
+   more records of a class in any one second than the "rate" of the
+   class.  A server can count records only as they arrive, and records
+   sent in different seconds arrive together after a repair or a
+   reordering.  The server measures the rate with an allowance for each
+   class that grows by the class's "rate" each second; it MUST let the
+   allowance hold at least four seconds' worth, so that a conforming
+   client's records are not discarded.  A server discards the records
+   beyond that allowance, and MAY close the connection of a client that
+   keeps sending them.  The greatest size of a record follows from its
+   class, as Section 9.1 says for events except that a client event
+   record has no "cmd" (three bytes of class number and 37 of head, then
+   the fields), so the server that declares a class also decides how
+   large a client's record of it can be.  The server acts on a CEVENT in
+   step with the client's commands, as Section 10 says for COMMAND.
 
    A client without the mod's code sends no client events, since
    nothing in the client knows what to put in them.  A server cannot
@@ -2401,27 +2481,36 @@ Table of Contents
    then the text of one console command for the server, at most 1023
    bytes.  The body of USERINFO is the user information string, at most
    511 bytes.  Both texts have the meaning that [P32] gives the
-   corresponding client messages; a longer one is a protocol error.  The
-   commands that drive the sign-on and the file transfer of protocol 32
-   ("new", "configstrings", "baselines", "begin", "download", "nextdl",
-   "download5" and "nextdl2") have no meaning in KPNP: a client MUST NOT
-   send them and a server MUST ignore them and not pass them to the game
-   module.  A console command is one of them when its first word by the
-   argument split (Section 4.1.1) is one of these words exactly, letter
-   case included, as a protocol 32 server compares them.  A server MAY
-   limit how many COMMAND messages it accepts in a second.
+   corresponding client messages; a longer one is a protocol error.  A
+   server MAY limit how many COMMAND messages it accepts in a second.
+
+   The commands that drive the sign-on and the file transfer of protocol
+   32 ("new", "configstrings", "baselines", "begin", "download",
+   "nextdl", "download5" and "nextdl2") have no meaning in KPNP, which
+   has its own sign-on (Section 11) and its own file transfer
+   (Section 12).  The text of a COMMAND or a USERINFO is game text that
+   KPNP carries and does not interpret: this document limits only its
+   length and says where it travels.  How a server and its game module
+   handle that text is their own affair.  A server built from a protocol
+   32 engine will want its own command handling to ignore those commands
+   from a KPNP client, because Section 11 already makes the calls that
+   they would make, such as the call of the game module at ENTER, and
+   acting on them would make those calls twice.
 
    A protocol 32 client sends its console commands and its movement
    commands in one packet, and the server acts on them in the order
    written.  In KPNP the two travel apart, so COMMAND and CEVENT
-   (Section 9.5) say where they belong.  The server MUST NOT act on
-   one of them before it has applied the command numbered "after",
-   unless it has stopped waiting for that command: it stops when it
-   applies a command with a higher number, and otherwise after a time
-   of its own choosing that is at most one second.  The server acts
-   on the messages of stream 0 in the order of the stream.  It does
-   not hold movement commands back for a COMMAND or CEVENT that has
-   not arrived, so one that a retransmission delayed is acted on
+   (Section 9.5) say where they belong.  The server MUST NOT act on one
+   of them before it has applied the command numbered "after", unless it
+   has stopped waiting for that command: it stops when it applies a
+   command with a higher number, and otherwise after a time of its own
+   choosing that is at most one second.  The server acts on the COMMAND,
+   USERINFO and CEVENT messages of stream 0 in the order of the stream:
+   one that follows a COMMAND or CEVENT that waits for its "after"
+   command waits behind it.  The other messages of stream 0, PARAM,
+   ENTER and FILEREQ among them, take effect when they are delivered.
+   It does not hold movement commands back for a COMMAND or CEVENT that
+   has not arrived, so one that a retransmission delayed is acted on
    late.  A mod that needs something to happen with one exact command
    puts it in a field of the input class.
 
@@ -2457,8 +2546,14 @@ Table of Contents
    arrives before the server has sent READY is a protocol error.  A
    client MUST ignore a READY with a serial other than that of its
    current level.  It tests the serial before the classes that
-   Section 7.2 requires before READY.  How long a server waits for an
-   ENTER is its own policy, within Section 5.6.
+   Section 7.2 requires before READY.  The right serial for a server is
+   that of the last LEVEL it sent, and its current serial is zero until
+   it sends its first LEVEL.  No level has the serial zero
+   (Section 6.5), so an ENTER or a READY that carries zero never has
+   the right serial: a server ignores every ENTER that arrives before
+   its first LEVEL, and a client ignores a READY of serial zero, before
+   its first LEVEL as after it.  How long a server waits for an ENTER is
+   its own policy, within Section 5.6.
 
    A classic module is told that the client has begun, by the call of
    [GAMEAPI] that protocol 32 makes for the client's "begin", when the
@@ -2477,11 +2572,14 @@ Table of Contents
    negotiation of Section 4 is not repeated, and the game module is
    given the same calls in the same order as for a protocol 32 client
    that stays through the same level change: no connect and no
-   disconnect.  From the moment it sends the next LEVEL, the server
-   sends nothing more of the level before.  Datagrams of the level
-   before that are still on their way are discarded by their serial
-   (Section 6.5).  A file transfer in progress is ended as
-   Section 12.3 describes.
+   disconnect.  From the moment it places the next LEVEL in stream 0,
+   the server sends nothing more of the level before directly in a
+   datagram and places nothing more of it in a stream.  What stands
+   before the LEVEL in stream 0 is still delivered (an open issue,
+   Appendix B), and sent again when it is lost, as any stream bytes
+   are.  Datagrams of the level before that are still on their way are
+   discarded by their serial (Section 6.5).  A file transfer in
+   progress is ended as Section 12.3 describes.
 
 11.3.  Server Restart
 
@@ -2605,14 +2703,17 @@ Table of Contents
      urls       varint   how many base URLs follow, 1 to 4
      url        string   each at most 255 bytes
 
-   A count of base URLs outside 1 to 4 is a protocol error.  A base
-   URL [RFC3986] begins with "https://" or "http://", in lower case,
-   has a host that is not empty, ends with "/", and has no user
-   information, query or fragment.  A client MUST ignore one that is
-   not of this form.  The test is made on the bytes: the host is empty
-   when no byte follows the scheme, or that byte is "/" or ":", a URL
-   has user information when an "@" comes before the first "/" after
-   the scheme, and a query or a fragment when it holds a "?" or a "#".
+   A count of base URLs outside 1 to 4 is a protocol error.  Bytes that
+   end before the last URL does, a URL longer than 255 bytes, and bytes
+   after the last URL are protocol errors as well, since a changed
+   extension takes a new name (Section 4.7) and not more bytes.  A base
+   URL [RFC3986] begins with "https://" or "http://", in lower case, has
+   a host that is not empty, ends with "/", and has no user information,
+   query or fragment.  A client MUST ignore one that is not of this
+   form.  The test is made on the bytes: the host is empty when no byte
+   follows the scheme, or that byte is "/" or ":", a URL has user
+   information when an "@" comes before the first "/" after the scheme,
+   and a query or a fragment when it holds a "?" or a "#".
 
    The client MAY fetch the content of any manifest entry with an HTTP
    GET request [RFC9110] for a base URL followed by the 64 lower-case
@@ -2877,19 +2978,28 @@ Table of Contents
    A server SHOULD declare the other fractional fields of such a level
    as fixed-point numbers at the step at which protocol 32 sends them,
    because a classic module's values reach no client any finer and a
-   float costs four bytes where the fixed-point value costs one or
-   two.  The steps are: divisor 8 for the origins of entities; angles
-   of 8 bits for the angles of entities and of 16 bits for the view
-   angles; divisor 4 for the x and y of the view offset, the kick
-   angles, the gun angles and the gun offset; divisor 8192 for the z
-   of the view offset (protocol 32 sends it as a 16-bit angle, unlike
-   x and y), which holds protocol 32's step of 360/65536 exactly, as
-   45; divisor 255 for the blend; divisor 1 for the field of view.
+   float costs four bytes where the fixed-point value costs one or two.
+   The steps are: divisor 8 for the origins of entities; angles of 8
+   bits for the angles of entities and of 16 bits for the view angles;
+   divisor 4 for the x and y of the view offset, the kick angles, the
+   gun angles and the gun offset; divisor 8192 for the z of the view
+   offset (protocol 32 sends it as a 16-bit angle, unlike x and y),
+   which holds protocol 32's step of 360/65536 exactly, as 45; divisor
+   255 for the blend; divisor 1 for the field of view.  For the sound
+   event: divisor 255 for "volume" and 64 for "attenuation", as protocol
+   32 sends them, and for "offset" a divisor that is a multiple of 8000,
+   so that it holds both protocol 32's thousandths of a second and
+   Kingpin's sixty-fourths exactly.
 
    A server that fills a field of form 0 from a float SHOULD cut the
    scaled value toward zero to an integer, as protocol 32 does, because
    a KPNP client and a protocol 32 client of one level then see the same
-   state.
+   state, but for the last unit where the divisor is not a power of two.
+   The scaled value is the exact product of the float and the divisor,
+   or for an angle of the float and 2^bits / 360, with no rounding
+   before the cut.  Protocol 32 forms the product in IEEE 754 binary32
+   [IEEE754]; the two agree when the divisor is a power of two, and can
+   differ by one for other divisors and for angles.
 
    A classic module has the ranges of protocol 32 built into it: its
    movement state holds a position as 16 bits at one eighth of a unit
@@ -2930,13 +3040,15 @@ Table of Contents
    A KPNP server answers the "info" and "status" requests of protocol
    32, the query port, and its heartbeats exactly as with KPNP turned
    off, and reports the protocol number 32 wherever it reported it
-   before, with one exception.  While its KPNP setting is on, the
-   server MUST add the key "kpnp" to its server information; the value
-   is the versions it accepts, written as in the connect word
-   (Section 4.1).  With its KPNP setting off, the server MUST send
-   exactly what it sends without this document, and no such key.  The
-   key uses a few bytes of the length that the server information has.
-   A protocol 32 client or browser ignores a key it does not know.
+   before, with one exception.  While its KPNP setting is on, the server
+   MUST add the key "kpnp" to its server information; the value is the
+   list of versions it accepts, written as it stands after "kpnp=" in
+   the connect word (Section 4.1), without "kpnp=" itself: a server
+   that accepts version 1 adds "\kpnp\1".  With its KPNP setting off,
+   the server MUST send exactly what it sends without this document, and
+   no such key.  The key uses a few bytes of the length that the server
+   information has.  A protocol 32 client or browser ignores a key it
+   does not know.
 
    A KPNP server on a level that is not an open level MUST still answer
    those requests, so that it can be found; the refusal of Section 4.3
@@ -3024,12 +3136,16 @@ Table of Contents
    address.  A pending connection is removed after five seconds
    (Section 4.4).  A server bounds what one client can make it hold by
    its own "window" and "max_message" parameters, by the count limit of
-   INPUT (Section 10), by the rate and the declared sizes of the classes
-   of client events, which the server itself chooses (Section 9.5), by
-   its limit on COMMAND messages, and by serving files only by manifest
-   entry number (Section 12.3).  What a client sends in a client event
-   is hostile input to the mod code that receives it, as a console
-   command is.  A server that lets clients move as far as their commands
+   INPUT (Section 10), by the rate and the declared sizes of the
+   classes of client events, which the server itself chooses
+   (Section 9.5), by its limit on COMMAND messages, and by serving
+   files only by manifest entry number (Section 12.3).  What a client
+   sends in a client event is hostile input to the mod code that
+   receives it, as a console command is.  The text of a COMMAND and of a
+   USERINFO is hostile input to the server's own command handling and to
+   the game module: KPNP adds no check to it beyond its length, and a
+   server applies what it applies to the commands of a protocol 32
+   client.  A server that lets clients move as far as their commands
    claim is open to a client that claims more time than has passed; a
    limit on that is server policy (Section 10).
 
@@ -3136,11 +3252,13 @@ Table of Contents
       bytes:    parts, lighting
 
    The field "event" is not state.  Its start value is zero in every
-   record, whatever the base holds, and an entity that has no record
-   in a snapshot has the value zero in it.  A value in a snapshot
-   means that the event happens once, when the client first uses that
+   record, whatever the base holds, and an entity that has no record in
+   a snapshot has the value zero in it.  A value in a snapshot means
+   that the event happens once, when the client first uses that
    snapshot.  A server that sends a client fewer snapshots than ticks
-   sends in each snapshot the newest event since the one before.
+   sends in each snapshot the newest event since the one before.  A
+   server that holds back an entity's record (Section 8.4) holds back
+   no event: the event is lost, and a later snapshot does not carry it.
 
    Field names of a player class, likewise for the player state of
    [GAMEAPI]; the "pm." names are the members of its movement state.
@@ -3257,11 +3375,9 @@ Table of Contents
       bytes that precede and follow it; double quotes and every other
       byte are kept as they are, and nothing is expanded.  The client
       sends the text to the server as a COMMAND (Section 10).  A text
-      that Section 10 counts as a sign-on command of protocol 32, which
-      a client does not send, makes the command a discarded one
-      (Section 9.4), and nothing is sent.  A text longer than the 1023
-      bytes that COMMAND can carry makes the command a discarded one
-      (Section 9.4), and nothing is sent.  Appendix A.2 has examples.
+      longer than the 1023 bytes that COMMAND can carry makes the
+      command a discarded one (Section 9.4), and nothing is sent.
+      Appendix A.2 has examples.
 
    disconnect:  "disconnect", and any further words, which the client
       ignores.  The client closes the connection with reason 0.
@@ -3787,7 +3903,8 @@ Appendix B.  Open Issues
    (B.30), and the figures can move when one is.
 
    B.32 to B.49 were resolved on 2026-12-20 by the editor on the
-   owner's delegation; the owner may reverse any of them.
+   owner's delegation; the owner may reverse any of them.  B.45 has a
+   second resolution of 2026-12-23 by the owner.  B.50 is open.
 
    B.1.  Name and identifier.  The text uses the name "Kingpin Network
          Protocol", the word "kpnp", the demo signature "KPNP" and
@@ -4496,6 +4613,13 @@ Appendix B.  Open Issues
          discard are kept.  A word that a protocol 32 server does not
          take for a sign-on command is an ordinary command there, and
          reaches the game module here as it does there.
+         Resolved (2026-12-23): the owner removes the rule.  The text
+         of a COMMAND, of a USERINFO and of stuffed text is game text
+         that KPNP carries and does not interpret: Section 10 no longer
+         defines a sign-on command or binds either side to send or drop
+         one, and Section 16 no longer discards a "cmd" for its text.
+         How a server handles command text is its own affair.  This
+         also settles the questions that the exact match left open.
 
    B.46. A demo that breaks its own structure.  Section 13 refuses a
          file that does not begin with the signature, whose first
@@ -4541,6 +4665,26 @@ Appendix B.  Open Issues
          Resolved (2026-12-20, by delegation): the discard is kept.
          Such a field is the same fault as a base the client has
          dropped, and the client loses one snapshot and goes on.
+
+   B.50. A reliable event just before a level change.  A server's game
+         code can give a client a reliable event just before the level
+         changes.  The event stands before the LEVEL in stream 0 and is
+         delivered (Section 11.2), but a client that reads both from
+         one datagram, and hands events to its own code only after it
+         has read the whole datagram, has by then discarded the level
+         the event belongs to (Section 7.1).  Should the text say that a
+         client applies such an event against the level before, as
+         Section 9.1 ("a client applies an event when it arrives") can
+         be read; let a client drop events of the level before that it
+         has not yet applied when it reads the LEVEL, so that a server
+         that wants an event seen gives it before the level change
+         starts; or have the server send the LEVEL only once the bytes
+         before it are acknowledged?  No byte on the wire changes with
+         any of the three.  Affects Sections 9.1 and 11.2.
+         Recommendation: the first.  The order of stream 0 then decides
+         alone, as it does for a protocol 32 client, which runs the
+         messages before a level change in order, and a game module
+         loses nothing that it sent reliably.
 
 Appendix C.  Change Log
 
@@ -5230,3 +5374,114 @@ Appendix C.  Change Log
       the receiver knows its socket cut short is discarded as if it had
       not arrived, whatever its framing, its bytes not acknowledged;
       neither is a protocol error.
+
+   Draft -14 (2026-12-23): points that implementing the library raised,
+   settled on the owner's delegation, and the owner's removal of the
+   sign-on filter (B.45).  B.50 is opened.  Between two peers that keep
+   the rules of Draft -13 no byte on the wire changes, except as the
+   points on the first message, the size of a client's HELLO, client
+   limits, close reasons and the sign-on filter say.
+
+   o  Section 4.3: the readings of an answer hold for a client that
+      left the connect word out, for which an accept-line is the third
+      reading.
+
+   o  Section 4.4: a refused connect request does not end a connection
+      that is not pending, and one that removed a pending connection
+      leaves it removed; before its first datagram a client ignores a
+      repeat of the accept-line it took, abandons on any other
+      accept-line and continues as protocol 32 on a plain
+      "client_connect", and its five seconds run from the first answer
+      it took.
+
+   o  Section 4.5: a sender may leave out a parameter at its default; a
+      first message the receiver skips by Section 6.3 is not counted; a
+      client's HELLO, type and length included, fits in the first 4096
+      bytes of its stream 0, so its body is at most 4093 bytes; a
+      client limit above the greatest this document gives is read as
+      that greatest value.
+
+   o  Section 4.6: a client reads the server's "snap_usec" again at
+      every LEVEL from the value as sent; the PARAM before the first
+      snapshot is placed in stream 0 before that snapshot's datagram,
+      and a client that reads the snapshot first uses it.
+
+   o  Section 5.2: test 3 includes a pending connection, and a
+      connection's first datagram is newer than any it has received;
+      test 4 reads an identifier only from a datagram of the form test
+      3 requires, and its test by address and port ends when the server
+      accepts a later connect request from that address and port.
+
+   o  Section 5.4: a datagram lost by the count rule does no doubling
+      of its own, and passes on a doubled period that its bytes had; a
+      datagram that carries the bytes of several lost datagrams takes
+      the longest period they pass on, and one that carries new bytes
+      beside bytes sent again takes the period of the bytes sent again.
+
+   o  Section 5.6: a side that cannot go on for a fault of its own
+      closes with reason 1; a server reads a reason it does not know as
+      it was sent.
+
+   o  Section 6.5: a serial that cannot be read is a protocol error,
+      before the first LEVEL too.
+
+   o  Section 7.3: the sentence on two's complement no longer covers
+      encoding 3, which holds an angle from 0 to 2^bits - 1.
+
+   o  Section 7.6: the entity bound covers the number of a record or a
+      baseline and the value of an entity field.
+
+   o  Section 8.3: of two INPUT messages in one datagram the later is
+      the newer.
+
+   o  Section 8.4: a held-back entity can step back to a value up to
+      about one round trip old; a snapshot that needs more parts than
+      "max_parts" sends what the client accepts and holds back the
+      rest; which entities wait is the server's choice.
+
+   o  Section 8.5: a BASELINE with head bit 0 or 1 set is a protocol
+      error.
+
+   o  Section 9.4: a KPNP server does not run the sign-on and level
+      change of protocol 32 on a KPNP connection, and so sends none of
+      their stuffed text itself; a game module's stuffed text is
+      carried as given.
+
+   o  Section 9.5: a server's allowance for client events holds at
+      least four seconds' worth.
+
+   o  Section 10: the sign-on filter is removed from the protocol.  The
+      text of a COMMAND or USERINFO is game text that KPNP carries and
+      does not interpret; a client is no longer bound not to send the
+      sign-on commands of protocol 32, nor a server to drop them, and
+      how a server handles command text is its own affair.  COMMAND,
+      USERINFO and CEVENT keep the order of stream 0 behind a message
+      that waits, while PARAM, ENTER and FILEREQ take effect when
+      delivered.
+
+   o  Section 11.1: a server's current serial is zero until its first
+      LEVEL, so an ENTER or READY with serial zero is always ignored.
+
+   o  Section 11.2: what stands before the LEVEL in stream 0 is still
+      delivered; nothing more of the level before is placed in a stream
+      or sent directly.
+
+   o  Section 12.4: hash-fetch bytes cut short, with bytes after the
+      list, or with a URL over 255 bytes are a protocol error.
+
+   o  Section 14.3: the steps of the sound fields, and the scaled value
+      as the exact product.
+
+   o  Section 14.6: the value of the "kpnp" key is the version list
+      alone.
+
+   o  Section 15: the text of a COMMAND and of a USERINFO is hostile
+      input to the server's command handling and to the game module.
+
+   o  Section 16: a held-back entity record loses its "event"; a "cmd"
+      is no longer discarded for what its text says, only for its
+      length.
+
+   o  Appendix B: a second resolution of B.45, which removes the
+      sign-on filter; B.50 (a reliable event just before a level
+      change) is opened.

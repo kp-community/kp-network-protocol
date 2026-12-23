@@ -229,29 +229,10 @@ static void expect_built(const char *text, const char *want)
 	expect_commands(text, strlen(text), want);
 }
 
-/* 16 "cmd", REQ-REG-015, B.45: some protocol 32 servers read every byte from 0x80 on as a separator, so "\xff"
-   before "begin" does not hide it: the command is discarded and its arg is the whole command. */
-static void stuffed_signon_after_high_byte(void)
-{
-	static const char text[] = "cmd \xff" "begin";
-	kpnp_stuffed_iter it;
-	kpnp_stuffed_cmd c;
-
-	memset(&it, 0, sizeof it);
-	it.size = (uint32_t)sizeof it;
-	memset(&c, 0, sizeof c);
-	c.size = (uint32_t)sizeof c;
-	TEST_ASSERT(kpnp_stuffed_begin(&it, kpnp_span_of(text, sizeof text - 1u)) == KPNP_OK);
-	TEST_ASSERT(kpnp_stuffed_next(&it, &c) == KPNP_OK);
-	TEST_CHECK(c.action == KPNP_STUFF_DISCARDED && c.arg.n == sizeof text - 1u);
-	TEST_CHECK(c.command.n == 3u && memcmp(c.command.p, "cmd", 3u) == 0);
-	TEST_CHECK(kpnp_stuffed_next(&it, &c) == KPNP_EMPTY);
-}
-
-/* 10, 16 "cmd", REQ-REG-015, B.45: a "cmd" whose text's first word, found with every byte from 0x80 on separating as
-   well (before the word and at its end, not inside double quotes), is one of the eight sign-on words, letter case
-   included, is a discarded command (its arg is the whole command); any other text is sent. */
-static void stuffed_signon_command(void)
+/* 10, 16 "cmd", REQ-REG-008, REQ-REG-010, REQ-REG-011: the text of a "cmd" is game text, whatever its words: each of
+   the eight words of protocol 32's sign-on and file transfer is carried like any other text, quotes and bytes from
+   0x80 on kept. */
+static void stuffed_cmd_text_any_words(void)
 {
 	static const char *const words[] = {"new",      "configstrings", "baselines", "begin",
 	                                    "download", "nextdl",        "download5", "nextdl2"};
@@ -263,54 +244,39 @@ static void stuffed_signon_command(void)
 		const char *w = words[i];
 
 		(void)snprintf(text, sizeof text, "cmd %s", w);
-		(void)snprintf(want, sizeof want, "X[cmd]{%s}", text);
+		(void)snprintf(want, sizeof want, "C[cmd]{%s}", w);
 		expect_built(text, want);
 		(void)snprintf(text, sizeof text, "cmd %s 1 0", w);
-		(void)snprintf(want, sizeof want, "X[cmd]{%s}", text);
+		(void)snprintf(want, sizeof want, "C[cmd]{%s 1 0}", w);
 		expect_built(text, want);
-		/* a word that begins or ends with one more byte is an ordinary command */
+		/* the quotes are kept (REQ-REG-010) */
+		(void)snprintf(text, sizeof text, "cmd \"%s\"", w);
+		(void)snprintf(want, sizeof want, "C[cmd]{\"%s\"}", w);
+		expect_built(text, want);
+		/* the command is cut at ";", and the second is a command of its own */
+		(void)snprintf(text, sizeof text, "cmd %s;cmd y", w);
+		(void)snprintf(want, sizeof want, "C[cmd]{%s} C[cmd]{y}", w);
+		expect_built(text, want);
 		(void)snprintf(text, sizeof text, "cmd %sx", w);
 		(void)snprintf(want, sizeof want, "C[cmd]{%sx}", w);
 		expect_built(text, want);
-		(void)snprintf(text, sizeof text, "cmd x%s", w);
-		(void)snprintf(want, sizeof want, "C[cmd]{x%s}", w);
-		expect_built(text, want);
-		/* the quotes of a quoted word are removed by the split, so the word is still the sign-on word */
-		(void)snprintf(text, sizeof text, "cmd \"%s\"", w);
-		(void)snprintf(want, sizeof want, "X[cmd]{%s}", text);
-		expect_built(text, want);
-		/* the command is cut at ";" before the test, and a second command is tested alone */
-		(void)snprintf(text, sizeof text, "cmd %s;cmd y", w);
-		(void)snprintf(want, sizeof want, "X[cmd]{cmd %s} C[cmd]{y}", w);
-		expect_built(text, want);
-		/* the word is the first of the text, not any word of it */
-		(void)snprintf(text, sizeof text, "cmd y %s", w);
-		(void)snprintf(want, sizeof want, "C[cmd]{y %s}", w);
-		expect_built(text, want);
 	}
-	/* letter case counts, as a protocol 32 server compares the words */
 	CMDS("cmd Begin", "C[cmd]{Begin}");
-	CMDS("cmd BEGIN", "C[cmd]{BEGIN}");
-	CMDS("cmd NEW", "C[cmd]{NEW}");
-	CMDS("cmd Download", "C[cmd]{Download}");
-	/* a sign-on word with more words after it, or after separators, is still the first word */
-	CMDS("cmd begin x", "X[cmd]{cmd begin x}");
-	CMDS("cmd   begin", "X[cmd]{cmd   begin}");
-	CMDS("cmd begin;", "X[cmd]{cmd begin}");
-	/* a quoted group is one word, so "begin x" is no sign-on word */
-	CMDS("cmd echo begin", "C[cmd]{echo begin}");
-	CMDS("cmd \"begin x\"", "C[cmd]{\"begin x\"}");
-	/* a quoted "cmd" is the word cmd, and its text is tested as an unquoted one's is */
-	CMDS("\"cmd\" begin", "X[cmd]{\"cmd\" begin}");
-	CMDS("\"cmd\" \"begin\"", "X[cmd]{\"cmd\" \"begin\"}");
-	CMDS("\"cmd\"begin", "X[cmd]{\"cmd\"begin}");
+	CMDS("cmd begin x", "C[cmd]{begin x}");
+	CMDS("cmd   begin", "C[cmd]{begin}");
+	CMDS("cmd begin;", "C[cmd]{begin}");
+	/* a byte from 0x80 on is an ordinary byte of the text */
+	CMDS("cmd \xff" "begin", "C[cmd]{\xff" "begin}");
+	/* a quoted "cmd" is the word cmd (4.1.1) */
+	CMDS("\"cmd\" begin", "C[cmd]{begin}");
+	CMDS("\"cmd\" \"begin\"", "C[cmd]{\"begin\"}");
+	CMDS("\"cmd\"begin", "C[cmd]{begin}");
 	CMDS("\"cmd\" say hi", "C[cmd]{say hi}");
-	stuffed_signon_after_high_byte();
-	/* the words the server stuffs on protocol 32 for sign-on and level change are not registered */
+	/* the words the server stuffs on protocol 32 for sign-on and level change are not registered words, so each is
+	   a discarded command (REQ-STUFF-002) */
 	CMDS("precache 1", "X[precache]{precache 1}");
 	CMDS("changing", "X[changing]{changing}");
 	CMDS("reconnect", "X[reconnect]{reconnect}");
-	/* a sign-on word as the command itself is an unregistered word like any other */
 	CMDS("begin 1", "X[begin]{begin 1}");
 }
 
@@ -1010,7 +976,7 @@ TEST_LIST = {
 	{"word_rules", word_rules},
 	{"zero_byte_in_text", zero_byte_in_text},
 	{"registry_actions", registry_actions},
-	{"stuffed_signon_command", stuffed_signon_command},
+	{"stuffed_cmd_text_any_words", stuffed_cmd_text_any_words},
 	{"cmd_text_limit", cmd_text_limit},
 	{"message_texts_alone", message_texts_alone},
 	{"walk_args", walk_args},

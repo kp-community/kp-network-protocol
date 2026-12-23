@@ -554,15 +554,43 @@
     "4.5"
    ],
    "req": [
-    "REQ-HELLO-005"
+    "REQ-HELLO-025"
    ],
    "kind": "body",
    "type": "HELLO",
    "from": "client",
    "bytes": "01010110028002",
-   "outcome": "close 1",
-   "why": "\"max_parts\" 256, above the most of 255",
-   "origin": "hand"
+   "outcome": "accept",
+   "why": "\"max_parts\" 256, above the greatest of 255: a server reads it as 255, and it is no protocol error",
+   "origin": "hand",
+   "value": {
+    "params": [
+     {
+      "id": {
+       "u": "1"
+      },
+      "values": [
+       {
+        "u": "1"
+       }
+      ]
+     },
+     {
+      "id": {
+       "u": "16"
+      },
+      "value": {
+       "u": "256"
+      }
+     }
+    ],
+    "present": {
+     "set": [
+      1,
+      16
+     ]
+    }
+   }
   },
   {
    "name": "hello-max-manifest-2-32",
@@ -570,15 +598,43 @@
     "4.5"
    ],
    "req": [
-    "REQ-HELLO-005"
+    "REQ-HELLO-025"
    ],
    "kind": "body",
    "type": "HELLO",
    "from": "client",
    "bytes": "01010111058080808010",
-   "outcome": "close 1",
-   "why": "\"max_manifest\" 4294967296, above the most of 4294967295",
-   "origin": "hand"
+   "outcome": "accept",
+   "why": "\"max_manifest\" 4294967296, above the greatest of 4294967295: a server reads it as 4294967295, and it is no protocol error",
+   "origin": "hand",
+   "value": {
+    "params": [
+     {
+      "id": {
+       "u": "1"
+      },
+      "values": [
+       {
+        "u": "1"
+       }
+      ]
+     },
+     {
+      "id": {
+       "u": "17"
+      },
+      "value": {
+       "u": "4294967296"
+      }
+     }
+    ],
+    "present": {
+     "set": [
+      1,
+      17
+     ]
+    }
+   }
   },
   {
    "name": "hello-limits-2-32-less-1",

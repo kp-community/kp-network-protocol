@@ -322,7 +322,6 @@ kpnp_result kpnp_client_console(kpnp_client *c, const char *text)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	/* REQ-INPUT-016: a protocol 32 sign-on or download command is the session's KPNP_E_INVALID */
 	return sent(c, kpnp_session_send_command(c->conn.sess, c->cmd_sent, t, c->now));
 }
 

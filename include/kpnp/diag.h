@@ -140,7 +140,7 @@ enum {
 	KPNP_DIAG_MANIFEST_BAD = 39,       /* 12.1: malformed or invalid MANIFEST body */
 	KPNP_DIAG_STALE_LEVEL = 40,        /* 6.5: message for an older level serial dropped */
 	KPNP_DIAG_STALE_SIGNON = 41,       /* 11.1: pre-ENTER message for an older level dropped */
-	KPNP_DIAG_FORBIDDEN_CMD = 42,      /* 10: protocol 32 sign-on or download command ignored */
+	KPNP_DIAG_FORBIDDEN_CMD = 42,      /* retired: no longer counted */
 	KPNP_DIAG_PORT_MOVED = 43,         /* 5.2: connection peer address changed port */
 	KPNP_DIAG_CONNECT_TIMEOUT = 44,    /* 4.4: a client received no datagram in the five seconds after the answer */
 	KPNP_DIAG_COMMAND_RATE = 45,       /* 10: a COMMAND over the server's per-second limit ignored */

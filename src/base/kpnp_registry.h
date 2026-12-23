@@ -17,8 +17,4 @@ static inline kpnp_reg_from kpnp_reg_peer_of(kpnp_reg_from receiver)
 	return receiver == KPNP_FROM_CLIENT ? KPNP_FROM_SERVER : KPNP_FROM_CLIENT;
 }
 
-/* 9.4, 16: whether the bytes of word are the text of s, ASCII letters compared without regard to case (the
-   registry's comparison of a stuffed-text word). */
-bool kpnp_reg_word_is(kpnp_span word, const char *s);
-
 #endif /* KPNP_REGISTRY_PRIV_H */

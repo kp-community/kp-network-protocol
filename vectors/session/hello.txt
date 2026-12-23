@@ -236,6 +236,19 @@ step: at 500000 expect sent 9
 step: at 1000000 expect ended open
 end: 1000000
 
+vector: hello-server-max-parts-256-read-as-255
+kind: session
+rfc: 4.5
+req: REQ-HELLO-025
+origin: hand
+why: a "max_parts" of 256 is above the greatest of 255 and is read as 255, not refused: the HELLO is read and answered
+setup: side = server, conn = 0x5E01C2A7
+step: at 0 recv x"40A7C2015E0000" stream 0 0 x"09 07 01 01 01 10 02 80 02" -> accept
+step: at 0 expect event hello
+step: at 500000 expect sent 9
+step: at 1000000 expect ended open
+end: 1000000
+
 vector: hello-server-param-twice
 kind: session
 rfc: 4.5

@@ -261,9 +261,9 @@ static void unlisted_refused_and_reported(void)
 	TEST_CHECK(krepl_close(&g_r));
 }
 
-/* 9.2, 9.4, 16: a stuffed text whose command has an empty arg is no sign-on text: "disconnect" (an arg of none,
-   REQ-REG-003) and "cmd" alone (no further word, REQ-REG-009) are sent reliably as LEGACY, the call returns KPNP_OK
-   with nothing refused, and the client gets each unit whole. */
+/* 9.2, 9.4, 16: a stuffed text whose command has an empty arg: "disconnect" (an arg of none, REQ-REG-003) and
+   "cmd" alone (no further word, REQ-REG-009) are sent reliably as LEGACY, the call returns KPNP_OK with nothing
+   refused, and the client gets each unit whole. */
 static void stuffed_empty_arg_sent(void)
 {
 	static const uint8_t disconnect[] = {13u, 'd', 'i', 's', 'c', 'o', 'n', 'n', 'e', 'c', 't', 0u};

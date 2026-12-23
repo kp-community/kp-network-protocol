@@ -11,9 +11,9 @@
 00 24 78  # nothing is expanded
 00 50 6c 61 79 20 66 6f 6f 2e 6f 67 67 20 2e 2e 2f 78 20 63 6f 6e  # sound names
 00 63 6d 64  # cmd alone
-00 70 72 65 63 61 63 68 65 20 31 3b 63 68 61 6e 67 69 6e 67 3b 63 6d 64 20 62 65 67 69 6e 20 31  # sign-on words
+00 70 72 65 63 61 63 68 65 20 31 3b 63 68 61 6e 67 69 6e 67 3b 63 6d 64 20 62 65 67 69 6e 20 31  # the words of protocol 32's sign-on, ordinary text
 00 64 69 73 63 6f 6e 6e 65 63 74 20 6e 6f 77  # disconnect
-00 63 6d 64 20 22 62 65 67 69 6e 22 3b 63 6d 64 20 42 65 67 69 6e 3b 63 6d 64 20 6e 65 78 74 64 6c 32 20 31  # sign-on words quoted, in another case, and with more words
+00 63 6d 64 20 22 62 65 67 69 6e 22 3b 63 6d 64 20 42 65 67 69 6e 3b 63 6d 64 20 6e 65 78 74 64 6c 32 20 31  # the same words quoted, in another case, and with more words
 00 70 6c 61 79 20 61 2f 20 22 22 20 62  # play: a word that ends with a slash, an empty word
 00 22 70 6c 61 79 22 20 61 20 22 22 20 2f 2f 78  # a quoted first word and a comment
 

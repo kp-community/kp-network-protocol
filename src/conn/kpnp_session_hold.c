@@ -2,15 +2,13 @@
 /* COMMAND and USERINFO (10): a client's sends, and a server's queue of the messages it may not act on at once. The
    server acts on stream 0 in its order, so a COMMAND or CEVENT whose "after" command is not applied yet holds back
    every COMMAND, USERINFO and CEVENT behind it, for at most one second (REQ-INPUT-008). A server limits the COMMAND
-   messages it takes in a second (REQ-INPUT-007) and ignores the sign-on and download commands of protocol 32
-   (REQ-INPUT-016). */
+   messages it takes in a second (REQ-INPUT-007). */
 
 #include "conn/kpnp_session_hold.h"
 
 #include <string.h>
 
 #include "base/kpnp_arith.h"
-#include "codec/kpnp_stuffed.h"
 #include "conn/kpnp_session_events.h"
 #include "conn/kpnp_session_impl.h"
 #include "kpnp/codec/control.h"
@@ -250,10 +248,6 @@ kpnp_result kpnp_session_rx_command(kpnp_session *s, kpnp_msg_type t, kpnp_span 
 	if (kpnp_command_read(body, &m) != KPNP_OK) {
 		return kpnp_session_fail(s, KPNP_DIAG_CONTROL_BAD, t);
 	}
-	if (kpnp_cmd_is_p32_signon(m.text)) {
-		kpnp_session_note(s, KPNP_DIAG_FORBIDDEN_CMD, t);
-		return KPNP_OK;
-	}
 	if (!rate_take(s)) {
 		kpnp_session_note(s, KPNP_DIAG_COMMAND_RATE, t);
 		return KPNP_OK;
@@ -312,9 +306,6 @@ kpnp_result kpnp_session_send_command(kpnp_session *s, kpnp_cmd_num after, kpnp_
 
 	if (r != KPNP_OK) {
 		return r;
-	}
-	if (kpnp_cmd_is_p32_signon(text)) {
-		return KPNP_E_INVALID;
 	}
 	memset(&m, 0, sizeof m);
 	m.size = (uint32_t)sizeof m;

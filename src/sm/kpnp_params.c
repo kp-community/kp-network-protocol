@@ -655,7 +655,7 @@ static kpnp_result config_hello_check(const kpnp_params_config *cfg)
 		r = kpnp_hello_check(&h, cfg->side, &len);
 		total += r == KPNP_OK ? len - base : 0u;
 	}
-	if (r == KPNP_OK && total > KPNP_HELLO_BODY_MAX) {
+	if (r == KPNP_OK && total > kpnp_hello_body_most(cfg->side)) {
 		r = KPNP_E_INVALID;
 	}
 	return r;
