@@ -1,0 +1,6 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.server_wake", "case": "held_event_wakes", "level": "L2", "covers": ["api:kpnp_server_wake", "api:kpnp_server_send_event", "msg:EVENT"], "presets": "all", "reference": null},
+  {"test": "unit.server_wake", "case": "held_unit_wakes", "level": "L2", "covers": ["api:kpnp_server_wake", "api:kpnp_server_game_bytes", "msg:LEGACY"], "presets": "all", "reference": null},
+  {"test": "unit.server_wake", "case": "dead_session_not_due", "level": "L2", "covers": ["api:kpnp_server_wake"], "presets": "all", "reference": null}
+ ]}

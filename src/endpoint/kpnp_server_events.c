@@ -371,7 +371,8 @@ kpnp_time_us kpnp_server_wake(const kpnp_server *s)
 		if (x->state == KPNP_SLOT_PENDING) {
 			t = x->deadline; /* 4.4: its five seconds */
 		} else if (x->state == KPNP_SLOT_ACTIVE) {
-			t = kpnp_endpump_wake(&x->conn);
+			/* 9.1: records or units held to join go out at the next poll */
+			t = kpnp_session_flush_due(x->conn.sess) ? s->now : kpnp_endpump_wake(&x->conn);
 		}
 		if (kpnp_time_lt(t, wake)) {
 			wake = t;
