@@ -16,7 +16,8 @@ the same form.
   "run": { "side": "lib"|"engine", "commit", "dirty", "preset", "compiler", "build_type", "c_flags", "pointer_bits",
            "machine": {"cpu", "cores", "threads", "ram_mb", "os"}, "power_plan",
            "pinned_cpu", "sibling_cpu", "priority", "clock_resolution_ns", "clock_overhead_ns",
-           "repeats", "warmup", "started", "session_id" },
+           "phase_overhead_ns" (a bench that times a phase with both clocks), "repeats", "warmup", "started",
+           "session_id" },
   "cases": [ { "scene", "scene_source": "provisional"|"measured"|"synthetic", "clients", "protocol": "kpnp"|"p32",
       "link_name", "seconds", "tick_usec", "snap_usec", "fps", "hash", "pointer_bits",
       "steady_from_us", "steady_us",
@@ -33,13 +34,22 @@ the same form.
                      "interrupted_ticks", "noise_worst_ns" },
       "memory":    { "server"|"client_max": { "peak", "end", "per_level": [..], "slope_per_hour", "allocs_steady",
                                               "allocs_level", "allocs_last_us" },
-                     "server_split": { "tick_store", "conns", "levels", "live" } },
+                     "server_split": { "tick_store", "conns", "levels", "live",
+                                       "conn_parts": { "s0_queue", "s1_queue", "rx_streams", "direct_queue", "session",
+                                                       "delivery_other", "endpoint", "free", "block" } } },
+      "work":      { "tick_store": { "rows_packed", "rows_copied", "bytes_compared", "rows_read",
+                                     "evictions": SUMMARY },
+                     "encoder": { "rows_unpacked", "records_encoded", "records_remembered", "held": SUMMARY },
+                     "snapshots": { "made", "parts": SUMMARY, "held_per_snapshot": SUMMARY, "held_snapshots",
+                                    "held_at_part_cap", "held_below_part_cap" },
+                     "client": { "reads", "frames_with_several_reads", "rows_per_read": SUMMARY,
+                                 "class_runs_per_read": SUMMARY } },
       "latency":   { "send_delay_us", "take_delay_us", "delivery_delay_us", "frame_phase_us", "cmd_to_state_us",
                      "base_age": SUMMARY, "cmd_unmatched", "snap_unmatched", "send_unmatched" },
       "link":      { "gap_max_ms", "gaps_over_250ms", "recover_ms": [..], "recover_based_ms": [..], "unrecovered",
                      "nobase", "nobase_bytes", "closes", "read_gone", "diag": {CODE: N},
                      "diag_server": {CODE: N} },
-      "judge":     { "on": true|false, "breaches" } } ] }
+      "judge":     { "on": true|false, "breaches", "stepbacks", "deep_stepbacks" } } ] }
 WINDOW          = "level" | "steady" | "run"
 SUMMARY         = {"n", "sum", "min", "median", "p90", "p99", "max"}             (integers: ns, bytes, us)
                   plus, only when they apply, "dropped" (values not kept, > 0) and "stride" (every k-th value kept, k > 1;
@@ -54,7 +64,10 @@ TOTAL           = {"per_tick_ns" or "per_frame_ns": SUMMARY, "repeat_medians": [
 What the members mean:
 
 - `run.clock_resolution_ns` is the smallest non-zero step of the clock (`lab_clock_grain_ns`); `clock_overhead_ns` the
-  cost of one timed begin and end, from 100,000 pairs, of which about half falls inside each timed value. Figures are
+  cost of one timed begin and end of the wall clock, from 100,000 pairs, of which about half falls inside each timed
+  value (the simulator's own pair, and the benches': `snap_clock` writes the same). `phase_overhead_ns`, in the file of
+  a bench that times a phase with both clocks (`snap_clock`), is the cost of that pair, which also reads the thread's
+  clock. Figures are
   given raw, never corrected by it. The runner checks `clock_resolution_ns` equal across repeats on Windows only
   (elsewhere it is the cost of one read and varies).
 - `run.pinned_cpu`, `sibling_cpu` and `priority` record where the process ran, and are absent for a suite that pins
@@ -98,14 +111,21 @@ What the members mean:
 - `level.time_us` is the virtual time of the level window per client; `to_based_us` the time to the first snapshot
   with a base.
 - `cpu` phases are named as in `esim_phase`: `s.tick s.due s.snap s.event_out s.level s.poll s.recv s.events` and
-  `c.recv c.read c.cmd c.poll c.events`. A phase near the clock's grain (`s.due`, `s.events`, `c.poll`, `c.events`)
+  `c.recv c.read c.cmd c.poll c.events`; the runner adds `total` for each side and, for the server, `total_less_poll`
+  (the per-tick sum without `s.poll`, whose calls follow the simulator's turns, so that the figure is one an engine's
+  tick could be compared to). A phase near the clock's grain (`s.due`, `s.events`, `c.poll`, `c.events`)
   and a phase whose call count follows the simulator's turns rather than the ticks (`s.poll`, `c.poll`) has per-tick
   sums and call counts only, no `per_call_ns`. With clients at `fps`, `s.poll` and `c.poll` sums are the simulator's,
   not an engine's: the simulator polls in each turn it runs. `before_steady` is each phase's calls and summed time
   before the steady window (the level start, the first snapshots with no base, the handshake); the runner keeps the
   median of `sum_ns` across repeats. `total` is the merging side's per-tick (per-frame) sum of the side's phases; an
   engine's file carries it for `join` to give processor ratios. `c.read` holds the client engine's frame reads only;
-  the judge's reads are timed only for a client without frames.
+  the judge's reads are timed only for a client without frames. A client with frames reads in the frame after a
+  snapshot event the snapshot that event named (an engine reads once, at its event; a snapshot the library gave up
+  before its frame is `read_gone`, not a breach), so `c.read` has `calls` reads, `per_call_ns` the cost of one and
+  `per_frame_ns` the sum over every frame, most of which read nothing: its mean is the cost per frame. A timed
+  repeat (`--time 1`) with the judge off makes none of the simulator's per-turn statistics reads and keeps no
+  oracle records unless a results file is written (its `changes_per_frame` needs them).
 - `interrupted_ticks` counts ticks whose wall time passed their thread time by more than 10 % and 50 us. The bracket
   covers the server engine's tick only; the phases that run in the turns between ticks (`s.poll`, `s.recv`, `c.recv`,
   `c.poll`, the event phases) are not covered by it, and the cross-repeat median is their defence. On Windows the
@@ -122,10 +142,37 @@ What the members mean:
   inside the window: read `allocs_last_us` beside `allocs_steady`.
   `slope_per_hour` is absent with fewer than two readings; readings are taken at a server tick, so a level begun in
   the last 60 s before the settle gives none. `server_split.live` is the server's live bytes when the split was read;
-  what it holds beyond the three members is the server's own block.
+  what it holds beyond the three members is the server's own block. `conn_parts` is one connection's block by part, in
+  bytes, as the split was read: stream 0's send queue and stream 1's, the receive streams (ring, bitmap and message
+  buffer), the direct queue, the session (its scratch, hold queue and parameters at their most, which also holds an
+  EVENT body joined across calls), the rest of delivery (the send streams' segment tables, the acknowledgement window,
+  pacing, counts), the endpoint's own (the datagram buffer and the peer's limits), what the block has left (`free`)
+  and the block (`block`, the sum of the others).
+- `work` is what the library did, counted in the steady window, equal on every repeat and on every preset: the tick
+  store's and the encoder's own counts, the growth of each in every server tick as a SUMMARY (`rows_packed`,
+  `rows_copied`, `bytes_compared`, `rows_read` (the rows the encoder read from the store), `evictions`;
+  `rows_unpacked`, `records_encoded`, `records_remembered`, `held`);
+  `snapshots` the snapshots made in the window (`made`), their parts and the records each held back as SUMMARYs over
+  the snapshots, how many held any (`held_snapshots`) and whether such a snapshot had as many parts as it may (a
+  snapshot with a base at most the client's `max_parts` or 4, one with no base `max_parts`) (`held_at_part_cap`: the
+  part count stopped it) or fewer (`held_below_part_cap`: the client's rate credit, or the room left in the datagrams,
+  did), and how many of them, and how many records, were made while a level start of the window awaited the client's
+  first based snapshot (`held_snapshots_after_level_start`, `held_records_after_level_start`). `completed` is the
+  snapshots made inside the window that a client completed, counted when it completes, even after the window closes:
+  `completed / made` is the complete-snapshot rate over one set of snapshots. It is a rate of complete snapshots, not of
+  datagrams the link lost: where the client's rate binds, a part replaced in the queue also makes a snapshot
+  incomplete. With a link that loses a fraction p of datagrams and no other cause it is about (1-p)^parts.
+  `level_change` is the level starts that began inside the steady window (`level_starts`): `time_us` and
+  `to_based_us` the time from each, as the server's `kpnp_server_level` call returned OK, to the client's first
+  snapshot and to its first with a base. `level.time_us`, which holds every level start (the first, at connect, too),
+  is not this. `client` has the frame reads, the frames that read two snapshots or more (events came in faster than
+  frames), the entities each read gave and the runs of one class among each read's rows (the player's row first; a
+  row whose class differs from the row before begins a run). The client's read looks a class up once a run, not
+  once a row.
 - `latency` figures are SUMMARYs in virtual microseconds; `send_delay_us`, `take_delay_us` and `delivery_delay_us` are
   the library's own delays, `frame_phase_us` the wait from the datagram that completed a snapshot to the client frame
-  that reads it (up to one client frame), `cmd_to_state_us` the time from a command to the first client frame that
+  that reads it (up to one client frame; one value for each snapshot a frame reads, so a frame that reads two gives
+  two), `cmd_to_state_us` the time from a command to the first client frame that
   reads a snapshot covering it, `base_age` RFC 8.1's `base` field of each completed snapshot. A client without frames
   reads at the event, so its frame phase is 0. The send and delivery delays are the library's own: each subtracts the
   transit of the datagram concerned as the link drew it (the link's configured delay stands in only when that transit
@@ -134,12 +181,15 @@ What the members mean:
   link's input. The runner's table prints the three for the clean link only.
   `*_unmatched` count the lookups that found no stamp (a command, a made snapshot or a send older than the ring):
   a value above 0 means the summary lost its oldest values.
+- `judge.stepbacks` (written with the judge on, in the untimed repeat) counts the entities shown at an older version than
+  a snapshot before showed and `deep_stepbacks` those deeper than the base distance allows (RFC 8.4), over the clients.
 - `link` figures are scalars over the clients: `gap_max_ms` the longest virtual gap between two snapshots read by any
   client, from its first snapshot to the end (in a scene with `newlevel` that is usually the level change),
   `gaps_over_250ms` the sum over clients; `recover_ms` and `recover_based_ms` have one entry per outage that recovered
   (to the first complete snapshot, and to the first with a base), and `unrecovered` counts those that did not;
   `nobase` and `nobase_bytes` the snapshots made with no base after an acknowledgement; `closes` the connections
-  closed (no causes); `read_gone` the client frames that found the newest snapshot already released (0 on a link with no loss, no
+  closed (no causes); `read_gone` the frame reads that found their snapshot already released, and the snapshot events that found no
+  room in the client's queue (0 on a link with no loss, no
   burst, no bottleneck and no outage, which the simulator checks); `diag` the clients' deliveries' diagnostic counts and `diag_server` the server's, both from the connections
   that still hold memory at the end (a connection that ended is counted on neither side).
   Protocol 32 peers are left out.

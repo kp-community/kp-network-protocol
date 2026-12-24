@@ -127,8 +127,10 @@ def merged_case(clients=8, median=1000, spread=0, **kw):
 class FakeHost(kl.Host):
     """Runs nothing: `kpnp-esim lab` writes its files from the arguments, the other programs answer fixed text."""
 
-    def __init__(self, interrupt_repeat=None, bytes_for=None, load_script=None):
+    def __init__(self, interrupt_repeat=None, bytes_for=None, load_script=None, beside_script=None):
         self.calls = []
+        self.beside_script = list(beside_script or [])
+        self.bench_runs = []
         self.timed_runs = {}
         self.interrupt_repeat = interrupt_repeat
         self.bytes_for = bytes_for or {}
@@ -147,6 +149,9 @@ class FakeHost(kl.Host):
         if name.startswith("kpnp-esim"):
             self.esim(argv)
             return 0, "", ""
+        if name.startswith("snap_clock"):
+            self.bench(argv)
+            return 0, "", ""
         if name.startswith("lab_load"):
             self.now += int(argv[3]) / 1000
             return 0, self.load_script.pop(0) if self.load_script else "0 0 1\n", ""
@@ -160,7 +165,25 @@ class FakeHost(kl.Host):
 
     def start(self, argv):
         self.calls.append(argv)
-        return _Done()
+        return _Done(self.beside_script.pop(0) if self.beside_script else "0 0 2\n")
+
+    def bench(self, argv):
+        """snap_clock: the tick store's median is 1000 ns on A and 800 ns on B, the encoder's 5000 and 5000, nudged
+        by the run's number so that the spread is not zero."""
+        build = os.path.basename(os.path.dirname(os.path.dirname(argv[0])))
+        n = len(self.bench_runs)
+        self.bench_runs.append(build)
+        base = {"A": (1000, 5000), "B": (800, 5000)}.get(build, (1000, 5000))
+        case = make_case(scene="snap_clock", clients=64)
+        case["scene_stats"] = {"direct_max": 400, "present": 600}
+        case["cpu"] = {
+            "server": {
+                "tickstore": {"per_tick_ns": summary(base[0] + n), "calls": 1, "repeat_medians": [base[0]]},
+                "encode": {"per_tick_ns": summary(base[1] + n), "calls": 1, "repeat_medians": [base[1]]},
+            },
+            "client": {},
+        }
+        self.write(argv[argv.index("--json") + 1], run_members(True), case)
 
     def esim(self, argv):
         opt = {argv[i]: argv[i + 1] for i in range(3, len(argv) - 1, 2)}
@@ -193,8 +216,11 @@ class FakeHost(kl.Host):
 
 
 class _Done:
+    def __init__(self, out="0 0 2\n"):
+        self.out = out
+
     def wait(self, timeout):
-        return 0, "0 0 2\n"
+        return 0, self.out
 
 
 class Temp(unittest.TestCase):
@@ -331,6 +357,58 @@ class Scenes(unittest.TestCase):
         with self.assertRaises(kl.LabError):
             kl.fill_template("{link}\n", 1, "no-such-link")
 
+    def test_the_engine_limits_fill_the_clients_line(self):
+        template = "clients c {clients}: host 1 fps 60 {limits}\n{connect}\n"
+        lab = kl.fill_template(template, 1, "clean")
+        engine = kl.fill_template(template, 1, "clean", "engine")
+        self.assertIn("fps 60 mtu 1200 max_parts 4\n", lab)
+        self.assertIn("fps 60 rate 25000 mtu 1200 max_parts 32\n", engine)
+        with self.assertRaises(kl.LabError):
+            kl.fill_template("clients c {clients}: host 1\n", 1, "clean", "engine")  # no {limits} to fill
+        with self.assertRaises(kl.LabError):
+            kl.fill_template(template, 1, "clean", "no-such-limits")
+
+    def test_the_crowd_and_cliff_suites(self):
+        crowd = kl.suite_cases("crowd")
+        self.assertEqual(
+            [(c["scene"], c["clients"]) for c in crowd],
+            [
+                ("crowd", 8),
+                ("crowd", 16),
+                ("fight", 8),
+                ("fight", 16),
+                ("normal", 8),
+                ("idle", 1),
+                ("crowd-engine", 8),
+                ("crowd-engine", 16),
+                ("fight-engine", 16),
+            ],
+        )
+        self.assertTrue(all(c["timed"] for c in crowd))
+        self.assertEqual([c["limits"] for c in crowd], ["lab"] * 6 + ["engine"] * 3)
+        self.assertEqual({c["template"] for c in crowd[6:]}, {"crowd", "fight"})
+        cliff = kl.suite_cases("cliff")
+        self.assertEqual(
+            [(c["scene"], c["clients"], c["link"]) for c in cliff],
+            [
+                ("crowd-level-engine", 30, "loss1"),
+                ("crowd-level-engine", 30, "loss5"),
+                ("crowd-level-engine", 30, "loss10"),
+            ],
+        )
+        self.assertTrue(all(not c["timed"] for c in cliff))
+        self.assertIn("loss 100", kl.LINKS["loss10"])
+
+    def test_the_scene_templates_of_the_tree_fill_at_both_limits(self):
+        for scene in ("crowd", "crowd-level", "fight"):
+            with open(os.path.join(kl.SCENES_DIR, scene + ".txt"), encoding="utf-8") as f:
+                text = f.read()
+            self.assertEqual(kl.template_source(text, scene), "provisional")
+            for limits in ("lab", "engine"):
+                filled = kl.fill_template(text, 4, "clean", limits)
+                self.assertNotIn("{", re.sub(r"(?m)^#.*$", "", filled))
+                self.assertIn(kl.LIMITS[limits], filled)
+
     def test_the_suites(self):
         quick = [(c["scene"], c["clients"]) for c in kl.suite_cases("quick")]
         self.assertEqual(quick, [("normal", 8), ("normal", 64), ("fight", 16), ("level", 8)])
@@ -466,6 +544,129 @@ class Merge(Temp):
         load, quiet = kl.wait_quiet(host, build, opts, lambda _: None)
         self.assertFalse(quiet)
         self.assertEqual(load["pinned_pct"], 50)
+
+    def esim_timed_calls(self, host):
+        return [c for c in host.calls if "kpnp-esim" in os.path.basename(c[0]) and "--ticks" in c]
+
+    def test_a_repeat_beside_a_load_is_run_again(self):
+        build = self.build("p1")
+        # the warm-up, then repeat 1 beside a busy sibling, then again beside a quiet machine
+        host = FakeHost(beside_script=["0 0 2\n", "0 40 30\n", "0 0 2\n"])
+        res = kl.run_session(
+            [build], [kl.make_case("normal", 8)], self.opts(repeats=1), self.path("out"), host, log=lambda _: None
+        )
+        case = res[build.name]["cases"][0]
+        self.assertEqual(len(self.esim_timed_calls(host)), 3)
+        timed = [i for i, c in enumerate(host.calls) if c in self.esim_timed_calls(host)]
+        between = [c for c in host.calls[timed[1] : timed[2]] if "lab_load" in os.path.basename(c[0])]
+        self.assertTrue(between)  # the rerun waited for a quiet machine first
+        self.assertNotIn("not_quiet", case["load"])
+        self.assertEqual(case["load"]["during_sibling_pct"], 0)  # the loaded run was dropped, not kept
+
+    def test_a_case_whose_repeat_is_never_quiet_is_marked_after_the_reruns(self):
+        build = self.build("p1")
+        host = FakeHost(beside_script=["0 0 2\n"] + ["0 40 30\n"] * 10)
+        res = kl.run_session(
+            [build],
+            [kl.make_case("normal", 8)],
+            self.opts(repeats=1, requiet=2),
+            self.path("out"),
+            host,
+            log=lambda _: None,
+        )
+        self.assertEqual(len(self.esim_timed_calls(host)), 1 + 3)  # the warm-up, the repeat and two more
+        self.assertEqual(res[build.name]["cases"][0]["load"]["not_quiet"], 1)
+
+    def test_a_cliff_case_without_a_level_start_in_its_window_fails(self):
+        build = self.build("p1")
+        case = kl.make_case("normal", 8, timed=False, level_change=True)
+        with self.assertRaises(kl.LabError) as ctx:
+            kl.run_session([build], [case], self.opts(), self.path("out"), FakeHost(), log=lambda _: None)
+        self.assertIn("no level start fell inside the steady window", str(ctx.exception))
+        self.assertTrue(all(c["level_change"] for c in kl.suite_cases("cliff")))
+        self.assertFalse(any(c["level_change"] for c in kl.suite_cases("crowd")))
+
+    def test_the_pinned_processor_and_the_cases_own_share_of_the_machine_are_not_a_load(self):
+        self.assertTrue(kl.during_quiet((100, 0, 5), 20))  # the case itself: 100 % of its processor, 5 % of 20
+        self.assertFalse(kl.during_quiet((100, 4, 5), 20))  # a busy sibling
+        self.assertFalse(kl.during_quiet((100, 0, 16), 20))  # others use the machine
+        self.assertFalse(kl.during_quiet(None, 20))  # a load that could not be read is not a quiet one
+
+    def test_two_folders_of_one_build_are_two_builds(self):
+        a, b = self.build("same"), kl.Build(self.path("other", "same"), preset="same")
+        names = [x.name for x in kl.distinct_names([a, b])]
+        self.assertEqual(names, ["same-1", "same-2"])
+        self.assertEqual([x.name for x in kl.distinct_names([self.build("x"), self.build("y")])], ["x", "y"])
+
+    def test_ab_of_one_commit_writes_the_a_a_floor_and_it_is_read_back(self):
+        a = kl.Build(self.path("one", "perf-x"), preset="perf-x")
+        b = kl.Build(self.path("two", "perf-x"), preset="perf-x")
+        for build in (a, b):
+            os.makedirs(build.bin)
+            for tool in (build.esim, build.load):
+                with open(tool, "w", encoding="utf-8") as f:
+                    f.write("")
+        host = FakeHost()
+        out = self.path("out")
+        kl.distinct_names([a, b])
+        results = kl.run_session(
+            [a, b], [kl.make_case("normal", 8)], self.opts(repeats=1), out, host, log=lambda _: None
+        )
+        note = kl.aa_note(results, [a, b], out)
+        self.assertIn("A/A pair", note)
+        floor = kl.aa_floor([os.path.join(out, "floor.json")])
+        self.assertTrue(floor)
+        self.assertTrue(all(isinstance(k, tuple) and v >= 0 for (k, _), v in floor.items()))
+        ident = kl.load_json(os.path.join(out, "floor.json"))
+        self.assertEqual((ident["of_preset"], ident["of_session_id"]), ("perf-x", "test"))
+        self.assertTrue(floor.ident["machine"] == kl.floor_ident(results[a.name])["machine"])
+        results[b.name]["run"]["preset"] = "perf-y"
+        os.remove(os.path.join(out, "floor.json"))
+        refused = kl.aa_note(results, [a, b], out)  # one commit, two presets: no floor
+        self.assertIn("not an A/A pair", refused)
+        self.assertIn("preset", refused)
+        self.assertFalse(os.path.exists(os.path.join(out, "floor.json")))
+        results[b.name]["run"]["preset"] = "perf-x"
+        results[b.name]["run"]["pointer_bits"] = 32
+        self.assertIn("pointer_bits", kl.aa_note(results, [a, b], out))
+        results[b.name]["run"]["pointer_bits"] = results[a.name]["run"]["pointer_bits"]
+        results[b.name]["run"]["commit"] = "other"
+        self.assertIsNone(kl.aa_note(results, [a, b], out))  # two commits are an ordinary A/B
+
+    def test_ab_refuses_a_machine_that_is_not_quiet(self):
+        a, b = self.build("A"), self.build("B")
+        args = kl.make_parser().parse_args(
+            ["ab", "x", "y", "--out", self.path("out"), "--load-wait", "5", "--cpu", "2"]
+        )
+        host = FakeHost(load_script=["50 0 50\n"] * 20)
+        with self.assertRaises(kl.LabError) as ctx:
+            kl.refuse_loaded_machine(args, a, host)
+        self.assertIn("not quiet", str(ctx.exception))
+        kl.refuse_loaded_machine(args, b, FakeHost())  # a quiet one starts
+
+    def test_ab_benches_alternates_five_pairs_and_gives_medians_and_spread(self):
+        a, b = self.build("A"), self.build("B")
+        for build in (a, b):
+            with open(os.path.join(build.bin, "snap_clock" + (kl.EXE if build.windows else "")), "w") as f:
+                f.write("")
+        host = FakeHost()
+        args = kl.make_parser().parse_args(["ab", "A", "B", "--benches", "--out", self.path("out"), "--no-lock"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(kl.run_benches(args, [a, b], host), 0)
+        self.assertEqual(host.bench_runs, ["A", "B", "B", "A", "A", "B", "B", "A", "A", "B"])
+        text = out.getvalue()
+        row = next(line for line in text.splitlines() if "tickstore" in line)
+        self.assertIn("| 1,004 | 805 |", row)  # the median over five runs (0 to 4 added) of each build
+        self.assertIn("-19.8", row)
+        self.assertIn("| 8 | 8 |", row)  # the spread over the pairs
+        self.assertTrue(os.path.isfile(self.path("out", "benches.md")))
+        self.assertNotIn("not quiet", text)
+        # a bench that is not built is said before anything runs
+        os.remove(os.path.join(b.bin, "snap_clock" + (kl.EXE if b.windows else "")))
+        with self.assertRaises(kl.LabError) as ctx:
+            kl.run_benches(args, [a, b], FakeHost())
+        self.assertIn("not built", str(ctx.exception))
 
     def test_ab_alternates_the_builds_within_a_case(self):
         a, b = self.build("A"), self.build("B")
@@ -624,6 +825,17 @@ class Compare(unittest.TestCase):
     def changed(self, changes, name):
         return [c for c in changes if c.name.endswith(name) and c.changed]
 
+    def test_a_case_that_was_not_quiet_gives_no_verdict_on_its_timed_figures(self):
+        a, b = merged_case(median=1000), merged_case(median=1500)
+        b["load"] = {"not_quiet": 1}
+        hashes, changes, _ = self.run_compare([a], [b])
+        self.assertEqual(self.changed(changes, "median"), [])
+        text = kl.render_compare(hashes, changes, [], False)
+        self.assertIn("not judged", kl.render_compare(hashes, changes, [], True) + text)
+        self.assertIn("not quiet", text)
+        b["load"] = {}
+        self.assertTrue(self.changed(self.run_compare([a], [b])[1], "median"))
+
     def test_a_timed_figure_within_three_percent_is_not_a_change(self):
         _, changes, _ = self.run_compare([merged_case(median=1000)], [merged_case(median=1029)])
         self.assertEqual(self.changed(changes, "per_tick_ns.median"), [])
@@ -710,8 +922,11 @@ class Compare(unittest.TestCase):
         timed = self.changed(changes, "per_tick_ns.median")
         self.assertTrue(timed and timed[0].provisional and not timed[0].fails)
         self.assertTrue([n for n in notes if "no A/A floor" in n])
-        _, changes, notes = kl.compare_results(a, b, floor={})
+        floor = {(c.key, c.name): 0.0 for c in changes}
+        _, changes, notes = kl.compare_results(a, b, floor=floor)
         self.assertTrue(self.changed(changes, "per_tick_ns.median")[0].fails)
+        _, changes, notes = kl.compare_results(a, b, floor={})  # a figure the floor has no entry for: no floor
+        self.assertTrue(self.changed(changes, "per_tick_ns.median")[0].provisional)
         b["run"]["session_id"] = "s1"
         _, changes, notes = kl.compare_results(a, b)
         self.assertFalse([n for n in notes if "no A/A floor" in n])
@@ -966,6 +1181,85 @@ class Tables(unittest.TestCase):
         self.assertRegex(text, r"\| link-loss \| 8 \| loss5 \| 300 \| 2 \| 3 \| 0 \| 120,300 \| - \| - \|")
 
 
+class NewFigures(unittest.TestCase):
+    def test_the_server_total_less_the_polls_is_a_phase_of_its_own(self):
+        ticks = [kl.parse_ticks(fixture(n)) for n in ("ticks_a.txt", "ticks_b.txt", "ticks_c.txt")]
+        server, _ = kl.cross_repeat(ticks, ["a", "b", "c"])
+        whole = kl.total_phase("server", server, ticks)
+        less = kl.total_phase("server", server, ticks, skip="s.poll")
+        poll = server["s.poll"]
+        self.assertEqual(kl.totals(server, "s.poll"), [t - p for t, p in zip(kl.totals(server), poll, strict=True)])
+        self.assertLessEqual(less["per_tick_ns"]["median"], whole["per_tick_ns"]["median"])
+        self.assertEqual(len(less["repeat_medians"]), 3)
+
+    def case(self):
+        case = merged_case()
+        case["cpu"]["server"]["total_less_poll"] = timed_phase(700)
+        case["cpu"]["client"] = {
+            "c.read": {
+                "per_frame_ns": summary(0, 0, 0, 4000),
+                "calls": 1,
+                "per_call_ns": summary(30),
+            },
+            "total": {"per_frame_ns": summary(100), "repeat_medians": [100], "spread": 0},
+        }
+        case["work"] = {
+            "tick_store": {
+                k: summary(3) for k in ("rows_packed", "rows_copied", "bytes_compared", "rows_read", "evictions")
+            },
+            "encoder": {k: summary(4) for k in ("rows_unpacked", "records_encoded", "records_remembered", "held")},
+            "snapshots": {
+                "made": 100,
+                "completed": 80,
+                "parts": summary(2),
+                "held_per_snapshot": summary(5),
+                "held_snapshots": 90,
+                "held_at_part_cap": 60,
+                "held_below_part_cap": 30,
+                "held_snapshots_after_level_start": 40,
+                "held_records_after_level_start": 400,
+            },
+            "level_change": {"starts": 30, "time_us": summary(960000), "to_based_us": summary(1020000)},
+            "client": {"reads": 10, "rows_per_read": summary(300), "class_runs_per_read": summary(12)},
+        }
+        case["scene_stats"]["visible_per_snapshot"] = summary(*([300] * 80))
+        case["judge"] = {"on": True, "breaches": 0, "stepbacks": 7, "deep_stepbacks": 2}
+        return case
+
+    def test_the_tables_name_the_new_figures(self):
+        text = kl.make_tables(results_of([self.case()]))
+        self.assertIn("median us less s.poll", text)
+        self.assertIn("c.read per read median us", text)
+        self.assertIn("c.read per frame mean us", text)
+        self.assertIn("| 0.0 | 0.0 | 1.0 |", text)  # a frame in four reads (4000 ns): the mean of a frame is 1 us
+        self.assertIn("held at the part cap", text)
+        loss = text[text.index("Snapshot loss") :]
+        self.assertIn("| 100 | 80 | 80.0 | 100.0 | 2.0 |", loss)  # made, completed, the rate, (1-p)^parts, parts
+        self.assertIn("| 7 | 2 | 90 | 40 | 5 | 400 | 30 | 960.0 | 1,020.0 |", loss)  # step-backs, held, level change
+        lossy = self.case()
+        lossy["link_name"] = "loss10"
+        self.assertIn("| 81.0 | 2.0 |", kl.make_tables(results_of([lossy])))  # 0.9 ^ 2
+
+    def test_the_work_is_a_counted_figure_and_the_total_less_polls_a_timed_one(self):
+        case = self.case()
+        self.assertIn("work.snapshots.made", kl.counted_figures(case))
+        self.assertIn("cpu.server.total_less_poll.per_tick_ns.median", kl.timed_figures(case))
+        self.assertEqual(kl.validate_results(results_of([case]) | {"run": {"side": "lib"}}), [])
+
+    def test_a_floor_file_has_whole_numbers_and_round_trips(self):
+        a, b = results_of([merged_case(median=1000)]), results_of([merged_case(median=1100)])
+        floor = kl.floor_of_pair(a, b)
+        data = kl.floor_file(floor)
+        self.assertEqual(data["largest_ppm"], 100000)
+        self.assertEqual(kl.floor_from_file(json.loads(json.dumps(data))), floor)
+        self.assertTrue(all(isinstance(f["ppm"], int) for f in data["figures"]))  # integers only
+
+    def test_the_bench_overhead_members_are_run_members(self):
+        run = {"side": "lib", "clock_overhead_ns": 57, "phase_overhead_ns": 671}
+        case = {"scene": "snap_clock", "clients": 64, "protocol": "kpnp"}
+        self.assertEqual(kl.validate_results({"schema": kl.SCHEMA, "run": run, "cases": [case]}), [])
+
+
 class Validate(unittest.TestCase):
     def test_a_good_file_passes_and_the_runner_members_are_asked_for_when_merged(self):
         data = results_of([make_case()])
@@ -1050,6 +1344,13 @@ class Profiles(Temp):
         self.assertEqual(kl.parse_samples_csv(text), [(3.0, "foo", "a.c"), (1000.0, "bar", "b.c")])
         self.assertEqual(kl.parse_samples_csv("nothing useful\n"), [])
 
+    def test_a_profile_and_a_timed_repeat_both_carry_the_flags_that_stop_the_statistics_reads(self):
+        for argv in (kl.profile_argv("esim", "s.txt"), kl.esim_argv(self.build("p"), "s.txt", "j", kl.timed_flags(2))):
+            self.assertEqual(argv[argv.index("--judge") + 1], "0")
+            self.assertEqual(argv[argv.index("--trace") + 1], "0")  # the C side's condition: judge off and trace off
+        untimed = kl.untimed_flags()
+        self.assertEqual(untimed[untimed.index("--judge") + 1], "1")
+
     def test_a_missing_toolkit_says_what_to_install(self):
         host = FakeHost()
         original = kl.find_tool
@@ -1091,10 +1392,8 @@ class Profiles(Temp):
         self.assertEqual(kl.to_wsl_path("C:/work/build/x"), "/mnt/c/work/build/x")
         self.assertEqual(kl.to_wsl_path("/already/here"), "/already/here")
 
-    def test_the_wsl_recipe_records_with_frame_pointers_and_reports_by_symbol_and_file(self):
-        build = self.build("perf-wsl-clang-Linux")
+    def wsl_host(self, report):
         host = FakeHost()
-        report = fixture("perf_report.txt")
 
         def run(argv, timeout, env=None):
             host.calls.append(argv)
@@ -1105,16 +1404,52 @@ class Profiles(Temp):
             return 0, "", ""
 
         host.run = run
-        data, rep, used = kl.profile_with_perf(
-            host, build, os.path.join(self.tmp, "s.txt"), self.tmp, "n", {"case_timeout": 5}
-        )
+        return host
+
+    def test_the_wsl_recipe_records_in_the_distributions_tmp_and_copies_out(self):
+        build = self.build("perf-wsl-clang-Linux")
+        host = self.wsl_host(fixture("perf_report.txt"))
+        saved = os.environ.get("KPNP_WSL_DISTRO")
+        os.environ["KPNP_WSL_DISTRO"] = "Test-Distro"
+        self.addCleanup(lambda: os.environ.pop("KPNP_WSL_DISTRO", None) if saved is None else None)
+        try:
+            data, rep, used = kl.profile_with_perf(
+                host, build, os.path.join(self.tmp, "s.txt"), self.tmp, "n", {"case_timeout": 5}
+            )
+        finally:
+            if saved is None:
+                os.environ.pop("KPNP_WSL_DISTRO", None)
+            else:
+                os.environ["KPNP_WSL_DISTRO"] = saved
         self.assertEqual(used, "perf")
+        if os.name == "nt":
+            for call in host.calls:
+                self.assertEqual(call[:4], ["wsl", "-d", "Test-Distro", "-e"])
         recorded = next(c for c in host.calls if "record" in c)
         self.assertIn("4999", recorded)
+        target = recorded[recorded.index("-o") + 1]
+        self.assertTrue(target.startswith("/tmp/kpnp-lab-"), target)  # never a Windows drive
         self.assertIn("--no-children", next(c for c in host.calls if "report" in c))
+        copy = next(c for c in host.calls if "cp" in c)
+        self.assertEqual(copy[copy.index("cp") + 1], target)
+        self.assertTrue(any("rm" in c for c in host.calls))  # the scratch folder goes
         with open(rep, encoding="utf-8") as f:
             self.assertIn("kpnp_snapenc_encode", f.read())
         self.assertTrue(data.endswith("profile-n.perf"))
+        self.assertEqual(os.path.dirname(data), self.tmp)
+
+    @unittest.skipUnless(os.name == "nt", "WSL is reached through wsl.exe on Windows only")
+    def test_without_a_named_distribution_a_wsl_profile_is_refused(self):
+        saved = os.environ.pop("KPNP_WSL_DISTRO", None)
+        try:
+            with self.assertRaises(kl.LabError) as ctx:
+                kl.profile_with_perf(
+                    self.wsl_host(""), self.build("perf-wsl-clang-Linux"), "s.txt", self.tmp, "n", {"case_timeout": 5}
+                )
+        finally:
+            if saved is not None:
+                os.environ["KPNP_WSL_DISTRO"] = saved
+        self.assertIn("KPNP_WSL_DISTRO", str(ctx.exception))
 
 
 class Builds(Temp):
@@ -1132,6 +1467,38 @@ class Builds(Temp):
         self.assertEqual(found.preset, "perf-msvc-x86")
         with self.assertRaises(kl.LabError):
             kl.find_build("no-such-preset", root)
+
+    def test_a_name_is_a_preset_before_it_is_a_folder_in_the_current_directory(self):
+        root = self.path("repo")
+        os.makedirs(os.path.join(root, "build", "perf-msvc-x86-Windows", "bin"))
+        elsewhere = self.path("cwd")
+        os.makedirs(os.path.join(elsewhere, "perf-msvc-x86", "bin"))
+        with open(os.path.join(elsewhere, "perf-msvc-x86", "CMakeCache.txt"), "w", encoding="utf-8") as f:
+            f.write("")
+        here = os.getcwd()
+        os.chdir(elsewhere)
+        try:
+            found = kl.find_build("perf-msvc-x86", root)
+        finally:
+            os.chdir(here)
+        self.assertEqual(found.preset, "perf-msvc-x86")
+        self.assertIn(os.path.join("repo", "build"), found.folder)
+
+    def test_a_path_is_not_looked_up_as_a_preset(self):
+        root = self.path("repo")
+        os.makedirs(os.path.join(root, "build", self.path("x") + "-Windows"), exist_ok=True)
+        with self.assertRaises(kl.LabError):
+            kl.find_build(self.path("x"), root)
+
+    def test_a_path_is_a_build_only_when_it_holds_a_cmake_cache(self):
+        folder = self.path("a", "b")
+        os.makedirs(os.path.join(folder, "bin"))
+        with self.assertRaises(kl.LabError) as ctx:
+            kl.find_build(folder, self.path("repo"))
+        self.assertIn("CMakeCache.txt", str(ctx.exception))
+        with open(os.path.join(folder, "CMakeCache.txt"), "w", encoding="utf-8") as f:
+            f.write("")
+        self.assertEqual(kl.find_build(folder, self.path("repo")).folder, folder)
 
     def test_the_machine_is_described(self):
         info = kl.machine_description()

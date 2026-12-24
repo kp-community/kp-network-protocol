@@ -2,23 +2,26 @@
 /* The lab mode's memory figures (esim_lab.h): the live bytes of the server's allocator and the clients' sampled
    once a virtual second, the live bytes 60 s after each level start and their slope, the allocation calls in the
    steady window (those of a level begun inside it apart), and the server's memory split (tick store, connections,
-   levels). This file alone reads the server's internals: the split, and for esim_lab.c the no-base count of a
-   connection and the server's diagnostic counts. Memory is the same on every repeat of one build and differs
-   between builds with the pointer width, so the figures are only ever compared at an equal width.
+   levels). This file and esim_lab_work.c alone read the server's internals: here the split, and for esim_lab.c the
+   no-base count of a connection and the server's diagnostic counts. Memory is the same on every repeat of one build
+   and differs between builds with the pointer width, so the figures are only ever compared at an equal width.
 
    Allocation calls are read at each server tick, so a call is placed in the steady or the level count, and its
    time in allocs_last_us, to the tick after it. Live bytes are read at a server tick too: a level begun in the last
-   60 s of the run gives no reading. */
+   60 s of the run gives no reading. The counted work is esim_lab_work.c's. */
 
 #include "esim_lab_priv.h"
 
 #include <string.h>
 
-#include "conn/kpnp_delivery.h"
+#include "conn/kpnp_delivery_impl.h"
+#include "conn/kpnp_session.h"
 #include "conn/kpnp_session_snap_tx.h"
+#include "endpoint/kpnp_endpump.h"
 #include "endpoint/kpnp_server_impl.h"
 #include "esim_repl.h"
 #include "kpnp/arena.h"
+#include "sm/kpnp_streams.h"
 
 enum { SPLIT_TICK_STORE, SPLIT_CONNS, SPLIT_LEVELS };
 
@@ -103,6 +106,47 @@ void esim_lab_mem_steady(esim_world *w)
 	}
 }
 
+/* A connection's block by part, in bytes, read from the first connection that holds one (every connection is made
+   from the same configuration): stream 0's send queue, stream 1's, the receive streams (ring, bitmap and message
+   buffer), the direct queue, the session (its scratch, hold queue and parameters at their most), the rest of
+   delivery (the send streams' segment tables, the acknowledgement window, pacing, counts), the endpoint's own
+   (the datagram buffer and the peer's limits), what the block has left, and the block. */
+enum { CP_S0, CP_S1, CP_RX, CP_DIRECT, CP_SESSION, CP_DELIVERY, CP_ENDPOINT, CP_FREE, CP_BLOCK, CP_COUNT };
+
+_Static_assert(CP_COUNT == LAB_CONN_PARTS, "the parts of a connection's block the lab keeps");
+
+static void conn_parts_read(const kpnp_server *s, uint64_t out[CP_COUNT])
+{
+	size_t i;
+
+	for (i = 0u; i < s->n_slots; i++) {
+		const kpnp_srv_slot *x = &s->slot[i];
+		const kpnp_delivery *d = x->has_mem ? x->conn.d : NULL;
+		kpnp_params_config pc;
+		uint64_t rx;
+		uint64_t named;
+
+		if (d == NULL || x->conn.sess == NULL) {
+			continue;
+		}
+		kpnp_srv_session_config(s, x, &pc);
+		rx = (d->rx[0] != NULL ? 1u : 0u) + (d->rx[1] != NULL ? 1u : 0u);
+		rx *= kpnp_stream_rx_size(d->cfg.own.window, d->cfg.own.max_message);
+		out[CP_S0] = d->cfg.send_queue[0];
+		out[CP_S1] = d->tx[1] != NULL ? d->cfg.send_queue[1] : 0u;
+		out[CP_RX] = rx;
+		out[CP_DIRECT] = d->cfg.direct_queue;
+		out[CP_SESSION] = kpnp_session_need(&pc);
+		named = out[CP_S0] + out[CP_S1] + out[CP_RX] + out[CP_DIRECT];
+		out[CP_DELIVERY] = kpnp_delivery_size(&d->cfg) - named;
+		out[CP_ENDPOINT] = kpnp_endpump_conn_extra();
+		out[CP_BLOCK] = s->conn_budget;
+		named += out[CP_SESSION] + out[CP_DELIVERY] + out[CP_ENDPOINT];
+		out[CP_FREE] = out[CP_BLOCK] > named ? out[CP_BLOCK] - named : 0u;
+		return;
+	}
+}
+
 /* The server's memory by owner, in bytes the allocator holds: the tick store's arena (the store, the encoder and
    the parts being made), the connections' fixed blocks, and the level arena with every connection's level blocks. */
 static void split_read(const kpnp_server *s, uint64_t out[3])
@@ -179,6 +223,7 @@ void esim_lab_mem_sample(esim_world *w)
 	if (live > m->split_live) {
 		m->split_live = live;
 		split_read(w->s, m->split);
+		conn_parts_read(w->s, m->conn_parts);
 	}
 }
 
@@ -243,6 +288,22 @@ static lab_allocs client_allocs_most(const esim_world *w, const struct esim_lab 
 	return most;
 }
 
+/* "conn_parts": one connection's block by part (conn_parts_read), as the split was read. */
+static void json_conn_parts(lab_json *j, const uint64_t *p)
+{
+	lab_json_object(j, "conn_parts");
+	lab_json_u64(j, "s0_queue", p[CP_S0]);
+	lab_json_u64(j, "s1_queue", p[CP_S1]);
+	lab_json_u64(j, "rx_streams", p[CP_RX]);
+	lab_json_u64(j, "direct_queue", p[CP_DIRECT]);
+	lab_json_u64(j, "session", p[CP_SESSION]);
+	lab_json_u64(j, "delivery_other", p[CP_DELIVERY]);
+	lab_json_u64(j, "endpoint", p[CP_ENDPOINT]);
+	lab_json_u64(j, "free", p[CP_FREE]);
+	lab_json_u64(j, "block", p[CP_BLOCK]);
+	lab_json_end(j);
+}
+
 void esim_lab_mem_json(const esim_world *w, lab_json *j)
 {
 	const struct esim_lab *l = w->lab;
@@ -266,6 +327,7 @@ void esim_lab_mem_json(const esim_world *w, lab_json *j)
 		lab_json_u64(j, "conns", l->mem.split[SPLIT_CONNS]);
 		lab_json_u64(j, "levels", l->mem.split[SPLIT_LEVELS]);
 		lab_json_u64(j, "live", l->mem.split_live);
+		json_conn_parts(j, l->mem.conn_parts);
 		lab_json_end(j);
 	}
 	lab_json_end(j);

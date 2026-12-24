@@ -8,12 +8,14 @@
 #                   fixed order, never in address order. A scenario that says "long: yes" is labelled esim;slow and
 #                   registered only where KPNP_SIM_LONG is ON (sim.cmake). The scenarios repl-* write client 0's
 #                   chain into <build>/xcodec/repl for xcodec.repl (xcodec_repl.cmake).
+#   esim.rqueue     the queue of snapshot events a frame client waits to read: its room, its order across the end
+#                   of the ring, a room above the ring, an empty queue (test_esim_rqueue.c)
 kpnp_add_test_tool(NAME kpnp-esim SOURCES
 	sim/endpoint/kpnp_esim.c sim/endpoint/esim_client.c sim/endpoint/esim_oracle.c sim/endpoint/esim_p32.c
-	sim/endpoint/esim_repl.c sim/endpoint/esim_repl_dump.c sim/endpoint/esim_repl_end.c
+	sim/endpoint/esim_repl.c sim/endpoint/esim_repl_dump.c sim/endpoint/esim_repl_end.c sim/endpoint/esim_rqueue.c
 	sim/endpoint/esim_repl_judge.c sim/endpoint/esim_scenario.c sim/endpoint/esim_scenario_repl.c
 	sim/endpoint/esim_server.c sim/endpoint/esim_step.c sim/endpoint/esim_world.c
-	sim/endpoint/esim_lab.c sim/endpoint/esim_lab_mem.c sim/endpoint/esim_lab_wire.c
+	sim/endpoint/esim_lab.c sim/endpoint/esim_lab_mem.c sim/endpoint/esim_lab_work.c sim/endpoint/esim_lab_wire.c
 	support/kpnp_test_alloc.c support/kpnp_test_classic.c support/kpnp_test_random.c)
 target_link_libraries(kpnp-esim PRIVATE kpnp_simbase kpnp_test_refmodel kpnp_lab)
 target_include_directories(kpnp-esim PRIVATE "${PROJECT_SOURCE_DIR}/tests/sim/endpoint" "${PROJECT_SOURCE_DIR}/tests/api")
@@ -21,6 +23,8 @@ file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/xcodec/repl")
 # the dump opens its file with the standard fopen, which the Windows C library marks deprecated
 target_compile_definitions(kpnp-esim PRIVATE KPNP_ESIM_DUMP_DIR="${PROJECT_BINARY_DIR}/xcodec/repl"
 	_CRT_SECURE_NO_WARNINGS)
+
+kpnp_add_test(NAME esim.rqueue SOURCES sim/endpoint/test_esim_rqueue.c sim/endpoint/esim_rqueue.c LABELS "esim")
 
 file(GLOB kpnp_esim_scenarios CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tests/sim/endpoint/scenarios/*.txt")
 foreach(scenario IN LISTS kpnp_esim_scenarios)

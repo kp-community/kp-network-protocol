@@ -446,7 +446,7 @@ static void load_refuses_what_it_cannot_measure(void)
 
 static void fill_file_begin(lab_json *j)
 {
-	lab_run_info r = {100u, 77u, UINT32_MAX, 5u, 1u};
+	lab_run_info r = {100u, 77u, UINT32_MAX, 5u, 1u, 0u, false};
 
 	lab_json_file_begin(j, j->f, &r);
 	lab_json_end(j);
@@ -463,6 +463,43 @@ static void run_file_opens_with_its_schema_and_run(void)
 	TEST_CHECK(written(fill_file_begin, text, sizeof text));
 	TEST_CHECK(strcmp(text, want) == 0);
 	TEST_MSG("wrote %s", text);
+}
+
+static void fill_file_begin_phase(lab_json *j)
+{
+	lab_run_info r = {100u, 77u, UINT32_MAX, 5u, 1u, 671u, true};
+
+	lab_json_file_begin(j, j->f, &r);
+	lab_json_end(j);
+}
+
+/* The phase pair (both clocks) is its own member, after the wall pair's clock_overhead_ns. */
+static void run_file_names_the_phase_overhead_beside_the_wall_one(void)
+{
+	char text[TEXT_MAX];
+	char want[TEXT_MAX];
+
+	(void)snprintf(want, sizeof want, "{\"schema\":\"kpnp-lab/1\",\"run\":{\"side\":\"lib\",\"pointer_bits\":%u,"
+		"\"clock_resolution_ns\":100,\"clock_overhead_ns\":77,\"phase_overhead_ns\":671,\"repeats\":5,"
+		"\"warmup\":1}}\n", (unsigned)(sizeof(void *) * 8u));
+	TEST_CHECK(written(fill_file_begin_phase, text, sizeof text));
+	TEST_CHECK(strcmp(text, want) == 0);
+	TEST_MSG("wrote %s", text);
+}
+
+/* Both pairs are measured, and neither is zero or absurd (their order is not checked: they are timed apart, on a
+   machine that may be busy). */
+static void run_both_overheads_are_measured(void)
+{
+	uint64_t wall;
+	uint64_t phase;
+
+	(void)lab_thread_ns();
+	wall = lab_wall_overhead_ns();
+	phase = lab_phase_overhead_ns();
+	TEST_CHECK(wall < 1000000u && phase < 1000000u);
+	TEST_CHECK(wall != 0u && phase != 0u);
+	TEST_MSG("wall pair %llu ns, phase pair %llu ns", (unsigned long long)wall, (unsigned long long)phase);
 }
 
 static void run_interruption_rule(void)
@@ -553,6 +590,8 @@ TEST_LIST = {
 	{ "thread_time_does_not_run_backwards", thread_time_does_not_run_backwards },
 	{ "load_refuses_what_it_cannot_measure", load_refuses_what_it_cannot_measure },
 	{ "run_file_opens_with_its_schema_and_run", run_file_opens_with_its_schema_and_run },
+	{ "run_file_names_the_phase_overhead_beside_the_wall_one", run_file_names_the_phase_overhead_beside_the_wall_one },
+	{ "run_both_overheads_are_measured", run_both_overheads_are_measured },
 	{ "run_interruption_rule", run_interruption_rule },
 	{ "run_repeats_take_the_median_tick_by_tick", run_repeats_take_the_median_tick_by_tick },
 	{ "run_parse_takes_decimal_numbers_only", run_parse_takes_decimal_numbers_only },

@@ -609,6 +609,61 @@ static void hold_back_case(bool by_credit)
 	TEST_CHECK(close_fixture());
 }
 
+/* A changed entity whose record is not remembered: its two rows are compared once, by the note, and not again when
+   the record is computed. */
+static void changed_rows_are_compared_once(void)
+{
+	enum { COUNT = 30 };
+	kref_map *m[2] = {map_new(), map_new()};
+	kpnp_snapenc_stats s0;
+	kpnp_snapenc_stats s1;
+	kpnp_tickstore_stats t0;
+	kpnp_tickstore_stats t1;
+	kpnp_tickstore_row base_row;
+	kpnp_tickstore_row new_row;
+	kpnp_tickstore_ref nref;
+	kpnp_snapenc_in in;
+	size_t player = 0u;
+	uint32_t e;
+
+	TEST_ASSERT(m[0] != NULL && m[1] != NULL);
+	if (!open_ranked()) {
+		kref_map_destroy(m[0]);
+		kref_map_destroy(m[1]);
+		TEST_CHECK(close_fixture());
+		return;
+	}
+	kts_tick(g, 1u, g->cls[KC_ENTITY + 1u], COUNT, 1000u);
+	in = kts_in(g, 0u, 1u, 0u);
+	visible_set(&in, COUNT);
+	CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+	TEST_ASSERT(kts_apply(g, &g_out, NULL, m[0]) == KREF_OK);
+	kts_tick(g, 2u, g->cls[KC_ENTITY + 1u], COUNT, 2000u); /* every row changes, to as many bytes */
+	CHECK_R(kpnp_tickstore_row_get(g->ts, ref_in(1u, COUNT), &base_row), KPNP_OK);
+	CHECK_R(kpnp_tickstore_row_of(g->ts, kpnp_entity_of(COUNT), &nref), KPNP_OK);
+	CHECK_R(kpnp_tickstore_row_get(g->ts, nref, &new_row), KPNP_OK);
+	CHECK_R(kpnp_rowpack_size(g->cls[KC_PLAYER + 1u], g->player, &player), KPNP_OK);
+	kpnp_tickstore_stats_get(g->ts, &t0);
+	kpnp_snapenc_stats_get(g->enc, &s0);
+	in = kts_in(g, 0u, 2u, 1u);
+	visible_set(&in, COUNT);
+	CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+	kpnp_tickstore_stats_get(g->ts, &t1);
+	kpnp_snapenc_stats_get(g->enc, &s1);
+	TEST_CHECK(g_out.records == COUNT && g_out.held == 0u && g_out.base.v == 1u);
+	TEST_CHECK_(s1.records_encoded - s0.records_encoded == COUNT, "every record is computed");
+	TEST_CHECK_(base_row.packed.n == new_row.packed.n, "the rows keep their size");
+	TEST_CHECK_(t1.bytes_compared - t0.bytes_compared == player + (uint64_t)COUNT * base_row.packed.n,
+	            "compared %llu bytes", (unsigned long long)(t1.bytes_compared - t0.bytes_compared));
+	TEST_ASSERT(kts_apply(g, &g_out, m[0], m[1]) == KREF_OK);
+	for (e = 1u; e <= COUNT; e++) {
+		TEST_CHECK(frame_in(m[1], e) == 2000u + e);
+	}
+	kref_map_destroy(m[0]);
+	kref_map_destroy(m[1]);
+	TEST_CHECK(close_fixture());
+}
+
 static void hold_back_with_a_base(void)
 {
 	hold_back_case(false);
@@ -1117,6 +1172,7 @@ TEST_LIST = {
 	{"record_cases_against_the_base", record_cases_against_the_base},
 	{"event_due_and_not", event_due_and_not},
 	{"unchanged_costs_no_decode", unchanged_costs_no_decode},
+	{"changed_rows_are_compared_once", changed_rows_are_compared_once},
 	{"base_beyond_history_unused", base_beyond_history_unused},
 	{"no_base_max_parts_little_room", no_base_max_parts_little_room},
 	{"faults_name_class_and_bytes", faults_name_class_and_bytes},

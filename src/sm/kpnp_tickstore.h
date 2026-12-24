@@ -4,9 +4,10 @@
    base. Level 2. It converts nothing: the caller gives each row as wire values, and reads rows back as packed
    bytes.
 
-   Ticks. A tick is built row by row and then kept or dropped whole (kpnp_tickstore_tick_begin, _tick_row,
-   _tick_end): a tick that is refused leaves the newest as it was. Only the newest tick can be read by entity number;
-   an older tick lives on only through the history entries that refer to its rows, and is given up when none does.
+   Ticks. A tick is built row by row and then kept or dropped whole (kpnp_tickstore_tick_begin, _tick_row or
+   _tick_same, _tick_end): a tick that is refused leaves the newest as it was. Only the newest tick can be read by
+   entity number; an older tick lives on only through the history entries that refer to its rows, and is given up
+   when none does.
    The field "event" (16) is kept out of the row: the store keeps, for each entity, the value and tick of its newest
    non-zero "event" of the level.
 
@@ -143,9 +144,10 @@ typedef struct kpnp_tickstore_stats {
 	size_t client_peak;       /* the most one client has held: its level block, entry pages and player rows */
 	uint64_t evictions;       /* snapshots dropped at the budget */
 	uint64_t rows_packed;     /* rows packed, player rows included */
-	uint64_t rows_copied;     /* rows copied from another (0 until a copy exists) */
-	uint64_t row_bytes_packed;
+	uint64_t rows_copied;     /* rows copied from the newest tick (kpnp_tickstore_tick_same) */
+	uint64_t row_bytes_packed; /* bytes of the rows packed: rows copied (rows_copied) are not in it */
 	uint64_t bytes_compared;  /* by kpnp_tickstore_same and _same_rows */
+	uint64_t rows_read;       /* rows kpnp_tickstore_row_get found, kpnp_tickstore_same's two included */
 	uint64_t entries_written; /* history entries, player rows included */
 } kpnp_tickstore_stats;
 
@@ -188,6 +190,15 @@ kpnp_result kpnp_tickstore_tick_begin(kpnp_tickstore *ts, kpnp_tick t);
    built can still be kept or dropped. */
 kpnp_result kpnp_tickstore_tick_row(kpnp_tickstore *ts, kpnp_entity e, const kpnp_class *c, const kpnp_wval *row);
 
+/* Entity e of the tick being built holds the newest tick's row of e: its packed bytes are copied into the tick being
+   built, under a head that names the tick being built as kpnp_tickstore_tick_row's does, so the row is kept, evicted
+   and given up as a packed row is. No "event" is recorded for e (the newest "event" of e stays as it is), and
+   nothing is packed. KPNP_E_INVALID: e is 0, at or past the configured entities, given twice in this tick, or not
+   held by the newest tick (or there is none); KPNP_E_STATE: no tick is being built; KPNP_E_NOMEM: as
+   kpnp_tickstore_tick_row. After any refusal the tick being built can still be kept or dropped. Counted in
+   rows_copied. */
+kpnp_result kpnp_tickstore_tick_same(kpnp_tickstore *ts, kpnp_entity e);
+
 /* Keeps the tick being built as the newest (keep), or drops it and every row given for it. KPNP_E_STATE: no tick is
    being built. */
 kpnp_result kpnp_tickstore_tick_end(kpnp_tickstore *ts, bool keep);
@@ -198,8 +209,8 @@ kpnp_result kpnp_tickstore_newest(const kpnp_tickstore *ts, kpnp_tick *t);
 /* The newest tick's row of entity e: KPNP_EMPTY when that tick does not hold e (or there is none). */
 kpnp_result kpnp_tickstore_row_of(const kpnp_tickstore *ts, kpnp_entity e, kpnp_tickstore_ref *out);
 
-/* The row ref names, if it is kept: KPNP_E_INVALID otherwise. */
-kpnp_result kpnp_tickstore_row_get(const kpnp_tickstore *ts, kpnp_tickstore_ref ref, kpnp_tickstore_row *out);
+/* The row ref names, if it is kept (counted in rows_read): KPNP_E_INVALID otherwise. */
+kpnp_result kpnp_tickstore_row_get(kpnp_tickstore *ts, kpnp_tickstore_ref ref, kpnp_tickstore_row *out);
 
 /* Whether two kept rows hold the same values: the same reference, else the same class and packed bytes (counted in
    bytes_compared). A reference that names no kept row is the same as no other. */

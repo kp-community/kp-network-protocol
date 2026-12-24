@@ -1,0 +1,12 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.client_read", "case": "classes_in_runs_and_interleaved", "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.client_read", "case": "unbound_class_zeroes_the_row", "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.client_read", "case": "player_row_absent_and_present", "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.client_read", "case": "large_class_refused_before_any_row", "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.client_read", "case": "capacity_is_checked_first", "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.client_read", "case": "value_member_cannot_hold", "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.client_read", "case": "entity_without_record_has_zero_event", "level": "L2", "covers": ["REQ-REG-020", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.client_read", "case": "player_alone", "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.client_read", "case": "level_with_the_classes_swapped", "level": "L2", "covers": ["api:kpnp_client_snapshot_read"], "presets": "all", "reference": null}
+ ]}

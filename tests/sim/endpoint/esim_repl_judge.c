@@ -124,6 +124,9 @@ void esim_repl_record_tick(esim_world *w)
 	esim_tickrec *t = &r->rec[r->tick % ESIM_REPL_RING];
 	uint32_t e;
 
+	if (w->judge_off && !esim_lab_records(w)) {
+		return; /* nothing reads the records: the judge is off, and no results file counts the scene's changes */
+	}
 	t->gen = r->gen;
 	t->tick = r->tick;
 	if (kc_world_wire(r->world, r->profile, r->map) != KREF_OK) {
@@ -145,6 +148,9 @@ void esim_repl_record_made(esim_world *w, esim_peer *p, const kpnp_view *v)
 	esim_made *m = &rp->made[r->tick % ESIM_REPL_RING];
 	size_t k;
 
+	if (w->judge_off) {
+		return; /* only the judge reads the made views */
+	}
 	m->serial = p->sent.levels;
 	m->gen = r->gen;
 	m->tick = r->tick;

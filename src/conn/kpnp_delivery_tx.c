@@ -109,7 +109,7 @@ kpnp_result kpnp_delivery_direct_part(kpnp_delivery *d, kpnp_msg_type t, kpnp_sp
 			return KPNP_E_INVALID;
 		}
 		res = kpnp_delivery_stream(d, kpnp_stream_id_of(0u), t, body);
-		KPNP_COUNT(d->counts.direct_to_stream += res == KPNP_OK ? 1u : 0u);
+		d->counts.direct_to_stream += res == KPNP_OK ? 1u : 0u; /* read by the pump: counted always */
 		return res;
 	}
 	res = kpnp_delivery_direct_put(d, t, body, expires, group);
@@ -133,6 +133,11 @@ size_t kpnp_delivery_credit(const kpnp_delivery *d, kpnp_time_us now)
 uint64_t kpnp_delivery_parts_replaced(const kpnp_delivery *d)
 {
 	return d == NULL ? 0u : d->counts.parts_replaced;
+}
+
+uint64_t kpnp_delivery_direct_to_stream(const kpnp_delivery *d)
+{
+	return d == NULL ? 0u : d->counts.direct_to_stream;
 }
 
 kpnp_result kpnp_delivery_peer_hello(kpnp_delivery *d, const kpnp_delivery_limits *peer, kpnp_time_us now)

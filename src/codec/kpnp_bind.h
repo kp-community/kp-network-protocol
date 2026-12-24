@@ -74,4 +74,16 @@ kpnp_result kpnp_bind_to_row(const kpnp_binding *b, const kpnp_wval *wire, void 
    The wire row is then unspecified. A BYTES value's span points into the row. */
 kpnp_result kpnp_bind_from_row(const kpnp_binding *b, const void *row, kpnp_wval *wire);
 
+/* The bytes of the caller's row that the binding reads, held field by held field in field order: the size of each
+   member's C type (kpnp_ct_size: a float member four bytes, a BYTES member its length word and its whole room).
+   0 for a binding that holds nothing, and for NULL; the largest size_t when the sum passes it. */
+size_t kpnp_bind_member_bytes(const kpnp_binding *b);
+
+/* Whether row holds, in the members the binding reads, the bytes last holds (last has kpnp_bind_member_bytes(b)
+   bytes, in the order of that function). True: they are equal and last is not touched, so kpnp_bind_from_row gives
+   the wire row it gave for the row last was taken from. False: they differ, and last now holds this row's bytes.
+   One pass, no allocation. The comparison is by bytes: -0.0 against 0.0 differ, and so do two lengths of a BYTES
+   member and the room behind them. False, with nothing written, for a NULL argument. */
+bool kpnp_bind_compare_update(const kpnp_binding *b, const void *row, uint8_t *last);
+
 #endif /* KPNP_BIND_H */

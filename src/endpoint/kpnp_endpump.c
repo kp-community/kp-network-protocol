@@ -107,26 +107,15 @@ static kpnp_result act_stream(kpnp_endconn *c, const kpnp_session_action *a, kpn
 		a->body);
 }
 
-/* The messages delivery has sent on stream 0 for being too large for a datagram, so far. */
-static uint64_t moved_to_s0(const kpnp_delivery *d)
-{
-	kpnp_conn_stats st;
-
-	memset(&st, 0, sizeof st);
-	st.size = (uint32_t)sizeof st;
-	(void)kpnp_delivery_stats(d, &st); /* the library's own size: never refused */
-	return st.direct_to_stream;
-}
-
 /* 5.5, 8.4: a direct message, a SNAP part with its snapshot as its group; one that delivery puts on stream 0
    instead counts there for the session (kpnp_session_note_direct_on_s0). */
 static kpnp_result act_direct(kpnp_endconn *c, const kpnp_session_action *a, kpnp_time_us now)
 {
-	uint64_t before = moved_to_s0(c->d);
+	uint64_t before = kpnp_delivery_direct_to_stream(c->d);
 	kpnp_result r = kpnp_delivery_direct_part(c->d, a->msg_type, a->body, a->expires, a->group);
 
 	(void)now;
-	if (r == KPNP_OK && moved_to_s0(c->d) != before) {
+	if (r == KPNP_OK && kpnp_delivery_direct_to_stream(c->d) != before) {
 		(void)kpnp_session_note_direct_on_s0(c->sess, a);
 	}
 	return r;

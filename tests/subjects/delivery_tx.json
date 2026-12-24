@@ -13,6 +13,7 @@
   {"test": "unit.delivery_tx", "case": "rate_holds_the_poll", "level": "L2", "covers": ["REQ-RATE-003"], "presets": "all", "reference": null},
   {"test": "unit.delivery_tx", "case": "peer_rate_changes_what_follows", "level": "L2", "covers": ["REQ-RATE-010", "REQ-RATE-011"], "presets": "all", "reference": null},
   {"test": "unit.delivery_tx", "case": "large_direct_messages_go_on_stream_0", "level": "L2", "covers": ["REQ-RATE-006"], "presets": "all", "reference": null},
+  {"test": "unit.delivery_tx", "case": "direct_to_stream_is_counted", "level": "L2", "covers": ["REQ-RATE-006"], "presets": "all", "reference": null},
   {"test": "unit.delivery_tx", "case": "direct_message_fits_the_peers_mtu", "level": "L2", "covers": ["REQ-RATE-006"], "presets": "all", "reference": null},
   {"test": "unit.delivery_tx", "case": "direct_messages_expire", "level": "L2", "covers": ["type:kpnp_time_us"], "presets": "all", "reference": null},
   {"test": "unit.delivery_tx", "case": "direct_queue_is_bounded", "level": "L2", "covers": ["type:kpnp_msg_type"], "presets": "all", "reference": null},

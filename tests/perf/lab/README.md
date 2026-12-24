@@ -28,13 +28,15 @@ RelWithDebInfo, so say so beside their figures.
 ```
 python tools/kpnp_lab.py run --suite quick --preset perf-msvc-x86 --out out/lab-quick
 python tools/kpnp_lab.py ab build/perf-msvc-x86-Windows build/other-build --suite quick --out out/lab-ab
+python tools/kpnp_lab.py ab build/A/build/perf-msvc-x86-Windows build/A2/build/perf-msvc-x86-Windows --suite crowd --out out/lab-aa
+python tools/kpnp_lab.py ab A B --benches --out out/lab-benches
 python tools/kpnp_lab.py table results.json
-python tools/kpnp_lab.py compare before.json after.json [--floor aa1.json aa2.json]
+python tools/kpnp_lab.py compare before.json after.json [--floor aa1.json aa2.json | --floor floor.json]
 python tools/kpnp_lab.py same x86.json x64.json clang.json
 python tools/kpnp_lab.py join engine.json [--lab lab.json]
 python tools/kpnp_lab.py validate results.json [--merged]
-python tools/kpnp_lab.py profile --scene normal --clients 64 --preset perf-wsl-clang --out DIR
-python tools/kpnp_lab.py fill --scene normal --clients 8 --seconds 10 --out normal-8.txt
+python tools/kpnp_lab.py profile --scene normal --clients 64 --preset perf-wsl-clang [--limits engine] --out DIR
+python tools/kpnp_lab.py fill --scene normal --clients 8 --seconds 10 [--limits engine] --out normal-8.txt
 python tools/kpnp_lab.py smoke --esim build/msvc-x64-Windows/bin/kpnp-esim --out DIR
 python tools/kpnp_lab_wire.py capture.txt --json capture.wire.json --source lib
 ```
@@ -44,11 +46,19 @@ holds every byte of a session, and an engine's capture holds player names.
 
 Suites: `quick` is `normal` at 8 and 64, `fight` at 16 and `level` at 8; `baseline` is every timed scene at its client
 counts (`idle`, `normal` 1 to 64, `fight` 8 to 64, `stress` 64, `level` 1, 8 and 64); `aa` repeats `quick` hours later
-for the noise floor; `wire` runs every scene at 1, 8 and 64 clients once, writes a capture of clients 0 and 1 and runs the wire accountant
+for the noise floor; `crowd` is the crowded fight: `crowd` 8 and 16, `fight` 8 and 16, `normal` 8 and `idle` 1 at the
+lab's limits, and `crowd` 8 and 16 and `fight` 16 again at the engine's (the scenes `crowd-engine` and `fight-engine`:
+the template's clients state `rate 25000 mtu 1200 max_parts 32`, where the lab's state `mtu 1200 max_parts 4` and a rate
+of 1,000,000 B/s); `cliff` runs `crowd-level-engine` untimed at 30 clients on the links `loss1`, `loss5` and `loss10`
+(a level change at 30 s in a 70 s run; the case fails if no level start falls inside the steady window) for the
+snapshot loss figures: made and completed in the window against what the link's loss alone leaves ((1-p)^parts), the
+parts, the records held back (and those made after a level start), the step-backs, and the time from a level start in
+the window to the client's first snapshot and first based snapshot; `wire` runs every scene at 1, 8 and 64 clients once, writes a capture of clients 0 and 1 and runs the wire accountant
 on it (`kpnp_lab_wire.py --source lib`, its result kept beside the capture as `capture.wire.json`); `link` runs the link
 scenes untimed; `soak` runs the two-hour scene untimed with the trace off. The scenes are the templates in
-`tests/perf/lab/scenes/` (`{clients}`, `{connect}` and `{link}` filled by the runner outside comment lines); the links
-are named in `kpnp_lab.py` (`clean`, `loss1`, `loss5`, `loss20`, `burst`, `jitter`, `narrow`). Each template states its
+`tests/perf/lab/scenes/` (`{clients}`, `{connect}`, `{link}` and, in the scenes whose clients can state the engine's
+limits, `{limits}`, filled by the runner outside comment lines); the links
+are named in `kpnp_lab.py` (`clean`, `loss1`, `loss5`, `loss10`, `loss20`, `burst`, `jitter`, `narrow`). Each template states its
 values' source in one line, `# scene_source: provisional` (first estimates, to be replaced by measured play) or
 `# scene_source: synthetic` (the classic stress world); the runner copies it into the case and refuses a template
 without it.
@@ -68,7 +78,14 @@ and the accountant's agree.
    machine that never quieted is marked `not_quiet` and the run goes on.
 2. One untimed repeat with the trace and the judge on: the hash, the verdict and every counted figure.
 3. A warm-up and then `--repeat` timed repeats (default 5), pinned to `--cpu` (default 2) with its sibling
-   `--sibling` (default the other processor of the pair, 3), with the trace and the judge off. The defaults fit a
+   `--sibling` (default the other processor of the pair, 3), with the trace and the judge off. The simulator then makes
+   no per-turn statistics reads (they feed oracles that are off: the simulator makes none whenever the judge and the
+   trace are both off, so a profile, which runs so, sees the library's work and not the lab's); and a client with frames reads, in the frame after each snapshot event, the snapshot that event named
+   (`c.read` is the cost of one read, `per_frame_ns` the sum over a frame, which most frames give 0), as an engine
+   reads once at its event. A repeat that ran beside a load above the limits (the sibling at 3 % or more, or the
+   machine at 10 % or more beyond the case's own processor) is run again, up to `--requiet` times (default 3); a case
+   whose repeat is still loaded is marked `not_quiet` in `load`, and `compare` and `ab` give no verdict on its timed
+   figures. The defaults fit a
    machine whose performance cores are the first logical processors, in pairs; on another layout give both. The file
    records `pinned_cpu` and `sibling_cpu`, never assuming them; a suite that pins nothing (`wire`, `link`, `soak`)
    records neither.
@@ -110,7 +127,13 @@ machines are refused (`--cross-host` overrides); memory is compared only at equa
 
 `ab` runs two builds alternately in one session, the order alternating within each pair (A B, B A, ...), so that
 drift in the machine falls on both; use it for a processor-time before and after, and prefer a counted figure where
-one exists.
+one exists. It does not start on a machine that is not quiet. A build is a preset name (looked up under `build/` first)
+or a folder with a `CMakeCache.txt`. Given two folders of one commit (the same folder twice is allowed), `ab` is the
+A/A step: the two builds are named `<name>-1` and `<name>-2`, and the difference each timed figure shows between them,
+the least that figure's own noise can be, is written to `floor.json` (integers, parts per million) with the largest
+said; `ab` and `compare` take it with `--floor floor.json` as the floor of every timed verdict. `ab --benches` runs
+`snap_clock` (the tick store and the encoder) of the two builds alternately, five pairs, and tables each phase's
+median over the pairs and the spread of the pairs.
 
 `join ENGINE` validates a file an engine harness wrote in the same schema (`run.side` is `engine`) and gives, per case,
 the engine's KPNP over its protocol 32. It refuses a pair whose scene statistics differ by more than 5 % or have no
@@ -137,6 +160,9 @@ through its source file (files mapped through `tools/model.json` and `tools/mode
   a real export is stored as a test fixture. An export gives a module and a function, not a source file; the trial
   reading maps a function to its file from the definitions under `src/`.
 - **WSL:** `--preset perf-wsl-clang` records with `perf record -g -F 4999` and reports with `perf report --no-children
-  --sort symbol,srcfile`, which gives each function's source file. Where the installed `perf` is older than the WSL
+  --sort symbol,srcfile`, which gives each function's source file. The distribution is the one `KPNP_WSL_DISTRO` names
+  (`wsl -d`; the command refuses when it is unset); the record and the report are made in `/tmp/kpnp-lab-<pid>/` of
+  the distribution, since `perf record` cannot write to a Windows drive, and the data file and the report are copied to
+  the output folder. Where the installed `perf` is older than the WSL
   kernel, kernel-side symbols and some events may be missing; user-space sampling of the library is what it is for.
   WSL profiles are never timed tables.

@@ -347,8 +347,11 @@ static int run_all(const options *o, FILE *f)
 
 	memset(&j, 0, sizeof j);
 	if (f != NULL) {
+		memset(&run, 0, sizeof run);
 		run.grain_ns = lab_clock_grain_ns();
-		run.overhead_ns = lab_phase_overhead_ns();
+		run.overhead_ns = lab_wall_overhead_ns();
+		run.phase_overhead_ns = lab_phase_overhead_ns();
+		run.has_phase = true;
 		run.pin_cpu = o->pinned ? o->pin : UINT32_MAX;
 		run.repeats = o->repeats;
 		run.warmup = 1u;

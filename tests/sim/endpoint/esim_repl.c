@@ -526,6 +526,7 @@ static void make_snapshot(esim_world *w, esim_peer *p)
 		esim_repl_record_made(w, p, &v);
 		rp->made[r->tick % ESIM_REPL_RING].held = b.held - a.held;
 		snapshot_work(r, p, &a, &b);
+		esim_lab_snapshot(w, p->index, b.parts - a.parts, b.held - a.held, rp->lim.max_parts);
 	} else if (res != KPNP_E_CLOSED) {
 		esim_breach(w, "%s: kpnp_server_snapshot gave %d when a snapshot was due", p->cfg->name, (int)res);
 	}
@@ -736,25 +737,47 @@ void esim_repl_tick(esim_world *w)
 	esim_lab_tick(w, r->tick, st.wall, st.thread);
 }
 
-/* The client's read of the newest snapshot of the level, in full, as the game reads it to draw. The library gives a
-   snapshot up when the connection starves (8.3): the read then says KPNP_E_STATE, and the engine waits for the next
-   snapshot event. */
+/* One snapshot the client's engine reads, in full, at the frame after its event, as the game reads it to draw. The
+   library gives a snapshot up when the connection starves (8.3): the read then says KPNP_E_STATE, and the engine
+   waits for the next snapshot event. */
+static void frame_read_one(esim_world *w, esim_peer *p, kpnp_snap_num n, size_t entities)
+{
+	kpnp_rows_out out;
+	kpnp_result res = esim_repl_read(w, p, n, &out, true);
+
+	if (res == KPNP_E_STATE) {
+		w->repl->peer[p->index].n.read_gone++;
+		return;
+	}
+	if (res != KPNP_OK || out.count != entities) {
+		esim_breach(w, "%s: the frame's read of snapshot %" PRIu64 " gave %d and %zu entities, the event %zu",
+			p->cfg->name, n.v, (int)res, out.count, entities);
+		return;
+	}
+	w->repl->peer[p->index].n.frame_reads++;
+	esim_lab_read(w, p->index, &out);
+}
+
+/* The snapshots the client's events named since its last frame, each read once, oldest first. */
 static void frame_read(esim_world *w, esim_peer *p)
 {
 	esim_rpeer *rp = &w->repl->peer[p->index];
-	kpnp_rows_out out;
-	kpnp_result res;
+	kpnp_snap_num n;
+	size_t entities;
 
-	if (rp->newest.v == 0u) {
-		return;
+	rp->n.frames_multi += rp->reads.count >= 2u ? 1u : 0u;
+	while (esim_rqueue_take(&rp->reads, &n, &entities)) {
+		frame_read_one(w, p, n, entities);
 	}
-	res = esim_repl_read(w, p, rp->newest, &out, true);
-	if (res == KPNP_E_STATE) {
-		rp->newest.v = 0u;
+}
+
+/* A KPNP_CEV_SNAPSHOT of a client with frames: its number waits for the next frame. The queue holds the client's
+   history; a number that finds no room is counted gone, as a snapshot the library released unread. */
+static void frame_queue(esim_rpeer *rp, const kpnp_client_event *ev)
+{
+	rp->n.snap_events++;
+	if (!esim_rqueue_put(&rp->reads, rp->lim.history, ev->u.snapshot.number, ev->u.snapshot.entities)) {
 		rp->n.read_gone++;
-	} else if (res != KPNP_OK || out.count != rp->newest_ents) {
-		esim_breach(w, "%s: the frame's read of snapshot %" PRIu64 " gave %d and %zu entities, the event %zu",
-			p->cfg->name, rp->newest.v, (int)res, out.count, rp->newest_ents);
 	}
 }
 
@@ -869,7 +892,8 @@ static void client_level(esim_world *w, esim_peer *p, const kpnp_client_event *e
 	esim_rpeer *rp = &w->repl->peer[p->index];
 
 	rp->level = ev->u.level.serial.v;
-	rp->newest.v = 0u;
+	rp->n.level_dropped += rp->reads.count;
+	memset(&rp->reads, 0, sizeof rp->reads); /* the snapshots of the old level that no frame read are dropped unread */
 	rp->last_rel = 0u;
 	memset(rp->unrel_tick, 0, ESIM_REPL_RING * sizeof *rp->unrel_tick);
 	esim_repl_client_level(w, p);
@@ -902,8 +926,9 @@ void esim_repl_client_event(esim_world *w, esim_peer *p, const kpnp_client_event
 		}
 		return;
 	case KPNP_CEV_SNAPSHOT:
-		rp->newest = ev->u.snapshot.number;
-		rp->newest_ents = ev->u.snapshot.entities;
+		if (p->cfg->fps != 0u) {
+			frame_queue(rp, ev);
+		}
 		if (!w->judge_off) {
 			esim_repl_judge(w, p, ev);
 		}

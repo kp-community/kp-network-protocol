@@ -272,6 +272,7 @@ static void free_series(struct esim_lab *l)
 	lab_series_free(&l->lat.state);
 	lab_series_free(&l->lat.base_age);
 	esim_lab_mem_free(l);
+	esim_lab_work_free(&l->work);
 }
 
 void esim_lab_destroy(esim_world *w)
@@ -387,7 +388,7 @@ static bool lab_reserve(esim_world *w, struct esim_lab *l)
 	l->tick_us = w->repl->tick_us;
 	c = lab_counts_of(w, l);
 	ok = reserve_figures(l, &c) && reserve_rings(l, w, &c) && esim_lab_mem_reserve(l, w->repl->stop_at / 1000000u) &&
-		(!l->cfg.time || reserve_timing(l, &c));
+		esim_lab_work_reserve(&l->work, c.ticks, c.snaps) && (!l->cfg.time || reserve_timing(l, &c));
 	if (!ok) {
 		fprintf(stderr, "kpnp-esim: lab: out of memory for the figures of this run\n");
 	}
@@ -521,17 +522,22 @@ static void note_states(const esim_world *w, struct esim_lab *l, uint32_t peer, 
 	lp->state_done = input > lp->state_done ? input : lp->state_done;
 }
 
-/* A frame of a client with frames reads the newest snapshot taken since its last: its frame phase and the times
-   to a state of the commands it covers end here. */
+/* A frame of a client with frames reads the snapshots its events named since its last frame: the frame phase of
+   each, and the times to a state of the commands the newest covers, end here. */
 static void frame_reads(esim_world *w, struct esim_lab *l, uint32_t peer)
 {
 	lab_peer *lp = &l->peer[peer];
+	uint32_t k;
 
 	lp->pend = false;
 	if (!in_steady(w, l)) {
+		lp->pend_n = 0u;
 		return;
 	}
-	lab_series_add(&l->lat.frame, w->now - lp->pend_recv_at);
+	for (k = 0u; k < lp->pend_n; k++) {
+		lab_series_add(&l->lat.frame, w->now - lp->pend_at[k]);
+	}
+	lp->pend_n = 0u;
 	if (l->cmds != NULL) {
 		note_states(w, l, peer, lp->pend_input);
 	}
@@ -546,6 +552,7 @@ void esim_lab_frame(esim_world *w, uint32_t peer)
 		return;
 	}
 	lp = &l->peer[peer];
+	lp->reads_in_frame = 0u;
 	if (lp->pend) {
 		frame_reads(w, l, peer);
 	}
@@ -651,6 +658,9 @@ void esim_lab_tick(esim_world *w, uint64_t tick, uint64_t wall_begun_ns, uint64_
 	if (l->steady && !l->failed && w->repl != NULL) {
 		scene_changes(w, l);
 	}
+	if (!l->failed && w->repl != NULL) {
+		esim_lab_work_tick(w, l);
+	}
 	l->n++;
 	steady_check(w, l);
 	esim_lab_mem_sample(w);
@@ -671,6 +681,10 @@ void esim_lab_level(esim_world *w, uint32_t peer)
 	if (!l->peer[peer].lvl_wait) {
 		l->peer[peer].lvl_wait = true;
 		l->lvl_waiting++;
+		l->peer[peer].lvl_open = true;
+		l->peer[peer].lvl_snap = false;
+		l->peer[peer].lvl_start = w->now;
+		l->work.level_starts++;
 	}
 	l->lvl_busy = true;
 	l->lvl_until = UINT64_MAX;
@@ -689,6 +703,23 @@ static void level_done(esim_world *w, struct esim_lab *l, lab_peer *lp)
 	}
 }
 
+/* A level start inside the window: its time to the first snapshot, and to the first with a base (the window of
+   level.time_us holds every start, the first at connect too; this holds those inside the steady window only). */
+static void level_change(const esim_world *w, struct esim_lab *l, lab_peer *lp, bool based)
+{
+	if (!lp->lvl_open) {
+		return;
+	}
+	if (!lp->lvl_snap) {
+		lp->lvl_snap = true;
+		lab_series_add(&l->work.level_us, w->now - lp->lvl_start);
+	}
+	if (based) {
+		lp->lvl_open = false;
+		lab_series_add(&l->work.based_us, w->now - lp->lvl_start);
+	}
+}
+
 /* A snapshot made for a connection that had no base: counted, with the record bytes the encoder wrote for it. The
    encoder is made anew at each level, so a count below the last one starts again from zero; so does a new
    connection of the same peer. */
@@ -701,6 +732,7 @@ static void made_nobase(esim_world *w, struct esim_lab *l, uint32_t peer)
 	uint64_t bytes = enc >= l->enc_bytes ? enc - l->enc_bytes : enc;
 
 	l->enc_bytes = enc;
+	lp->last_nobase = false;
 	if (!live) {
 		return;
 	}
@@ -709,6 +741,7 @@ static void made_nobase(esim_world *w, struct esim_lab *l, uint32_t peer)
 		lp->made_nobase = 0u;
 	}
 	if (no_base > lp->made_nobase) {
+		lp->last_nobase = true;
 		l->nobase += no_base - lp->made_nobase;
 		l->nobase_bytes += bytes;
 	}
@@ -838,6 +871,18 @@ static void note_snapshot(esim_world *w, struct esim_lab *l, uint32_t peer, cons
 	}
 }
 
+/* The snapshot was made inside the steady window (its stamp is after the window opened, as the count of snapshots
+   made is): it counts as completed, whenever the window closes before it arrives. */
+static void note_completed(struct esim_lab *l, uint32_t peer, uint64_t tick)
+{
+	uint64_t at;
+
+	if ((l->steady || l->settled) && l->made != NULL && stamp_find(l->made, l->made_cap, peer, tick, &at) &&
+		at > l->steady_at && (l->steady || at < l->steady_end)) {
+		l->work.completed++;
+	}
+}
+
 static void snapshot_event(esim_world *w, struct esim_lab *l, uint32_t peer, const kpnp_client_event *ev)
 {
 	esim_peer *p = &w->peer[peer];
@@ -850,10 +895,14 @@ static void snapshot_event(esim_world *w, struct esim_lab *l, uint32_t peer, con
 
 	note_gaps(w, l, lp);
 	note_recovery(l, peer, w->now, have && held.base.v != 0u);
+	level_change(w, l, lp, have && held.base.v != 0u);
 	level_done(w, l, lp);
+	note_completed(l, peer, ev->u.snapshot.tick.v);
 	if (w->sc->peer[peer].fps != 0u) {
-		lp->pend = true; /* a newer snapshot replaces it: a frame reads only the newest */
-		lp->pend_recv_at = lp->recv_at;
+		lp->pend = true; /* every snapshot is read by the next frame; the commands it covers are the newest's */
+		if (lp->pend_n < LAB_PEND_MAX) {
+			lp->pend_at[lp->pend_n++] = lp->recv_at;
+		}
 		lp->pend_input = ev->u.snapshot.input_applied.v;
 	}
 	if (in_steady(w, l)) {
@@ -877,6 +926,7 @@ void esim_lab_client_event(esim_world *w, uint32_t peer, const kpnp_client_event
 	} else if (ev->kind == KPNP_CEV_CLOSED) {
 		l->closes++;
 		l->peer[peer].pend = false;
+		l->peer[peer].pend_n = 0u;
 		level_done(w, l, &l->peer[peer]);
 	}
 }
@@ -1095,6 +1145,21 @@ static void json_case_head(lab_json *j, esim_world *w, const struct esim_lab *l)
 	lab_json_u64(j, "steady_us", opened && l->steady_end > l->steady_at ? l->steady_end - l->steady_at : 0u);
 }
 
+/* The judge's step-backs (an entity shown at an older version than a snapshot before showed) and the deep ones,
+   over the clients; written only when the judge ran. */
+static void json_stepbacks(lab_json *j, const esim_world *w)
+{
+	uint64_t back = 0u;
+	uint64_t deep = 0u;
+
+	if (w->judge_off || w->repl == NULL || !esim_repl_fact(w, "stepbacks", &back) ||
+		!esim_repl_fact(w, "deep", &deep)) {
+		return;
+	}
+	lab_json_u64(j, "stepbacks", back);
+	lab_json_u64(j, "deep_stepbacks", deep);
+}
+
 static void json_case(lab_json *j, esim_world *w, struct esim_lab *l)
 {
 	char hash[KPNP_SHA256_HEX_SIZE];
@@ -1111,13 +1176,25 @@ static void json_case(lab_json *j, esim_world *w, struct esim_lab *l)
 		json_cpu(j, l);
 	}
 	esim_lab_mem_json(w, j);
+	esim_lab_work_json(w, j);
 	json_latency(j, l);
 	json_link(j, w, l);
 	lab_json_object(j, "judge");
 	lab_json_bool(j, "on", !w->judge_off);
 	lab_json_u64(j, "breaches", w->breaches);
+	json_stepbacks(j, w);
 	lab_json_end(j);
 	lab_json_end(j);
+}
+
+bool esim_lab_pulls_idle(const esim_world *w)
+{
+	return w != NULL && w->lab != NULL && w->judge_off && w->trace_off;
+}
+
+bool esim_lab_records(const esim_world *w)
+{
+	return w != NULL && w->lab != NULL && w->lab->cfg.json_path != NULL;
 }
 
 static void warn_dropped(const char *name, const char *part, const lab_series *s)
@@ -1170,6 +1247,7 @@ static bool write_json(esim_world *w, struct esim_lab *l)
 		fprintf(stderr, "kpnp-esim: cannot write %s\n", l->cfg.json_path);
 		return false;
 	}
+	memset(&run, 0, sizeof run);
 	run.grain_ns = l->grain_ns;
 	run.overhead_ns = l->overhead_ns;
 	run.pin_cpu = l->cfg.pin_cpu;
