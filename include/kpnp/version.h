@@ -41,13 +41,13 @@ extern "C" {
    KPNP_API_REVISION is raised on every compatible addition (a function, a constant, a member at the end of a
    versioned struct, an event kind). A caller works with a library whose kpnp_api_version() equals the
    KPNP_API_VERSION it was built with and whose kpnp_api_revision() is at least the KPNP_API_REVISION it was built
-   with; it makes that check once at start-up (kpnp/kpnp.h). API v1 was frozen with KPNP_API_VERSION 1 and
-   KPNP_API_REVISION 0, and the numbers count from that commit: kpnp/kpnp.h ("API v1") says which headers the
-   promise covers and which parts are provisional, and tests/api/api_v1.lock.txt records what each revision holds.
-   The library's version (KPNP_VERSION_MAJOR, _MINOR and _PATCH above) is separate and says nothing about the
-   interface. */
+   with; it makes that check once at start-up with kpnp_api_compatible (kpnp/kpnp.h). API v1 was frozen with
+   KPNP_API_VERSION 1 and KPNP_API_REVISION 0, and the numbers count from that commit: kpnp/kpnp.h ("API v1") says
+   which headers the promise covers and which parts are provisional, and tests/api/api_v1.lock.txt records what each
+   revision holds. The library's version (KPNP_VERSION_MAJOR, _MINOR and _PATCH above) is separate and says nothing
+   about the interface. */
 #define KPNP_API_VERSION 1u
-#define KPNP_API_REVISION 0u
+#define KPNP_API_REVISION 1u
 
 /* The library's version: major << 16 | minor << 8 | patch. */
 KPNP_API uint32_t kpnp_version(void);

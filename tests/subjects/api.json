@@ -13,5 +13,8 @@
   {"test": "unit.api", "case": "destroy_null", "level": "L2", "covers": ["api:kpnp_client_destroy", "api:kpnp_server_destroy"], "presets": "all", "reference": null},
   {"test": "unit.api", "case": "begin_checks_the_iterators", "level": "L2", "covers": ["tb:TB7", "api:kpnp_frame_begin", "api:kpnp_stuffed_begin", "api:kpnp_split_begin"], "presets": "all", "reference": null},
   {"test": "unit.api", "case": "path_check_is_public", "level": "L2", "covers": ["REQ-CHECK-001", "api:kpnp_path_check", "type:kpnp_path"], "presets": "all", "reference": null},
+  {"test": "unit.api", "case": "server_due_lists", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_due"], "presets": "all", "reference": null},
+  {"test": "unit.api", "case": "client_demo_stats_before_start", "level": "L2", "covers": ["api:kpnp_client_demo_stats", "type:kpnp_demo_rec_stats"], "presets": "all", "reference": null},
+  {"test": "unit.api", "case": "demo_peek_on_new_player", "level": "L2", "covers": ["api:kpnp_demo_player_peek_time"], "presets": "all", "reference": null},
   {"test": "unit.api", "case": "event_kinds_distinct", "level": "L2", "covers": ["api:kpnp_client_next_event", "api:kpnp_demo_player_next_event", "api:kpnp_server_next_event"], "presets": "all", "reference": null}
  ]}

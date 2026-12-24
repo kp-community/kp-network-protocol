@@ -31,20 +31,20 @@
 
    Start-up. A caller checks once, before it creates an object, that kpnp_api_version() equals the KPNP_API_VERSION
    it was built with and that kpnp_api_revision() is at least the KPNP_API_REVISION it was built with
-   (kpnp/version.h). The first catches a library whose interface changed incompatibly; the second one that lacks
-   something the caller's header added. A library that passes both accepts every struct the caller builds, so that
-   KPNP_E_STRUCT_SIZE afterwards is a fault of the caller's own.
+   (kpnp/version.h); kpnp_api_compatible below makes both checks. The first catches a library whose interface
+   changed incompatibly; the second one that lacks something the caller's header added. A library that passes both
+   accepts every struct the caller builds, so that KPNP_E_STRUCT_SIZE afterwards is a fault of the caller's own.
 
    API v1. This header, kpnp/types.h, kpnp/ports.h, kpnp/diag.h, kpnp/version.h, kpnp/export.h,
-   kpnp/codec/negotiate.h and kpnp/codec/gamebytes.h are API v1, frozen: a later revision only adds to them. It
-   may add a function, a constant, a result code, a cause, a flag bit, a diagnostic code or an event kind, each at
-   the end of its list and never reusing a number; a member at the end of a struct that starts with size, zero
-   meaning what the struct meant before; a meaning for a pad, zero meaning as before; and an accepted call where
-   one was refused. Every such addition raises KPNP_API_REVISION, and anything else raises KPNP_API_VERSION
-   (kpnp/version.h holds the rule). A part marked provisional (the demo calls and kpnp_demo_player_config,
+   kpnp/codec/negotiate.h and kpnp/codec/gamebytes.h are API v1, frozen: a later revision only adds to them. It may
+   add a function, a constant, a result code, a cause, a flag bit, a diagnostic code or an event kind, each at the
+   end of its list and never reusing a number; a member at the end of a struct that starts with size, zero meaning
+   what the struct meant before; a meaning for a pad, zero meaning as before; and an accepted call where one was
+   refused. Every such addition raises KPNP_API_REVISION, and anything else raises KPNP_API_VERSION (kpnp/version.h
+   holds the rule). A part marked provisional (the demo calls, kpnp_demo_player_config and kpnp_demo_rec_stats,
    KPNP_CEV_FILE_HTTP, kpnp_client_file_done and what the url members mean) is outside that promise: it may change
-   with a revision until the engine stage that uses it. The other headers (kpnp/codec.h and the rest of
-   kpnp/codec, kpnp/registry.h, kpnp/arena.h) are for tools, which build against the library they ship with.
+   with a revision until the engine stage that uses it. The other headers (kpnp/codec.h and the rest of kpnp/codec,
+   kpnp/registry.h, kpnp/arena.h) are for tools, which build against the library they ship with.
 
    Versioned structs. Every public struct except the value types of kpnp/types.h (and the value types of the events
    below) starts with a uint32_t size that the caller sets to the sizeof of the struct it was built with; the callee
@@ -95,15 +95,15 @@
    the call returns.
 
    Pointers the library gives. Every span and pointer the library gives (in an event, in a HELLO's limits and
-   extensions) points into the object's memory and stays valid until the next call on that object of a function
-   that takes it as non-const. The const functions (kpnp_client_snapshot_read, kpnp_client_class_field,
-   kpnp_server_snapshot_due, kpnp_server_conn_stats, kpnp_client_conn_stats, the wake functions and
-   kpnp_demo_player_client) do not end it. The client a demo
-   player gives is part of the player: a non-const call on the player ends what that client gave. A row an event
-   gives (KPNP_SEV_INPUT, KPNP_SEV_CEVENT, KPNP_CEV_EVENT) is laid out by the caller's binding but is not aligned
-   for any C type: the caller copies it out with memcpy, or reads its members through memcpy. A struct given by
-   pointer carries the library's own size, which the start-up check makes at least the caller's sizeof: the caller
-   reads the members its header names, and may copy the struct by assignment.
+   extensions) points into the object's memory and stays valid until the next call on that object of a function that
+   takes it as non-const. The const functions (kpnp_client_snapshot_read, kpnp_client_class_field,
+   kpnp_server_snapshot_due, kpnp_server_due, kpnp_server_conn_stats, kpnp_client_conn_stats,
+   kpnp_client_demo_stats, the wake functions and kpnp_demo_player_client) do not end it. The client a demo player
+   gives is part of the player: a non-const call on the player ends what that client gave. A row an event gives
+   (KPNP_SEV_INPUT, KPNP_SEV_CEVENT, KPNP_CEV_EVENT) is laid out by the caller's binding but is not aligned for any
+   C type: the caller copies it out with memcpy, or reads its members through memcpy. A struct given by pointer
+   carries the library's own size, which the start-up check makes at least the caller's sizeof: the caller reads the
+   members its header names, and may copy the struct by assignment.
 
    Failure. A call that returns an error other than KPNP_E_PROTOCOL or KPNP_E_CLOSED leaves the object as it was:
    nothing is applied, queued or sent, and it writes no output except the ones its description names. The
@@ -153,8 +153,10 @@
    a poll at once). A wait for the next command INPUT to carry the acknowledgement ends at most 25 ms after the
    datagram that completed the snapshot, and a poll that comes later than that queues the INPUT itself. The wake
    functions give the earliest time at which a poll has something to do, a time-out that would queue an event
-   included. Events waiting for next_event are never a reason to wake: work that waits for room in the event queue
-   is done as the caller takes events, and the wake functions leave it out.
+   included. An event or a unit the server was given and still holds to join with later ones (9.1, 9.2) is something
+   to do: the wake is then the latest time the server was given. Events waiting for next_event are never a reason to
+   wake: work that waits for room in the event queue is done as the caller takes events, and the wake functions
+   leave it out.
 
    Threads. An object is used by one thread at a time. Objects are independent of each other and the library has
    no global state, so different objects may be used from different threads at once.
@@ -186,6 +188,15 @@ typedef struct kpnp_demo_player kpnp_demo_player;
 
 /* The time kpnp_server_wake and kpnp_client_wake give when nothing is scheduled: kpnp_time_of(KPNP_TIME_NEVER). */
 #define KPNP_TIME_NEVER UINT64_MAX
+
+/* Whether the library the caller runs with keeps the promise of the headers it was built with: the same
+   KPNP_API_VERSION, and a KPNP_API_REVISION at least the headers'. Called once at start-up as
+   kpnp_api_compatible(kpnp_api_version(), kpnp_api_revision()). Inline, so that the numbers it compares with are
+   the caller's. */
+static inline bool kpnp_api_compatible(uint32_t version, uint32_t revision)
+{
+	return version == KPNP_API_VERSION && (uint64_t)revision + 1u > (uint64_t)KPNP_API_REVISION;
+}
 
 /* ---- shared structs ---- */
 
@@ -794,13 +805,16 @@ typedef struct kpnp_client_config {
    limits->max_table_bytes + limits->max_manifest + the snapshot pool's room (kpnp_client_config); 0 selects the
    library default (pass 0 unless a smaller ceiling is needed: the floor depends on the build and the library's
    version). max_message is the longest stream 0 message the player plays: 0 selects the larger of
-   limits->max_table_bytes and limits->max_manifest, at least 65536
-   and at most 16777216; a non-zero value below KPNP_MAX_MESSAGE_MIN or above 16777216, the most a player holds, is
-   KPNP_E_INVALID. The player takes its memory at create: about three times max_message (the buffer a record is
-   read in, and the store its events wait in, which holds two of the longest), and its client's connection. The
-   player refuses a demo whose record of kind 1 states a limit above limits, or a "max_message" above max_message:
-   it could not hold what that demo may carry. A caller can read that record first with kpnp/codec/demofmt.h and
-   kpnp_hello_read. Provisional (kpnp/kpnp.h, "API v1"): the struct, with the demo calls. */
+   limits->max_table_bytes and limits->max_manifest, at least 65536 and at most 16777216; a non-zero value below
+   KPNP_MAX_MESSAGE_MIN or above 16777216, the most a player holds, is KPNP_E_INVALID. The player takes its memory
+   at create: about three times max_message (the buffer a record is read in, and the store its events wait in, which
+   holds two of the longest), and its client's connection. A demo whose record of kind 1 states higher limits than
+   the player's is played while what it carries fits the player's: at the first record beyond a limit the player
+   holds lower, play ends with KPNP_DIAG_DEMO_LIMIT (KPNP_E_LIMIT from kpnp_demo_player_feed). A limit the player
+   cannot play under (a higher history) is refused at the record of kind 1. The connection's members of limits (mtu,
+   rate, window, limits->max_message, ack_delay) are accepted within their ranges and not used. A caller can read
+   the record of kind 1 first with kpnp/codec/demofmt.h and kpnp_hello_read. Provisional (kpnp/kpnp.h, "API v1"):
+   the struct, with the demo calls. */
 typedef struct kpnp_demo_player_config {
 	uint32_t size;
 	uint32_t pad;
@@ -1388,6 +1402,17 @@ KPNP_API kpnp_result kpnp_server_poll(kpnp_server *s, kpnp_conn_id c, kpnp_time_
 KPNP_API kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *ev);
 /* The time from which a poll has work to do, a time-out included; KPNP_TIME_NEVER when there is none. */
 KPNP_API kpnp_time_us kpnp_server_wake(const kpnp_server *s);
+/* 5.5: the connections a poll has work for at now, in slot order: each whose own wake time, as kpnp_server_wake
+   would give it were that connection the only one, is at or before now. A pending connection is due at its five
+   seconds (4.4). A connection not listed has nothing for a poll at now: kpnp_server_poll for it would give
+   KPNP_EMPTY and queue no event of that connection. As for the wake functions, work that waits for room in the
+   event queue is not counted: it is done as the caller takes events. The call changes nothing, and a now later than
+   the latest the server was given is only compared. *n is how many are due, at most max_connections + max_pending
+   as the server took them at create (a max_pending of 0 is max_connections); up to cap of them are written to ids.
+   KPNP_E_BUFFER: *n is above cap, and ids[0] to ids[cap - 1] hold the first cap. KPNP_E_INVALID: s or n NULL, ids
+   NULL with cap above 0, or a now earlier than the latest the server was given; *n is then not written. */
+KPNP_API kpnp_result kpnp_server_due(const kpnp_server *s, kpnp_time_us now, kpnp_conn_id *ids, size_t cap,
+                                     size_t *n);
 
 /* ---- client ----
    Sending. kpnp_client_enter, kpnp_client_console, kpnp_client_userinfo and kpnp_client_param return KPNP_E_STATE
@@ -1554,6 +1579,21 @@ KPNP_API kpnp_result kpnp_client_demo_take(kpnp_client *c, kpnp_mspan buf, size_
 /* 13: stops recording: the record of kind 5 ends the file, and its bytes wait for kpnp_client_demo_take. A
    recording also ends so when the connection ends. KPNP_E_STATE when no recording runs. */
 KPNP_API kpnp_result kpnp_client_demo_stop(kpnp_client *c);
+/* What a recording has written (13), for the caller's figures. The caller sets size; the library fills the members
+   within it. Provisional (kpnp/kpnp.h, "API v1"): the struct, with the demo calls. */
+typedef struct kpnp_demo_rec_stats {
+	uint32_t size;
+	uint32_t pad;
+	uint64_t snapshots;  /* snapshots written, each once however many records its parts took */
+	uint64_t records;    /* records written, the file's signature not counted */
+	uint64_t bytes;      /* bytes written into the recording's buffer, the signature included */
+	uint64_t held_peak;  /* the most bytes that waited for kpnp_client_demo_take at once */
+	uint64_t budget;     /* the recording's buffer in bytes (the default worked out, when the start gave 0) */
+} kpnp_demo_rec_stats;
+/* 13: the figures of the recording started last, by the size rule of every struct filled (kpnp_conn_stats). They
+   stay after the recording ends, until the next start. KPNP_E_STATE: no recording was started. KPNP_E_INVALID:
+   a NULL argument. Provisional (kpnp/kpnp.h, "API v1"), with the demo calls. */
+KPNP_API kpnp_result kpnp_client_demo_stats(const kpnp_client *c, kpnp_demo_rec_stats *out);
 
 /* ---- demo player ----
    Provisional (kpnp/kpnp.h, "API v1"): every call of this section and kpnp_demo_player_config.
@@ -1573,27 +1613,36 @@ KPNP_API void kpnp_demo_player_destroy(kpnp_demo_player *p);
 /* 7.2, 8.2: as kpnp_client_bind; legal until the first kpnp_demo_player_feed, later KPNP_E_STATE in this revision
    (a later one may accept it, so a caller does not rely on the refusal). */
 KPNP_API kpnp_result kpnp_demo_player_bind(kpnp_demo_player *p, const kpnp_class_bind *b, size_t n);
-/* 13: the next bytes of the file. The player copies what it takes and plays whole records while their events have room.
-   *taken, set on every return, is the bytes taken: fewer than given when it holds all it can; then take events with
-   kpnp_demo_player_next_event, which plays on, and feed the rest. It never takes none while no event waits and play has
-   not ended. KPNP_E_PROTOCOL: the file is refused, or a record breaks a rule a client applies to the same messages
-   (13); play ends there, after the events before it, with a KPNP_CEV_DIAGNOSTIC and KPNP_CEV_CLOSED. KPNP_E_LIMIT: the
-   record of kind 1 states a limit above the player's; play ends. KPNP_E_NOMEM: the player could not go on for a failure
-   of its own (memory within its limits, or a step it could not complete); play ends with cause KPNP_CAUSE_FAULT, as a
-   client's connection does. An extension the library lacks ends play too: KPNP_OK, then KPNP_E_CLOSED. A refusal found
-   while kpnp_demo_player_next_event plays on is not a result of feed: it ends play the same way, and the next feed
-   gives KPNP_E_CLOSED. KPNP_E_STATE: after kpnp_demo_player_finish. KPNP_E_CLOSED: play has ended. */
+/* 13: the next bytes of the file. The player copies what it takes and plays whole records while their events have
+   room. *taken, set on every return, is the bytes taken: fewer than given when it holds all it can; then take
+   events with kpnp_demo_player_next_event, which plays on, and feed the rest. It never takes none while no event
+   waits and play has not ended. KPNP_E_PROTOCOL: the file is refused, or a record breaks a rule a client applies to
+   the same messages (13); play ends there, after the events before it, with a KPNP_CEV_DIAGNOSTIC and
+   KPNP_CEV_CLOSED. KPNP_E_LIMIT: the record of kind 1 states a limit the player cannot play under (a higher
+   history), or a record goes beyond a limit the player holds lower; play ends. KPNP_E_NOMEM: the player could not
+   go on for a failure of its own (memory within its limits, or a step it could not complete); play ends with cause
+   KPNP_CAUSE_FAULT, as a client's connection does. An extension the library lacks ends play too: KPNP_OK, then
+   KPNP_E_CLOSED. A refusal found while kpnp_demo_player_next_event plays on is not a result of feed: it ends play
+   the same way, and the next feed gives KPNP_E_CLOSED. KPNP_E_STATE: after kpnp_demo_player_finish. KPNP_E_CLOSED:
+   play has ended. */
 KPNP_API kpnp_result kpnp_demo_player_feed(kpnp_demo_player *p, kpnp_span bytes, size_t *taken);
 /* 13: the end of the file. What the player holds plays to its last whole record as events are taken; play then
    ends with KPNP_CEV_CLOSED. KPNP_E_STATE: a second call while play goes on. KPNP_E_CLOSED: play has ended. */
 KPNP_API kpnp_result kpnp_demo_player_finish(kpnp_demo_player *p);
 /* The next event, with the time of its record in demo_time, or KPNP_EMPTY. Play ends with one KPNP_CEV_CLOSED
-   event: cause KPNP_CAUSE_DEMO, reason 0 and by_peer 0, with close_diag 0 at a record of kind 5,
-   KPNP_DIAG_DEMO_CUT at the end of a file cut short, KPNP_DIAG_DEMO_BROKEN at a malformed record header,
-   KPNP_DIAG_DEMO_EXT for an extension the library lacks, KPNP_DIAG_DEMO_LIMIT for a limit above the player's;
-   cause KPNP_CAUSE_PEER at a CLOSE the recording holds, with its reason and text, as a peer's close gives them;
-   cause KPNP_CAUSE_PROTOCOL at a refused file or record. */
+   event: cause KPNP_CAUSE_DEMO, reason 0 and by_peer 0, with close_diag 0 at a record of kind 5, KPNP_DIAG_DEMO_CUT
+   at the end of a file cut short, KPNP_DIAG_DEMO_BROKEN at a malformed record header, KPNP_DIAG_DEMO_EXT for an
+   extension the library lacks, KPNP_DIAG_DEMO_LIMIT for a limit the player cannot play under or a record beyond a
+   limit it holds lower; cause KPNP_CAUSE_PEER at a CLOSE the recording holds, with its reason and text, as a peer's
+   close gives them; cause KPNP_CAUSE_PROTOCOL at a refused file or record. */
 KPNP_API kpnp_result kpnp_demo_player_next_event(kpnp_demo_player *p, kpnp_client_event *ev);
+/* 13: the time of the next event without taking it. Not const: it reads on as kpnp_demo_player_next_event does
+   until an event waits. KPNP_OK: *demo_time is the time of the event the next kpnp_demo_player_next_event gives,
+   the ending event included. KPNP_EMPTY: none waits and more bytes are needed; *demo_time is not written.
+   KPNP_E_CLOSED: play has ended and its ending event was taken; *demo_time is not written. KPNP_E_INVALID: p or
+   demo_time NULL. It takes no event; as a non-const call it ends what earlier events gave (Pointers the library
+   gives). Provisional (kpnp/kpnp.h, "API v1"), with the demo calls. */
+KPNP_API kpnp_result kpnp_demo_player_peek_time(kpnp_demo_player *p, kpnp_time_us *demo_time);
 /* The client inside the player, for the const client functions; it lives as long as the player, and what it
    gives follows the rule of Pointers above. NULL for a NULL player. */
 KPNP_API const kpnp_client *kpnp_demo_player_client(const kpnp_demo_player *p);

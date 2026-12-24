@@ -8,6 +8,11 @@
 #include "base/kpnp_count.h"
 #include "kpnp_diag.h"
 
+/* The first size of kpnp_conn_stats, which every later library accepts: its members up to events_dropped. After
+   the 8-byte head every member is 8 bytes on every target, so it is the same everywhere. */
+#define STATS_FIRST offsetof(kpnp_conn_stats, entities_held)
+_Static_assert(STATS_FIRST == 304u, "the first size of kpnp_conn_stats does not move");
+
 #define TEXT(s) {(const uint8_t *)(s), sizeof(s) - 1u}
 
 /* One row: the enum name gives the name text, the rest is stated. */
@@ -154,13 +159,15 @@ static const kpnp_diag_info table[] = {
 	ROW(KPNP_DIAG_DEMO_BROKEN, "13", "REQ-DEMO-008", KPNP_E_CLOSED, KPNP_DIAGK_ENDED,
 	    "a demo file held a malformed record header"),
 	ROW(KPNP_DIAG_DEMO_REFUSED, "13", "REQ-DEMO-011", KPNP_E_PROTOCOL, KPNP_DIAGK_PROTOCOL,
-	    "a demo file had no signature or first records of kind 1 and 2, or a HELLO record past its maximum"),
+	    "a demo file had no signature, or a HELLO record past its maximum"),
 	ROW(KPNP_DIAG_DEMO_EXT, "13", "", KPNP_E_CLOSED, KPNP_DIAGK_ENDED,
 	    "a demo file used an extension the library lacks"),
 	ROW(KPNP_DIAG_DEMO_LIMIT, "13", "", KPNP_E_LIMIT, KPNP_DIAGK_ENDED,
-	    "a demo file stated a limit above the player's"),
+	    "a demo file stated a limit the player cannot play under, or held a record beyond a limit it holds lower"),
 	ROW(KPNP_DIAG_DEMO_DGRAM, "13", "REQ-DEMO-002", KPNP_E_PROTOCOL, KPNP_DIAGK_PROTOCOL,
 	    "a demo file held a record of kind 4 longer than a datagram can be"),
+	ROW(KPNP_DIAG_DEMO_ORDER, "13", "REQ-DEMO-011", KPNP_E_PROTOCOL, KPNP_DIAGK_PROTOCOL,
+	    "a demo file's first two whole records were not of kinds 1 and 2"),
 };
 _Static_assert(COUNT_OF(table) == KPNP_DIAG_LAST, "a row for every code, the last one KPNP_DIAG_LAST");
 
@@ -201,13 +208,13 @@ kpnp_result kpnp_stats_size_ok(uint32_t size, size_t v1, size_t now)
 
 kpnp_result kpnp_stats_check(uint32_t size)
 {
-	return kpnp_stats_size_ok(size, sizeof(kpnp_conn_stats), sizeof(kpnp_conn_stats));
+	return kpnp_stats_size_ok(size, STATS_FIRST, sizeof(kpnp_conn_stats));
 }
 
-kpnp_result kpnp_stats_fill(kpnp_conn_stats *out, const kpnp_conn_stats *src, size_t v1, size_t now)
+kpnp_result kpnp_stats_fill(kpnp_conn_stats *out, const kpnp_conn_stats *src)
 {
 	uint32_t size = out->size;
-	kpnp_result r = kpnp_stats_size_ok(size, v1, now);
+	kpnp_result r = kpnp_stats_check(size);
 
 	if (r != KPNP_OK) {
 		return r;
