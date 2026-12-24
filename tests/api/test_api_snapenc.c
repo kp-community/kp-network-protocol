@@ -49,9 +49,9 @@ static void arguments_checked_first(void)
 	v = view_of(visible, 3u, row);
 	v.player_class = kpnp_class_id_of(0u);
 	EXPECT(kpnp_server_snapshot(api_server(), C1, &v), KPNP_E_INVALID);
-	EXPECT(kpnp_server_snapshot_due(NULL, C1, kpnp_time_of(0u), &due), KPNP_E_INVALID);
-	EXPECT(kpnp_server_snapshot_due(api_server(), C0, kpnp_time_of(0u), &due), KPNP_E_INVALID);
-	EXPECT(kpnp_server_snapshot_due(api_server(), C1, kpnp_time_of(0u), NULL), KPNP_E_INVALID);
+	EXPECT(kpnp_server_snapshot_due(NULL, C1, &due), KPNP_E_INVALID);
+	EXPECT(kpnp_server_snapshot_due(api_server(), C0, &due), KPNP_E_INVALID);
+	EXPECT(kpnp_server_snapshot_due(api_server(), C1, NULL), KPNP_E_INVALID);
 }
 
 /* kpnp/kpnp.h, kpnp_view: visible in strictly rising order of entity number, else KPNP_E_INVALID; a number twice

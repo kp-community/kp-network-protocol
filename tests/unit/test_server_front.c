@@ -195,6 +195,42 @@ static void connect_closed_level_refuse(void)
 	}
 }
 
+/* 4.8: what a local peer passes in memory is outside the document, so the open bit is not for it. On a level that
+   is not open, a request with no word (none, or one off the grammar) from KPNP_AF_LOCAL is answered P32, and it ends
+   the local connection at its address and port as on an open level. The same request over IPv4 is still refused,
+   a local request with a word of no common version is refused as any other, and a local request with the word is
+   accepted as before. */
+static void connect_closed_level_local_no_word_p32(void)
+{
+	static const char *const lines[] = {SH_LINE_P32, "connect 32 1234 5678 \"\\name\\x\" kpnp=01\n"};
+	kpnp_connect_ans ans;
+	kpnp_addr net = sh_addr(2u, 1000u);
+	sh_client c;
+	size_t i;
+
+	memset(&c, 0, sizeof c);
+	c.addr = sh_addr(1u, 1000u);
+	c.addr.family = KPNP_AF_LOCAL;
+	sh_config(&g, 2u);
+	TEST_ASSERT(sh_create(&g, 0u) == KPNP_OK);
+	for (i = 0u; i < 2u; i++) {
+		TEST_CASE(lines[i]);
+		TEST_CHECK(sh_connect_line(&g, &net, lines[i], "Go away", &ans) == KPNP_OK && ans.kind == KPNP_ANS_REFUSE);
+		TEST_CHECK(sh_connect_line(&g, &c.addr, lines[i], "Go away", &ans) == KPNP_OK);
+		TEST_CHECK(ans.kind == KPNP_ANS_P32 && ans.len == 0u && !kpnp_conn_id_valid(ans.conn));
+	}
+	TEST_CHECK(sh_connect_line(&g, &c.addr, "connect 32 1234 5678 \"\\name\\x\" kpnp=2\n", "Go away", &ans) == KPNP_OK);
+	TEST_CHECK(ans.kind == KPNP_ANS_REFUSE && strcmp(ans.text, "Go away (kpnp=1)\n") == 0);
+	TEST_CHECK(sh_connect_line(&g, &c.addr, SH_LINE_WORD, NULL, &ans) == KPNP_OK && ans.kind == KPNP_ANS_ACCEPT);
+	c.cid = ans.conn;
+	TEST_CHECK(sh_send_hello(&g, &c) == KPNP_OK);
+	TEST_CHECK(sh_next(&g) == KPNP_OK && g.ev.kind == KPNP_SEV_CONNECTED && kpnp_conn_id_eq(g.ev.conn, c.cid));
+	TEST_CHECK(sh_connect_line(&g, &c.addr, SH_LINE_P32, NULL, &ans) == KPNP_OK && ans.kind == KPNP_ANS_P32);
+	TEST_CHECK(sh_next(&g) == KPNP_OK && g.ev.kind == KPNP_SEV_REPLACED && !kpnp_conn_id_valid(g.ev.conn));
+	TEST_CHECK(kpnp_conn_id_eq(g.ev.u.replaced.old_conn, c.cid));
+	TEST_CHECK(sh_destroy(&g));
+}
+
 /* REQ-FALLBACK-006, -015, -016: never longer than the request: the text is cut from its end, to the length of the
    request. */
 static void refusal_len_equal_request(void)
@@ -676,6 +712,7 @@ TEST_LIST = {
 	{"connect_open_word_accept_text", connect_open_word_accept_text},
 	{"connect_word_table", connect_word_table},
 	{"connect_closed_level_refuse", connect_closed_level_refuse},
+	{"connect_closed_level_local_no_word_p32", connect_closed_level_local_no_word_p32},
 	{"refusal_len_equal_request", refusal_len_equal_request},
 	{"refusal_cut_utf8", refusal_cut_utf8},
 	{"refusal_silent_when_too_short", refusal_silent_when_too_short},

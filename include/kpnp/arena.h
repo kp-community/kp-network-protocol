@@ -27,7 +27,10 @@
 /* The arena: the one place the library's own memory comes from. An arena hands out zeroed blocks from chunks and
    frees them all at once (reset), or back to a mark (rewind). Chunks come from a source the caller supplies, up
    to a budget; with no source the arena is fixed over one block the caller gives. The library never calls an
-   allocator itself. */
+   allocator itself.
+
+   Not part of API v1 (kpnp/kpnp.h, "API v1"): this header is for tools, which build against the library they ship
+   with, and it may change in any revision. The arena's own struct is exposed here and stays free to change. */
 
 #include "kpnp/types.h"
 

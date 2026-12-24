@@ -93,11 +93,12 @@ typedef struct kpnp_conn_stats {
    A diagnostic is a fault the library noticed: a datagram it discarded, a fault the connection survived, the
    protocol error it closed for, or the reason it gave the connection up. Each has a code (KPNP_DIAG_*) with the
    section and requirement behind it (kpnp_diag_info_of gives them, for a code newer than this header too). A code
-   keeps its number and its meaning; new codes are added at the end. Every diagnostic is counted in the
+   keeps its number, its meaning and its kind; new codes are added at the end. Every diagnostic is counted in the
    connection's statistics and summary. A count-only code never becomes an event. For the others the library queues
    an event for the first of each code on a connection and then at most one per code per second (by the now
    arguments). An event that finds no room in the event queue is dropped; its count stays. The diagnostic that ends
-   a connection is always an event: it is the event just before the connection's closed event. */
+   a connection is always an event: it is the event just before the connection's closed event, also when a connect
+   request from the connection's address and port ends it while it closes (kpnp_server_connect). */
 enum {
 	KPNP_DIAG_SHORT_HEADER = 1,        /* 5.1: shorter than a header */
 	KPNP_DIAG_BAD_FLAGS = 2,           /* 5.1: bits 6 and 7 not as given */
@@ -109,7 +110,7 @@ enum {
 	KPNP_DIAG_AFTER_CLOSE = 8,         /* 5.6: a datagram of a connection that has closed */
 	KPNP_DIAG_DIRECT_EXPIRED = 9,      /* 5.5: a direct message dropped unsent at its expiry */
 	KPNP_DIAG_ACK_IGNORED = 10,        /* 5.3: an acknowledgement of a sequence not sent, or too old */
-	KPNP_DIAG_RTT_NO_SAMPLE = 11,      /* 5.3: an acknowledgement that gave no round-trip sample */
+	KPNP_DIAG_RTT_NO_SAMPLE = 11,      /* 5.3: an acknowledgement that gave no round-trip sample (count-only) */
 	KPNP_DIAG_STREAM_UNKNOWN = 12,     /* 6.4: a STREAM message for a stream that does not exist */
 	KPNP_DIAG_STREAM_WINDOW = 13,      /* 6.4: a byte at or beyond D + W */
 	KPNP_DIAG_STREAM_END = 14,         /* 6.4: an end beyond 2^64 - 1 */
@@ -167,6 +168,8 @@ enum {
 	KPNP_DIAG_FILEREQ_BAD = 65,        /* 12.3: a malformed FILEREQ, an entry not listed, an offset past its size */
 	KPNP_DIAG_FILEDATA_BAD = 66,       /* 12.3: a malformed FILEDATA, or one with more than 16384 bytes of data */
 	KPNP_DIAG_FILEDATA_STALE = 67,     /* 12.3: a FILEDATA the newest request does not lead the client to expect */
+	/* 68 to 73: their numbers are frozen; when a demo player gives them is provisional with the demo calls
+	   (kpnp/kpnp.h, "API v1") */
 	KPNP_DIAG_DEMO_CUT = 68,           /* 13: a demo file cut short */
 	KPNP_DIAG_DEMO_BROKEN = 69,        /* 13: a malformed record header */
 	KPNP_DIAG_DEMO_REFUSED = 70,       /* 13: no signature, the first two whole records not of kind 1 and 2, or a

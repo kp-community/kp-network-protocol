@@ -592,7 +592,7 @@ static bool snapshot_due(esim_world *w, const esim_peer *p)
 	kpnp_result res;
 
 	ESIM_TIMED(w, ESIM_PH_S_DUE, p->index,
-		res = kpnp_server_snapshot_due(w->s, p->cid, kpnp_time_of(w->now), &due));
+		res = kpnp_server_snapshot_due(w->s, p->cid, &due));
 	return res == KPNP_OK && due;
 }
 

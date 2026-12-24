@@ -319,10 +319,12 @@ static void pair_p32_word_omitted_open_level(void)
 }
 
 /* REQ-FALLBACK-018: the same request to a server whose level is closed: its refusal stops the attempt, though it
-   lists the version the client implements. */
+   lists the version the client implements. The pair is given an IPv4 address here: a request with no word from
+   KPNP_AF_LOCAL is answered protocol 32 on any level (4.8). */
 static void pair_refusal_word_omitted_closed_level(void)
 {
 	pair_open(0u);
+	p.from = sh_addr(1u, 27901u);
 	TEST_ASSERT(pair_connect(540u) == KPNP_OK);
 	TEST_CHECK(p.c.word.len == 0u && p.c.aout == KPNP_AOUT_STOP);
 	TEST_CHECK(ch_next(&p.c) == KPNP_E_CLOSED);

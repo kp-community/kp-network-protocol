@@ -1,0 +1,1162 @@
+# API v1 of libkpnp: what the interface headers declare, one line each. Written by tools/gen_api_lock.py,
+# checked by the test api.frozen (python tools/gen_api_lock.py --check). Each section records what one
+# revision added; a line marked provisional may be recorded again, or dropped, by a later revision.
+KPNP_API_VERSION 1
+
+KPNP_API_REVISION 0
+typedef kpnp_server = struct kpnp_server
+typedef kpnp_client = struct kpnp_client
+provisional typedef kpnp_demo_player = struct kpnp_demo_player
+constant KPNP_AF_LOCAL = 1 (enum KPNP_AF_LOCAL)
+constant KPNP_AF_IPV4 = 4 (enum KPNP_AF_LOCAL)
+constant KPNP_AF_IPV6 = 6 (enum KPNP_AF_LOCAL)
+struct kpnp_addr
+member kpnp_addr.size uint32_t
+member kpnp_addr.family uint32_t
+member kpnp_addr.scope_id uint32_t
+member kpnp_addr.port uint16_t
+member kpnp_addr.pad uint16_t
+member kpnp_addr.ip uint8_t [16]
+struct kpnp_limits
+member kpnp_limits.size uint32_t
+member kpnp_limits.mtu uint32_t
+member kpnp_limits.rate kpnp_rate
+member kpnp_limits.window uint64_t
+member kpnp_limits.max_message uint64_t
+member kpnp_limits.max_table_bytes uint64_t
+member kpnp_limits.max_manifest uint64_t
+member kpnp_limits.snap_interval kpnp_dur_us
+member kpnp_limits.ack_delay kpnp_dur_us
+member kpnp_limits.max_entities uint32_t
+member kpnp_limits.max_classes uint32_t
+member kpnp_limits.max_tables uint32_t
+member kpnp_limits.max_table_entries uint32_t
+member kpnp_limits.history uint32_t
+member kpnp_limits.max_parts uint32_t
+struct kpnp_ext_offer
+member kpnp_ext_offer.size uint32_t
+member kpnp_ext_offer.needs_block uint32_t
+member kpnp_ext_offer.name const char *
+member kpnp_ext_offer.bytes kpnp_span
+struct kpnp_ext_info
+member kpnp_ext_info.size uint32_t
+member kpnp_ext_info.pad uint32_t
+member kpnp_ext_info.base uint64_t
+member kpnp_ext_info.bytes kpnp_span
+member kpnp_ext_info.name kpnp_ext_name
+member kpnp_ext_info.pad_end uint8_t [5]
+struct kpnp_outgoing
+member kpnp_outgoing.size uint32_t
+member kpnp_outgoing.pad uint32_t
+member kpnp_outgoing.buf kpnp_mspan
+member kpnp_outgoing.len size_t
+struct kpnp_field_bind
+member kpnp_field_bind.size uint32_t
+member kpnp_field_bind.ctype uint32_t
+member kpnp_field_bind.scale uint64_t
+member kpnp_field_bind.name const char *
+member kpnp_field_bind.offset size_t
+member kpnp_field_bind.count size_t
+member kpnp_field_bind.stride size_t
+member kpnp_field_bind.capacity size_t
+member kpnp_field_bind.pad size_t
+struct kpnp_field_desc
+member kpnp_field_desc.size uint32_t
+member kpnp_field_desc.pad uint32_t
+member kpnp_field_desc.form uint64_t
+member kpnp_field_desc.enc uint64_t
+member kpnp_field_desc.param uint64_t
+member kpnp_field_desc.flags uint64_t
+member kpnp_field_desc.bind const kpnp_field_bind *
+member kpnp_field_desc.pad_end size_t
+struct kpnp_class_desc
+member kpnp_class_desc.size uint32_t
+member kpnp_class_desc.id kpnp_class_id
+member kpnp_class_desc.kind uint64_t
+member kpnp_class_desc.rate uint64_t
+member kpnp_class_desc.name const char *
+member kpnp_class_desc.row_size size_t
+member kpnp_class_desc.fields const kpnp_field_desc *
+member kpnp_class_desc.field_count size_t
+struct kpnp_class_bind
+member kpnp_class_bind.size uint32_t
+member kpnp_class_bind.pad uint32_t
+member kpnp_class_bind.kind uint64_t
+member kpnp_class_bind.class_name const char *
+member kpnp_class_bind.row_size size_t
+member kpnp_class_bind.fields const kpnp_field_bind *
+member kpnp_class_bind.field_count size_t
+struct kpnp_field_info
+member kpnp_field_info.size uint32_t
+member kpnp_field_info.bound uint32_t
+member kpnp_field_info.form uint64_t
+member kpnp_field_info.enc uint64_t
+member kpnp_field_info.param uint64_t
+member kpnp_field_info.flags uint64_t
+member kpnp_field_info.name kpnp_name
+member kpnp_field_info.pad uint8_t [7]
+struct kpnp_table_desc
+member kpnp_table_desc.size uint32_t
+member kpnp_table_desc.id kpnp_table_id
+member kpnp_table_desc.entries uint64_t
+member kpnp_table_desc.length uint64_t
+member kpnp_table_desc.name const char *
+member kpnp_table_desc.pad size_t
+struct kpnp_manifest_entry
+member kpnp_manifest_entry.size uint32_t
+member kpnp_manifest_entry.pad uint32_t
+member kpnp_manifest_entry.flags uint64_t
+member kpnp_manifest_entry.file_size uint64_t
+member kpnp_manifest_entry.path const char *
+member kpnp_manifest_entry.pad_end size_t
+member kpnp_manifest_entry.hash kpnp_sha256
+struct kpnp_level_desc
+member kpnp_level_desc.size uint32_t
+member kpnp_level_desc.pad uint32_t
+member kpnp_level_desc.flags uint64_t
+member kpnp_level_desc.tick_len kpnp_dur_us
+member kpnp_level_desc.game const char *
+member kpnp_level_desc.map const char *
+member kpnp_level_desc.title const char *
+member kpnp_level_desc.movement const char *
+member kpnp_level_desc.move_id kpnp_span
+member kpnp_level_desc.entity_capacity size_t
+member kpnp_level_desc.vis_bytes size_t
+struct kpnp_rows
+member kpnp_rows.size uint32_t
+member kpnp_rows.pad uint32_t
+member kpnp_rows.base const void *
+member kpnp_rows.stride size_t
+member kpnp_rows.class_of const kpnp_class_id *
+member kpnp_rows.count size_t
+struct kpnp_view
+member kpnp_view.size uint32_t
+member kpnp_view.player_class kpnp_class_id
+member kpnp_view.input_applied kpnp_cmd_num
+member kpnp_view.player_row const void *
+member kpnp_view.vis kpnp_span
+member kpnp_view.visible const kpnp_entity *
+member kpnp_view.visible_count size_t
+member kpnp_view.pad size_t
+struct kpnp_rows_out
+member kpnp_rows_out.size uint32_t
+member kpnp_rows_out.player_class kpnp_class_id
+member kpnp_rows_out.player_row void *
+member kpnp_rows_out.entities kpnp_entity *
+member kpnp_rows_out.class_of kpnp_class_id *
+member kpnp_rows_out.rows void *
+member kpnp_rows_out.row_stride size_t
+member kpnp_rows_out.capacity size_t
+member kpnp_rows_out.count size_t
+struct kpnp_event_out
+member kpnp_event_out.size uint32_t
+member kpnp_event_out.cls kpnp_class_id
+member kpnp_event_out.tick kpnp_tick
+member kpnp_event_out.predicted kpnp_cmd_num
+member kpnp_event_out.row const void *
+member kpnp_event_out.pad size_t
+member kpnp_event_out.reliable uint32_t
+member kpnp_event_out.pad_end uint32_t
+struct kpnp_cevent_out
+member kpnp_cevent_out.size uint32_t
+member kpnp_cevent_out.cls kpnp_class_id
+member kpnp_cevent_out.row const void *
+member kpnp_cevent_out.reliable uint32_t
+member kpnp_cevent_out.pad uint32_t
+constant KPNP_GB_LEGACY = 1 (enum KPNP_GB_LEGACY)
+constant KPNP_GB_GAMEDATA = 2 (enum KPNP_GB_LEGACY)
+struct kpnp_game_bytes
+member kpnp_game_bytes.size uint32_t
+member kpnp_game_bytes.kind uint32_t
+member kpnp_game_bytes.unit kpnp_span
+member kpnp_game_bytes.reliable uint32_t
+member kpnp_game_bytes.pad uint32_t
+struct kpnp_param_change
+member kpnp_param_change.size uint32_t
+member kpnp_param_change.pad uint32_t
+member kpnp_param_change.rate kpnp_rate
+member kpnp_param_change.snap_interval kpnp_dur_us
+member kpnp_param_change.has_rate uint32_t
+member kpnp_param_change.has_snap_interval uint32_t
+struct kpnp_file_ref
+member kpnp_file_ref.size uint32_t
+member kpnp_file_ref.entry kpnp_entry_ix
+member kpnp_file_ref.serial kpnp_level_serial
+member kpnp_file_ref.url uint32_t
+member kpnp_file_ref.pad uint32_t
+struct kpnp_file_chunk
+member kpnp_file_chunk.size uint32_t
+member kpnp_file_chunk.entry kpnp_entry_ix
+member kpnp_file_chunk.serial kpnp_level_serial
+member kpnp_file_chunk.offset kpnp_file_off
+member kpnp_file_chunk.data kpnp_span
+member kpnp_file_chunk.url uint32_t
+member kpnp_file_chunk.pad uint32_t
+constant KPNP_FILE_HAVE = 1 (enum KPNP_FILE_HAVE)
+constant KPNP_FILE_FETCH = 2 (enum KPNP_FILE_HAVE)
+constant KPNP_FILE_SKIP = 3 (enum KPNP_FILE_HAVE)
+struct kpnp_file_answer
+member kpnp_file_answer.size uint32_t
+member kpnp_file_answer.entry kpnp_entry_ix
+member kpnp_file_answer.serial kpnp_level_serial
+member kpnp_file_answer.from kpnp_file_off
+member kpnp_file_answer.answer uint32_t
+member kpnp_file_answer.pad uint32_t
+struct kpnp_word
+member kpnp_word.size uint32_t
+member kpnp_word.len uint32_t
+member kpnp_word.text char [KPNP_WORD_MAX + 1u]
+member kpnp_word.pad uint8_t [3]
+struct kpnp_connect_req
+member kpnp_connect_req.size uint32_t
+member kpnp_connect_req.pad uint32_t
+member kpnp_connect_req.request kpnp_span
+member kpnp_connect_req.from const kpnp_addr *
+member kpnp_connect_req.refusal_text const char *
+constant KPNP_ANS_P32 = 1 (enum KPNP_ANS_P32)
+constant KPNP_ANS_ACCEPT = 2 (enum KPNP_ANS_P32)
+constant KPNP_ANS_REFUSE = 3 (enum KPNP_ANS_P32)
+constant KPNP_ANS_SILENT = 4 (enum KPNP_ANS_P32)
+struct kpnp_connect_ans
+member kpnp_connect_ans.size uint32_t
+member kpnp_connect_ans.kind uint32_t
+member kpnp_connect_ans.conn kpnp_conn_id
+member kpnp_connect_ans.len uint32_t
+member kpnp_connect_ans.text char [KPNP_ANSWER_TEXT_MAX + 1u]
+constant KPNP_AIN_CLIENT_CONNECT = 1 (enum KPNP_AIN_CLIENT_CONNECT)
+constant KPNP_AIN_PRINT = 2 (enum KPNP_AIN_CLIENT_CONNECT)
+struct kpnp_answer_in
+member kpnp_answer_in.size uint32_t
+member kpnp_answer_in.kind uint32_t
+member kpnp_answer_in.line const char *
+constant KPNP_AOUT_P32 = 1 (enum KPNP_AOUT_P32)
+constant KPNP_AOUT_KPNP = 2 (enum KPNP_AOUT_P32)
+constant KPNP_AOUT_ABANDON = 3 (enum KPNP_AOUT_P32)
+constant KPNP_AOUT_STOP = 4 (enum KPNP_AOUT_P32)
+constant KPNP_AOUT_IGNORED = 5 (enum KPNP_AOUT_P32)
+struct kpnp_answer_out
+member kpnp_answer_out.size uint32_t
+member kpnp_answer_out.kind uint32_t
+struct kpnp_server_config
+member kpnp_server_config.size uint32_t
+member kpnp_server_config.pad uint32_t
+member kpnp_server_config.limits const kpnp_limits *
+member kpnp_server_config.alloc const kpnp_allocator *
+member kpnp_server_config.random const kpnp_random *
+member kpnp_server_config.ext const kpnp_ext_offer *
+member kpnp_server_config.ext_count size_t
+member kpnp_server_config.max_connections size_t
+member kpnp_server_config.max_pending size_t
+member kpnp_server_config.quarantine size_t
+member kpnp_server_config.conn_arena_budget size_t
+member kpnp_server_config.level_arena_budget size_t
+member kpnp_server_config.tick_store_budget size_t
+member kpnp_server_config.software const char *
+struct kpnp_client_config
+member kpnp_client_config.size uint32_t
+member kpnp_client_config.keep_table_values uint32_t
+member kpnp_client_config.limits const kpnp_limits *
+member kpnp_client_config.alloc const kpnp_allocator *
+member kpnp_client_config.random const kpnp_random *
+member kpnp_client_config.ext const kpnp_ext_offer *
+member kpnp_client_config.ext_count size_t
+member kpnp_client_config.conn_arena_budget size_t
+member kpnp_client_config.level_arena_budget size_t
+member kpnp_client_config.software const char *
+member kpnp_client_config.versions const kpnp_proto_ver *
+member kpnp_client_config.version_count size_t
+provisional struct kpnp_demo_player_config
+provisional member kpnp_demo_player_config.size uint32_t
+provisional member kpnp_demo_player_config.pad uint32_t
+provisional member kpnp_demo_player_config.limits const kpnp_limits *
+provisional member kpnp_demo_player_config.alloc const kpnp_allocator *
+provisional member kpnp_demo_player_config.level_arena_budget size_t
+provisional member kpnp_demo_player_config.max_message size_t
+constant KPNP_CAUSE_PEER = 1 (enum KPNP_CAUSE_PEER)
+constant KPNP_CAUSE_CALLER = 2 (enum KPNP_CAUSE_PEER)
+constant KPNP_CAUSE_PROTOCOL = 3 (enum KPNP_CAUSE_PEER)
+constant KPNP_CAUSE_TIMEOUT = 4 (enum KPNP_CAUSE_PEER)
+constant KPNP_CAUSE_CANNOT_HOLD = 5 (enum KPNP_CAUSE_PEER)
+constant KPNP_CAUSE_FILE = 6 (enum KPNP_CAUSE_PEER)
+constant KPNP_CAUSE_FAULT = 7 (enum KPNP_CAUSE_PEER)
+constant KPNP_CAUSE_DEMO = 8 (enum KPNP_CAUSE_PEER)
+struct kpnp_conn_summary
+member kpnp_conn_summary.size uint32_t
+member kpnp_conn_summary.pad uint32_t
+member kpnp_conn_summary.closed kpnp_time_us
+member kpnp_conn_summary.stats const kpnp_conn_stats *
+member kpnp_conn_summary.peer const kpnp_addr *
+member kpnp_conn_summary.ext const kpnp_ext_info *
+member kpnp_conn_summary.ext_count size_t
+member kpnp_conn_summary.software kpnp_span
+member kpnp_conn_summary.diag_counts const uint64_t *
+member kpnp_conn_summary.diag_code_count size_t
+member kpnp_conn_summary.version kpnp_proto_ver
+member kpnp_conn_summary.close_diag uint32_t
+struct kpnp_ev_closed
+member kpnp_ev_closed.reason kpnp_close_reason
+member kpnp_ev_closed.text kpnp_span
+member kpnp_ev_closed.summary const kpnp_conn_summary *
+member kpnp_ev_closed.pad size_t
+member kpnp_ev_closed.cause uint32_t
+member kpnp_ev_closed.by_peer uint32_t
+struct kpnp_ev_diag
+member kpnp_ev_diag.msg_type kpnp_msg_type
+member kpnp_ev_diag.text kpnp_span
+member kpnp_ev_diag.code kpnp_result
+member kpnp_ev_diag.diag uint32_t
+member kpnp_ev_diag.has_msg_type uint32_t
+member kpnp_ev_diag.pad uint32_t
+struct kpnp_ev_hello
+member kpnp_ev_hello.limits const kpnp_limits *
+member kpnp_ev_hello.software kpnp_span
+member kpnp_ev_hello.ext const kpnp_ext_info *
+member kpnp_ev_hello.ext_count size_t
+struct kpnp_ev_param
+member kpnp_ev_param.rate kpnp_rate
+member kpnp_ev_param.snap_interval kpnp_dur_us
+member kpnp_ev_param.has_rate uint32_t
+member kpnp_ev_param.has_snap_interval uint32_t
+constant KPNP_SEV_CONNECTED = 1 (enum KPNP_SEV_CONNECTED)
+constant KPNP_SEV_CLOSED = 2 (enum KPNP_SEV_CONNECTED)
+constant KPNP_SEV_REPLACED = 3 (enum KPNP_SEV_CONNECTED)
+constant KPNP_SEV_ENTER = 4 (enum KPNP_SEV_CONNECTED)
+constant KPNP_SEV_INPUT = 5 (enum KPNP_SEV_CONNECTED)
+constant KPNP_SEV_COMMAND = 6 (enum KPNP_SEV_CONNECTED)
+constant KPNP_SEV_USERINFO = 7 (enum KPNP_SEV_CONNECTED)
+constant KPNP_SEV_CEVENT = 8 (enum KPNP_SEV_CONNECTED)
+constant KPNP_SEV_FILE_NEED = 9 (enum KPNP_SEV_CONNECTED)
+constant KPNP_SEV_PARAM = 10 (enum KPNP_SEV_CONNECTED)
+constant KPNP_SEV_DIAGNOSTIC = 11 (enum KPNP_SEV_CONNECTED)
+struct kpnp_server_event
+member kpnp_server_event.size uint32_t
+member kpnp_server_event.kind uint32_t
+member kpnp_server_event.conn kpnp_conn_id
+member kpnp_server_event.pad uint32_t
+member kpnp_server_event.u union
+member kpnp_server_event.u.connected kpnp_ev_hello
+member kpnp_server_event.u.closed kpnp_ev_closed
+member kpnp_server_event.u.replaced struct
+member kpnp_server_event.u.replaced.summary const kpnp_conn_summary *
+member kpnp_server_event.u.replaced.old_conn kpnp_conn_id
+member kpnp_server_event.u.replaced.pad uint32_t
+member kpnp_server_event.u.enter struct
+member kpnp_server_event.u.enter.serial kpnp_level_serial
+member kpnp_server_event.u.input struct
+member kpnp_server_event.u.input.cmd kpnp_cmd_num
+member kpnp_server_event.u.input.row kpnp_span
+member kpnp_server_event.u.command struct
+member kpnp_server_event.u.command.after kpnp_cmd_num
+member kpnp_server_event.u.command.text kpnp_span
+member kpnp_server_event.u.userinfo struct
+member kpnp_server_event.u.userinfo.text kpnp_span
+member kpnp_server_event.u.cevent struct
+member kpnp_server_event.u.cevent.after kpnp_cmd_num
+member kpnp_server_event.u.cevent.row kpnp_span
+member kpnp_server_event.u.cevent.cls kpnp_class_id
+member kpnp_server_event.u.cevent.pad uint32_t
+member kpnp_server_event.u.file_need struct
+member kpnp_server_event.u.file_need.serial kpnp_level_serial
+member kpnp_server_event.u.file_need.offset kpnp_file_off
+member kpnp_server_event.u.file_need.max_bytes size_t
+member kpnp_server_event.u.file_need.pad size_t
+member kpnp_server_event.u.file_need.entry kpnp_entry_ix
+member kpnp_server_event.u.file_need.pad_end uint32_t
+member kpnp_server_event.u.param kpnp_ev_param
+member kpnp_server_event.u.diagnostic kpnp_ev_diag
+constant KPNP_CEV_CONNECTED = 1 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_CLOSED = 2 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_LEVEL = 3 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_CLASS = 4 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_TABLE = 5 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_TABLE_SET = 6 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_BASELINE = 7 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_FILE_WANT = 8 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_FILE_HTTP = 9 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_FILE_DATA = 10 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_FILE_DONE = 11 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_FILE_FAILED = 12 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_READY = 13 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_SNAPSHOT = 14 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_EVENT = 15 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_GAME_BYTES = 16 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_PARAM = 17 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_DIAGNOSTIC = 18 (enum KPNP_CEV_CONNECTED)
+constant KPNP_CEV_FILE_RESUME = 19 (enum KPNP_CEV_CONNECTED)
+struct kpnp_client_event
+member kpnp_client_event.size uint32_t
+member kpnp_client_event.kind uint32_t
+member kpnp_client_event.demo_time kpnp_dur_us
+member kpnp_client_event.u union
+member kpnp_client_event.u.connected kpnp_ev_hello
+member kpnp_client_event.u.closed kpnp_ev_closed
+member kpnp_client_event.u.level struct
+member kpnp_client_event.u.level.serial kpnp_level_serial
+member kpnp_client_event.u.level.tick_len kpnp_dur_us
+member kpnp_client_event.u.level.flags uint64_t
+member kpnp_client_event.u.level.map kpnp_span
+member kpnp_client_event.u.level.title kpnp_span
+member kpnp_client_event.u.level.move_id kpnp_span
+member kpnp_client_event.u.level.player kpnp_entity
+member kpnp_client_event.u.level.game kpnp_gamedir
+member kpnp_client_event.u.level.movement kpnp_name
+member kpnp_client_event.u.level.pad uint8_t [2]
+member kpnp_client_event.u.cls struct
+member kpnp_client_event.u.cls.kind uint64_t
+member kpnp_client_event.u.cls.field_count size_t
+member kpnp_client_event.u.cls.pad size_t
+member kpnp_client_event.u.cls.id kpnp_class_id
+member kpnp_client_event.u.cls.bound uint32_t
+member kpnp_client_event.u.cls.name kpnp_name
+member kpnp_client_event.u.cls.pad_end uint8_t [7]
+member kpnp_client_event.u.table struct
+member kpnp_client_event.u.table.entries uint64_t
+member kpnp_client_event.u.table.length uint64_t
+member kpnp_client_event.u.table.id kpnp_table_id
+member kpnp_client_event.u.table.name kpnp_name
+member kpnp_client_event.u.table.pad uint8_t [3]
+member kpnp_client_event.u.table_set struct
+member kpnp_client_event.u.table_set.table kpnp_table_id
+member kpnp_client_event.u.table_set.index kpnp_table_ix
+member kpnp_client_event.u.table_set.value kpnp_span
+member kpnp_client_event.u.baseline struct
+member kpnp_client_event.u.baseline.entity kpnp_entity
+member kpnp_client_event.u.baseline.cls kpnp_class_id
+member kpnp_client_event.u.file_want struct
+member kpnp_client_event.u.file_want.serial kpnp_level_serial
+member kpnp_client_event.u.file_want.file_size uint64_t
+member kpnp_client_event.u.file_want.flags uint64_t
+member kpnp_client_event.u.file_want.entry kpnp_entry_ix
+member kpnp_client_event.u.file_want.hash kpnp_sha256
+member kpnp_client_event.u.file_want.path kpnp_manifest_path
+member kpnp_client_event.u.file_want.pad uint8_t [3]
+provisional member kpnp_client_event.u.file_http struct
+provisional member kpnp_client_event.u.file_http.serial kpnp_level_serial
+provisional member kpnp_client_event.u.file_http.file_size uint64_t
+provisional member kpnp_client_event.u.file_http.base_url kpnp_span
+provisional member kpnp_client_event.u.file_http.entry kpnp_entry_ix
+provisional member kpnp_client_event.u.file_http.url uint32_t
+provisional member kpnp_client_event.u.file_http.hash kpnp_sha256
+member kpnp_client_event.u.file_data struct
+member kpnp_client_event.u.file_data.serial kpnp_level_serial
+member kpnp_client_event.u.file_data.offset kpnp_file_off
+member kpnp_client_event.u.file_data.data kpnp_span
+member kpnp_client_event.u.file_data.entry kpnp_entry_ix
+member kpnp_client_event.u.file_data.pad uint32_t
+member kpnp_client_event.u.file_done struct
+member kpnp_client_event.u.file_done.serial kpnp_level_serial
+member kpnp_client_event.u.file_done.entry kpnp_entry_ix
+member kpnp_client_event.u.file_done.pad uint32_t
+member kpnp_client_event.u.file_failed struct
+member kpnp_client_event.u.file_failed.serial kpnp_level_serial
+member kpnp_client_event.u.file_failed.why kpnp_span
+member kpnp_client_event.u.file_failed.entry kpnp_entry_ix
+member kpnp_client_event.u.file_failed.pad uint32_t
+member kpnp_client_event.u.file_resume struct
+member kpnp_client_event.u.file_resume.serial kpnp_level_serial
+member kpnp_client_event.u.file_resume.from kpnp_file_off
+member kpnp_client_event.u.file_resume.entry kpnp_entry_ix
+member kpnp_client_event.u.file_resume.pad uint32_t
+member kpnp_client_event.u.ready struct
+member kpnp_client_event.u.ready.serial kpnp_level_serial
+member kpnp_client_event.u.snapshot struct
+member kpnp_client_event.u.snapshot.number kpnp_snap_num
+member kpnp_client_event.u.snapshot.tick kpnp_tick
+member kpnp_client_event.u.snapshot.input_applied kpnp_cmd_num
+member kpnp_client_event.u.snapshot.base kpnp_snap_num
+member kpnp_client_event.u.snapshot.vis kpnp_span
+member kpnp_client_event.u.snapshot.entities size_t
+member kpnp_client_event.u.snapshot.pad size_t
+member kpnp_client_event.u.snapshot.player_class kpnp_class_id
+member kpnp_client_event.u.snapshot.pad_end uint32_t
+member kpnp_client_event.u.event struct
+member kpnp_client_event.u.event.tick kpnp_tick
+member kpnp_client_event.u.event.predicted kpnp_cmd_num
+member kpnp_client_event.u.event.row kpnp_span
+member kpnp_client_event.u.event.cls kpnp_class_id
+member kpnp_client_event.u.event.pad uint32_t
+member kpnp_client_event.u.game_bytes struct
+member kpnp_client_event.u.game_bytes.unit kpnp_span
+member kpnp_client_event.u.game_bytes.kind uint32_t
+member kpnp_client_event.u.game_bytes.pad uint32_t
+member kpnp_client_event.u.param kpnp_ev_param
+member kpnp_client_event.u.diagnostic kpnp_ev_diag
+function kpnp_server_create(const kpnp_server_config *, kpnp_server **) -> kpnp_result
+function kpnp_server_destroy(kpnp_server *) -> void
+function kpnp_server_connect(kpnp_server *, const kpnp_connect_req *, kpnp_time_us, kpnp_connect_ans *) -> kpnp_result
+function kpnp_server_cancel(kpnp_server *, kpnp_conn_id) -> kpnp_result
+function kpnp_server_datagram(kpnp_server *, const kpnp_addr *, kpnp_span, kpnp_time_us) -> kpnp_result
+function kpnp_server_level_begin(kpnp_server *, const kpnp_level_desc *) -> kpnp_result
+function kpnp_server_classes(kpnp_server *, const kpnp_class_desc *, size_t) -> kpnp_result
+function kpnp_server_tables(kpnp_server *, const kpnp_table_desc *, size_t) -> kpnp_result
+function kpnp_server_table_set(kpnp_server *, kpnp_table_id, kpnp_table_ix, kpnp_span) -> kpnp_result
+function kpnp_server_baseline(kpnp_server *, kpnp_entity, kpnp_class_id, const void *) -> kpnp_result
+function kpnp_server_manifest(kpnp_server *, const kpnp_manifest_entry *, size_t) -> kpnp_result
+function kpnp_server_level(kpnp_server *, kpnp_conn_id, kpnp_entity) -> kpnp_result
+function kpnp_server_tick(kpnp_server *, kpnp_tick, const kpnp_rows *) -> kpnp_result
+function kpnp_server_snapshot(kpnp_server *, kpnp_conn_id, const kpnp_view *) -> kpnp_result
+function kpnp_server_snapshot_due(const kpnp_server *, kpnp_conn_id, bool *) -> kpnp_result
+function kpnp_server_conn_stats(const kpnp_server *, kpnp_conn_id, kpnp_conn_stats *) -> kpnp_result
+function kpnp_server_send_event(kpnp_server *, kpnp_conn_id, const kpnp_event_out *) -> kpnp_result
+function kpnp_server_game_bytes(kpnp_server *, kpnp_conn_id, const kpnp_game_bytes *) -> kpnp_result
+function kpnp_server_param(kpnp_server *, kpnp_conn_id, const kpnp_param_change *) -> kpnp_result
+function kpnp_server_file_bytes(kpnp_server *, kpnp_conn_id, const kpnp_file_chunk *) -> kpnp_result
+function kpnp_server_file_fail(kpnp_server *, kpnp_conn_id, const kpnp_file_ref *) -> kpnp_result
+function kpnp_server_close(kpnp_server *, kpnp_conn_id, kpnp_close_reason, const char *) -> kpnp_result
+function kpnp_server_poll(kpnp_server *, kpnp_conn_id, kpnp_time_us, kpnp_outgoing *, kpnp_addr *) -> kpnp_result
+function kpnp_server_next_event(kpnp_server *, kpnp_server_event *) -> kpnp_result
+function kpnp_server_wake(const kpnp_server *) -> kpnp_time_us
+function kpnp_client_create(const kpnp_client_config *, kpnp_client **) -> kpnp_result
+function kpnp_client_destroy(kpnp_client *) -> void
+function kpnp_client_bind(kpnp_client *, const kpnp_class_bind *, size_t) -> kpnp_result
+function kpnp_client_connect_word(kpnp_client *, size_t, kpnp_word *) -> kpnp_result
+function kpnp_client_answer(kpnp_client *, const kpnp_answer_in *, kpnp_time_us, kpnp_answer_out *) -> kpnp_result
+function kpnp_client_datagram(kpnp_client *, kpnp_span, kpnp_time_us) -> kpnp_result
+function kpnp_client_class_field(const kpnp_client *, kpnp_class_id, size_t, kpnp_field_info *) -> kpnp_result
+function kpnp_client_conn_stats(const kpnp_client *, kpnp_conn_stats *) -> kpnp_result
+function kpnp_client_enter(kpnp_client *, kpnp_level_serial) -> kpnp_result
+function kpnp_client_command(kpnp_client *, const void *, kpnp_time_us, kpnp_cmd_num *) -> kpnp_result
+function kpnp_client_console(kpnp_client *, const char *) -> kpnp_result
+function kpnp_client_userinfo(kpnp_client *, const char *) -> kpnp_result
+function kpnp_client_cevent(kpnp_client *, const kpnp_cevent_out *) -> kpnp_result
+function kpnp_client_param(kpnp_client *, const kpnp_param_change *) -> kpnp_result
+function kpnp_client_file_answer(kpnp_client *, const kpnp_file_answer *) -> kpnp_result
+function kpnp_client_file_bytes(kpnp_client *, const kpnp_file_chunk *) -> kpnp_result
+provisional function kpnp_client_file_done(kpnp_client *, const kpnp_file_ref *) -> kpnp_result
+function kpnp_client_file_fail(kpnp_client *, const kpnp_file_ref *) -> kpnp_result
+function kpnp_client_close(kpnp_client *, kpnp_close_reason, const char *) -> kpnp_result
+function kpnp_client_snapshot_read(const kpnp_client *, kpnp_snap_num, kpnp_rows_out *) -> kpnp_result
+function kpnp_client_poll(kpnp_client *, kpnp_time_us, kpnp_outgoing *) -> kpnp_result
+function kpnp_client_next_event(kpnp_client *, kpnp_client_event *) -> kpnp_result
+function kpnp_client_wake(const kpnp_client *) -> kpnp_time_us
+provisional function kpnp_client_demo_start(kpnp_client *, size_t, kpnp_time_us) -> kpnp_result
+provisional function kpnp_client_demo_take(kpnp_client *, kpnp_mspan, size_t *) -> kpnp_result
+provisional function kpnp_client_demo_stop(kpnp_client *) -> kpnp_result
+provisional function kpnp_demo_player_create(const kpnp_demo_player_config *, kpnp_demo_player **) -> kpnp_result
+provisional function kpnp_demo_player_destroy(kpnp_demo_player *) -> void
+provisional function kpnp_demo_player_bind(kpnp_demo_player *, const kpnp_class_bind *, size_t) -> kpnp_result
+provisional function kpnp_demo_player_feed(kpnp_demo_player *, kpnp_span, size_t *) -> kpnp_result
+provisional function kpnp_demo_player_finish(kpnp_demo_player *) -> kpnp_result
+provisional function kpnp_demo_player_next_event(kpnp_demo_player *, kpnp_client_event *) -> kpnp_result
+provisional function kpnp_demo_player_client(const kpnp_demo_player *) -> const kpnp_client *
+directive kpnp/kpnp.h 1 #ifndef KPNP_KPNP_H
+directive kpnp/kpnp.h 2 #define KPNP_KPNP_H
+directive kpnp/kpnp.h 3 #include <stdbool.h>
+directive kpnp/kpnp.h 4 #include <stddef.h>
+directive kpnp/kpnp.h 5 #include <stdint.h>
+directive kpnp/kpnp.h 6 #include "kpnp/diag.h"
+directive kpnp/kpnp.h 7 #include "kpnp/export.h"
+directive kpnp/kpnp.h 8 #include "kpnp/ports.h"
+directive kpnp/kpnp.h 9 #include "kpnp/types.h"
+directive kpnp/kpnp.h 10 #include "kpnp/version.h"
+directive kpnp/kpnp.h 11 #ifdef __cplusplus
+directive kpnp/kpnp.h 12 #endif
+constant KPNP_TIME_NEVER = UINT64_MAX
+directive kpnp/kpnp.h 13 #ifdef __cplusplus
+directive kpnp/kpnp.h 14 #endif
+directive kpnp/kpnp.h 15 #endif
+typedef kpnp_result = int32_t
+constant KPNP_OK = 0 (enum KPNP_OK)
+constant KPNP_NOT_MINE = 1 (enum KPNP_OK)
+constant KPNP_EMPTY = 2 (enum KPNP_OK)
+constant KPNP_DISCARDED = 3 (enum KPNP_OK)
+constant KPNP_WAIT = 4 (enum KPNP_OK)
+constant KPNP_E_INVALID = -1 (enum KPNP_OK)
+constant KPNP_E_STRUCT_SIZE = -2 (enum KPNP_OK)
+constant KPNP_E_STATE = -3 (enum KPNP_OK)
+constant KPNP_E_NOMEM = -4 (enum KPNP_OK)
+constant KPNP_E_BUFFER = -5 (enum KPNP_OK)
+constant KPNP_E_SHORT = -6 (enum KPNP_OK)
+constant KPNP_E_MALFORMED = -7 (enum KPNP_OK)
+constant KPNP_E_RANGE = -8 (enum KPNP_OK)
+constant KPNP_E_TRAILING = -9 (enum KPNP_OK)
+constant KPNP_E_LIMIT = -10 (enum KPNP_OK)
+constant KPNP_E_PROTOCOL = -11 (enum KPNP_OK)
+constant KPNP_E_CLOSED = -12 (enum KPNP_OK)
+constant KPNP_E_RANDOM = -13 (enum KPNP_OK)
+constant KPNP_E_NOT_IMPLEMENTED = -14 (enum KPNP_OK)
+constant KPNP_E_CANNOT_HOLD = -15 (enum KPNP_OK)
+inline kpnp_ok(kpnp_result) -> bool body=183796f48344680e
+inline kpnp_check_size(uint32_t, size_t, size_t) -> kpnp_result body=ce5e92cdbe21bc28
+inline kpnp_strided_at(const void *, size_t) -> const void * body=f3f4f840cbec3f7d
+function kpnp_result_name(kpnp_result) -> const char *
+constant KPNP_KIND_NONE = 0 (enum KPNP_KIND_NONE)
+constant KPNP_KIND_ENTITY = 1 (enum KPNP_KIND_NONE)
+constant KPNP_KIND_PLAYER = 2 (enum KPNP_KIND_NONE)
+constant KPNP_KIND_EVENT = 3 (enum KPNP_KIND_NONE)
+constant KPNP_KIND_INPUT = 4 (enum KPNP_KIND_NONE)
+constant KPNP_KIND_CLIENT_EVENT = 5 (enum KPNP_KIND_NONE)
+typedef kpnp_class_kind = enum
+constant KPNP_CT_I8 = 1 (enum KPNP_CT_I8)
+constant KPNP_CT_U8 = 2 (enum KPNP_CT_I8)
+constant KPNP_CT_I16 = 3 (enum KPNP_CT_I8)
+constant KPNP_CT_U16 = 4 (enum KPNP_CT_I8)
+constant KPNP_CT_I32 = 5 (enum KPNP_CT_I8)
+constant KPNP_CT_U32 = 6 (enum KPNP_CT_I8)
+constant KPNP_CT_I64 = 7 (enum KPNP_CT_I8)
+constant KPNP_CT_U64 = 8 (enum KPNP_CT_I8)
+constant KPNP_CT_F32 = 9 (enum KPNP_CT_I8)
+constant KPNP_CT_F32_DEG = 10 (enum KPNP_CT_I8)
+constant KPNP_CT_BYTES = 11 (enum KPNP_CT_I8)
+struct kpnp_conn_id
+member kpnp_conn_id.v uint32_t
+struct kpnp_stream_id
+member kpnp_stream_id.v uint32_t
+struct kpnp_entity
+member kpnp_entity.v uint32_t
+struct kpnp_class_id
+member kpnp_class_id.v uint32_t
+struct kpnp_table_id
+member kpnp_table_id.v uint32_t
+struct kpnp_table_ix
+member kpnp_table_ix.v uint32_t
+struct kpnp_field_ix
+member kpnp_field_ix.v uint32_t
+struct kpnp_entry_ix
+member kpnp_entry_ix.v uint32_t
+struct kpnp_proto_ver
+member kpnp_proto_ver.v uint32_t
+struct kpnp_msg_type
+member kpnp_msg_type.v uint64_t
+struct kpnp_close_reason
+member kpnp_close_reason.v uint64_t
+struct kpnp_rate
+member kpnp_rate.v uint64_t
+struct kpnp_param_id
+member kpnp_param_id.v uint64_t
+struct kpnp_dur_us
+member kpnp_dur_us.v uint64_t
+struct kpnp_seq16
+member kpnp_seq16.v uint16_t
+struct kpnp_seq
+member kpnp_seq.v uint64_t
+struct kpnp_stream_off
+member kpnp_stream_off.v uint64_t
+struct kpnp_level_serial
+member kpnp_level_serial.v uint64_t
+struct kpnp_snap_num
+member kpnp_snap_num.v uint64_t
+struct kpnp_tick
+member kpnp_tick.v uint64_t
+struct kpnp_cmd_num
+member kpnp_cmd_num.v uint64_t
+struct kpnp_time_us
+member kpnp_time_us.v uint64_t
+struct kpnp_file_off
+member kpnp_file_off.v uint64_t
+struct kpnp_sha256
+member kpnp_sha256.b uint8_t [32]
+struct kpnp_span
+member kpnp_span.p const uint8_t *
+member kpnp_span.n size_t
+struct kpnp_mspan
+member kpnp_mspan.p uint8_t *
+member kpnp_mspan.n size_t
+struct kpnp_bits
+member kpnp_bits.w uint64_t [KPNP_BITS_WORDS]
+inline kpnp_conn_id_of(uint32_t) -> kpnp_conn_id body=a2278226eddcd9f7
+inline kpnp_conn_id_eq(kpnp_conn_id, kpnp_conn_id) -> bool body=c39a905d23f8832d
+inline kpnp_conn_id_valid(kpnp_conn_id) -> bool body=205e44930ea80a41
+inline kpnp_stream_id_of(uint32_t) -> kpnp_stream_id body=a44066a342de89c1
+inline kpnp_stream_id_eq(kpnp_stream_id, kpnp_stream_id) -> bool body=c39a905d23f8832d
+inline kpnp_entity_of(uint32_t) -> kpnp_entity body=c0e54bd5d281c704
+inline kpnp_entity_eq(kpnp_entity, kpnp_entity) -> bool body=c39a905d23f8832d
+inline kpnp_class_id_of(uint32_t) -> kpnp_class_id body=1f9fd52b803da1fd
+inline kpnp_class_id_eq(kpnp_class_id, kpnp_class_id) -> bool body=c39a905d23f8832d
+inline kpnp_table_id_of(uint32_t) -> kpnp_table_id body=c7258db5f1fc0f0b
+inline kpnp_table_id_eq(kpnp_table_id, kpnp_table_id) -> bool body=c39a905d23f8832d
+inline kpnp_table_ix_of(uint32_t) -> kpnp_table_ix body=b0c226aba31400c3
+inline kpnp_table_ix_eq(kpnp_table_ix, kpnp_table_ix) -> bool body=c39a905d23f8832d
+inline kpnp_field_ix_of(uint32_t) -> kpnp_field_ix body=824543b4bf67beb2
+inline kpnp_field_ix_eq(kpnp_field_ix, kpnp_field_ix) -> bool body=c39a905d23f8832d
+inline kpnp_entry_ix_of(uint32_t) -> kpnp_entry_ix body=6c594f83657f451b
+inline kpnp_entry_ix_eq(kpnp_entry_ix, kpnp_entry_ix) -> bool body=c39a905d23f8832d
+inline kpnp_proto_ver_of(uint32_t) -> kpnp_proto_ver body=46b36f2b34b7bfd9
+inline kpnp_proto_ver_eq(kpnp_proto_ver, kpnp_proto_ver) -> bool body=c39a905d23f8832d
+inline kpnp_msg_type_of(uint64_t) -> kpnp_msg_type body=dba2eefc91fa13cc
+inline kpnp_msg_type_eq(kpnp_msg_type, kpnp_msg_type) -> bool body=c39a905d23f8832d
+inline kpnp_msg_type_may_skip(kpnp_msg_type) -> bool body=98a1f4adbe666b44
+inline kpnp_close_reason_of(uint64_t) -> kpnp_close_reason body=7ba4cf32d121ad46
+inline kpnp_close_reason_eq(kpnp_close_reason, kpnp_close_reason) -> bool body=c39a905d23f8832d
+inline kpnp_param_id_of(uint64_t) -> kpnp_param_id body=e34ae62cb895ea7a
+inline kpnp_param_id_eq(kpnp_param_id, kpnp_param_id) -> bool body=c39a905d23f8832d
+inline kpnp_rate_of(uint64_t) -> kpnp_rate body=5d1d33360b365f45
+inline kpnp_rate_eq(kpnp_rate, kpnp_rate) -> bool body=c39a905d23f8832d
+inline kpnp_dur_of(uint64_t) -> kpnp_dur_us body=021ce05ecb818ad2
+inline kpnp_dur_eq(kpnp_dur_us, kpnp_dur_us) -> bool body=c39a905d23f8832d
+inline kpnp_dur_of_ms(uint32_t) -> kpnp_dur_us body=5b3e7a2a1d35266a
+inline kpnp_dur_lt(kpnp_dur_us, kpnp_dur_us) -> bool body=9c9dec7c0fd4c8e4
+inline kpnp_dur_add(kpnp_dur_us, kpnp_dur_us, kpnp_dur_us *) -> bool body=9595fb6522c1b90d
+inline kpnp_seq16_of(uint16_t) -> kpnp_seq16 body=c5da2881c5ecff89
+inline kpnp_seq16_eq(kpnp_seq16, kpnp_seq16) -> bool body=c39a905d23f8832d
+inline kpnp_seq16_next(kpnp_seq16) -> kpnp_seq16 body=dd5ddc12416b5d24
+inline kpnp_seq16_newer(kpnp_seq16, kpnp_seq16) -> bool body=12fccba6ca863eb4
+inline kpnp_seq_of(uint64_t) -> kpnp_seq body=fd737c2ba5cf805e
+inline kpnp_seq_eq(kpnp_seq, kpnp_seq) -> bool body=c39a905d23f8832d
+inline kpnp_seq_lt(kpnp_seq, kpnp_seq) -> bool body=9c9dec7c0fd4c8e4
+inline kpnp_seq_dist(kpnp_seq, kpnp_seq) -> uint64_t body=6661bdbb8aa5ccdd
+inline kpnp_seq_next(kpnp_seq, kpnp_seq *) -> bool body=f2c92c1e93c3617a
+inline kpnp_stream_off_of(uint64_t) -> kpnp_stream_off body=9e6c366f0d649d78
+inline kpnp_stream_off_eq(kpnp_stream_off, kpnp_stream_off) -> bool body=c39a905d23f8832d
+inline kpnp_stream_off_lt(kpnp_stream_off, kpnp_stream_off) -> bool body=9c9dec7c0fd4c8e4
+inline kpnp_stream_off_dist(kpnp_stream_off, kpnp_stream_off) -> uint64_t body=6661bdbb8aa5ccdd
+inline kpnp_stream_off_add(kpnp_stream_off, size_t, kpnp_stream_off *) -> bool body=55fa6fa34b29d790
+inline kpnp_level_serial_of(uint64_t) -> kpnp_level_serial body=baf3cf812aa6983a
+inline kpnp_level_serial_eq(kpnp_level_serial, kpnp_level_serial) -> bool body=c39a905d23f8832d
+inline kpnp_level_serial_lt(kpnp_level_serial, kpnp_level_serial) -> bool body=9c9dec7c0fd4c8e4
+inline kpnp_level_serial_dist(kpnp_level_serial, kpnp_level_serial) -> uint64_t body=6661bdbb8aa5ccdd
+inline kpnp_level_serial_next(kpnp_level_serial, kpnp_level_serial *) -> bool body=49baeb7704f55c51
+inline kpnp_level_serial_is_none(kpnp_level_serial) -> bool body=6df662c504607378
+inline kpnp_snap_num_of(uint64_t) -> kpnp_snap_num body=32522ad2e1b4a026
+inline kpnp_snap_num_eq(kpnp_snap_num, kpnp_snap_num) -> bool body=c39a905d23f8832d
+inline kpnp_snap_num_lt(kpnp_snap_num, kpnp_snap_num) -> bool body=9c9dec7c0fd4c8e4
+inline kpnp_snap_num_dist(kpnp_snap_num, kpnp_snap_num) -> uint64_t body=6661bdbb8aa5ccdd
+inline kpnp_snap_num_next(kpnp_snap_num, kpnp_snap_num *) -> bool body=09f0536179955bd4
+inline kpnp_snap_num_is_none(kpnp_snap_num) -> bool body=35ca1c45ef5d5287
+inline kpnp_tick_of(uint64_t) -> kpnp_tick body=4c30d9767d99fbd1
+inline kpnp_tick_eq(kpnp_tick, kpnp_tick) -> bool body=c39a905d23f8832d
+inline kpnp_tick_lt(kpnp_tick, kpnp_tick) -> bool body=9c9dec7c0fd4c8e4
+inline kpnp_tick_dist(kpnp_tick, kpnp_tick) -> uint64_t body=6661bdbb8aa5ccdd
+inline kpnp_tick_next(kpnp_tick, kpnp_tick *) -> bool body=f04f3f10beb76702
+inline kpnp_cmd_num_of(uint64_t) -> kpnp_cmd_num body=301522e6cf9ca845
+inline kpnp_cmd_num_eq(kpnp_cmd_num, kpnp_cmd_num) -> bool body=c39a905d23f8832d
+inline kpnp_cmd_num_lt(kpnp_cmd_num, kpnp_cmd_num) -> bool body=9c9dec7c0fd4c8e4
+inline kpnp_cmd_num_dist(kpnp_cmd_num, kpnp_cmd_num) -> uint64_t body=6661bdbb8aa5ccdd
+inline kpnp_cmd_num_next(kpnp_cmd_num, kpnp_cmd_num *) -> bool body=885df83fac4fde5c
+inline kpnp_cmd_num_is_none(kpnp_cmd_num) -> bool body=0a2a4cbf6ca280ea
+inline kpnp_time_of(uint64_t) -> kpnp_time_us body=37e8fafaa3d262e9
+inline kpnp_time_eq(kpnp_time_us, kpnp_time_us) -> bool body=c39a905d23f8832d
+inline kpnp_time_lt(kpnp_time_us, kpnp_time_us) -> bool body=9c9dec7c0fd4c8e4
+inline kpnp_time_add(kpnp_time_us, kpnp_dur_us, kpnp_time_us *) -> bool body=847689e0d70ae755
+inline kpnp_time_since(kpnp_time_us, kpnp_time_us) -> kpnp_dur_us body=2cec8bb34502c953
+inline kpnp_file_off_of(uint64_t) -> kpnp_file_off body=06902d952e962126
+inline kpnp_file_off_eq(kpnp_file_off, kpnp_file_off) -> bool body=c39a905d23f8832d
+inline kpnp_file_off_lt(kpnp_file_off, kpnp_file_off) -> bool body=9c9dec7c0fd4c8e4
+inline kpnp_file_off_dist(kpnp_file_off, kpnp_file_off) -> uint64_t body=6661bdbb8aa5ccdd
+inline kpnp_file_off_add(kpnp_file_off, size_t, kpnp_file_off *) -> bool body=24639a5872a9e08c
+inline kpnp_seq_low16(kpnp_seq) -> kpnp_seq16 body=278aff67aa302dda
+inline kpnp_seq_wraps(kpnp_seq) -> uint64_t body=f25e9651828c5a68
+inline kpnp_seq_extend(kpnp_seq16, kpnp_seq, kpnp_seq *) -> bool body=cd50a509af5f1eac
+inline kpnp_span_of(const void *, size_t) -> kpnp_span body=ac9ab31431b97bea
+inline kpnp_sha256_eq(const kpnp_sha256 *, const kpnp_sha256 *) -> bool body=0830cbdd34a816e9
+inline kpnp_sha256_from_span(kpnp_span, kpnp_sha256 *) -> bool body=8498d708c491a117
+inline kpnp_span_eq(kpnp_span, kpnp_span) -> bool body=4746ebb4cb151827
+inline kpnp_mspan_of(void *, size_t) -> kpnp_mspan body=bc8f6765d6db616c
+inline kpnp_span_valid(kpnp_span) -> bool body=241250f1e9d388c6
+inline kpnp_mspan_valid(kpnp_mspan) -> bool body=969397141604e32c
+inline kpnp_mspan_const(kpnp_mspan) -> kpnp_span body=33a9faf884af4d7f
+struct kpnp_name
+member kpnp_name.len uint8_t
+member kpnp_name.text char [KPNP_NAME_MAX + 1u]
+struct kpnp_ext_name
+member kpnp_ext_name.len uint8_t
+member kpnp_ext_name.draft uint8_t
+member kpnp_ext_name.prefix_len uint8_t
+member kpnp_ext_name.text char [KPNP_EXT_NAME_MAX + 1u]
+struct kpnp_gamedir
+member kpnp_gamedir.len uint8_t
+member kpnp_gamedir.text char [KPNP_GAMEDIR_MAX + 1u]
+struct kpnp_manifest_path
+member kpnp_manifest_path.len uint8_t
+member kpnp_manifest_path.text char [KPNP_PATH_MAX + 1u]
+struct kpnp_path
+member kpnp_path.len uint8_t
+member kpnp_path.text char [KPNP_PATH_MAX + 1u]
+inline kpnp_types_text_eq(const char *, uint8_t, const char *, uint8_t) -> bool body=13cfe77a8c3f0ccc
+inline kpnp_name_span(const kpnp_name *) -> kpnp_span body=1b4befe3f1698efc
+inline kpnp_name_eq(const kpnp_name *, const kpnp_name *) -> bool body=c62c377540696c0a
+inline kpnp_ext_name_span(const kpnp_ext_name *) -> kpnp_span body=1b4befe3f1698efc
+inline kpnp_ext_name_eq(const kpnp_ext_name *, const kpnp_ext_name *) -> bool body=c62c377540696c0a
+inline kpnp_gamedir_span(const kpnp_gamedir *) -> kpnp_span body=1b4befe3f1698efc
+inline kpnp_gamedir_eq(const kpnp_gamedir *, const kpnp_gamedir *) -> bool body=c62c377540696c0a
+inline kpnp_manifest_path_span(const kpnp_manifest_path *) -> kpnp_span body=1b4befe3f1698efc
+inline kpnp_manifest_path_eq(const kpnp_manifest_path *, const kpnp_manifest_path *) -> bool body=c62c377540696c0a
+inline kpnp_path_span(const kpnp_path *) -> kpnp_span body=1b4befe3f1698efc
+inline kpnp_path_eq(const kpnp_path *, const kpnp_path *) -> bool body=c62c377540696c0a
+function kpnp_path_check(const kpnp_manifest_path *, kpnp_path *) -> kpnp_result
+directive kpnp/types.h 1 #ifndef KPNP_TYPES_H
+directive kpnp/types.h 2 #define KPNP_TYPES_H
+directive kpnp/types.h 3 #include <stdbool.h>
+directive kpnp/types.h 4 #include <stddef.h>
+directive kpnp/types.h 5 #include <stdint.h>
+directive kpnp/types.h 6 #include <string.h>
+directive kpnp/types.h 7 #include "kpnp/export.h"
+directive kpnp/types.h 8 #ifdef __cplusplus
+directive kpnp/types.h 9 #endif
+constant KPNP_VARINT_MAX_BYTES = 10u
+constant KPNP_BITSTR_MAX_BYTES = 37u
+constant KPNP_BITSTR_MAX_BITS = (KPNP_BITSTR_MAX_BYTES * 7u)
+constant KPNP_HEAD_MAX_BITS = 257u
+constant KPNP_CLASS_MAX_FIELDS = 255u
+constant KPNP_CLASS_NUM_MAX = 65535u
+constant KPNP_TABLE_NUM_MAX = 65535u
+constant KPNP_NAME_MAX = 63u
+constant KPNP_EXT_NAME_MAX = 63u
+constant KPNP_GAMEDIR_MAX = 63u
+constant KPNP_MAP_MAX = 63u
+constant KPNP_PATH_MAX = 127u
+constant KPNP_HASHFETCH_URLS_MAX = 4u
+constant KPNP_TITLE_MAX = 255u
+constant KPNP_MOVE_ID_MAX = 64u
+constant KPNP_SOFTWARE_MAX = 64u
+constant KPNP_CLOSE_TEXT_MAX = 255u
+constant KPNP_COMMAND_TEXT_MAX = 1023u
+constant KPNP_USERINFO_MAX = 511u
+constant KPNP_INPUT_COUNT_MAX = 32u
+constant KPNP_FILEDATA_MAX = 16384u
+constant KPNP_HEADER_MIN = 7u
+constant KPNP_HEADER_WITH_ACK = 14u
+constant KPNP_ACK_BITS = 32u
+constant KPNP_ACK_RANGE_MAX = 16384u
+constant KPNP_ACK_DELAY_MAX = 255u
+constant KPNP_ACK_EVERY = 16u
+constant KPNP_PRE_HELLO_MTU = 576u
+constant KPNP_PRE_HELLO_STREAM_OFFSET = 4096u
+constant KPNP_PRE_HELLO_MESSAGE_BODY = 4096u
+constant KPNP_PRE_HELLO_RATE = 25000u
+constant KPNP_HELLO_BODY_MAX = 4096u
+constant KPNP_CONNECT_REQ_MAX = 544u
+constant KPNP_CONNECT_VERSIONS_MAX = 8u
+constant KPNP_PROTO_VER_MAX = 999u
+constant KPNP_QUIET_US = 5000000u
+constant KPNP_IDLE_MIN_US = 30000000u
+constant KPNP_EXT_BLOCK = 32u
+constant KPNP_EXT_BASE_MIN = 64u
+constant KPNP_CORE_SPACE = 64u
+constant KPNP_WORD_MAX = 36u
+constant KPNP_ANSWER_TEXT_MAX = 1399u
+constant KPNP_MTU_MIN = 576u
+constant KPNP_MTU_MAX = 1392u
+constant KPNP_WINDOW_MIN = 4096u
+constant KPNP_MAX_MESSAGE_MIN = 4096u
+constant KPNP_CLIENT_LIMIT_MAX = 4294967295u
+constant KPNP_SNAP_USEC_MAX = 1000000u
+constant KPNP_HISTORY_MIN = 16u
+constant KPNP_HISTORY_MAX = 1024u
+constant KPNP_MAX_PARTS_MAX = 255u
+constant KPNP_ACK_DELAY_PARAM_MAX = 100u
+constant KPNP_TICK_USEC_MIN = 1000u
+constant KPNP_TICK_USEC_MAX = 1000000u
+constant KPNP_CLOSE_FINISHED = 0u
+constant KPNP_CLOSE_PROTOCOL = 1u
+constant KPNP_CLOSE_LIMITS = 2u
+constant KPNP_CLOSE_EXTENSION = 3u
+constant KPNP_CLOSE_REMOVED = 4u
+constant KPNP_CLOSE_FILE = 5u
+constant KPNP_CLOSE_RESTART = 6u
+constant KPNP_CLOSE_CANNOT_HOLD = 7u
+constant KPNP_LEVEL_DEMO = 1u
+constant KPNP_LEVEL_OPEN = 2u
+constant KPNP_FIELD_EXACT = 1u
+constant KPNP_MANIFEST_NEEDED = 1u
+constant KPNP_MANIFEST_IN_BAND = 2u
+constant KPNP_MSG_PAD = 0u
+constant KPNP_MSG_STREAM = 1u
+constant KPNP_MSG_EVENT = 2u
+constant KPNP_MSG_SNAP = 3u
+constant KPNP_MSG_INPUT = 5u
+constant KPNP_MSG_CLOSE = 7u
+constant KPNP_MSG_HELLO = 9u
+constant KPNP_MSG_LEVEL = 11u
+constant KPNP_MSG_CLASSDEF = 13u
+constant KPNP_MSG_TABLEDEF = 15u
+constant KPNP_MSG_TABLESET = 17u
+constant KPNP_MSG_BASELINE = 19u
+constant KPNP_MSG_MANIFEST = 21u
+constant KPNP_MSG_READY = 23u
+constant KPNP_MSG_ENTER = 25u
+constant KPNP_MSG_LEGACY = 27u
+constant KPNP_MSG_COMMAND = 29u
+constant KPNP_MSG_USERINFO = 31u
+constant KPNP_MSG_FILEREQ = 33u
+constant KPNP_MSG_FILEDATA = 35u
+constant KPNP_MSG_PARAM = 37u
+constant KPNP_MSG_GAMEDATA = 39u
+constant KPNP_MSG_CEVENT = 41u
+constant KPNP_BITS_WORD_BITS = 64u
+constant KPNP_BITS_WORDS = ((KPNP_BITSTR_MAX_BITS + KPNP_BITS_WORD_BITS - 1u) / KPNP_BITS_WORD_BITS)
+directive kpnp/types.h 10 #ifdef __cplusplus
+directive kpnp/types.h 11 #endif
+directive kpnp/types.h 12 #endif
+struct kpnp_allocator
+member kpnp_allocator.size uint32_t
+member kpnp_allocator.pad uint32_t
+member kpnp_allocator.ctx void *
+member kpnp_allocator.allocate void * (*)(void *, size_t, size_t)
+member kpnp_allocator.release void (*)(void *, void *, size_t)
+struct kpnp_random
+member kpnp_random.size uint32_t
+member kpnp_random.pad uint32_t
+member kpnp_random.ctx void *
+member kpnp_random.fill kpnp_result (*)(void *, kpnp_mspan)
+directive kpnp/ports.h 1 #ifndef KPNP_PORTS_H
+directive kpnp/ports.h 2 #define KPNP_PORTS_H
+directive kpnp/ports.h 3 #include <stddef.h>
+directive kpnp/ports.h 4 #include <stdint.h>
+directive kpnp/ports.h 5 #include "kpnp/types.h"
+directive kpnp/ports.h 6 #ifdef __cplusplus
+directive kpnp/ports.h 7 #endif
+constant KPNP_ALIGN_MAX = 16u
+constant KPNP_ALLOC_MAX = ((size_t)PTRDIFF_MAX)
+directive kpnp/ports.h 8 #ifdef __cplusplus
+directive kpnp/ports.h 9 #endif
+directive kpnp/ports.h 10 #endif
+struct kpnp_conn_stats
+member kpnp_conn_stats.size uint32_t
+member kpnp_conn_stats.pad uint32_t
+member kpnp_conn_stats.opened kpnp_time_us
+member kpnp_conn_stats.age kpnp_dur_us
+member kpnp_conn_stats.datagrams_sent uint64_t
+member kpnp_conn_stats.datagrams_received uint64_t
+member kpnp_conn_stats.datagrams_discarded uint64_t
+member kpnp_conn_stats.bytes_sent uint64_t
+member kpnp_conn_stats.bytes_received uint64_t
+member kpnp_conn_stats.empty_sent uint64_t
+member kpnp_conn_stats.lost_by_count uint64_t
+member kpnp_conn_stats.lost_by_time uint64_t
+member kpnp_conn_stats.stream0_sent uint64_t
+member kpnp_conn_stats.stream0_resent uint64_t
+member kpnp_conn_stats.stream0_delivered uint64_t
+member kpnp_conn_stats.stream1_sent uint64_t
+member kpnp_conn_stats.stream1_resent uint64_t
+member kpnp_conn_stats.stream1_delivered uint64_t
+member kpnp_conn_stats.stream_held_max uint64_t
+member kpnp_conn_stats.reorder_max uint64_t
+member kpnp_conn_stats.rtt_latest kpnp_dur_us
+member kpnp_conn_stats.rtt_min kpnp_dur_us
+member kpnp_conn_stats.rtt_max kpnp_dur_us
+member kpnp_conn_stats.rtt_smoothed kpnp_dur_us
+member kpnp_conn_stats.rtt_sum kpnp_dur_us
+member kpnp_conn_stats.rtt_samples uint64_t
+member kpnp_conn_stats.peer_ack_delay_max kpnp_dur_us
+member kpnp_conn_stats.paced kpnp_dur_us
+member kpnp_conn_stats.window_stalled kpnp_dur_us
+member kpnp_conn_stats.direct_dropped uint64_t
+member kpnp_conn_stats.direct_to_stream uint64_t
+member kpnp_conn_stats.diagnostics uint64_t
+member kpnp_conn_stats.snaps_sent uint64_t
+member kpnp_conn_stats.snaps_dropped uint64_t
+member kpnp_conn_stats.snaps_received uint64_t
+member kpnp_conn_stats.snaps_incomplete uint64_t
+member kpnp_conn_stats.levels uint64_t
+member kpnp_conn_stats.level kpnp_level_serial
+member kpnp_conn_stats.events_dropped uint64_t
+constant KPNP_DIAG_SHORT_HEADER = 1 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_BAD_FLAGS = 2 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_SEALED = 3 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_WRONG_CONN = 4 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_BAD_FRAMING = 5 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_DUPLICATE = 6 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_TOO_OLD = 7 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_AFTER_CLOSE = 8 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_DIRECT_EXPIRED = 9 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_ACK_IGNORED = 10 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_RTT_NO_SAMPLE = 11 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_STREAM_UNKNOWN = 12 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_STREAM_WINDOW = 13 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_STREAM_END = 14 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_STREAM_MAX_MESSAGE = 15 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_STREAM_MALFORMED = 16 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_WRONG_SIDE = 17 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_WRONG_PLACE = 18 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_UNKNOWN_TYPE = 19 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_GIVEN_UP_ACKS = 20 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_GIVEN_UP_SILENCE = 21 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_CANNOT_HOLD_CLASS = 22 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_CANNOT_HOLD_VALUE = 23 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_HELLO_FIRST = 24 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_HELLO_SECOND = 25 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_HELLO_SIZE = 26 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_HELLO_OFFERED = 27 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_HELLO_BAD = 28 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_EXT_BAD = 29 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_PARAM_BAD = 30 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_HTTP_URLS = 31 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_LEVEL_SERIAL = 32 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_LEVEL_GAMEDIR = 33 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_LEVEL_BAD = 34 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_CLASS_BAD = 35 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_READY_CLASSES = 36 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_ENTER_EARLY = 37 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_CONTROL_BAD = 38 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_MANIFEST_BAD = 39 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_STALE_LEVEL = 40 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_STALE_SIGNON = 41 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_FORBIDDEN_CMD = 42 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_PORT_MOVED = 43 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_CONNECT_TIMEOUT = 44 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_COMMAND_RATE = 45 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_PENDING_TIMEOUT = 46 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_OWN_FAULT = 47 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_SNAP_BAD = 48 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_SNAP_PARTS = 49 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_SNAP_NO_BASE = 50 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_SNAP_DROPPED = 51 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_SNAP_NO_ROOM = 52 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_INPUT_BAD = 53 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_INPUT_OLD = 54 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_ACK_AHEAD = 55 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_EVENT_BAD = 56 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_CEVENT_BAD = 57 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_CEVENT_RATE = 58 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_TABLE_BAD = 59 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_BASELINE_BAD = 60 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_DECL_LIMIT = 61 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_UNIT_REFUSED = 62 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_NOT_ENTERED = 63 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_BASE_EVICTED = 64 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_FILEREQ_BAD = 65 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_FILEDATA_BAD = 66 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_FILEDATA_STALE = 67 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_DEMO_CUT = 68 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_DEMO_BROKEN = 69 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_DEMO_REFUSED = 70 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_DEMO_EXT = 71 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_DEMO_LIMIT = 72 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAG_DEMO_DGRAM = 73 (enum KPNP_DIAG_SHORT_HEADER)
+constant KPNP_DIAGK_DISCARD = 1 (enum KPNP_DIAGK_DISCARD)
+constant KPNP_DIAGK_SURVIVED = 2 (enum KPNP_DIAGK_DISCARD)
+constant KPNP_DIAGK_PROTOCOL = 3 (enum KPNP_DIAGK_DISCARD)
+constant KPNP_DIAGK_ENDED = 4 (enum KPNP_DIAGK_DISCARD)
+constant KPNP_DIAGK_COUNT_ONLY = 5 (enum KPNP_DIAGK_DISCARD)
+struct kpnp_diag_info
+member kpnp_diag_info.size uint32_t
+member kpnp_diag_info.diag uint32_t
+member kpnp_diag_info.name kpnp_span
+member kpnp_diag_info.section kpnp_span
+member kpnp_diag_info.req kpnp_span
+member kpnp_diag_info.text kpnp_span
+member kpnp_diag_info.code kpnp_result
+member kpnp_diag_info.kind uint32_t
+function kpnp_diag_info_of(uint32_t) -> const kpnp_diag_info *
+function kpnp_diag_count(void) -> uint32_t
+directive kpnp/diag.h 1 #ifndef KPNP_DIAG_H
+directive kpnp/diag.h 2 #define KPNP_DIAG_H
+directive kpnp/diag.h 3 #include <stddef.h>
+directive kpnp/diag.h 4 #include <stdint.h>
+directive kpnp/diag.h 5 #include "kpnp/export.h"
+directive kpnp/diag.h 6 #include "kpnp/types.h"
+directive kpnp/diag.h 7 #ifdef __cplusplus
+directive kpnp/diag.h 8 #endif
+directive kpnp/diag.h 9 #ifdef __cplusplus
+directive kpnp/diag.h 10 #endif
+directive kpnp/diag.h 11 #endif
+function kpnp_version(void) -> uint32_t
+function kpnp_api_version(void) -> uint32_t
+function kpnp_api_revision(void) -> uint32_t
+directive kpnp/version.h 1 #ifndef KPNP_VERSION_H
+directive kpnp/version.h 2 #define KPNP_VERSION_H
+directive kpnp/version.h 3 #include <stdint.h>
+directive kpnp/version.h 4 #include "kpnp/export.h"
+directive kpnp/version.h 5 #ifdef __cplusplus
+directive kpnp/version.h 6 #endif
+constant KPNP_API_VERSION = 1u
+directive kpnp/version.h 7 #ifdef __cplusplus
+directive kpnp/version.h 8 #endif
+directive kpnp/version.h 9 #endif
+directive kpnp/export.h 1 #ifndef KPNP_EXPORT_H
+directive kpnp/export.h 2 #define KPNP_EXPORT_H
+directive kpnp/export.h 3 #if defined(KPNP_SHARED) && defined(_WIN32)
+directive kpnp/export.h 4 #if defined(KPNP_BUILDING)
+directive kpnp/export.h 5 #define KPNP_API __declspec(dllexport)
+directive kpnp/export.h 6 #else
+directive kpnp/export.h 7 #define KPNP_API __declspec(dllimport)
+directive kpnp/export.h 8 #endif
+directive kpnp/export.h 9 #elif defined(KPNP_SHARED) && defined(__GNUC__)
+directive kpnp/export.h 10 #define KPNP_API __attribute__((visibility("default")))
+directive kpnp/export.h 11 #else
+directive kpnp/export.h 12 #define KPNP_API
+directive kpnp/export.h 13 #endif
+directive kpnp/export.h 14 #endif
+struct kpnp_split_iter
+member kpnp_split_iter.size uint32_t
+member kpnp_split_iter.pad uint32_t
+member kpnp_split_iter.rest kpnp_span
+function kpnp_split_begin(kpnp_split_iter *, kpnp_span) -> kpnp_result
+function kpnp_split_next(kpnp_split_iter *, kpnp_span *) -> kpnp_result
+function kpnp_connect_word_find(kpnp_span, kpnp_span *) -> kpnp_result
+struct kpnp_versions
+member kpnp_versions.size uint32_t
+member kpnp_versions.count uint32_t
+member kpnp_versions.v kpnp_proto_ver [KPNP_CONNECT_VERSIONS_MAX]
+function kpnp_connect_word_parse(kpnp_span, kpnp_versions *) -> kpnp_result
+function kpnp_connect_word_write(const kpnp_versions *, kpnp_mspan, size_t *) -> kpnp_result
+function kpnp_connect_word_append(kpnp_span, const kpnp_versions *, kpnp_mspan, size_t *) -> kpnp_result
+function kpnp_version_choose(const kpnp_versions *, const kpnp_versions *, kpnp_proto_ver *) -> kpnp_result
+function kpnp_accept_write(kpnp_proto_ver, kpnp_conn_id, kpnp_mspan, size_t *) -> kpnp_result
+constant KPNP_ANSWER_P32 = 1 (enum KPNP_ANSWER_P32)
+constant KPNP_ANSWER_KPNP = 2 (enum KPNP_ANSWER_P32)
+constant KPNP_ANSWER_ABANDON = 3 (enum KPNP_ANSWER_P32)
+constant KPNP_ANSWER_OTHER = 4 (enum KPNP_ANSWER_P32)
+struct kpnp_answer_read
+member kpnp_answer_read.size uint32_t
+member kpnp_answer_read.kind uint32_t
+member kpnp_answer_read.conn kpnp_conn_id
+member kpnp_answer_read.version kpnp_proto_ver
+function kpnp_answer_classify(kpnp_span, const kpnp_versions *, kpnp_answer_read *) -> kpnp_result
+function kpnp_refusal_write(kpnp_span, const kpnp_versions *, size_t, kpnp_mspan, size_t *) -> kpnp_result
+function kpnp_refusal_read(kpnp_span, kpnp_versions *) -> kpnp_result
+directive kpnp/codec/negotiate.h 1 #ifndef KPNP_CODEC_NEGOTIATE_H
+directive kpnp/codec/negotiate.h 2 #define KPNP_CODEC_NEGOTIATE_H
+directive kpnp/codec/negotiate.h 3 #include <stddef.h>
+directive kpnp/codec/negotiate.h 4 #include <stdint.h>
+directive kpnp/codec/negotiate.h 5 #include "kpnp/export.h"
+directive kpnp/codec/negotiate.h 6 #include "kpnp/types.h"
+directive kpnp/codec/negotiate.h 7 #ifdef __cplusplus
+directive kpnp/codec/negotiate.h 8 #endif
+constant KPNP_ACCEPT_TOKENS_MAX = 22u
+constant KPNP_REFUSAL_HEAD_LEN = 10u
+directive kpnp/codec/negotiate.h 9 #ifdef __cplusplus
+directive kpnp/codec/negotiate.h 10 #endif
+directive kpnp/codec/negotiate.h 11 #endif
+constant KPNP_STUFF_PLAY = 1 (enum KPNP_STUFF_PLAY)
+constant KPNP_STUFF_CMD = 2 (enum KPNP_STUFF_PLAY)
+constant KPNP_STUFF_DISCONNECT = 3 (enum KPNP_STUFF_PLAY)
+constant KPNP_STUFF_DISCARDED = 4 (enum KPNP_STUFF_PLAY)
+struct kpnp_stuffed_iter
+member kpnp_stuffed_iter.size uint32_t
+member kpnp_stuffed_iter.pad uint32_t
+member kpnp_stuffed_iter.rest kpnp_span
+struct kpnp_stuffed_cmd
+member kpnp_stuffed_cmd.size uint32_t
+member kpnp_stuffed_cmd.action uint32_t
+member kpnp_stuffed_cmd.command kpnp_span
+member kpnp_stuffed_cmd.arg kpnp_span
+function kpnp_stuffed_begin(kpnp_stuffed_iter *, kpnp_span) -> kpnp_result
+function kpnp_stuffed_next(kpnp_stuffed_iter *, kpnp_stuffed_cmd *) -> kpnp_result
+function kpnp_stuffed_sound(kpnp_span, kpnp_path *) -> kpnp_result
+constant KPNP_UNIT_SEND = 1 (enum KPNP_UNIT_SEND)
+constant KPNP_UNIT_CLOSE_FINISHED = 2 (enum KPNP_UNIT_SEND)
+constant KPNP_UNIT_CLOSE_RESTART = 3 (enum KPNP_UNIT_SEND)
+constant KPNP_UNIT_NEVER = 4 (enum KPNP_UNIT_SEND)
+function kpnp_legacy_unit_test(kpnp_span, uint32_t *) -> kpnp_result
+function kpnp_gamedata_unit_test(kpnp_span, uint32_t *) -> kpnp_result
+constant KPNP_GD_BYTE = 1 (enum KPNP_GD_BYTE)
+constant KPNP_GD_SHORT = 2 (enum KPNP_GD_BYTE)
+constant KPNP_GD_LONG = 3 (enum KPNP_GD_BYTE)
+constant KPNP_GD_FLOAT = 4 (enum KPNP_GD_BYTE)
+constant KPNP_GD_STRING = 5 (enum KPNP_GD_BYTE)
+constant KPNP_GD_POSITION = 6 (enum KPNP_GD_BYTE)
+constant KPNP_GD_DIRECTION = 7 (enum KPNP_GD_BYTE)
+constant KPNP_GD_ANGLE = 8 (enum KPNP_GD_BYTE)
+struct kpnp_gamedata_item
+member kpnp_gamedata_item.size uint32_t
+member kpnp_gamedata_item.kind uint32_t
+member kpnp_gamedata_item.num int64_t
+member kpnp_gamedata_item.pos int64_t [3]
+member kpnp_gamedata_item.text kpnp_span
+member kpnp_gamedata_item.f32 uint32_t
+member kpnp_gamedata_item.pad uint32_t
+function kpnp_gamedata_read(kpnp_span, kpnp_gamedata_item *, size_t *) -> kpnp_result
+function kpnp_gamedata_write(const kpnp_gamedata_item *, kpnp_mspan, size_t *) -> kpnp_result
+directive kpnp/codec/gamebytes.h 1 #ifndef KPNP_CODEC_GAMEBYTES_H
+directive kpnp/codec/gamebytes.h 2 #define KPNP_CODEC_GAMEBYTES_H
+directive kpnp/codec/gamebytes.h 3 #include <stddef.h>
+directive kpnp/codec/gamebytes.h 4 #include <stdint.h>
+directive kpnp/codec/gamebytes.h 5 #include "kpnp/export.h"
+directive kpnp/codec/gamebytes.h 6 #include "kpnp/types.h"
+directive kpnp/codec/gamebytes.h 7 #ifdef __cplusplus
+directive kpnp/codec/gamebytes.h 8 #endif
+directive kpnp/codec/gamebytes.h 9 #ifdef __cplusplus
+directive kpnp/codec/gamebytes.h 10 #endif
+directive kpnp/codec/gamebytes.h 11 #endif

@@ -25,8 +25,9 @@
 #include "endpoint/kpnp_server_impl.h"
 #include "sm/kpnp_schema.h"
 
-/* The room a CLOSE text of the limits takes: "the level needs " and two 20-digit numbers with the longest name. */
-#define NEED_TEXT 96u
+/* The room a CLOSE text of the limits takes: "the level needs ", two 20-digit numbers, the longest name and the
+   longest holder. */
+#define NEED_TEXT 128u
 /* 5.6: the text of the CLOSE when no limit is named. */
 #define LIMITS_TEXT "the level needs more than the client's limits"
 
@@ -158,7 +159,8 @@ static size_t put_text(uint8_t *at, const char *t)
 	return n;
 }
 
-/* "the level needs N <what>; the client holds L", or the text that names no limit. */
+/* "the level needs N <what>; the client holds L" (or what need->holder names holds L), or the text that names no
+   limit. */
 static kpnp_span need_text(const kpnp_srv_need *need, uint8_t *buf)
 {
 	size_t n = 0u;
@@ -170,7 +172,9 @@ static kpnp_span need_text(const kpnp_srv_need *need, uint8_t *buf)
 	n += put_u64(buf + n, need->needed);
 	n += put_text(buf + n, " ");
 	n += put_text(buf + n, need->what);
-	n += put_text(buf + n, "; the client holds ");
+	n += put_text(buf + n, "; ");
+	n += put_text(buf + n, need->holder != NULL ? need->holder : "the client");
+	n += put_text(buf + n, " holds ");
 	n += put_u64(buf + n, need->limit);
 	return kpnp_span_of(buf, n);
 }

@@ -141,11 +141,15 @@ static kpnp_result hello(const lims *l)
 	return sh_dgram(&g, &g_a.addr, sh_stream_dg(&g_a, KPNP_MSG_HELLO, body, len));
 }
 
+/* The vis_bytes of the level connect_with begins (0 unless a test states one). */
+static size_t g_vis_stated;
+
 /* A server with the classes above and one connection whose client stated l, CONNECTED taken. */
 static void connect_with(const lims *l)
 {
 	sh_config(&g, 1u);
 	g.cfg.tick_store_budget = g_tick_budget;
+	g.level.vis_bytes = g_vis_stated;
 	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
 	TEST_ASSERT(classes() == KPNP_OK);
 	TEST_ASSERT(sh_accept(&g, &g_a, 1u, 1000u) == KPNP_OK);
@@ -450,7 +454,7 @@ static bool due(void)
 {
 	bool d = false;
 
-	TEST_CHECK(kpnp_server_snapshot_due(g.s, g_a.cid, kpnp_time_of(0u), &d) == KPNP_OK);
+	TEST_CHECK(kpnp_server_snapshot_due(g.s, g_a.cid, &d) == KPNP_OK);
 	return d;
 }
 
@@ -705,6 +709,20 @@ static void player_row_null_without_bytes(void)
 	TEST_CHECK(kpnp_server_snapshot(g.s, g_a.cid, &v) == KPNP_OK && counts().made == 1u);
 	pump();
 	TEST_CHECK(g_parts.count == 1u && last_head().number.v == 1u);
+	TEST_CHECK(sh_destroy(&g));
+}
+
+/* 8.1: a level that states vis_bytes refuses a view whose "vis" is longer (KPNP_E_INVALID, no snapshot made); a
+   view at the stated length is made. */
+static void vis_over_stated_invalid(void)
+{
+	g_vis_stated = 4u;
+	playing_default();
+	g_vis_stated = 0u;
+	g_vis_len = 5u;
+	TEST_CHECK(snap() == KPNP_E_INVALID && counts().made == 0u);
+	g_vis_len = 4u;
+	TEST_CHECK(snap() == KPNP_OK && counts().made == 1u);
 	TEST_CHECK(sh_destroy(&g));
 }
 
@@ -1576,6 +1594,7 @@ TEST_LIST = {
 	{"stream0_full_is_buffer", stream0_full_is_buffer},
 	{"player_row_judged", player_row_judged},
 	{"player_row_null_without_bytes", player_row_null_without_bytes},
+	{"vis_over_stated_invalid", vis_over_stated_invalid},
 	{"base_from_acknowledgement", base_from_acknowledgement},
 	{"older_parts_replaced", older_parts_replaced},
 	{"due_at_intervals", due_at_intervals},

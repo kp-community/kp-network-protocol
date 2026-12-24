@@ -33,7 +33,10 @@
    rest. A row holds the field's value, not what was sent: encodings 2 and 3 are resolved against the start (7.3),
    and an event's field that is absent holds its default (7.4). Spans in a decoded row point into the body that was
    read, or into the start row that was given. A row is transient interchange between codecs, tools and bindings,
-   valid for one call: the library keeps none. */
+   valid for one call: the library keeps none.
+
+   Not part of API v1 (kpnp/kpnp.h, "API v1"): a header for tools, which build against the library they ship
+   with; it may change in any revision. */
 
 #include <stddef.h>
 #include <stdint.h>

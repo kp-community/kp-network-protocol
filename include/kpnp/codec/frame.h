@@ -24,7 +24,10 @@
 #ifndef KPNP_CODEC_FRAME_H
 #define KPNP_CODEC_FRAME_H
 
-/* 6.2: messages in a datagram or a stream run: a type, a length and a body, one after the other. */
+/* 6.2: messages in a datagram or a stream run: a type, a length and a body, one after the other.
+
+   Not part of API v1 (kpnp/kpnp.h, "API v1"): a header for tools, which build against the library they ship
+   with; it may change in any revision. */
 
 #include <stddef.h>
 #include <stdint.h>

@@ -40,7 +40,10 @@
    the same). INPUT: a count over 32 (REQ-INPUT-009) or over newest (REQ-INPUT-010) is KPNP_E_RANGE; bytes after
    the last command are KPNP_E_TRAILING (REQ-INPUT-012). LEGACY and GAMEDATA: the serial and the rest,
    uninterpreted. FILEREQ is a "fixed" body (bytes after the fields are ignored). FILEDATA: data over
-   KPNP_FILEDATA_MAX is KPNP_E_RANGE; any status is kept. */
+   KPNP_FILEDATA_MAX is KPNP_E_RANGE; any status is kept.
+
+   Not part of API v1 (kpnp/kpnp.h, "API v1"): a header for tools, which build against the library they ship
+   with; it may change in any revision. */
 
 #include <stddef.h>
 #include <stdint.h>

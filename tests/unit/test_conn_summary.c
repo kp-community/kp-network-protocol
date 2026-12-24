@@ -245,6 +245,80 @@ static void summary_protocol_close_diag(void)
 	TEST_CHECK(sh_destroy(&gs));
 }
 
+/* 4.4, 5.6: a connection this side was closing when a fresh request from its address and port overtook it ends
+   with its own CLOSED (cause CALLER, the reason and text given, close_diag 0), not REPLACED; the request is
+   answered, and the new connection's HELLO from that address and port is taken (the quarantine of the one before
+   is lifted from them). An open connection overtaken is still REPLACED, with close_diag 0. */
+static void summary_closing_overtaken_closed(void)
+{
+	kpnp_connect_ans ans;
+	sh_client a;
+	sh_client b;
+	sh_client n;
+
+	srv_connected(&a);
+	TEST_ASSERT(sh_connected(&gs, &b, 2u, 2000u) == KPNP_OK);
+	TEST_CHECK(kpnp_server_close(gs.s, a.cid, kpnp_close_reason_of(KPNP_CLOSE_FINISHED), "bye") == KPNP_OK);
+	TEST_CHECK(sh_connect_line(&gs, &a.addr, SH_LINE_WORD, NULL, &ans) == KPNP_OK && ans.kind == KPNP_ANS_ACCEPT);
+	TEST_ASSERT(sh_next(&gs) == KPNP_OK && gs.ev.kind == KPNP_SEV_CLOSED);
+	TEST_CHECK(kpnp_conn_id_eq(gs.ev.conn, a.cid));
+	TEST_CHECK(gs.ev.u.closed.cause == KPNP_CAUSE_CALLER && gs.ev.u.closed.reason.v == KPNP_CLOSE_FINISHED);
+	TEST_CHECK(gs.ev.u.closed.text.n == 3u && memcmp(gs.ev.u.closed.text.p, "bye", 3u) == 0);
+	TEST_CHECK(summary_sound(gs.ev.u.closed.summary) && gs.ev.u.closed.summary->close_diag == 0u);
+	TEST_CHECK(sh_next(&gs) == KPNP_EMPTY);
+	n = a;
+	n.cid = ans.conn;
+	n.seq = 0u;
+	n.off = 0u;
+	TEST_CHECK(sh_send_hello(&gs, &n) == KPNP_OK);
+	TEST_ASSERT(sh_next(&gs) == KPNP_OK && gs.ev.kind == KPNP_SEV_CONNECTED && kpnp_conn_id_eq(gs.ev.conn, n.cid));
+	TEST_CHECK(sh_connect_line(&gs, &b.addr, SH_LINE_WORD, NULL, &ans) == KPNP_OK && ans.kind == KPNP_ANS_ACCEPT);
+	TEST_ASSERT(sh_next(&gs) == KPNP_OK && gs.ev.kind == KPNP_SEV_REPLACED);
+	TEST_CHECK(kpnp_conn_id_eq(gs.ev.u.replaced.old_conn, b.cid) && kpnp_conn_id_eq(gs.ev.conn, ans.conn));
+	TEST_CHECK(summary_sound(gs.ev.u.replaced.summary) && gs.ev.u.replaced.summary->close_diag == 0u);
+	TEST_CHECK(sh_destroy(&gs));
+}
+
+/* 4.4: a closing connection overtaken by a request with no word, on an open level: its own CLOSED, and the request
+   is answered protocol 32. */
+static void summary_closing_overtaken_by_p32(void)
+{
+	kpnp_connect_ans ans;
+	sh_client a;
+
+	srv_connected(&a);
+	TEST_CHECK(kpnp_server_close(gs.s, a.cid, kpnp_close_reason_of(KPNP_CLOSE_FINISHED), "bye") == KPNP_OK);
+	TEST_CHECK(sh_connect_line(&gs, &a.addr, SH_LINE_P32, NULL, &ans) == KPNP_OK && ans.kind == KPNP_ANS_P32);
+	TEST_ASSERT(sh_next(&gs) == KPNP_OK && gs.ev.kind == KPNP_SEV_CLOSED && kpnp_conn_id_eq(gs.ev.conn, a.cid));
+	TEST_CHECK(gs.ev.u.closed.cause == KPNP_CAUSE_CALLER && gs.ev.u.closed.reason.v == KPNP_CLOSE_FINISHED);
+	TEST_CHECK(summary_sound(gs.ev.u.closed.summary) && gs.ev.u.closed.summary->close_diag == 0u);
+	TEST_CHECK(sh_next(&gs) == KPNP_EMPTY);
+	TEST_CHECK(sh_destroy(&gs));
+}
+
+/* kpnp/diag.h, 4.4: a connection closing for a protocol error when a fresh request overtakes it ends as that error
+   says: the DIAGNOSTIC event of its code, then CLOSED (cause PROTOCOL, reason 1) whose summary names the code. */
+static void summary_protocol_error_overtaken_closed(void)
+{
+	kpnp_connect_ans ans;
+	sh_client a;
+
+	srv_connected(&a);
+	TEST_CHECK(sh_send_hello(&gs, &a) == KPNP_OK); /* a second HELLO */
+	TEST_CHECK(sh_connect_line(&gs, &a.addr, SH_LINE_WORD, NULL, &ans) == KPNP_OK && ans.kind == KPNP_ANS_ACCEPT);
+	TEST_ASSERT(sh_next(&gs) == KPNP_OK && gs.ev.kind == KPNP_SEV_DIAGNOSTIC);
+	TEST_CHECK(kpnp_conn_id_eq(gs.ev.conn, a.cid));
+	TEST_CHECK(gs.ev.u.diagnostic.diag == KPNP_DIAG_HELLO_SECOND && gs.ev.u.diagnostic.code == KPNP_E_PROTOCOL);
+	TEST_ASSERT(sh_next(&gs) == KPNP_OK && gs.ev.kind == KPNP_SEV_CLOSED);
+	TEST_CHECK(kpnp_conn_id_eq(gs.ev.conn, a.cid));
+	TEST_CHECK(gs.ev.u.closed.cause == KPNP_CAUSE_PROTOCOL && gs.ev.u.closed.reason.v == KPNP_CLOSE_PROTOCOL);
+	TEST_CHECK(summary_sound(gs.ev.u.closed.summary));
+	TEST_CHECK(gs.ev.u.closed.summary->close_diag == KPNP_DIAG_HELLO_SECOND);
+	TEST_CHECK(sh_next(&gs) == KPNP_EMPTY);
+	TEST_CHECK(kpnp_server_cancel(gs.s, ans.conn) == KPNP_OK);
+	TEST_CHECK(sh_destroy(&gs));
+}
+
 /* 4.4, REQ-XLOSS-002: a pending connection's five seconds: its diagnostic (46) and then CLOSED; the summary has the
    peer, the version, the code counted once and the instant the five seconds ended. */
 static void summary_pending_timeout_46(void)
@@ -1061,6 +1135,9 @@ TEST_LIST = {
 	{"stats_ended_frozen_then_closed", stats_ended_frozen_then_closed},
 	{"summary_caller_close", summary_caller_close},
 	{"summary_protocol_close_diag", summary_protocol_close_diag},
+	{"summary_closing_overtaken_closed", summary_closing_overtaken_closed},
+	{"summary_closing_overtaken_by_p32", summary_closing_overtaken_by_p32},
+	{"summary_protocol_error_overtaken_closed", summary_protocol_error_overtaken_closed},
 	{"summary_pending_timeout_46", summary_pending_timeout_46},
 	{"summary_replaced_pending", summary_replaced_pending},
 	{"summary_replaced_active", summary_replaced_active},

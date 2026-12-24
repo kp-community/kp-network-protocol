@@ -5,6 +5,7 @@
   {"test": "unit.server_tick", "case": "refused_tick_keeps_newest", "level": "L2", "covers": ["api:kpnp_server_tick", "REQ-FNAME-031", "enc:1/0", "enc:2/0"], "presets": "all", "reference": null},
   {"test": "unit.server_tick", "case": "no_level_is_state", "level": "L2", "covers": ["api:kpnp_server_tick"], "presets": "all", "reference": null},
   {"test": "unit.server_tick", "case": "count_fixed_by_first_tick", "level": "L2", "covers": ["api:kpnp_server_tick", "type:kpnp_rows", "tb:TB7"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "count_stated_by_level", "level": "L2", "covers": ["api:kpnp_server_tick", "type:kpnp_level_desc", "type:kpnp_rows"], "presets": "all", "reference": null},
   {"test": "unit.server_tick", "case": "entities_from_the_world", "level": "L2", "covers": ["api:kpnp_server_tick", "tb:TB3"], "presets": "all", "reference": null},
   {"test": "unit.server_tick", "case": "page_from_the_classes", "level": "L2", "covers": ["api:kpnp_server_tick", "enc:2/0"], "presets": "all", "reference": null},
   {"test": "unit.server_tick", "case": "budget_shared_with_level_blocks", "level": "L2", "covers": ["type:kpnp_server_config", "tb:TB3"], "presets": "all", "reference": null},

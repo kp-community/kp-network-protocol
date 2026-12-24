@@ -22,4 +22,4 @@ expect stats.c.lost_by_time = 0
 expect ended c open
 expect ended s open
 
-hash: 21ee47bfc75419776fa93a54fb7b7362de7fd2f0459fb0a554af62d50c6ca6e7
+hash: bcf3a603b7f84c961312bdbb5187001a0b75f8d73cbb7c6bc64654f68ef47b45

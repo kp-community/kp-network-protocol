@@ -26,7 +26,11 @@
 
 /* The codecs, for tools that read or write bytes without a connection: test vector generators, packet dumpers,
    fuzzers. Each codec has its own header under kpnp/codec/; this one includes them all. The functions check their
-   arguments as the endpoint functions of kpnp/kpnp.h do and return a kpnp_result. */
+   arguments as the endpoint functions of kpnp/kpnp.h do and return a kpnp_result.
+
+   Not part of API v1 (kpnp/kpnp.h, "API v1"), and neither are the headers under kpnp/codec/ but negotiate.h and
+   gamebytes.h, which the endpoints' callers use: these are for tools, which build against the library they ship
+   with, and they may change in any revision. */
 
 #include <stdint.h>
 
@@ -58,7 +62,7 @@ enum { KPNP_AT_DATAGRAM = 1, KPNP_AT_STREAM = 2, KPNP_AT_BODY = 3 };
 /* What the protocol makes of a codec's result r by where the fault lies. A codec returns only KPNP_OK, KPNP_EMPTY
    and these errors: KPNP_E_SHORT, KPNP_E_MALFORMED, KPNP_E_RANGE, KPNP_E_TRAILING, KPNP_E_LIMIT, and the ones that
    are the caller's (KPNP_E_INVALID, KPNP_E_STRUCT_SIZE, KPNP_E_BUFFER, KPNP_E_NOMEM, KPNP_E_NOT_IMPLEMENTED,
-   KPNP_E_CANNOT_HOLD). The peer's faults map as follows:
+   KPNP_E_CANNOT_HOLD); no codec of this version returns KPNP_E_NOT_IMPLEMENTED. The peer's faults map as follows:
      KPNP_E_SHORT     datagram KPNP_DISCARDED, stream KPNP_WAIT, body KPNP_E_PROTOCOL
      KPNP_E_MALFORMED, KPNP_E_RANGE, KPNP_E_TRAILING, KPNP_E_LIMIT
                       datagram KPNP_DISCARDED, stream and body KPNP_E_PROTOCOL

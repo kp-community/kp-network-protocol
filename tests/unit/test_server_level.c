@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "acutest.h"
+#include "conn/kpnp_delivery.h"
 #include "endpoint/kpnp_server_impl.h"
 #include "kpnp/codec/control.h"
 #include "kpnp/codec/header.h"
@@ -366,6 +367,134 @@ static void level_limit_closes_reason2(void)
 	TEST_CHECK(sh_destroy(&g));
 }
 
+/* Accepted from host at port 1000 with a HELLO that states mtu (parameter 2), and CONNECTED taken. */
+static void connected_mtu(sh_client *c, uint8_t host, uint64_t mtu)
+{
+	uint8_t body[64];
+	size_t len = 0u;
+	kpnp_hello m;
+
+	memset(&m, 0, sizeof m);
+	m.size = (uint32_t)sizeof m;
+	m.offered_count = 1u;
+	m.offered[0] = kpnp_proto_ver_of(1u);
+	m.present = UINT64_C(1) << 2;
+	m.mtu = mtu;
+	TEST_ASSERT(kpnp_hello_write(&m, KPNP_FROM_CLIENT, kpnp_mspan_of(body, sizeof body), &len) == KPNP_OK);
+	TEST_ASSERT(sh_accept(&g, c, host, 1000u) == KPNP_OK);
+	TEST_ASSERT(sh_send(&g, c, KPNP_MSG_HELLO, body, len) == KPNP_OK);
+	TEST_ASSERT(sh_next(&g) == KPNP_OK && g.ev.kind == KPNP_SEV_CONNECTED && kpnp_conn_id_eq(g.ev.conn, c->cid));
+}
+
+/* Whether c's stream 0, from offset 0, holds a LEVEL (its serial in *serial). */
+static bool sent_level(const sh_client *c, uint64_t *serial)
+{
+	static sh_s0 s0;
+	uint64_t types[64];
+
+	memset(&s0, 0, sizeof s0);
+	sh_s0_collect(&g, c->cid, &s0);
+	(void)sh_s0_messages(&s0, types, 64u, serial);
+	return *serial != 0u;
+}
+
+/* Whether span t holds the bytes of text. */
+static bool holds_text(kpnp_span t, const char *text)
+{
+	size_t n = strlen(text);
+	size_t i;
+
+	for (i = 0u; i + n <= t.n; i++) {
+		if (memcmp(t.p + i, text, n) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* 7.6, 8.1: a level that states vis_bytes closes, at kpnp_server_level, a connection whose part 0 of a snapshot
+   cannot hold that run even with the shortest head and a player record of one byte: reason 2, cause CANNOT_HOLD, a
+   CLOSE text that names the length, and no LEVEL; a client of a larger mtu is sent the level. With vis_bytes 0 the
+   client of the small mtu is sent the level as before. */
+static void level_vis_bytes_closes_reason2(void)
+{
+	uint64_t serial = 0u;
+	sh_client a;
+	sh_client b;
+
+	sh_config(&g, 2u);
+	g.level.vis_bytes = 600u;
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(sh_classes_min(&g) == KPNP_OK);
+	connected_mtu(&a, 1u, KPNP_MTU_MIN);
+	connected_mtu(&b, 2u, 1200u);
+	TEST_CHECK(kpnp_server_level(g.s, a.cid, kpnp_entity_of(1u)) == KPNP_E_CLOSED);
+	TEST_CHECK(!sent_level(&a, &serial));
+	TEST_CHECK(kpnp_server_level(g.s, b.cid, kpnp_entity_of(1u)) == KPNP_OK);
+	TEST_CHECK(sent_level(&b, &serial) && serial == 1u);
+	sh_at(&g, 5000000u);
+	(void)sh_poll_all(&g, a.cid);
+	TEST_ASSERT(sh_next(&g) == KPNP_OK && g.ev.kind == KPNP_SEV_CLOSED && kpnp_conn_id_eq(g.ev.conn, a.cid));
+	TEST_CHECK(g.ev.u.closed.cause == KPNP_CAUSE_CANNOT_HOLD && g.ev.u.closed.reason.v == KPNP_CLOSE_LIMITS);
+	TEST_CHECK(holds_text(g.ev.u.closed.text, "600 vis bytes"));
+	TEST_MSG("text: %.*s", (int)g.ev.u.closed.text.n, (const char *)g.ev.u.closed.text.p);
+	g.level.vis_bytes = 0u;
+	TEST_ASSERT(sh_level(&g, KPNP_LEVEL_OPEN) == KPNP_OK && sh_classes_min(&g) == KPNP_OK);
+	connected_mtu(&a, 3u, KPNP_MTU_MIN);
+	TEST_CHECK(kpnp_server_level(g.s, a.cid, kpnp_entity_of(1u)) == KPNP_OK);
+	TEST_CHECK(sent_level(&a, &serial) && serial == 1u);
+	TEST_CHECK(sh_destroy(&g));
+}
+
+/* The longest run part 0 of a snapshot to c can carry after its least seven bytes (one each of level, number,
+   base, tick, pf and input, and a player head), the run's length included, from the client's direct_max. */
+static size_t vis_most(const sh_client *c)
+{
+	size_t room = kpnp_delivery_direct_max(kpnp_srv_lookup(g.s, c->cid)->conn.d) - 7u;
+	size_t v = room;
+
+	while (v > 0u && v + (v < 128u ? 1u : 2u) > room) {
+		v--;
+	}
+	return v;
+}
+
+/* 7.6, 8.1: the bound itself: a level whose vis_bytes is that run is sent; one byte more closes the connection. */
+static void level_vis_bytes_boundary(void)
+{
+	uint64_t serial = 0u;
+	size_t most;
+	sh_client a;
+	sh_client b;
+
+	sh_config(&g, 2u);
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	connected_mtu(&a, 1u, KPNP_MTU_MIN);
+	connected_mtu(&b, 2u, KPNP_MTU_MIN);
+	most = vis_most(&a);
+	TEST_CHECK(most > 500u && most < KPNP_MTU_MIN);
+	g.level.vis_bytes = most + 1u;
+	TEST_ASSERT(sh_level(&g, KPNP_LEVEL_OPEN) == KPNP_OK && sh_classes_min(&g) == KPNP_OK);
+	TEST_CHECK(kpnp_server_level(g.s, a.cid, kpnp_entity_of(1u)) == KPNP_E_CLOSED);
+	g.level.vis_bytes = most;
+	TEST_ASSERT(sh_level(&g, KPNP_LEVEL_OPEN) == KPNP_OK && sh_classes_min(&g) == KPNP_OK);
+	TEST_CHECK(kpnp_server_level(g.s, b.cid, kpnp_entity_of(1u)) == KPNP_OK);
+	TEST_CHECK(sent_level(&b, &serial) && serial == 1u);
+	TEST_CHECK(sh_destroy(&g));
+}
+
+/* 7.1: a vis_bytes above KPNP_MTU_MAX is refused when the level begins, and the level before stays. */
+static void level_begin_vis_bytes_invalid(void)
+{
+	sh_config(&g, 1u);
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	g.level.vis_bytes = KPNP_MTU_MAX + 1u;
+	TEST_CHECK(sh_level(&g, 0u) == KPNP_E_INVALID && (g.s->level.flags & KPNP_LEVEL_OPEN) != 0u);
+	g.level.vis_bytes = KPNP_MTU_MAX;
+	TEST_CHECK(sh_level(&g, 0u) == KPNP_OK && g.s->vis_bytes == KPNP_MTU_MAX);
+	TEST_CHECK(sh_destroy(&g));
+}
+
 /* The least connection budget create accepts for the harness's configuration. */
 static size_t least_budget(void)
 {
@@ -648,6 +777,9 @@ TEST_LIST = {
 	{"level_serial_per_connection", level_serial_per_connection},
 	{"level_gamedir_change_invalid", level_gamedir_change_invalid},
 	{"level_limit_closes_reason2", level_limit_closes_reason2},
+	{"level_vis_bytes_closes_reason2", level_vis_bytes_closes_reason2},
+	{"level_vis_bytes_boundary", level_vis_bytes_boundary},
+	{"level_begin_vis_bytes_invalid", level_begin_vis_bytes_invalid},
 	{"level_atomic_room", level_atomic_room},
 	{"level_need_against_queue", level_need_against_queue},
 	{"enter_after_ready_event", enter_after_ready_event},

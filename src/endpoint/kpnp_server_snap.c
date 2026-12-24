@@ -58,12 +58,11 @@ static bool stored_tick(const kpnp_server *s, kpnp_tick *newest)
 }
 
 /* 8.1, 4.6 */
-kpnp_result kpnp_server_snapshot_due(const kpnp_server *s, kpnp_conn_id c, kpnp_time_us now, bool *due)
+kpnp_result kpnp_server_snapshot_due(const kpnp_server *s, kpnp_conn_id c, bool *due)
 {
 	const kpnp_srv_slot *x;
 	kpnp_tick newest = kpnp_tick_of(0u);
 
-	(void)now; /* the interval is counted in ticks */
 	if (s == NULL || !kpnp_conn_id_valid(c) || due == NULL) {
 		return KPNP_E_INVALID;
 	}
@@ -283,6 +282,9 @@ kpnp_result kpnp_server_snapshot(kpnp_server *s, kpnp_conn_id c, const kpnp_view
 	r = kpnp_srv_check_view(v);
 	if (r != KPNP_OK) {
 		return r;
+	}
+	if (s->have_level && s->vis_bytes != 0u && v->vis.n > s->vis_bytes) {
+		return KPNP_E_INVALID; /* longer than the level stated */
 	}
 	kpnp_srv_settle(s);
 	r = kpnp_srv_open_conn(s, c, &x);

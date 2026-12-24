@@ -27,4 +27,4 @@ expect world read > 40
 expect world rel_missing = 0
 expect world no_room = 0
 
-hash: aa0defa318df2f2f8ddfa6fec9bbeed30744652fd37b2b07b8921ff3a6c032cd
+hash: e7eced622576eb95b8b2089909b3c6aa9cd4f57964de47ce09df92cb45b0e077

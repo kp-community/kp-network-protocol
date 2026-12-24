@@ -25,7 +25,10 @@
 #define KPNP_CODEC_PRIM_H
 
 /* 6.1: the primitives of the wire format, for tools. A value that is not in the one accepted form is an error, not
-   a different value. */
+   a different value.
+
+   Not part of API v1 (kpnp/kpnp.h, "API v1"): a header for tools, which build against the library they ship
+   with; it may change in any revision. */
 
 #include <stddef.h>
 #include <stdint.h>

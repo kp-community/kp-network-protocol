@@ -639,7 +639,9 @@ _Static_assert(offsetof(kpnp_level_desc, map) == offsetof(kpnp_level_desc, game)
 _Static_assert(offsetof(kpnp_level_desc, title) == offsetof(kpnp_level_desc, map) + KPNP_LAYOUT_SIZE(kpnp_level_desc, map), "kpnp_level_desc: title follows map");
 _Static_assert(offsetof(kpnp_level_desc, movement) == offsetof(kpnp_level_desc, title) + KPNP_LAYOUT_SIZE(kpnp_level_desc, title), "kpnp_level_desc: movement follows title");
 _Static_assert(offsetof(kpnp_level_desc, move_id) == offsetof(kpnp_level_desc, movement) + KPNP_LAYOUT_SIZE(kpnp_level_desc, movement), "kpnp_level_desc: move_id follows movement");
-KPNP_LAYOUT_ENDS_AT(kpnp_level_desc, move_id);
+_Static_assert(offsetof(kpnp_level_desc, entity_capacity) == offsetof(kpnp_level_desc, move_id) + KPNP_LAYOUT_SIZE(kpnp_level_desc, move_id), "kpnp_level_desc: entity_capacity follows move_id");
+_Static_assert(offsetof(kpnp_level_desc, vis_bytes) == offsetof(kpnp_level_desc, entity_capacity) + KPNP_LAYOUT_SIZE(kpnp_level_desc, entity_capacity), "kpnp_level_desc: vis_bytes follows entity_capacity");
+KPNP_LAYOUT_ENDS_AT(kpnp_level_desc, vis_bytes);
 /* kpnp_rows (include/kpnp/kpnp.h) */
 _Static_assert(offsetof(kpnp_rows, size) == 0u, "kpnp_rows: size is the first member");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_rows, size) == 4u, "kpnp_rows: size is 32 bits");

@@ -35,7 +35,7 @@ static const kpnp_diag_info table[] = {
 	    "a direct message was dropped unsent at its expiry"),
 	ROW(KPNP_DIAG_ACK_IGNORED, "5.3", "REQ-ACK-003", KPNP_OK, KPNP_DIAGK_SURVIVED,
 	    "an acknowledgement of a sequence not sent, or too old, was ignored"),
-	ROW(KPNP_DIAG_RTT_NO_SAMPLE, "5.3", "", KPNP_OK, KPNP_DIAGK_SURVIVED,
+	ROW(KPNP_DIAG_RTT_NO_SAMPLE, "5.3", "", KPNP_OK, KPNP_DIAGK_COUNT_ONLY,
 	    "an acknowledgement gave no round-trip sample"),
 	ROW(KPNP_DIAG_STREAM_UNKNOWN, "6.4", "REQ-STREAM-010", KPNP_E_PROTOCOL, KPNP_DIAGK_PROTOCOL,
 	    "a STREAM message named a stream that does not exist"),

@@ -11,6 +11,11 @@ endforeach()
 # the layout proof that unit.api compiles is what tools/gen_layout_asserts.py writes from the headers of today
 kpnp_add_py_test(NAME api.layout_current SCRIPT "${PROJECT_SOURCE_DIR}/tools/gen_layout_asserts.py"
 	ARGS --check "${PROJECT_SOURCE_DIR}" LABELS api)
+# API v1 is frozen: tests/api/api_v1.lock.txt holds every function, typedef, member and constant of the headers engine
+# code includes, and the headers still declare each as locked, members first and in order, with every addition
+# recorded under the revision KPNP_API_REVISION names (tools/gen_api_lock.py)
+kpnp_add_py_test(NAME api.frozen SCRIPT "${PROJECT_SOURCE_DIR}/tools/gen_api_lock.py"
+	ARGS --check "${PROJECT_SOURCE_DIR}" LABELS api)
 # a shared library exports every function the public headers declare with KPNP_API, and nothing else: dumpbin
 # reads the DLL (it is on PATH inside the MSVC environment the workflow runs in), nm the ELF library
 if(KPNP_SHARED AND (MSVC OR NOT WIN32))

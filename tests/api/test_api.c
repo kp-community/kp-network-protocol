@@ -327,6 +327,17 @@ static kpnp_server *real_level(const fixture *v)
 
 /* The proof is the _Static_asserts of layout_asserts.h, made where this file compiles: on every preset, so on
    32-bit and 64-bit targets. A test checks that the file is what the script writes from today's headers. */
+
+/* A new event kind may grow the union of an event struct (kpnp/kpnp.h, "API v1"), but as a visible act: the sizes
+   of API v1's event structs on each pointer width, changed only with the revision that adds such a kind. */
+#if UINTPTR_MAX == UINT64_MAX
+_Static_assert(sizeof(kpnp_server_event) == 64u, "kpnp_server_event: the size of API v1 on a 64-bit target");
+_Static_assert(sizeof(kpnp_client_event) == 224u, "kpnp_client_event: the size of API v1 on a 64-bit target");
+#else
+_Static_assert(sizeof(kpnp_server_event) == 48u, "kpnp_server_event: the size of API v1 on a 32-bit target");
+_Static_assert(sizeof(kpnp_client_event) == 208u, "kpnp_client_event: the size of API v1 on a 32-bit target");
+#endif
+
 static void layout_asserts(void)
 {
 	TEST_CHECK(KPNP_LAYOUT_STRUCTS > 0u);
@@ -392,8 +403,8 @@ static void null_server_play(fixture *v)
 	INVALID(kpnp_server_tick(s, kpnp_tick_of(1u), NULL));
 	INVALID(kpnp_server_snapshot(NULL, C1, &v->view));
 	INVALID(kpnp_server_snapshot(s, C1, NULL));
-	INVALID(kpnp_server_snapshot_due(NULL, C1, T0, &due));
-	INVALID(kpnp_server_snapshot_due(s, C1, T0, NULL));
+	INVALID(kpnp_server_snapshot_due(NULL, C1, &due));
+	INVALID(kpnp_server_snapshot_due(s, C1, NULL));
 	INVALID(kpnp_server_conn_stats(NULL, C1, &v->stats));
 	INVALID(kpnp_server_conn_stats(s, C1, NULL));
 	INVALID(kpnp_server_send_event(NULL, C1, &v->evout));
@@ -527,7 +538,7 @@ static void range_connections(fixture *v)
 	INVALID(kpnp_server_cancel(s, C0));
 	INVALID(kpnp_server_level(s, C0, kpnp_entity_of(1u)));
 	INVALID(kpnp_server_snapshot(s, C0, &v->view));
-	INVALID(kpnp_server_snapshot_due(s, C0, T0, &due));
+	INVALID(kpnp_server_snapshot_due(s, C0, &due));
 	INVALID(kpnp_server_conn_stats(s, C0, &v->stats));
 	INVALID(kpnp_server_send_event(s, C0, &v->evout));
 	INVALID(kpnp_server_game_bytes(s, C0, &v->gb));
@@ -617,6 +628,7 @@ static void range_server_structs(fixture *v)
 	BAD_VALUE_CHECK(v->level, movement, NULL, kpnp_server_level_begin(s, &v->level), KPNP_OK);
 	BAD_VALUE_CHECK(v->level, move_id, kpnp_span_of(v->bytes, KPNP_MOVE_ID_MAX + 1u),
 	                kpnp_server_level_begin(s, &v->level), KPNP_OK);
+	BAD_VALUE_CHECK(v->level, vis_bytes, KPNP_MTU_MAX + 1u, kpnp_server_level_begin(s, &v->level), KPNP_OK);
 	/* a level begun: the request is answered, each time with the same answer */
 	BAD_VALUE_CHECK(v->addr, family, 0u, kpnp_server_connect(s, &v->req, T0, &v->ans), KPNP_OK);
 	BAD_VALUE_CHECK(v->addr, ip[15], 1u, kpnp_server_connect(s, &v->req, T0, &v->ans), KPNP_OK);

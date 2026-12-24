@@ -61,7 +61,7 @@ static kpnp_a2 g_a2;
 static kpnp_server *g_server;
 
 static const kpnp_level_desc g_level = {sizeof(kpnp_level_desc), 0u, 0u, {100000u}, "main", "m1", "Level", "kp.pmove",
-	{NULL, 0u}};
+	{NULL, 0u}, 0u, 0u};
 
 /* A server of one connection over the malloc adapter. */
 static void server_up(void)
