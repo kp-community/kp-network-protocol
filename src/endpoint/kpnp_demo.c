@@ -208,6 +208,15 @@ kpnp_result kpnp_demo_player_next_event(kpnp_demo_player *p, kpnp_client_event *
 	}
 }
 
+/* 13: for now no event is said to wait: KPNP_EMPTY for every player, and *demo_time is not written. */
+kpnp_result kpnp_demo_player_peek_time(kpnp_demo_player *p, kpnp_time_us *demo_time)
+{
+	if (p == NULL || demo_time == NULL) {
+		return KPNP_E_INVALID;
+	}
+	return KPNP_EMPTY;
+}
+
 /* 13: the client inside the player. */
 const kpnp_client *kpnp_demo_player_client(const kpnp_demo_player *p)
 {

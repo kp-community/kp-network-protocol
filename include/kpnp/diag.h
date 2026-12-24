@@ -87,6 +87,12 @@ typedef struct kpnp_conn_stats {
 	kpnp_level_serial level;        /* the serial in force */
 	uint64_t events_dropped;        /* events of a record (KPNP_SEV_INPUT, KPNP_SEV_CEVENT, KPNP_CEV_EVENT) still
 	                                   queued when their level ended, dropped untaken */
+	uint64_t entities_held;         /* entity records left out of the snapshots made for the client (8.4), each
+	                                   counted in every snapshot that leaves it out; a server's count, zero on a
+	                                   client */
+	uint64_t events_peak;           /* the most events that waited for next_event at a moment when one of this
+	                                   connection's was queued, that one counted. A server keeps one queue for all
+	                                   its connections, so its figure counts their events too */
 } kpnp_conn_stats;
 
 /* ---- diagnostics ----
@@ -168,15 +174,16 @@ enum {
 	KPNP_DIAG_FILEREQ_BAD = 65,        /* 12.3: a malformed FILEREQ, an entry not listed, an offset past its size */
 	KPNP_DIAG_FILEDATA_BAD = 66,       /* 12.3: a malformed FILEDATA, or one with more than 16384 bytes of data */
 	KPNP_DIAG_FILEDATA_STALE = 67,     /* 12.3: a FILEDATA the newest request does not lead the client to expect */
-	/* 68 to 73: their numbers are frozen; when a demo player gives them is provisional with the demo calls
+	/* 68 to 74: their numbers are frozen; when a demo player gives them is provisional with the demo calls
 	   (kpnp/kpnp.h, "API v1") */
 	KPNP_DIAG_DEMO_CUT = 68,           /* 13: a demo file cut short */
 	KPNP_DIAG_DEMO_BROKEN = 69,        /* 13: a malformed record header */
-	KPNP_DIAG_DEMO_REFUSED = 70,       /* 13: no signature, the first two whole records not of kind 1 and 2, or a
-	                                      HELLO record past its maximum */
+	KPNP_DIAG_DEMO_REFUSED = 70,       /* 13: no signature, or a HELLO record past its maximum */
 	KPNP_DIAG_DEMO_EXT = 71,           /* 13: the recording used an extension the library lacks */
-	KPNP_DIAG_DEMO_LIMIT = 72,         /* 13, 4.5: a limit of the record of kind 1 above the player's */
-	KPNP_DIAG_DEMO_DGRAM = 73          /* 13, 5.5: a record of kind 4 longer than a datagram can be */
+	KPNP_DIAG_DEMO_LIMIT = 72,         /* 13, 4.5: a limit of the record of kind 1 the player cannot play under, or
+	                                      a record beyond a limit the player holds lower */
+	KPNP_DIAG_DEMO_DGRAM = 73,         /* 13, 5.5: a record of kind 4 longer than a datagram can be */
+	KPNP_DIAG_DEMO_ORDER = 74          /* 13: the first two whole records are not of kinds 1 and 2 */
 };
 
 /* What a diagnostic is (kpnp_diag_info.kind). */

@@ -188,6 +188,7 @@ typedef struct kpnp_snapenc_stats {
 	uint64_t events_lost;   /* records with a due "event" held back (16) */
 	uint64_t unranked;      /* snapshots with a base made by the rule with no base */
 	uint64_t records_staged; /* records encoded into the staging buffer for hold-back with a base: each once */
+	uint64_t records_direct; /* records written straight into parts, with no staging, in snapshots kept */
 } kpnp_snapenc_stats;
 
 /* The ages of hold-back with a base: one uint16_t for each of entities entity numbers, the first bytes of the tick

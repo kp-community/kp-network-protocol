@@ -9,7 +9,7 @@
    object and wants that object's real result: KPNP_E_CLOSED from a server for a connection it does not have,
    KPNP_E_STATE for a declaration before a level is begun and from a client that is not connected or holds no
    snapshot, KPNP_OK for tables the fixture's level takes. The demo calls are unit.api_rec's and
-   unit.api_demo's. */
+   unit.api_demo's, but for kpnp_client_demo_stats before a start and kpnp_demo_player_peek_time on a new player. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -20,6 +20,7 @@
 #include "kpnp_test_count.h"
 #include "kpnp/codec.h"
 #include "kpnp/kpnp.h"
+#include "kpnp_malloc_alloc.h"
 #include "layout_asserts.h"
 
 #define INVALID(call) EXPECT(call, KPNP_E_INVALID)
@@ -1109,6 +1110,96 @@ static void path_check_is_public(void)
 	EXPECT(kpnp_path_check(NULL, &p), KPNP_E_INVALID);
 }
 
+/* ---- server_due ---- */
+
+/* 5.5: kpnp_server_due refuses its arguments without writing *n; a server with no connection has none due; a
+   pending connection is listed, and with no room KPNP_E_BUFFER gives the count; a later now is only compared; the
+   count is never above max_connections + max_pending (1 and its default 1 on the real server). */
+static void server_due_lists(void)
+{
+	fixture *v = fresh();
+	const kpnp_time_us t1 = kpnp_time_of(1000000u);
+	const kpnp_time_us t2 = kpnp_time_of(2000000u);
+	kpnp_conn_id ids[4];
+	size_t n = 99u;
+	kpnp_server *s;
+
+	api_real_server_end(); /* a new server: no connection, no time given yet */
+	s = api_real_server();
+	TEST_ASSERT(s != NULL);
+	EXPECT(kpnp_server_due(NULL, T0, ids, 4u, &n), KPNP_E_INVALID);
+	EXPECT(kpnp_server_due(s, T0, ids, 4u, NULL), KPNP_E_INVALID);
+	EXPECT(kpnp_server_due(s, T0, NULL, 1u, &n), KPNP_E_INVALID);
+	TEST_CHECK(n == 99u);
+	EXPECT(kpnp_server_due(s, T0, NULL, 0u, &n), KPNP_OK);
+	TEST_CHECK(n == 0u);
+	v->addr.port = 27910u;
+	s = real_level(v);
+	EXPECT(kpnp_server_connect(s, &v->req, t1, &v->ans), KPNP_OK);
+	TEST_ASSERT(v->ans.kind == KPNP_ANS_ACCEPT);
+	n = 99u;
+	EXPECT(kpnp_server_due(s, T0, ids, 4u, &n), KPNP_E_INVALID); /* earlier than the latest */
+	TEST_CHECK(n == 99u);
+	memset(ids, 0, sizeof ids);
+	EXPECT(kpnp_server_due(s, t1, ids, 4u, &n), KPNP_OK);
+	TEST_CHECK(n == 1u && kpnp_conn_id_eq(ids[0], v->ans.conn));
+	n = 99u;
+	EXPECT(kpnp_server_due(s, t1, NULL, 0u, &n), KPNP_E_BUFFER);
+	TEST_CHECK(n == 1u);
+	EXPECT(kpnp_server_due(s, t2, ids, 4u, &n), KPNP_OK);
+	TEST_CHECK(n == 1u);
+	EXPECT(kpnp_server_due(s, t1, ids, 4u, &n), KPNP_OK); /* t2 was only compared */
+	TEST_CHECK(n == 1u);
+	api_real_server_end();
+}
+
+/* ---- the demo calls ---- */
+
+/* 13: a client that never recorded has no figures to give; the arguments are refused first. */
+static void client_demo_stats_before_start(void)
+{
+	kpnp_demo_rec_stats st;
+	kpnp_client *c = api_real_client();
+
+	TEST_ASSERT(c != NULL);
+	memset(&st, 0, sizeof st);
+	st.size = SZ(st);
+	EXPECT(kpnp_client_demo_stats(NULL, &st), KPNP_E_INVALID);
+	EXPECT(kpnp_client_demo_stats(c, NULL), KPNP_E_INVALID);
+	EXPECT(kpnp_client_demo_stats(c, &st), KPNP_E_STATE);
+	api_real_client_end();
+}
+
+/* 13: a new player has no event waiting, and *demo_time is left as it was. The player's limits are the fixture's
+   client limits without the connection's members, over the malloc adapter. */
+static void demo_peek_on_new_player(void)
+{
+	fixture *v = fresh();
+	kpnp_demo_player_config cfg;
+	kpnp_limits lim = v->clim;
+	kpnp_allocator alloc;
+	kpnp_demo_player *p = NULL;
+	kpnp_time_us t = kpnp_time_of(7u);
+
+	lim.mtu = 0u;
+	lim.rate = kpnp_rate_of(0u);
+	lim.window = 0u;
+	lim.max_message = 0u;
+	lim.ack_delay = kpnp_dur_of(0u);
+	kpnp_malloc_alloc_init(&alloc);
+	memset(&cfg, 0, sizeof cfg);
+	cfg.size = SZ(cfg);
+	cfg.limits = &lim;
+	cfg.alloc = &alloc;
+	cfg.level_arena_budget = (size_t)(lim.max_table_bytes + lim.max_manifest) + 65536u; /* the floor */
+	TEST_ASSERT(kpnp_demo_player_create(&cfg, &p) == KPNP_OK && p != NULL);
+	EXPECT(kpnp_demo_player_peek_time(NULL, &t), KPNP_E_INVALID);
+	EXPECT(kpnp_demo_player_peek_time(p, NULL), KPNP_E_INVALID);
+	EXPECT(kpnp_demo_player_peek_time(p, &t), KPNP_EMPTY);
+	TEST_CHECK(kpnp_time_eq(t, kpnp_time_of(7u)));
+	kpnp_demo_player_destroy(p);
+}
+
 /* ---- event_kinds_distinct ---- */
 
 /* The kinds as the generated list has them (every KPNP_SEV_* and KPNP_CEV_* of kpnp.h): 1, 2, ... in order, with no
@@ -1150,6 +1241,9 @@ TEST_LIST = {
 	{"destroy_null", destroy_null},
 	{"begin_checks_the_iterators", begin_checks_the_iterators},
 	{"path_check_is_public", path_check_is_public},
+	{"server_due_lists", server_due_lists},
+	{"client_demo_stats_before_start", client_demo_stats_before_start},
+	{"demo_peek_on_new_player", demo_peek_on_new_player},
 	{"event_kinds_distinct", event_kinds_distinct},
 	{NULL, NULL}
 };

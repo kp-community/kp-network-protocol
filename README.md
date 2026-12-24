@@ -52,9 +52,11 @@ code includes: `kpnp/kpnp.h`, `kpnp/types.h`, `kpnp/ports.h`, `kpnp/diag.h`, `kp
   refused that was accepted, is incompatible: it raises `KPNP_API_VERSION` and needs the maintainer's approval.
 - **Check both numbers once at start-up.** A caller checks that `kpnp_api_version()` equals the `KPNP_API_VERSION` it
   was built with and that `kpnp_api_revision()` is at least the `KPNP_API_REVISION` it was built with.
-- **Provisional parts.** The demo calls and `kpnp_demo_player_config`, and the HTTP fetch (`KPNP_CEV_FILE_HTTP`,
-  `kpnp_client_file_done` and what the `url` members mean) are marked provisional: they may change with a revision
-  until the engine uses them. The numbers they use and the places of the members they use stay as they are.
+  `kpnp_api_compatible(kpnp_api_version(), kpnp_api_revision())` in `kpnp/kpnp.h` makes that check.
+- **Provisional parts.** The demo calls, `kpnp_demo_player_config` and `kpnp_demo_rec_stats`, and the HTTP fetch
+  (`KPNP_CEV_FILE_HTTP`, `kpnp_client_file_done` and what the `url` members mean) are marked provisional: they may
+  change with a revision until the engine uses them. The numbers they use and the places of the members they use stay
+  as they are.
 - **Not covered.** The tools headers (`kpnp/codec.h` and the rest of `kpnp/codec/`, `kpnp/registry.h`, `kpnp/arena.h`)
   are for tools, which build against the library they ship with.
 - **Pin a release or a commit.** A consumer pins a release tag (the first is `v0.1.0`, a pre-release while the

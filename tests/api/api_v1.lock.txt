@@ -1160,3 +1160,20 @@ directive kpnp/codec/gamebytes.h 8 #endif
 directive kpnp/codec/gamebytes.h 9 #ifdef __cplusplus
 directive kpnp/codec/gamebytes.h 10 #endif
 directive kpnp/codec/gamebytes.h 11 #endif
+
+KPNP_API_REVISION 1
+inline kpnp_api_compatible(uint32_t, uint32_t) -> bool body=2629d47d08136e1c
+function kpnp_server_due(const kpnp_server *, kpnp_time_us, kpnp_conn_id *, size_t, size_t *) -> kpnp_result
+provisional struct kpnp_demo_rec_stats
+provisional member kpnp_demo_rec_stats.size uint32_t
+provisional member kpnp_demo_rec_stats.pad uint32_t
+provisional member kpnp_demo_rec_stats.snapshots uint64_t
+provisional member kpnp_demo_rec_stats.records uint64_t
+provisional member kpnp_demo_rec_stats.bytes uint64_t
+provisional member kpnp_demo_rec_stats.held_peak uint64_t
+provisional member kpnp_demo_rec_stats.budget uint64_t
+provisional function kpnp_client_demo_stats(const kpnp_client *, kpnp_demo_rec_stats *) -> kpnp_result
+provisional function kpnp_demo_player_peek_time(kpnp_demo_player *, kpnp_time_us *) -> kpnp_result
+member kpnp_conn_stats.entities_held uint64_t
+member kpnp_conn_stats.events_peak uint64_t
+constant KPNP_DIAG_DEMO_ORDER = 74 (enum KPNP_DIAG_SHORT_HEADER)

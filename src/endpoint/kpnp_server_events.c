@@ -379,3 +379,28 @@ kpnp_time_us kpnp_server_wake(const kpnp_server *s)
 	}
 	return wake;
 }
+
+/* 5.5: for now every pending and every active connection is listed, in slot order: a superset of the due ones,
+   which a caller that polls what is listed can always take. A connection that has ended is not listed. */
+kpnp_result kpnp_server_due(const kpnp_server *s, kpnp_time_us now, kpnp_conn_id *ids, size_t cap, size_t *n)
+{
+	size_t k = 0u;
+	size_t i;
+
+	if (s == NULL || n == NULL || (ids == NULL && cap > 0u) || kpnp_time_lt(now, s->now)) {
+		return KPNP_E_INVALID;
+	}
+	for (i = 0u; i < s->n_slots; i++) {
+		const kpnp_srv_slot *x = &s->slot[i];
+
+		if (x->state != KPNP_SLOT_PENDING && x->state != KPNP_SLOT_ACTIVE) {
+			continue;
+		}
+		if (ids != NULL && k < cap) {
+			ids[k] = x->cid;
+		}
+		k++;
+	}
+	*n = k;
+	return k > cap ? KPNP_E_BUFFER : KPNP_OK;
+}

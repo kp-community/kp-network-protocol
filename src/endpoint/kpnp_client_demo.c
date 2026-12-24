@@ -18,6 +18,7 @@
 
 #include "base/kpnp_arith.h"
 #include "base/kpnp_bytes.h"
+#include "base/kpnp_diag.h"
 #include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_files.h"
 #include "conn/kpnp_session_snap_rx.h"
@@ -458,6 +459,34 @@ kpnp_result kpnp_client_demo_stop(kpnp_client *c)
 		return KPNP_E_STATE;
 	}
 	finish(c->demo, c->now);
+	return KPNP_OK;
+}
+
+/* The first size of kpnp_demo_rec_stats: its members up to budget. */
+#define REC_STATS_FIRST (offsetof(kpnp_demo_rec_stats, budget) + sizeof(uint64_t))
+
+/* 13: the figures of the recording started last. For now its budget is given and the counts read as zero. */
+kpnp_result kpnp_client_demo_stats(const kpnp_client *c, kpnp_demo_rec_stats *out)
+{
+	kpnp_demo_rec_stats src;
+	uint32_t size;
+	kpnp_result r;
+
+	if (c == NULL || out == NULL) {
+		return KPNP_E_INVALID;
+	}
+	size = out->size;
+	r = kpnp_stats_size_ok(size, REC_STATS_FIRST, sizeof src);
+	if (r != KPNP_OK) {
+		return r;
+	}
+	if (c->demo == NULL) {
+		return KPNP_E_STATE;
+	}
+	memset(&src, 0, sizeof src);
+	src.size = size;
+	src.budget = (uint64_t)c->demo->cap;
+	memcpy(out, &src, size);
 	return KPNP_OK;
 }
 
