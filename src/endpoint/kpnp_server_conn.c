@@ -120,11 +120,24 @@ static void diag_in(void *owner, const kpnp_ev_diag *g)
 	e->ev.u.diagnostic = *g;
 }
 
+/* 5.6: x, which ended as e says, ends with KPNP_SEV_CLOSED: its cause, reason, text and diagnostic, its
+   identifier and address quarantined for five seconds from its end. */
+static void end_closed(kpnp_server *s, kpnp_srv_slot *x, const kpnp_delivery_end_info *e)
+{
+	kpnp_endclose end;
+
+	kpnp_endpump_end_of(&x->conn, e, &end);
+	if (x->close_cause != 0u) {
+		end.cause = x->close_cause; /* 5.6: reason 2, which the cause says; no code (delivery's is 0) */
+	}
+	kpnp_srv_quarantine(s, x, true, kpnp_endpump_hold_end(e->when));
+	kpnp_srv_push_closed(s, x, &end);
+}
+
 void kpnp_srv_check_end(kpnp_server *s, kpnp_srv_slot *x)
 {
 	srv_pump q = {s, x};
 	kpnp_delivery_end_info e;
-	kpnp_endclose end;
 
 	if (x->state != KPNP_SLOT_ACTIVE) {
 		return;
@@ -134,15 +147,22 @@ void kpnp_srv_check_end(kpnp_server *s, kpnp_srv_slot *x)
 	if (x->conn.backlog || x->conn.diag_wait) {
 		s->catch_up_due = true; /* next_event hands them up as the caller takes events */
 	}
-	if (!kpnp_endpump_end_ready(&x->conn, s->now, &e)) {
-		return;
+	if (kpnp_endpump_end_ready(&x->conn, s->now, &e)) {
+		end_closed(s, x, &e);
 	}
-	kpnp_endpump_end_of(&x->conn, &e, &end);
-	if (x->close_cause != 0u) {
-		end.cause = x->close_cause; /* 5.6: reason 2, which the cause says; no code (delivery's is 0) */
+}
+
+bool kpnp_srv_end_overtaken(kpnp_server *s, kpnp_srv_slot *x)
+{
+	srv_pump q = {s, x};
+	kpnp_delivery_end_info e;
+
+	if (x->state != KPNP_SLOT_ACTIVE || kpnp_delivery_end(x->conn.d, &e) != KPNP_OK) {
+		return false;
 	}
-	kpnp_srv_quarantine(s, x, true, kpnp_endpump_hold_end(e.when));
-	kpnp_srv_push_closed(s, x, &end);
+	kpnp_endpump_diags(&x->conn, &s->ring, diag_in, &q);
+	end_closed(s, x, &e);
+	return true;
 }
 
 /* ---- the calls that name a connection ---- */

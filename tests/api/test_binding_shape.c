@@ -509,7 +509,7 @@ static void reset(world *w)
 
 /* The level every declaration of this test starts: a level of its own, so that each class is declared once in it. */
 static const kpnp_level_desc g_level = {sizeof(kpnp_level_desc), 0u, 0u, {100000u}, "main", "m1", "Level", "kp.pmove",
-	{NULL, 0u}};
+	{NULL, 0u}, 0u, 0u};
 
 /* n classes declared by a real server in a level of their own, after the tables the index fields name (7.4, 7.5:
    256 entries of up to 63 bytes each) when with_tables. */

@@ -12,6 +12,7 @@
   {"test": "unit.server_snap", "case": "stream0_full_is_buffer", "level": "L2", "covers": ["api:kpnp_server_snapshot", "msg:PARAM"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "player_row_judged", "level": "L2", "covers": ["api:kpnp_server_snapshot", "record:player", "type:kpnp_view"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "player_row_null_without_bytes", "level": "L2", "covers": ["api:kpnp_server_snapshot", "type:kpnp_view"], "presets": "all", "reference": null},
+  {"test": "unit.server_snap", "case": "vis_over_stated_invalid", "level": "L2", "covers": ["api:kpnp_server_snapshot", "type:kpnp_level_desc", "type:kpnp_view"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "base_from_acknowledgement", "level": "L2", "covers": ["REQ-BASE-001", "REQ-BASE-002", "msg:INPUT", "msg:SNAP"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "older_parts_replaced", "level": "L2", "covers": ["api:kpnp_server_snapshot", "msg:SNAP"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "due_at_intervals", "level": "L2", "covers": ["REQ-PARAM-001", "api:kpnp_server_snapshot_due"], "presets": "all", "reference": null},

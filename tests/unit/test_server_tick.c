@@ -362,6 +362,31 @@ static void count_fixed_by_first_tick(void)
 	finish();
 }
 
+/* 8.1: a level that states entity_capacity takes ticks of that count only: another count is KPNP_E_INVALID, before
+   anything is stored, from the level's first tick on; a level that states 0 goes by its first tick as before. */
+static void count_stated_by_level(void)
+{
+	sh_config(&g, 1u);
+	g.level.entity_capacity = 6u;
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(classes(g.s) == KPNP_OK);
+	world(5u);
+	put(1u, 1u);
+	TEST_CHECK(tick(1u) == KPNP_E_INVALID && store() == NULL);
+	world(6u);
+	put(1u, 1u);
+	TEST_CHECK(tick(1u) == KPNP_OK && newest() == 1u && holds(1u, 1u));
+	world(8u);
+	put(2u, 2u);
+	TEST_CHECK(tick(2u) == KPNP_E_INVALID && newest() == 1u && absent(2u));
+	g.level.entity_capacity = 0u;
+	next_level();
+	world(8u);
+	put(7u, 7u);
+	TEST_CHECK(tick(1u) == KPNP_OK && newest() == 1u && holds(7u, 7u));
+	finish();
+}
+
 /* ---- the store's shape ---- */
 
 /* The store is made for the level's count (at least 2048): a row past it in a later tick is the caller's misuse,
@@ -1365,6 +1390,7 @@ TEST_LIST = {
 	{"refused_tick_keeps_newest", refused_tick_keeps_newest},
 	{"no_level_is_state", no_level_is_state},
 	{"count_fixed_by_first_tick", count_fixed_by_first_tick},
+	{"count_stated_by_level", count_stated_by_level},
 	{"entities_from_the_world", entities_from_the_world},
 	{"page_from_the_classes", page_from_the_classes},
 	{"budget_shared_with_level_blocks", budget_shared_with_level_blocks},

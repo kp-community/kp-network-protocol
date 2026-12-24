@@ -4,8 +4,9 @@
    tick store (sm/kpnp_tickstore.h); no pointer into the caller's rows is kept.
 
    The count. kpnp_rows.count is the capacity of the caller's entity array, the same for the whole level, its
-   unused rows given class 0 (kpnp/kpnp.h). The level's first stored tick fixes it: a present row at or beyond it
-   in a later tick of the level is KPNP_E_INVALID. Until a tick of the level is stored, each call's count stands.
+   unused rows given class 0 (kpnp/kpnp.h). A level that states entity_capacity takes that count only, judged
+   before anything is stored. Otherwise the level's first stored tick fixes it: a present row at or beyond it in a
+   later tick of the level is KPNP_E_INVALID. Until a tick of the level is stored, each call's count stands.
 
    The store. It lives in an arena of its own over the server's allocator, made at the first tick and made again
    at the first tick of a level that it cannot hold: more entity numbers than it was made for (the level's count,
@@ -546,6 +547,9 @@ kpnp_result kpnp_server_tick(kpnp_server *s, kpnp_tick t, const kpnp_rows *world
 	kpnp_srv_settle(s);
 	if (!s->have_level) {
 		return KPNP_E_STATE;
+	}
+	if (s->entity_capacity != 0u && world->count != s->entity_capacity) {
+		return KPNP_E_INVALID;
 	}
 	r = store_for_level(s, world->count);
 	if (r == KPNP_OK) {

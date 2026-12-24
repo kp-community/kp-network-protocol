@@ -12,7 +12,7 @@
 #include "kpnp/kpnp.h"
 
 static const kpnp_level_desc g_level = {sizeof(kpnp_level_desc), 0u, 0u, {100000u}, "main", "m1", "Level", "kp.pmove",
-	{NULL, 0u}};
+	{NULL, 0u}, 0u, 0u};
 
 /* An allocator over malloc: each block aligned within a larger one, the larger one's address kept before it. */
 static void *mem_allocate(void *ctx, size_t bytes, size_t align)

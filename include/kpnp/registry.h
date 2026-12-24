@@ -29,7 +29,10 @@
    declarations each field type accepts (7.4), the class kinds, field flags and button bits (7.2, 16), the GAMEDATA
    item kinds (9.3), the demo record kinds (13), and the names (7.4, 16). Everything is read through functions: a
    caller gets a pointer to one entry and never sees how the entries are stored. A pointer stays valid for the life
-   of the program. The meanings and units the specification gives each entry are not held here. */
+   of the program. The meanings and units the specification gives each entry are not held here.
+
+   Not part of API v1 (kpnp/kpnp.h, "API v1"): this header is for tools, which build against the library they ship
+   with, and it may change in any revision. */
 
 #include "kpnp/types.h"
 

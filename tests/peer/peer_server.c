@@ -417,7 +417,7 @@ static void snapshots(peer_srv *s)
 		kpnp_result r;
 		bool due = false;
 
-		if (!c->used || c->closing || kpnp_server_snapshot_due(s->s, c->cid, kpnp_time_of(s->now), &due) != KPNP_OK ||
+		if (!c->used || c->closing || kpnp_server_snapshot_due(s->s, c->cid, &due) != KPNP_OK ||
 			!due) {
 			continue;
 		}

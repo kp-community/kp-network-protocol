@@ -7,11 +7,18 @@
      request                          level   X pending, same word   X pending, other    X active
      word with a common version       any     same answer, +5 s      X replaced          X replaced
      no word, or no common version    open    -                      X replaced (P32)    X replaced (P32)
+     no word, from KPNP_AF_LOCAL      closed  -                      X replaced (P32)    X replaced (P32)
      no word, or no common version    closed  -                      X replaced          X untouched
+
+   4.8: what a local peer passes in memory is outside the document, so the open bit is not for a request from
+   KPNP_AF_LOCAL: one with no word (none, or one off the grammar) is answered P32 on any level. A local request
+   with a word and no common version is judged as any other.
 
    A replaced X ends with KPNP_SEV_REPLACED (ev.conn the new id, or {0} when the request was not accepted as KPNP)
    and its identifier is quarantined from its network address only, so the protocol 32 client that may follow on
-   that address and port is not discarded by 5.2 test 4. A refusal never ends an active connection.
+   that address and port is not discarded by 5.2 test 4. An active X that was already closing is not replaced: it
+   ends at once with its own KPNP_SEV_CLOSED (kpnp_srv_end_overtaken), its diagnostic event before it. A refusal
+   never ends an active connection.
 
    A request answered KPNP_ANS_ACCEPT or KPNP_ANS_P32 also lifts the address-and-port half of every quarantine
    entry of its address and port: the client there has started again, and its datagrams (protocol 32's, or the new
@@ -187,13 +194,17 @@ void kpnp_srv_expire(kpnp_server *s)
 	}
 }
 
-/* 4.4: X ends for a fresh attempt from its address and port; by is the new id, or {0}. */
+/* 4.4: X ends for a fresh attempt from its address and port; by is the new id, or {0}. An X already closing ends as
+   its close said instead (see the top of this file). */
 static void end_replaced(kpnp_server *s, kpnp_srv_slot *x, kpnp_conn_id by)
 {
 	/* the summary's: ended now, by no diagnostic (REPLACED carries no cause, reason or text) */
 	kpnp_endclose end = {0u, {0u}, {NULL, 0u}, 0u, s->now};
 	kpnp_srv_event *e;
 
+	if (kpnp_srv_end_overtaken(s, x)) {
+		return;
+	}
 	kpnp_srv_quarantine(s, x, false, kpnp_endpump_hold_end(s->now));
 	kpnp_srv_freeze(x, &end);
 	e = kpnp_srv_push(s, x, KPNP_SEV_REPLACED, true);
@@ -205,9 +216,10 @@ static void end_replaced(kpnp_server *s, kpnp_srv_slot *x, kpnp_conn_id by)
 
 /* ---- the request (4.1, 4.2) ---- */
 
-/* How a request reads: a well-formed word with a version this server implements, or not. */
+/* How a request reads: a well-formed word (worded) with a version this server implements (kpnp), or not. */
 typedef struct request {
 	bool kpnp;
+	bool worded;
 	kpnp_span word;
 	kpnp_versions offered;
 	kpnp_proto_ver version;
@@ -224,6 +236,7 @@ static void classify(const kpnp_server *s, kpnp_span bytes, request *q)
 	if (kpnp_connect_word_parse(q->word, &q->offered) != KPNP_OK) {
 		return;
 	}
+	q->worded = true;
 	q->kpnp = kpnp_version_choose(&q->offered, &s->versions, &q->version) == KPNP_OK;
 }
 
@@ -384,7 +397,7 @@ kpnp_result kpnp_server_connect(kpnp_server *s, const kpnp_connect_req *req, kpn
 	if (q.kpnp) {
 		return answer_kpnp(s, x, &q, req->from, ans);
 	}
-	if ((s->level.flags & KPNP_LEVEL_OPEN) != 0u) {
+	if ((s->level.flags & KPNP_LEVEL_OPEN) != 0u || (!q.worded && req->from->family == KPNP_AF_LOCAL)) {
 		if (x != NULL) {
 			end_replaced(s, x, kpnp_conn_id_of(0u));
 		}

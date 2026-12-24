@@ -24,7 +24,10 @@
 #ifndef KPNP_CODEC_HEADER_H
 #define KPNP_CODEC_HEADER_H
 
-/* 5.1: the datagram header. */
+/* 5.1: the datagram header.
+
+   Not part of API v1 (kpnp/kpnp.h, "API v1"): a header for tools, which build against the library they ship
+   with; it may change in any revision. */
 
 #include <stdbool.h>
 #include <stddef.h>

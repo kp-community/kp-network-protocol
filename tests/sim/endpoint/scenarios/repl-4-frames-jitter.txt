@@ -21,4 +21,4 @@ expect world read_gone = 0
 expect world frames_multi > 0
 expect world frame_reads > 250
 
-hash: 36f077515567136df86f386eca38bcc62c545fe10c86c4e47ea93d6ca3a6b4fd
+hash: 9bd7785e9459946a90c1bee62e5912c8a5d8e5b98ec53cabff157093b367af38

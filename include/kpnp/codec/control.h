@@ -30,7 +30,10 @@
    size member of every struct a function fills.
 
    Bodies by kind (6.2): HELLO and PARAM are lists of parameters read to their end; the others end in a rest, or in
-   a counted list. */
+   a counted list.
+
+   Not part of API v1 (kpnp/kpnp.h, "API v1"): a header for tools, which build against the library they ship
+   with; it may change in any revision. */
 
 #include <stddef.h>
 #include <stdint.h>

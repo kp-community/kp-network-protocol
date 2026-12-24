@@ -177,6 +177,8 @@ struct kpnp_server {
 	uint8_t map[KPNP_MAP_MAX];
 	uint8_t title[KPNP_TITLE_MAX];
 	uint8_t move_id[KPNP_MOVE_ID_MAX];
+	size_t entity_capacity;          /* the current level's kpnp_level_desc.entity_capacity: 0, or every tick's count */
+	size_t vis_bytes;                /* its vis_bytes: 0, or the longest "vis" a view gives */
 	kpnp_srv_class *first;           /* the classes of the current level */
 	kpnp_srv_class *last;
 	size_t class_n;
@@ -270,11 +272,13 @@ kpnp_result kpnp_srv_schema(kpnp_server *s);
    and the old array is left in the arena. KPNP_E_NOMEM, with both as they were, when it does not fit. */
 kpnp_result kpnp_srv_decl_hold(kpnp_server *s, uint32_t **nums, size_t *n, size_t i);
 
-/* 7.6: the limit of a connection the level's declarations would pass, and what they need of it. */
+/* 7.6: the limit of a connection the level's declarations would pass, and what they need of it; or, for "vis
+   bytes", the level's vis_bytes and the most part 0 of a snapshot carries (kpnp_server_level). */
 typedef struct kpnp_srv_need {
-	const char *what;               /* "classes", "tables", "table entries", "table bytes"; NULL: none named */
+	const char *what;               /* "classes", "tables", "table entries", "table bytes", "vis bytes"; NULL: none */
 	uint64_t needed;
 	uint64_t limit;
+	const char *holder;             /* what holds limit, in the CLOSE text: NULL for "the client" */
 } kpnp_srv_need;
 
 /* The level's classes, tables, entries and value bytes (all of them: every connection that has the level was given
@@ -390,6 +394,12 @@ void kpnp_srv_feed(kpnp_server *s, kpnp_srv_slot *x);
    it has room; then 5.6: queues KPNP_SEV_CLOSED for one that has ended: at once for a peer's CLOSE or a giving up,
    once its CLOSE datagrams are given (or five seconds after the close) when this side closed. */
 void kpnp_srv_check_end(kpnp_server *s, kpnp_srv_slot *x);
+
+/* 4.4, 5.6: an active connection that is closing, overtaken by a connect request from its address and port, ends
+   now with its own KPNP_SEV_CLOSED, as kpnp_srv_check_end would end it once due (its cause, reason, text and
+   ending diagnostic), without waiting for its CLOSE datagrams; true then. False, and nothing done, for one that is
+   open or not active. */
+bool kpnp_srv_end_overtaken(kpnp_server *s, kpnp_srv_slot *x);
 
 /* The time a closing connection's ending event is due if poll has not given its CLOSE datagrams by then;
    kpnp_time_never() for any other slot. */

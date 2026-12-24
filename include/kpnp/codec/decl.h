@@ -54,7 +54,10 @@
    (REQ-TABLE-005) are KPNP_E_RANGE too; a zero byte in the value is KPNP_E_MALFORMED (REQ-TABLE-006).
    BASELINE: entity 0 (REQ-BASELINE-005) or at or above max_entities (REQ-BASELINE-006) is KPNP_E_RANGE, a class not
    of kind 1 is KPNP_E_RANGE (REQ-BASELINE-007), head bits 0 or 1 are KPNP_E_RANGE, the values start from zero, bytes
-   after the values are KPNP_E_TRAILING. Duplicates across messages (classes, tables, baselines) are the schema's. */
+   after the values are KPNP_E_TRAILING. Duplicates across messages (classes, tables, baselines) are the schema's.
+
+   Not part of API v1 (kpnp/kpnp.h, "API v1"): a header for tools, which build against the library they ship
+   with; it may change in any revision. */
 
 #include <stddef.h>
 #include <stdint.h>

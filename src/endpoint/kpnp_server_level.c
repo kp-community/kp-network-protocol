@@ -55,6 +55,8 @@ static void level_take(kpnp_server *s, const kpnp_level_desc *d, const kpnp_game
 	s->level.move_id = kpnp_span_of(s->move_id, d->move_id.n);
 	s->level.game = *game;
 	s->level.movement = *movement;
+	s->entity_capacity = d->entity_capacity;
+	s->vis_bytes = d->vis_bytes;
 }
 
 /* kpnp_session_set_level_ctx: the context of every level sent before answers no class and no input class from

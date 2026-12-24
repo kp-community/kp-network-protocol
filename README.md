@@ -24,12 +24,12 @@ wants to talk to them.
 | Path | What |
 |---|---|
 | `rfcs/` | The specification: KP-RFC 0003, "Kingpin Network Protocol, Version 1", in RFC form (plain text). |
-| `vectors/` | Test vectors for implementers: encoded messages with their decoded meaning (to come). |
+| `vectors/` | Test vectors for implementers: encoded messages with their decoded meaning. |
 | `include/kpnp/` | libkpnp's interface headers (MIT). |
 | `src/` | libkpnp's implementation (GPL-2.0-or-later). |
 | `tests/` | libkpnp's tests: unit tests, header checks and the subjects each test covers. |
 | `cmake/` | The build's CMake modules: compiler flags, source and test registration. |
-| `fuzz/` | Fuzz targets for libkpnp's decoders (to come). |
+| `fuzz/` | Fuzz targets for libkpnp's decoders and endpoints, with their seed corpora. |
 
 ## Implementation
 
@@ -37,6 +37,35 @@ libkpnp, the protocol's library, lives here, written in C11. The implementation 
 interface headers in `include/kpnp/` are under the MIT licence, so that any engine or tool can use them. The library
 is built with CMake presets (`CMakePresets.json`): for example `cmake --workflow --preset gcc` configures, builds
 and tests.
+
+## Interface stability
+
+libkpnp's interface is API v1, frozen since the commit that added `tests/api/api_v1.lock.txt`. It is the headers engine
+code includes: `kpnp/kpnp.h`, `kpnp/types.h`, `kpnp/ports.h`, `kpnp/diag.h`, `kpnp/version.h`, `kpnp/export.h`,
+`kpnp/codec/negotiate.h` and `kpnp/codec/gamebytes.h`.
+
+- **Frozen means additions only.** A later revision may add a function, a constant, a result code, a cause, a flag
+  bit, a diagnostic code or an event kind, each at the end of its list and never reusing a number; a member at the end
+  of a struct that starts with `size` (zero meaning what the struct meant before); a meaning for a `pad` (zero
+  meaning as before); or accept a call it used to refuse. Each addition raises `KPNP_API_REVISION`. Anything else,
+  such as a member moved, retyped or removed, a value given another meaning, a diagnostic's kind changed or a call
+  refused that was accepted, is incompatible: it raises `KPNP_API_VERSION` and needs the maintainer's approval.
+- **Check both numbers once at start-up.** A caller checks that `kpnp_api_version()` equals the `KPNP_API_VERSION` it
+  was built with and that `kpnp_api_revision()` is at least the `KPNP_API_REVISION` it was built with.
+- **Provisional parts.** The demo calls and `kpnp_demo_player_config`, and the HTTP fetch (`KPNP_CEV_FILE_HTTP`,
+  `kpnp_client_file_done` and what the `url` members mean) are marked provisional: they may change with a revision
+  until the engine uses them. The numbers they use and the places of the members they use stay as they are.
+- **Not covered.** The tools headers (`kpnp/codec.h` and the rest of `kpnp/codec/`, `kpnp/registry.h`, `kpnp/arena.h`)
+  are for tools, which build against the library they ship with.
+- **Pin a commit.** Until the first release, a consumer pins a commit of this repository.
+
+The test `api.frozen` holds the headers to the lock (`tools/gen_api_lock.py`): every function (exported with
+`KPNP_API`, or `static inline` with its body), typedef, struct member, constant and preprocessor line, members and
+enum constants in their order, with each addition recorded under the revision that made it. It also enforces "at the
+end of its list" (a new constant only after an enum's locked ones, never with a number the enum uses) and "a struct
+that starts with `size`" (no other struct, and no value type, gains a member). The behaviour half of the promise (what
+a value means, which calls are accepted, a diagnostic's kind) is held by the unit tests and `api.stats`, not by the
+lock. The library's own version (0.1.0) is separate and says nothing about the interface.
 
 ## Status
 

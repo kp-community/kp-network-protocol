@@ -25,7 +25,10 @@
 #define KPNP_CODEC_DEMOFMT_H
 
 /* 13: the demo file: a signature and records of a kind, a time and a body. A demo player feeds the file's bytes
-   through this codec; a recorder writes them. The structs follow the layout, flag and pad rules of kpnp/kpnp.h. */
+   through this codec; a recorder writes them. The structs follow the layout, flag and pad rules of kpnp/kpnp.h.
+
+   Not part of API v1 (kpnp/kpnp.h, "API v1"): a header for tools, which build against the library they ship
+   with; it may change in any revision. */
 
 #include <stddef.h>
 #include <stdint.h>

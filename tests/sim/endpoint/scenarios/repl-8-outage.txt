@@ -34,4 +34,4 @@ expect world c_closed = 0
 expect world evicted_min >= 1
 expect world no_base > 0
 
-hash: b5009d64f23e038080cdd565c5b16753ce228f9f6f7f2f0f60e23971c27430b0
+hash: f14e500a2b6d2a681fdf776a58a5adc35180c9f071414df5ceb21ab3f8fbec6e

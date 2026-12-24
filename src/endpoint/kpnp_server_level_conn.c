@@ -13,8 +13,13 @@
 
 #include <string.h>
 
+#include "base/kpnp_bytes.h"
 #include "conn/kpnp_delivery.h"
 #include "endpoint/kpnp_server_impl.h"
+
+/* 8.1, 8.2: what part 0 of a SNAP holds before "vis" at its shortest: one byte each of level, number, base, tick,
+   pf and input, and a player record of its one-byte head alone. */
+#define PART0_LEAST 7u
 
 /* ---- the replication context of a level sent ---- */
 
@@ -138,14 +143,39 @@ static kpnp_result level_flush(kpnp_server *s, kpnp_srv_slot *x)
 	return r;
 }
 
+/* 7.6, 8.1: the level's vis_bytes against the longest "vis" part 0 of a SNAP can carry at the client's mtu, with
+   the least that goes before it (PART0_LEAST): KPNP_E_LIMIT, need naming both, when the run cannot fit. */
+static kpnp_result vis_need(const kpnp_server *s, const kpnp_srv_slot *x, kpnp_srv_need *need)
+{
+	size_t room = kpnp_delivery_direct_max(x->conn.d);
+	size_t most = room > PART0_LEAST ? room - PART0_LEAST : 0u; /* the run's length and its bytes */
+	size_t vis = most;
+
+	if (s->vis_bytes == 0u) {
+		return KPNP_OK;
+	}
+	while (vis > 0u && kpnp_varint_size(vis) + vis > most) {
+		vis--;
+	}
+	if (s->vis_bytes <= vis) {
+		return KPNP_OK;
+	}
+	need->what = "vis bytes";
+	need->needed = s->vis_bytes;
+	need->limit = vis;
+	need->holder = "part 0 of a snapshot to the client";
+	return KPNP_E_LIMIT;
+}
+
 /* 7.1, 7.6: the level x is sent, with its serial and player, judged first for what leaves the connection as it
    was (the game directory of its levels before, which the session judges again), then against the client's
-   limits (need: the first one passed). */
+   limits and its snapshots' room for the level's "vis" (need: the first one passed). */
 static kpnp_result level_judge(const kpnp_server *s, const kpnp_srv_slot *x, kpnp_entity player, kpnp_level *lv,
 	kpnp_srv_need *need)
 {
 	const kpnp_signon *so = kpnp_session_signon(x->conn.sess);
 	uint32_t diag = 0u;
+	kpnp_result r;
 
 	*lv = s->level;
 	/* REQ-LEVEL-007: one more than the serial this connection was sent last */
@@ -155,7 +185,8 @@ static kpnp_result level_judge(const kpnp_server *s, const kpnp_srv_slot *x, kpn
 	if (kpnp_signon_level_check(so, lv->serial, &lv->game, &diag) != KPNP_OK) {
 		return KPNP_E_INVALID; /* REQ-LEVEL-004 */
 	}
-	return kpnp_srv_limits_need(s, kpnp_params_peer_limits(kpnp_session_params(x->conn.sess)), need);
+	r = kpnp_srv_limits_need(s, kpnp_params_peer_limits(kpnp_session_params(x->conn.sess)), need);
+	return r == KPNP_OK ? vis_need(s, x, need) : r;
 }
 
 /* What the session's answer to the level makes of the connection and of the call. */

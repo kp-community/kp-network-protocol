@@ -68,7 +68,7 @@ enum {
 	KPNP_E_PROTOCOL = -11,   /* a protocol error: the connection closes with reason 1 (5.6) */
 	KPNP_E_CLOSED = -12,     /* the connection is closed */
 	KPNP_E_RANDOM = -13,     /* the caller's random source failed */
-	KPNP_E_NOT_IMPLEMENTED = -14,
+	KPNP_E_NOT_IMPLEMENTED = -14, /* kept, never reused: no function of API v1 returns it */
 	KPNP_E_CANNOT_HOLD = -15 /* a declaration the caller's binding cannot hold (kpnp/kpnp.h, kpnp_field_bind) */
 };
 

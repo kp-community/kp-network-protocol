@@ -37,7 +37,8 @@ static void send_seq_burst(uint32_t count, uint64_t t)
 }
 
 /* Fills the 8-entry diagnostic queue in strict FIFO order:
-   SHORT_HEADER, BAD_FLAGS, SEALED, WRONG_CONN, BAD_FRAMING, ACK_IGNORED, RTT_NO_SAMPLE, CANNOT_HOLD_CLASS. */
+   SHORT_HEADER, BAD_FLAGS, SEALED, WRONG_CONN, BAD_FRAMING, ACK_IGNORED, SNAP_NO_ROOM, CANNOT_HOLD_CLASS. The old
+   acknowledgement also counts RTT_NO_SAMPLE, which is count-only and takes no place in the queue. */
 static void fill_diag_queue(uint64_t t)
 {
 	static const uint8_t short_dg[3] = { 0x40u, 0x01u, 0x02u };
@@ -73,6 +74,8 @@ static void fill_diag_queue(uint64_t t)
 	kpnp_dg_start(&old_ack, DS_CONN, 1u);
 	kpnp_dg_acking(&old_ack, 0u, 0u, 0u);
 	TEST_ASSERT(kpnp_delivery_datagram(dl, kpnp_dg_span(&old_ack), AT(t + 1000u)) == KPNP_OK);
+	TEST_ASSERT(dl->diag_counts[KPNP_DIAG_RTT_NO_SAMPLE] == 1u);
+	kpnp_delivery_note_diag(dl, KPNP_DIAG_SNAP_NO_ROOM, KPNP_OK, NULL);
 	kpnp_delivery_note_diag(dl, KPNP_DIAG_CANNOT_HOLD_CLASS, KPNP_E_CANNOT_HOLD, NULL);
 }
 
@@ -459,11 +462,11 @@ static void rtt_no_sample_cases(void)
 	ds_start(&o);
 	send_seq_burst(4u, 10000u);
 
-	/* (a) ack_delay == 255 emits RTT_NO_SAMPLE once; repeating it after >1s does NOT emit. */
+	/* (a) ack_delay == 255 counts RTT_NO_SAMPLE; it is count-only, so no event is queued for it. */
 	kpnp_dg_start(&rx, DS_CONN, 0u);
 	kpnp_dg_acking(&rx, 0u, 0u, 255u);
 	TEST_ASSERT(kpnp_delivery_datagram(dl, kpnp_dg_span(&rx), AT(100000u)) == KPNP_OK);
-	TEST_CHECK(kpnp_delivery_next_diag(dl, &ev) == KPNP_OK && ev.diag == KPNP_DIAG_RTT_NO_SAMPLE);
+	TEST_CHECK(kpnp_delivery_next_diag(dl, &ev) == KPNP_EMPTY);
 	TEST_CHECK(dl->diag_counts[KPNP_DIAG_RTT_NO_SAMPLE] == 1u);
 	kpnp_dg_start(&rx, DS_CONN, 1u);
 	kpnp_dg_acking(&rx, 0u, 0u, 255u);
@@ -471,20 +474,21 @@ static void rtt_no_sample_cases(void)
 	TEST_CHECK(kpnp_delivery_next_diag(dl, &ev) == KPNP_EMPTY);
 	TEST_CHECK(dl->diag_counts[KPNP_DIAG_RTT_NO_SAMPLE] == 1u);
 
-	/* (b) ack_delay * 1000 > elapsed (25ms > 10ms) emits RTT_NO_SAMPLE. */
+	/* (b) ack_delay * 1000 > elapsed (25ms > 10ms) counts RTT_NO_SAMPLE. */
 	send_seq_burst(1u, 2000000u); /* seq 4 */
 	kpnp_dg_start(&rx, DS_CONN, 2u);
 	kpnp_dg_acking(&rx, 4u, 0u, 25u);
 	TEST_ASSERT(kpnp_delivery_datagram(dl, kpnp_dg_span(&rx), AT(2010000u)) == KPNP_OK);
-	TEST_CHECK(kpnp_delivery_next_diag(dl, &ev) == KPNP_OK && ev.diag == KPNP_DIAG_RTT_NO_SAMPLE);
+	TEST_CHECK(kpnp_delivery_next_diag(dl, &ev) == KPNP_EMPTY);
 	TEST_CHECK(dl->diag_counts[KPNP_DIAG_RTT_NO_SAMPLE] == 2u);
 
-	/* (c) out-of-ring ack (>64 datagrams old, newer than the newest usable ack, 4) emits; older out-of-ring ack does NOT. */
+	/* (c) out-of-ring ack (>64 datagrams old, newer than the newest usable ack, 4) counts; an older out-of-ring ack does
+	   not. */
 	send_seq_burst(65u, 3500000u); /* seq 5..69 (next = 70, last = 69) */
 	kpnp_dg_start(&rx, DS_CONN, 3u);
 	kpnp_dg_acking(&rx, 5u, 0u, 0u);
 	TEST_ASSERT(kpnp_delivery_datagram(dl, kpnp_dg_span(&rx), AT(3500000u)) == KPNP_OK);
-	TEST_CHECK(kpnp_delivery_next_diag(dl, &ev) == KPNP_OK && ev.diag == KPNP_DIAG_RTT_NO_SAMPLE);
+	TEST_CHECK(kpnp_delivery_next_diag(dl, &ev) == KPNP_EMPTY);
 	TEST_CHECK(dl->diag_counts[KPNP_DIAG_RTT_NO_SAMPLE] == 3u);
 	kpnp_dg_start(&rx, DS_CONN, 4u);
 	kpnp_dg_acking(&rx, 2u, 0u, 0u); /* older than the newest usable ack, 5 */
@@ -496,7 +500,7 @@ static void rtt_no_sample_cases(void)
 	kpnp_dg_start(&rx, DS_CONN, 5u);
 	kpnp_dg_acking(&rx, 64u, 0u, 255u);
 	TEST_ASSERT(kpnp_delivery_datagram(dl, kpnp_dg_span(&rx), AT(6500000u)) == KPNP_OK);
-	TEST_CHECK(kpnp_delivery_next_diag(dl, &ev) == KPNP_OK && ev.diag == KPNP_DIAG_RTT_NO_SAMPLE);
+	TEST_CHECK(kpnp_delivery_next_diag(dl, &ev) == KPNP_EMPTY);
 	TEST_CHECK(dl->diag_counts[KPNP_DIAG_RTT_NO_SAMPLE] == 4u);
 }
 
@@ -509,7 +513,7 @@ static void discard_and_survived_events_and_rate_limit(void)
 		KPNP_DIAG_WRONG_CONN,
 		KPNP_DIAG_BAD_FRAMING,
 		KPNP_DIAG_ACK_IGNORED,
-		KPNP_DIAG_RTT_NO_SAMPLE,
+		KPNP_DIAG_SNAP_NO_ROOM,
 		KPNP_DIAG_CANNOT_HOLD_CLASS,
 	};
 	kpnp_delivery_diag ev;
@@ -593,7 +597,7 @@ static void protocol_and_ended_events_always_emit(void)
 		KPNP_DIAG_WRONG_CONN,
 		KPNP_DIAG_BAD_FRAMING,
 		KPNP_DIAG_ACK_IGNORED,
-		KPNP_DIAG_RTT_NO_SAMPLE,
+		KPNP_DIAG_SNAP_NO_ROOM,
 		KPNP_DIAG_CANNOT_HOLD_CLASS,
 	};
 	kpnp_delivery_diag ev;

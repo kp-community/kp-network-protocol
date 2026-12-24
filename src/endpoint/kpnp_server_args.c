@@ -210,7 +210,7 @@ kpnp_result kpnp_srv_check_level_desc(const kpnp_level_desc *d)
 	    !kpnp_arg_text(d->title, 0u, KPNP_TITLE_MAX) || !kpnp_arg_text(d->movement, 1u, KPNP_NAME_MAX)) {
 		return KPNP_E_INVALID;
 	}
-	if (!kpnp_span_valid(d->move_id) || d->move_id.n > KPNP_MOVE_ID_MAX) {
+	if (!kpnp_span_valid(d->move_id) || d->move_id.n > KPNP_MOVE_ID_MAX || d->vis_bytes > KPNP_MTU_MAX) {
 		return KPNP_E_INVALID;
 	}
 	return KPNP_OK;

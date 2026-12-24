@@ -21,4 +21,4 @@ run until 12s
 expect world judged_min > 2
 expect world fresh_min > 0
 
-hash: d5e6267d3de5ea71b6097c8753d86e1bb5bd156efd870a4b2e96496660762537
+hash: 2f99c17dde8bdcbb1d3388743f9bf2f436ba82aa923731f23e629d0bd5576137

@@ -37,7 +37,10 @@
    and kpnp_record_sent take it so from any start row given to them. The reader copies the start into the row and
    then applies the fields present; a field whose head bit is clear keeps its start. In an event, a field that is present takes the start as the base
    of the sum (7.4: "default plus the value sent"). The functions of this header read and write only the entries
-   0 to field_count - 1 of the row of the record's class. */
+   0 to field_count - 1 of the row of the record's class.
+
+   Not part of API v1 (kpnp/kpnp.h, "API v1"): a header for tools, which build against the library they ship
+   with; it may change in any revision. */
 
 #include <stddef.h>
 #include <stdint.h>
