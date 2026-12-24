@@ -9,44 +9,18 @@
 
 #include <string.h>
 
+#include "base/kpnp_arith.h"
 #include "base/kpnp_ctype.h"
 #include "base/kpnp_encoding.h"
 #include "base/kpnp_f32.h"
 #include "base/kpnp_wide.h"
+#include "codec/kpnp_bind_impl.h"
 #include "codec/kpnp_conv.h"
 #include "codec/kpnp_layout.h"
 #include "kpnp/registry.h"
 
 #define F32_BYTES sizeof(uint32_t)
 #define ANGLE_ENCODING 3u
-
-/* How one held field converts. */
-typedef enum bind_mode {
-	MODE_NONE,      /* not held */
-	MODE_BYTES,     /* form 2: a length and the bytes */
-	MODE_FLOAT_INT, /* form 0 (encodings 0 to 2, and an angle in degrees) in a float member */
-	MODE_FLOAT_RAW, /* form 1 in a float member: the bits as they are */
-	MODE_SCALED,    /* form 0, encodings 0 to 2, in an integer member: the divisor and the scale */
-	MODE_ANGLE,     /* form 0, encoding 3, in an integer member */
-	MODE_PLAIN,     /* form 0, encodings 4 and 5: an index or an entity number */
-	MODE_F32_INT    /* form 1 in an integer member: times the scale */
-} bind_mode;
-
-typedef struct bind_field {
-	const kpnp_lfield *f;
-	bind_mode mode;
-	bool wire_signed; /* the value on the wire is a two's complement number (encodings 1 and 2) */
-	uint32_t ctype;
-	uint64_t scale;   /* MODE_SCALED, MODE_F32_INT: the scale the member holds the field at; MODE_ANGLE: its bits */
-	uint64_t divisor; /* MODE_SCALED, MODE_ANGLE: the scale the field is declared at (an angle: its bits) */
-	size_t offset;
-	size_t capacity;
-} bind_field;
-
-struct kpnp_binding {
-	size_t count;
-	bind_field *fields;
-};
 
 /* ---- the members ---- */
 
@@ -265,6 +239,20 @@ static kpnp_result binding_alloc(kpnp_arena *a, size_t field_count, kpnp_binding
 	return r;
 }
 
+/* The bytes the members of the held fields take, in field order (kpnp_bind_member_bytes). */
+static size_t held_bytes(const kpnp_binding *b)
+{
+	size_t n = 0u;
+	size_t i;
+
+	for (i = 0u; i < b->count; i++) {
+		if (b->fields[i].mode != MODE_NONE) {
+			n = kpnp_size_add(n, kpnp_ct_size(b->fields[i].ctype, b->fields[i].capacity));
+		}
+	}
+	return n;
+}
+
 kpnp_result kpnp_bind_compile(const kpnp_class *c, const kpnp_bind_src *src, kpnp_arena *a, const kpnp_binding **out)
 {
 	kpnp_arena_mark mark;
@@ -283,6 +271,7 @@ kpnp_result kpnp_bind_compile(const kpnp_class *c, const kpnp_bind_src *src, kpn
 	r = binding_alloc(a, c->field_count, &b);
 	if (r == KPNP_OK) {
 		r = fields_judge(c, src, b->fields);
+		b->held = held_bytes(b);
 	}
 	if (r != KPNP_OK) {
 		(void)kpnp_arena_rewind(a, mark);
