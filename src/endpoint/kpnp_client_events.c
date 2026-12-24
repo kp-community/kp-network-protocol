@@ -129,6 +129,10 @@ static void snapshot_event(kpnp_client *c, const kpnp_session_event *v)
 	kpnp_cli_event *e = kpnp_cli_push_bytes(c, KPNP_CEV_SNAPSHOT, v->record);
 	kpnp_session_snap_info info;
 
+	if (!c->ack_open) { /* 8.3: the 25 ms of its acknowledgement run from here */
+		c->ack_from = c->now;
+		c->ack_open = true;
+	}
 	if (e == NULL) {
 		return;
 	}

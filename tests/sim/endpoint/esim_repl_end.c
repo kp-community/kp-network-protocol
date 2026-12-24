@@ -138,6 +138,10 @@ static void end_peer(esim_world *w, const esim_peer *p, esim_rend *e)
 	e->events_dropped += p->c_pull.events_dropped;
 	e->direct_dropped += p->s_pull.direct_dropped;
 	e->late_unshown += rp->late_class && !rp->late_shown ? 1u : 0u;
+	e->late_table_missing += w->repl->late_table_on && p->res.c_closed == 0u &&
+	                                 (!rp->late_table || rp->late_sets != ESIM_REPL_LATE_ENTRIES / 8u)
+	                             ? 1u
+	                             : 0u;
 	if (p->c != NULL && p->c->conn.d != NULL) {
 		size_t count = 0u;
 		const uint64_t *d = kpnp_delivery_diag_counts(p->c->conn.d, &count);
@@ -346,7 +350,7 @@ static const end_fact END_FACTS[] = {
 	EF(held), EF(evicted), EF(no_base), EF(rel_missing), EF(c_diag), EF(c_closed), EF(incomplete),
 	EF(events_dropped), EF(direct_dropped), EF(late_unshown), EF(unranked), EF(from_baseline), EF(events_lost),
 	EF(evictions), EF(enc_entities), EF(client_peak), EF(evict_last), EF(no_room), EF(server_over), EF(cmds_missing),
-	EF(s_events_dropped), EF(unrel_missing), EF(evicted_min)};
+	EF(s_events_dropped), EF(unrel_missing), EF(evicted_min), EF(late_table_missing)};
 
 bool esim_repl_fact(const esim_world *w, const char *fact, uint64_t *out)
 {

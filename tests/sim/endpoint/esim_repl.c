@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The engines of the synthetic world (esim_repl.h): setting it up and down, the levels, the server's engine at each
    tick (the world, the snapshots and the sound EVENTs), the clients' commands, the events each side takes, and the
-   steps "link" and "lateclass". */
+   steps "link", "lateclass" and "latetable". */
 
 #include "esim_repl.h"
 
@@ -918,6 +918,12 @@ void esim_repl_client_event(esim_world *w, esim_peer *p, const kpnp_client_event
 			rp->c_entered = ev->u.ready.serial.v;
 		}
 		return;
+	case KPNP_CEV_TABLE:
+		rp->late_table = rp->late_table || ev->u.table.id.v == ESIM_REPL_LATE_TABLE;
+		return;
+	case KPNP_CEV_TABLE_SET:
+		rp->late_sets += ev->u.table_set.table.v == ESIM_REPL_LATE_TABLE ? 1u : 0u;
+		return;
 	case KPNP_CEV_CLASS:
 		if (ev->u.cls.id.v == ESIM_REPL_LATE && !rp->late_class) {
 			rp->late_class = true;
@@ -971,6 +977,31 @@ static void step_lateclass(esim_world *w, esim_repl *r)
 	esim_repl_dump_class(w, &c);
 }
 
+/* 7.5: a table declared once the clients have the level, then an entry of it set for every eighth index. */
+static void step_latetable(esim_world *w, esim_repl *r)
+{
+	kpnp_table_desc t;
+	kpnp_result res;
+	uint32_t i;
+
+	memset(&t, 0, sizeof t);
+	t.size = (uint32_t)sizeof t;
+	t.id = kpnp_table_id_of(ESIM_REPL_LATE_TABLE);
+	t.entries = ESIM_REPL_LATE_ENTRIES;
+	t.length = 32u;
+	t.name = "MYMOD_late";
+	res = kpnp_server_tables(w->s, &t, 1u);
+	for (i = 0u; i < ESIM_REPL_LATE_ENTRIES && res == KPNP_OK; i += 8u) {
+		res = kpnp_server_table_set(w->s, t.id, kpnp_table_ix_of(i), kpnp_span_of("models/late.md2", 15u));
+	}
+	esim_line(w, "s latetable r=%d", (int)res);
+	if (res != KPNP_OK) {
+		esim_breach(w, "the late table: the declare calls gave %d", (int)res);
+		return;
+	}
+	r->late_table_on = true;
+}
+
 void esim_repl_step(esim_world *w, const esim_step *s)
 {
 	esim_repl *r = w->repl;
@@ -982,6 +1013,10 @@ void esim_repl_step(esim_world *w, const esim_step *s)
 	}
 	if (s->kind == ESIM_ST_LATECLASS) {
 		step_lateclass(w, r);
+		return;
+	}
+	if (s->kind == ESIM_ST_LATETABLE) {
+		step_latetable(w, r);
 		return;
 	}
 	for (i = 0u; i < w->sc->npeers; i++) {

@@ -131,7 +131,11 @@
    given is KPNP_E_INVALID; a call without one acts at the latest. A poll (kpnp_server_poll, kpnp_client_poll) can
    queue events as well as give datagrams: a time-out found by a poll is a CLOSED event. The caller drains the
    events after it polls. A client's poll may queue an INPUT that only acknowledges the newest snapshot it holds,
-   when no INPUT has named it yet. The wake functions give the earliest time at which a poll has something to do, a
+   when no INPUT has named it yet. 8.3 has a client queue an INPUT that names a newly complete snapshot within 25 ms;
+   the library can queue only when it is called, so that time is kept only by a caller that polls when
+   kpnp_client_wake says (a datagram received asks for a poll at once). A wait for the next command INPUT to carry
+   the acknowledgement ends at most 25 ms after the datagram that completed the snapshot, and a poll that comes later
+   than that queues the INPUT itself. The wake functions give the earliest time at which a poll has something to do, a
    time-out that would queue an event included. Events waiting for next_event are never a reason to wake: work
    that waits for room in the event queue is done as the caller takes events, and the wake functions leave it out.
 
@@ -712,7 +716,12 @@ typedef struct kpnp_server_config {
    budget above the floor; one that cannot be held closes the connection as below. A non-zero budget below the floor
    is KPNP_E_INVALID. Pass 0 unless a smaller ceiling is needed: the floor depends on the build and the library's
    version, and a library that grows its structures raises it.
-   level_arena_budget also holds the client's snapshots, whose rows are shared between them. A snapshot it cannot
+   level_arena_budget also holds the client's snapshots, whose rows are shared between them. At a level's first SNAP
+   the client fixes how much of what the level arena has left its snapshots may take: it keeps back a quarter, at
+   least 28,560 bytes, for declarations made later in the level, and beside it the bookkeeping of the tables not yet
+   declared (4 bytes an entry, up to max_table_entries, 7.5), as far as limits->max_table_bytes +
+   limits->max_manifest has room for it beside the declarations already made. A later declaration beyond what was
+   kept back ends the connection as a level it cannot hold does. A snapshot it cannot
    hold beside those the client has to keep (8.3) is dropped as if it had been lost, and counted
    (KPNP_DIAG_SNAP_NO_ROOM); a snapshot with no base that does not fit when nothing else is kept closes the
    connection for a failure of the client's own, as a level it cannot hold does: reason 1, cause KPNP_CAUSE_FAULT,
@@ -1113,8 +1122,8 @@ typedef struct kpnp_client_event {
    tables and rows of the level before; the classes, tables, table entries, baselines and manifest given after it
    belong to the new level. Then kpnp_server_level, once for each connection, sends that connection LEVEL, the
    declarations and READY. READY needs the class of kind 4 and at least one class of kind 2 (7.2, 11.1): until both
-   are declared kpnp_server_level refuses with KPNP_E_STATE and sends nothing. Classes of kinds 1, 2, 3 and 5 and
-   table entries given after a connection's kpnp_server_level reach it after READY (7.2). The declare calls
+   are declared kpnp_server_level refuses with KPNP_E_STATE and sends nothing. Classes of kinds 1, 2, 3 and 5,
+   tables and table entries given after a connection's kpnp_server_level reach it after READY (7.2). The declare calls
    (kpnp_server_classes, kpnp_server_tables, kpnp_server_table_set, kpnp_server_baseline) return KPNP_E_LIMIT when
    the level has had 2^32 - 1 declarations. Once kpnp_server_level has queued the next level for a connection,
    nothing of the level before is sent to it (11.2). What the library held to send it reliably is queued on stream
@@ -1167,9 +1176,15 @@ KPNP_API kpnp_result kpnp_server_level_begin(kpnp_server *s, const kpnp_level_de
 KPNP_API kpnp_result kpnp_server_classes(kpnp_server *s, const kpnp_class_desc *c, size_t n);
 /* 7.5: declares configuration tables of the current level: all of them, or none when one is refused. A table
    number the level already has or that is given twice, a number of zero, a name a table cannot have, or entries
-   past the range of 4.5 is KPNP_E_INVALID. KPNP_E_STATE before the first kpnp_server_level_begin, and
-   once kpnp_server_level has sent the current level to a connection. KPNP_E_NOMEM: level_arena_budget cannot hold
-   these tables; none is declared. */
+   past the range of 4.5 is KPNP_E_INVALID. KPNP_E_STATE before the first kpnp_server_level_begin. Tables may be
+   declared at any time during a level (7.5): tables given once kpnp_server_level has sent the current level to a
+   connection reach it as a class does (kpnp_server_classes), after READY in the order of the calls, so that a class
+   given after them can name them. A connection whose limits (7.6) they would pass is closed with reason 2, one whose
+   stream 0 cannot take them is closed for a failure of this side, and the call returns KPNP_OK. KPNP_E_NOMEM:
+   level_arena_budget cannot hold these tables; none is declared. The room of the table values counts the tables of
+   the level whenever they are declared. A client keeps 4 bytes an entry of a table, in its level arena: one
+   declared after the client's first SNAP of the level takes them from the room the client kept from its snapshots
+   for later declarations (kpnp_client_config). */
 KPNP_API kpnp_result kpnp_server_tables(kpnp_server *s, const kpnp_table_desc *t, size_t n);
 /* 7.5: sets one entry of a table. A table the level has not declared, an index at or beyond its entries, a value
    longer than its length or holding a zero byte is KPNP_E_INVALID. KPNP_E_STATE before the first
@@ -1194,8 +1209,8 @@ KPNP_API kpnp_result kpnp_server_table_set(kpnp_server *s, kpnp_table_id t, kpnp
 KPNP_API kpnp_result kpnp_server_baseline(kpnp_server *s, kpnp_entity e, kpnp_class_id cls, const void *row);
 /* 12.1: manifest entries of the current level, numbered on from the entries given before: all of them, or none when
    one is refused. The game lists the map file (12.1). KPNP_E_STATE before the first kpnp_server_level_begin, or once
-   kpnp_server_level has sent the current level to a connection, as kpnp_server_tables: the manifest goes with the
-   level, before READY. KPNP_E_INVALID: flag bits other than KPNP_MANIFEST_NEEDED and KPNP_MANIFEST_IN_BAND, or a path
+   kpnp_server_level has sent the current level to a connection: the manifest goes with the level, before
+   READY. KPNP_E_INVALID: flag bits other than KPNP_MANIFEST_NEEDED and KPNP_MANIFEST_IN_BAND, or a path
    equal to another entry's when ASCII letter case is ignored. KPNP_E_LIMIT: the entries would take more than the
    server's max_manifest in MANIFEST bodies, or the level would hold 2^32 - 1 entries. KPNP_E_NOMEM:
    level_arena_budget cannot hold them. The MANIFEST bodies also carry their counts: a client whose max_manifest they
@@ -1461,8 +1476,9 @@ KPNP_API kpnp_result kpnp_client_next_event(kpnp_client *c, kpnp_client_event *e
 /* The time from which a poll has work to do, a time-out included; KPNP_TIME_NEVER when there is none. */
 KPNP_API kpnp_time_us kpnp_client_wake(const kpnp_client *c);
 /* 13: starts recording the connection into a buffer of the client's own of budget bytes (0: the library default,
-   which holds what the recording starts with, the client's window, max_parts datagrams of its mtu twice over (the
-   parts of a snapshot are held until it is complete and then written beside them) and one datagram more), taken
+   which holds what the recording starts with, the client's window and max_message (what one datagram can make
+   whole in stream 0), max_parts datagrams of its mtu twice over (the parts of a snapshot are held until it is
+   complete and then written beside them) and one datagram more), taken
    from the allocator now and given back at the next start or at destroy. The file starts with the two HELLO
    bodies; during a level, the level's declarations as the client holds them now follow, the table values with
    them, READY when it was read, and the server's PARAM values, and the client asks the server for a snapshot with

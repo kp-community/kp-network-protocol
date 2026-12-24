@@ -1,0 +1,31 @@
+# repl-8-latetable: eight clients on links that lose 5 %; the server declares a table after READY (7.5) and sets
+# every eighth of its entries. Every client gets the table and each entry set, on stream 0, while the snapshots go
+# on and the views stay right.
+scenario: repl-8-latetable
+seed: 11
+
+server: conns 8
+world: classic present 200 visible 100 seed 11
+link: delay 20ms jitter 5ms loss 50
+clients c 8: host 1 retry 500ms
+at 0 connect c0
+at 0 connect c1
+at 0 connect c2
+at 0 connect c3
+at 0 connect c4
+at 0 connect c5
+at 0 connect c6
+at 0 connect c7
+at 3s latetable
+
+bound: 6
+
+run until 10s
+
+expect world c_closed = 0
+expect world judged_min > 40
+expect world fresh_min > 0
+expect world late_table_missing = 0
+expect world rel_missing = 0
+
+hash: 34886ff0af0e7a962fce8047400301f41660225ca9e743e07ffe49775c7ce2d0

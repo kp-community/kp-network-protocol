@@ -65,6 +65,25 @@ size_t kpnp_schema_values_need(const kpnp_schema_limits *lim, size_t block_extra
 	return kpnp_size_add(arrays, blocks);
 }
 
+/* 7.6: table_take's two blocks for each table left, the node and the lengths. */
+size_t kpnp_schema_tables_need_left(const kpnp_schema *sc, size_t block_extra)
+{
+	uint64_t tables;
+	uint64_t entries;
+	size_t node;
+	size_t lens;
+
+	if (sc == NULL) {
+		return 0u;
+	}
+	tables = sc->lim.max_tables > sc->table_n ? sc->lim.max_tables - sc->table_n : 0u;
+	entries = sc->lim.max_table_entries > sc->entries ? sc->lim.max_table_entries - sc->entries : 0u;
+	node = kpnp_size_add(kpnp_size_add(sizeof(kpnp_schema_tnode), _Alignof(kpnp_schema_tnode) - 1u), block_extra);
+	lens = kpnp_size_add(_Alignof(uint32_t) - 1u, block_extra);
+	return kpnp_size_add(kpnp_size_mul(size_of_u64(tables), kpnp_size_add(node, lens)),
+	                     kpnp_size_mul(size_of_u64(entries), sizeof(uint32_t)));
+}
+
 size_t kpnp_schema_values_held(const kpnp_schema *sc)
 {
 	return sc != NULL ? sc->values_held : 0u;

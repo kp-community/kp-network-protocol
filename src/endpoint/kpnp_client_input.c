@@ -82,6 +82,7 @@ kpnp_result kpnp_client_command(kpnp_client *c, const void *cmd_row, kpnp_time_u
 		c->cmd_sent = *num; /* 10: a console command from now on follows it */
 		c->cmd_at = c->now;
 		c->ack_held = false; /* the INPUT names the newest snapshot held */
+		c->ack_open = false;
 	}
 	kpnp_cli_drain(c);
 	kpnp_cli_check_end(c);

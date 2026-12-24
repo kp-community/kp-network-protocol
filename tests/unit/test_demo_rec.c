@@ -1,18 +1,20 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.demo_rec: the client's recording of its connection (kpnp/kpnp.h, 13; endpoint/kpnp_client_demo.c), white-box.
-   A hand-played server (client_harness.h) gives the records a recording makes of known datagrams: the start from
-   the connection's start and in the middle of a level (its tables, values, baselines, READY and PARAM; a start
-   while the level is declared; none when the client keeps no table values), a datagram's messages in the order they
-   were read, a datagram that leaves nothing to write, the end of a datagram called twice, a take while a datagram's
-   messages wait for room, the end of the recording with the connection, and what take gives while the client lives.
-   The table values a client keeps stay within their own room of the level arena. SNAPs written here give the parts
-   a recorder holds against what the client's decoder did with each: a SNAP discarded between two parts, parts of an
-   older and of a newer snapshot between them, a LEVEL between them, a start between them, a snapshot of max_parts
-   parts in the default budget, and a held part that finds no room. The pump's tap is called by a pump of its own to
-   show its order. A real server and client joined in memory (kpnp_test_repl.h) give the SNAP parts: held until their
-   snapshot is complete, written before the datagram that completes it, the first snapshot of the file with no base,
-   and the file played into a second client that ends with the snapshot the first holds. Files are read back with
-   kpnp_test_demo.h. */
+   A hand-played server (client_harness.h) gives the records a recording makes of known datagrams: the start from the
+   connection's start and in the middle of a level (its tables, values, baselines, READY and PARAM, the server's
+   "rate" as sent; a start while the level is declared; none when the client keeps no table values), a datagram's
+   messages in the order they were read, a datagram that leaves nothing to write, the end of a datagram called twice,
+   a take while a datagram's messages wait for room, the end of the recording with the connection, and what take gives
+   while the client lives. The table values a client keeps stay within their own room of the level arena. SNAPs
+   written here give the parts a recorder holds against what the client's decoder did with each: a SNAP discarded
+   between two parts, parts of an older and of a newer snapshot between them, a LEVEL between them, a start between
+   them, a snapshot of max_parts parts in the default budget, a held part that finds no room, the parts held directly
+   before the record of the SNAP that completes them, a snapshot with a base left out while a recording waits, and
+   what the client sends left out. A message of nearly max_message bytes that one datagram makes whole fits the
+   default budget. The pump's tap is called by a pump of its own to show its order. A real server and client joined in
+   memory (kpnp_test_repl.h) give the SNAP parts: held until their snapshot is complete, written before the datagram
+   that completes it, the first snapshot of the file with no base, and the file played into a second client that ends
+   with the snapshot the first holds. Files are read back with kpnp_test_demo.h. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -287,6 +289,31 @@ static void from_the_connections_start(void)
 	hand_close();
 }
 
+/* 13: the PARAM a recorder writes itself holds the server's "rate" as sent, also below the floor of 2500 that a
+   reader applies (4.5). */
+static void own_param_rate_as_sent(void)
+{
+	static const uint64_t param[] = {KPNP_MSG_PARAM};
+	kpnp_test_msg msg;
+	kpnp_param m;
+	kpnp_demo_record r;
+
+	hand_open(false);
+	TEST_ASSERT(send_param(&g_h, 1000u, 100000u) == KPNP_OK);
+	TEST_ASSERT(kpnp_client_demo_start(g_h.c, 0u, g_h.now) == KPNP_OK);
+	TEST_ASSERT(kpnp_client_demo_stop(g_h.c) == KPNP_OK);
+	TEST_CHECK(take_all(g_h.c) == KPNP_EMPTY);
+	check_record(2u, 3u, 0u, param, 1u);
+	r = rec_at(2u);
+	memset(&m, 0, sizeof m);
+	m.size = (uint32_t)sizeof m;
+	TEST_ASSERT(kpnp_test_demo_msgs_of(&r, MAX_MESSAGE, &msg, 1u) == 1u);
+	TEST_ASSERT(kpnp_param_read(msg.body, KPNP_FROM_SERVER, &m) == KPNP_OK);
+	TEST_CHECK_(m.rate.v == 1000u, "rate %u, not 1000 as sent", (unsigned)m.rate.v);
+	TEST_CHECK(m.snap_usec == 100000u);
+	hand_close();
+}
+
 /* ---- a level of the test's own ---- */
 
 #define BLOB_MAX 1100u /* the most bytes of the blob class's field */
@@ -303,8 +330,8 @@ static kpnp_name name_of(const char *t)
 	return n;
 }
 
-/* TABLEDEF of table id with entries entries of up to TABLE_LEN bytes. */
-static kpnp_result send_tabledef(uint32_t id, uint64_t entries)
+/* TABLEDEF of table id with entries entries of up to length bytes. */
+static kpnp_result send_tabledef_of(uint32_t id, uint64_t entries, uint64_t length)
 {
 	uint8_t body[64];
 	size_t n = 0u;
@@ -314,10 +341,16 @@ static kpnp_result send_tabledef(uint32_t id, uint64_t entries)
 	t.size = (uint32_t)sizeof t;
 	t.id = kpnp_table_id_of(id);
 	t.entries = entries;
-	t.length = TABLE_LEN;
+	t.length = length;
 	t.name = name_of("TST_tab");
 	TEST_ASSERT(kpnp_tabledef_write(&t, kpnp_mspan_of(body, sizeof body), &n) == KPNP_OK);
 	return ch_send(&g_h, KPNP_MSG_TABLEDEF, body, n);
+}
+
+/* TABLEDEF of table id with entries entries of up to TABLE_LEN bytes. */
+static kpnp_result send_tabledef(uint32_t id, uint64_t entries)
+{
+	return send_tabledef_of(id, entries, TABLE_LEN);
 }
 
 /* TABLESET of entry index of table id: n bytes of c. */
@@ -923,13 +956,14 @@ static void budget_and_states(void)
 	hand_close();
 }
 
-/* 13, kpnp/kpnp.h: a budget of 0 takes the default: the client's window, max_parts datagrams of its mtu twice and one
-   datagram of 65535 bytes more, beside the start (the signature, the two HELLO bodies and what the client holds).
-   With the harness's limits (window 65536, mtu 1200, max_parts 32) that is 209,791 bytes besides the start, which
-   at the connection's start is less than the two HELLO maxima and a few record heads. */
+/* 13, kpnp/kpnp.h: a budget of 0 takes the default: the client's window and max_message, max_parts datagrams of its
+   mtu twice and one datagram of 65535 bytes more, beside the start (the signature, the two HELLO bodies and what the
+   client holds). With the harness's limits (window 65536, max_message 65536, mtu 1200, max_parts 32) that is 275,327
+   bytes besides the start, which at the connection's start is less than the two HELLO maxima and a few record
+   heads. */
 static void default_budget_of_the_limits(void)
 {
-	const size_t beside = 65536u + 2u * 32u * (1200u + 30u) + 65535u;
+	const size_t beside = 65536u + 65536u + 2u * 32u * (1200u + 30u) + 65535u;
 	size_t before;
 	size_t block;
 
@@ -1393,6 +1427,191 @@ static void start_between_parts(void)
 	hand_close();
 }
 
+/* The datagram of the played server that holds, in order, a STREAM with the framed TABLESET of entry index of
+   table 1 (value "x") when tableset, and then each of the n parts of p; the client's result. */
+static kpnp_result send_parts(bool tableset, uint64_t index, const part_in *p, size_t n)
+{
+	static kpnp_dg g;
+	uint8_t body[16];
+	uint8_t framed[32];
+	size_t len = 0u;
+	size_t i;
+	kpnp_tableset m;
+
+	kpnp_dg_start(&g, g_h.cid, g_h.seq++);
+	if (tableset) {
+		memset(&m, 0, sizeof m);
+		m.size = (uint32_t)sizeof m;
+		m.table = kpnp_table_id_of(1u);
+		m.index = index;
+		m.value = kpnp_span_of("x", 1u);
+		TEST_ASSERT(kpnp_tableset_write(&m, kpnp_mspan_of(body, sizeof body), &len) == KPNP_OK);
+		len = kpnp_dg_frame(framed, KPNP_MSG_TABLESET, body, len);
+		kpnp_dg_stream(&g, 0u, g_h.off, framed, len);
+		g_h.off += len;
+	}
+	for (i = 0u; i < n; i++) {
+		size_t k = write_part(&p[i]);
+
+		kpnp_dg_msg(&g, KPNP_MSG_SNAP, g_snap_body, k);
+	}
+	return ch_dgram(&g_h, kpnp_dg_span(&g));
+}
+
+/* Record i holds one message of type, and the record is of kind and time us. */
+static void check_one(size_t i, uint64_t kind, uint64_t us, uint64_t type)
+{
+	check_record(i, kind, us, &type, 1u);
+}
+
+/* 13, REQ-DEMO-018, -021, -022: the parts held go directly before the record that holds the SNAP that completes
+   their snapshot. A datagram that makes a TABLESET whole and then completes a snapshot gives the record of kind 3,
+   the part held and the record of kind 4 with the SNAP, in that order. A datagram whose run of direct messages
+   already holds a SNAP when a later SNAP completes another snapshot ends that run before the parts of the other:
+   the part held of the first, its last part, the part held of the second, and its last part, each a record of kind
+   4. Every record written for one datagram after the first has the time 0. */
+static void parts_directly_before_the_completing_snap(void)
+{
+	part_in p[3];
+	size_t n;
+
+	hand_open(false);
+	TEST_ASSERT(kpnp_client_demo_start(g_h.c, 0u, g_h.now) == KPNP_OK);
+	level_of_blobs(1u, 4u, true);
+	TEST_CHECK(sent(1u, 1u, 0u, 0u, false) == KPNP_SESSION_SNAP_TAKEN);
+	ch_at(&g_h, 1000u);
+	part_of(&p[0], 1u, 1u, true);
+	TEST_ASSERT(send_parts(true, 0u, p, 1u) == KPNP_OK);
+	(void)ch_drain(&g_h, 0u);
+	TEST_CHECK(kpnp_session_snap_rx_did(g_h.c->conn.sess) == KPNP_SESSION_SNAP_COMPLETE);
+	TEST_CHECK(sent(1u, 2u, 0u, 0u, false) == KPNP_SESSION_SNAP_TAKEN);
+	ch_at(&g_h, 1000u);
+	part_of(&p[0], 2u, 1u, true);
+	part_of(&p[1], 3u, 0u, false);
+	part_of(&p[2], 3u, 1u, true);
+	TEST_ASSERT(send_parts(false, 0u, p, 3u) == KPNP_OK);
+	(void)ch_drain(&g_h, 0u);
+	TEST_CHECK(kpnp_session_snap_rx_did(g_h.c->conn.sess) == KPNP_SESSION_SNAP_COMPLETE);
+	TEST_CHECK(hand_file_groups() == 3u);
+	n = kpnp_test_demo_count(file_span());
+	TEST_ASSERT(n >= 10u);
+	check_one(n - 8u, 3u, 1000u, KPNP_MSG_TABLESET); /* the first datagram's records */
+	check_one(n - 7u, 4u, 0u, KPNP_MSG_SNAP);
+	check_one(n - 6u, 4u, 0u, KPNP_MSG_SNAP);
+	check_one(n - 5u, 4u, 1000u, KPNP_MSG_SNAP); /* the second's */
+	check_one(n - 4u, 4u, 0u, KPNP_MSG_SNAP);
+	check_one(n - 3u, 4u, 0u, KPNP_MSG_SNAP);
+	check_one(n - 2u, 4u, 0u, KPNP_MSG_SNAP);
+	TEST_ASSERT(g_snap_n == 6u);
+	TEST_CHECK(g_snaps[0].number == 1u && g_snaps[0].part == 0u && g_snaps[0].rec == n - 7u);
+	TEST_CHECK(g_snaps[1].number == 1u && g_snaps[1].part == 1u && g_snaps[1].rec == n - 6u);
+	TEST_CHECK(g_snaps[2].number == 2u && g_snaps[2].part == 0u && g_snaps[3].number == 2u && g_snaps[3].part == 1u);
+	TEST_CHECK(g_snaps[4].number == 3u && g_snaps[4].part == 0u && g_snaps[5].number == 3u && g_snaps[5].part == 1u);
+	hand_played_back(3u);
+	hand_close();
+}
+
+/* 13, 8.3, REQ-DEMO-016: while a recording started in a level waits for a snapshot with no base, a snapshot with a
+   base that the client completes is not written; the first snapshot with no base it holds whole is the file's
+   first, and a snapshot with a base on it, after the wait, is written. */
+static void based_snapshot_left_out_while_waiting(void)
+{
+	hand_open(true);
+	level_of_blobs(1u, 0u, true);
+	TEST_CHECK(sent(1u, 6u, 0u, 0u, true) == KPNP_SESSION_SNAP_COMPLETE);
+	poll_now(&g_h);
+	TEST_ASSERT(kpnp_client_demo_start(g_h.c, 0u, g_h.now) == KPNP_OK);
+	TEST_CHECK(sent(1u, 7u, 1u, 0u, true) == KPNP_SESSION_SNAP_COMPLETE); /* on 6: left out */
+	TEST_CHECK(kpnp_session_snap_rx_nobase_wanted(g_h.c->conn.sess));
+	TEST_CHECK(sent(1u, 8u, 0u, 0u, false) == KPNP_SESSION_SNAP_TAKEN);
+	TEST_CHECK(sent(1u, 8u, 0u, 1u, true) == KPNP_SESSION_SNAP_COMPLETE);
+	TEST_CHECK(!kpnp_session_snap_rx_nobase_wanted(g_h.c->conn.sess));
+	TEST_CHECK(sent(1u, 9u, 1u, 0u, true) == KPNP_SESSION_SNAP_COMPLETE); /* on 8: written */
+	TEST_CHECK(hand_file_groups() == 2u);
+	TEST_CHECK(g_snap_n == 3u && g_snaps[0].number == 8u && g_snaps[0].base_back == 0u && g_snaps[1].number == 8u &&
+	           g_snaps[2].number == 9u && g_snaps[2].base_back == 1u);
+	hand_played_back(9u);
+	hand_close();
+}
+
+/* 13, REQ-DEMO-028: what the client itself sends is not recorded: a PARAM after its HELLO, a console command, its
+   user information, a movement command (an INPUT) and a client event of a class of kind 5, reliable and not, sent
+   while it records, are in no record; the server's LEGACY after them is. */
+static void own_messages_not_recorded(void)
+{
+	kpnp_class_bind b[3];
+	kpnp_classdef d;
+	uint8_t body[64];
+	size_t len = 0u;
+	kpnp_param_change pc;
+	kpnp_cevent_out ce;
+	kpnp_cmd_num num = kpnp_cmd_num_of(0u);
+	size_t n;
+	size_t i;
+
+	hand_config(true);
+	TEST_ASSERT(ch_create(&g_h) == KPNP_OK);
+	memset(b, 0, sizeof b);
+	b[0].size = b[1].size = b[2].size = (uint32_t)sizeof b[0];
+	b[0].kind = KPNP_KIND_PLAYER;
+	b[0].class_name = "kp.player";
+	b[1].kind = KPNP_KIND_INPUT;
+	b[2].kind = KPNP_KIND_CLIENT_EVENT;
+	b[2].class_name = "TST_ce";
+	TEST_ASSERT(kpnp_client_bind(g_h.c, b, 3u) == KPNP_OK);
+	TEST_ASSERT(ch_connected(&g_h) == KPNP_OK);
+	TEST_ASSERT(ch_send_level(&g_h, 1u, "main", "m1", "Level") == KPNP_OK);
+	TEST_ASSERT(ch_send_class(&g_h, 1u, KPNP_KIND_PLAYER, "kp.player", NULL, 0u) == KPNP_OK);
+	TEST_ASSERT(ch_send_class(&g_h, 2u, KPNP_KIND_INPUT, "kp.input", NULL, 0u) == KPNP_OK);
+	memset(&d, 0, sizeof d);
+	d.size = (uint32_t)sizeof d;
+	d.id = kpnp_class_id_of(3u);
+	d.kind = KPNP_KIND_CLIENT_EVENT;
+	d.rate = 10u; /* 7.2: a client event class has a rate */
+	d.name = name_of("TST_ce");
+	TEST_ASSERT(kpnp_classdef_write(&d, kpnp_mspan_of(body, sizeof body), &len) == KPNP_OK);
+	TEST_ASSERT(ch_send(&g_h, KPNP_MSG_CLASSDEF, body, len) == KPNP_OK);
+	TEST_ASSERT(ch_send_ready(&g_h, 1u) == KPNP_OK);
+	(void)ch_drain(&g_h, 0u);
+	TEST_ASSERT(kpnp_client_enter(g_h.c, kpnp_level_serial_of(1u)) == KPNP_OK);
+	(void)ch_poll_all(&g_h);
+	TEST_ASSERT(kpnp_client_demo_start(g_h.c, 0u, g_h.now) == KPNP_OK);
+	memset(&pc, 0, sizeof pc);
+	pc.size = (uint32_t)sizeof pc;
+	pc.has_rate = 1u;
+	pc.rate = kpnp_rate_of(40000u);
+	TEST_ASSERT(kpnp_client_param(g_h.c, &pc) == KPNP_OK);
+	TEST_ASSERT(kpnp_client_console(g_h.c, "say recorded") == KPNP_OK);
+	TEST_ASSERT(kpnp_client_userinfo(g_h.c, "\\name\\demo") == KPNP_OK);
+	TEST_ASSERT(kpnp_client_command(g_h.c, NULL, g_h.now, &num) == KPNP_OK);
+	memset(&ce, 0, sizeof ce);
+	ce.size = (uint32_t)sizeof ce;
+	ce.cls = kpnp_class_id_of(3u);
+	TEST_ASSERT(kpnp_client_cevent(g_h.c, &ce) == KPNP_OK);
+	ce.reliable = 1u;
+	TEST_ASSERT(kpnp_client_cevent(g_h.c, &ce) == KPNP_OK);
+	TEST_CHECK(ch_poll_all(&g_h) != 0u);
+	ch_at(&g_h, 1000u);
+	TEST_ASSERT(ch_send(&g_h, KPNP_MSG_LEGACY, LEGACY_BODY, 2u) == KPNP_OK);
+	TEST_ASSERT(kpnp_client_demo_stop(g_h.c) == KPNP_OK);
+	TEST_CHECK(take_all(g_h.c) == KPNP_EMPTY);
+	n = kpnp_test_demo_count(file_span());
+	TEST_ASSERT(n >= 4u);
+	for (i = 2u; i + 1u < n; i++) {
+		uint64_t types[MSGS_MAX];
+		size_t k;
+		size_t count = types_of(i, types);
+
+		for (k = 0u; k < count; k++) {
+			TEST_CHECK_(types[k] != KPNP_MSG_PARAM && types[k] != KPNP_MSG_COMMAND && types[k] != KPNP_MSG_USERINFO &&
+			                types[k] != KPNP_MSG_INPUT && types[k] != KPNP_MSG_CEVENT,
+			            "record %u holds a message of type %u", (unsigned)i, (unsigned)types[k]);
+		}
+	}
+	check_one(n - 2u, 3u, 1000u, KPNP_MSG_LEGACY);
+	hand_close();
+}
+
 /* The snapshot the client held when it queued its newest INPUT; 0 for none. */
 static uint64_t snap_seen(void)
 {
@@ -1459,6 +1678,95 @@ static void max_parts_snapshot_in_the_default_budget(void)
 	read_snaps();
 	TEST_CHECK(check_groups() == 1u && g_snap_n == PARTS);
 	hand_played_back(1u);
+	hand_close();
+}
+
+#define LONG_MAX_MESSAGE (1u << 18) /* the client's max_message */
+#define LONG_VALUE (LONG_MAX_MESSAGE - 2u) /* a TABLESET of table 1, entry 0, with it has a body of max_message bytes */
+#define BEHIND 341u /* TABLESETs of 12 bytes framed behind it: 4092 bytes, as much of the least window as they fill */
+
+/* The framed bytes data[0, n) of stream 0 at the played server's offset off, in datagrams of up to 900 bytes, the
+   file taken after each. */
+static void stream_at(uint64_t off, const uint8_t *data, size_t n)
+{
+	size_t at = 0u;
+
+	while (at < n) {
+		size_t piece = n - at < 900u ? n - at : 900u;
+		kpnp_dg g;
+
+		kpnp_dg_start(&g, g_h.cid, g_h.seq++);
+		kpnp_dg_stream(&g, 0u, off + at, data + at, piece);
+		at += piece;
+		TEST_ASSERT(ch_dgram(&g_h, kpnp_dg_span(&g)) == KPNP_OK);
+		(void)ch_drain(&g_h, 0u);
+		TEST_ASSERT_(take_more(g_h.c) == KPNP_EMPTY, "the recording ended at byte %u", (unsigned)(off + at));
+	}
+}
+
+/* 13, 6.4, kpnp/kpnp.h, REQ-DEMO-023: a record of kind 3 that one datagram makes holds what it made whole, which the
+   client's window and max_message bound, and the default budget holds one at that bound, for a client of the least
+   window that takes the file after every datagram: a TABLESET whose body is max_message bytes, all but its last
+   byte delivered by earlier datagrams, and a window of further messages held behind it, which the datagram with
+   that last byte makes whole together. The recording goes on, and one record of kind 3 holds them all. */
+static void long_message_in_the_default_budget(void)
+{
+	static uint8_t value[LONG_VALUE];
+	static uint8_t body[LONG_MAX_MESSAGE];
+	static uint8_t framed[LONG_MAX_MESSAGE + 16u];
+	static uint8_t behind[BEHIND * 12u];
+	static kpnp_test_msg msgs[BEHIND + 8u];
+	kpnp_demo_record r;
+	kpnp_tableset m;
+	uint8_t short_body[16];
+	size_t n = 0u;
+	size_t len;
+	size_t count;
+	size_t k;
+
+	hand_config(false);
+	g_h.lim.window = KPNP_WINDOW_MIN;
+	g_h.lim.max_message = LONG_MAX_MESSAGE;
+	g_h.lim.max_table_bytes = 2u * LONG_MAX_MESSAGE;
+	g_h.cfg.level_arena_budget = 0u;
+	hand_create();
+	TEST_ASSERT(kpnp_client_demo_start(g_h.c, 0u, g_h.now) == KPNP_OK);
+	TEST_ASSERT(ch_send_level(&g_h, 1u, "main", "m1", "Level") == KPNP_OK);
+	TEST_ASSERT(send_tabledef_of(1u, 1u, LONG_VALUE) == KPNP_OK);
+	TEST_ASSERT(send_tabledef_of(2u, 128u, 8u) == KPNP_OK);
+	(void)ch_drain(&g_h, 0u);
+	g_file_n = 0u;
+	TEST_CHECK(take_more(g_h.c) == KPNP_EMPTY);
+	memset(value, 'v', sizeof value);
+	memset(&m, 0, sizeof m);
+	m.size = (uint32_t)sizeof m;
+	m.table = kpnp_table_id_of(1u);
+	m.value = kpnp_span_of(value, sizeof value);
+	TEST_ASSERT(kpnp_tableset_write(&m, kpnp_mspan_of(body, sizeof body), &n) == KPNP_OK);
+	TEST_ASSERT(n == LONG_MAX_MESSAGE);
+	len = kpnp_dg_frame(framed, KPNP_MSG_TABLESET, body, n);
+	m.table = kpnp_table_id_of(2u);
+	m.value = kpnp_span_of("abcdefgh", 8u);
+	for (k = 0u; k < BEHIND; k++) {
+		size_t one = 0u;
+
+		m.index = k % 128u;
+		TEST_ASSERT(kpnp_tableset_write(&m, kpnp_mspan_of(short_body, sizeof short_body), &one) == KPNP_OK && one == 10u);
+		TEST_ASSERT(kpnp_dg_frame(behind + 12u * k, KPNP_MSG_TABLESET, short_body, one) == 12u);
+	}
+	stream_at(g_h.off, framed, len - 1u);                /* all but the last byte, delivered */
+	stream_at(g_h.off + len, behind, sizeof behind);      /* held behind it, within the window */
+	stream_at(g_h.off + len - 1u, framed + len - 1u, 1u); /* the last byte makes everything whole */
+	g_h.off += len + sizeof behind;
+	TEST_ASSERT(kpnp_client_demo_stop(g_h.c) == KPNP_OK);
+	TEST_CHECK(take_more(g_h.c) == KPNP_EMPTY);
+	count = kpnp_test_demo_count(file_span());
+	TEST_ASSERT(count >= 2u);
+	r = rec_at(count - 2u);
+	TEST_CHECK(r.kind == 3u && r.body.n == len + sizeof behind);
+	TEST_CHECK(kpnp_test_demo_msgs_of(&r, LONG_MAX_MESSAGE, msgs, BEHIND + 8u) == BEHIND + 1u);
+	TEST_CHECK(msgs[0].type.v == KPNP_MSG_TABLESET && msgs[0].body.n == n && memcmp(msgs[0].body.p, body, n) == 0);
+	check_record(count - 1u, KPNP_DEMO_KIND_END, 0u, NULL, 0u);
 	hand_close();
 }
 
@@ -1530,6 +1838,7 @@ static void take_while_a_run_waits(void)
 
 TEST_LIST = {
 	{"from_the_connections_start", from_the_connections_start},
+	{"own_param_rate_as_sent", own_param_rate_as_sent},
 	{"mid_level_start_set", mid_level_start_set},
 	{"start_while_declaring", start_while_declaring},
 	{"no_kept_values_no_start_in_a_level", no_kept_values_no_start_in_a_level},
@@ -1550,6 +1859,10 @@ TEST_LIST = {
 	{"start_between_parts", start_between_parts},
 	{"nobase_ask_again_after_each_based_snapshot", nobase_ask_again_after_each_based_snapshot},
 	{"max_parts_snapshot_in_the_default_budget", max_parts_snapshot_in_the_default_budget},
+	{"long_message_in_the_default_budget", long_message_in_the_default_budget},
 	{"held_part_without_room", held_part_without_room},
+	{"parts_directly_before_the_completing_snap", parts_directly_before_the_completing_snap},
+	{"based_snapshot_left_out_while_waiting", based_snapshot_left_out_while_waiting},
+	{"own_messages_not_recorded", own_messages_not_recorded},
 	{NULL, NULL}
 };

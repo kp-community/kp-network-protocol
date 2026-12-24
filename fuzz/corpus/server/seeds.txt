@@ -9,3 +9,4 @@
 30 01 | 00 00 00 02 00 24 00 00 04 FF FF FF FF 04 0C 00 07 01 02 03 04 05 06 07 14 0C 00 08 00 00 00 00 00 00 00 00 0B 1C  # protocol 32 packets, a stranger, a spoofed identifier
 30 02 | 00 00 00 02 00 03 00 06 01 01 03 00 07 00 0B 19 0B 1C 0B  # a LEVEL and a second HELLO from the client
 30 07 | 00 00 00 02 00 0B 13 00 00 00 01 00 00 26 00 00 0B 13 00 00 00 01 00 00 01 00 0B  # connect, HELLO, a FILEREQ before a level is sent (discarded), the level, a FILEREQ for an entry no manifest holds
+30 07 | 00 00 00 02 00 0B 26 00 00 E8 15 19 0B E8 15 F8 2A 19 0B 1C  # connect, HELLO, level, a table and an entry after READY, the same number refused, another table, polls

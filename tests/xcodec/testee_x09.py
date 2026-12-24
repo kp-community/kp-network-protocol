@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "tools")
 import kpnp_vecfmt as vf  # the literal syntax of the pipe  # noqa: E402
 import kpnp_x09 as k  # noqa: E402
 
-DRAFT = "-14"
+DRAFT = "-15"
 U, S, HEX, STR, SET, SYM, NONE, F32 = ("u", "s", "hex", "str", "set", "sym", "none", "f32")
 OUTCOMES = (k.Discard, k.ProtocolError, k.Wait, k.Ignore, k.Skip)
 

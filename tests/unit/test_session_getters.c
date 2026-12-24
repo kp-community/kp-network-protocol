@@ -2,7 +2,8 @@
 /* unit.session_getters: what a client's session gives of the level it holds (conn/kpnp_session.h,
    kpnp_session_decl.h, kpnp_session_files.h) and of the server's PARAM values (sm/kpnp_params.h), on a pair joined
    in memory (kpnp_test_session_pair.h): the current level, its schema and the number of its manifest's entries, and
-   the same from a server, which has none; the "snap_usec" a client read as the server sent it. */
+   the same from a server, which has none; the "snap_usec" and the "rate" a client read as the server sent them, a
+   "rate" below the floor included. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -117,10 +118,30 @@ static void snap_usec_as_sent(void)
 	TEST_CHECK(!kpnp_params_peer_snap_sent(kpnp_session_params(g_pair.client.s), NULL));
 }
 
+/* 4.5, 4.6, 13: a "rate" below the floor of 2500 is read as 2500, but the client keeps it as the server sent it, so
+   that a PARAM a recorder writes itself holds the value sent. */
+static void rate_as_sent_below_the_floor(void)
+{
+	kpnp_param_update u;
+	kpnp_rate rate;
+
+	connect_pair();
+	send_level();
+	memset(&u, 0, sizeof u);
+	u.has_rate = true;
+	u.rate = kpnp_rate_of(1000u);
+	TEST_ASSERT(kpnp_session_send_param(g_pair.server.s, &u, g_pair.now) == KPNP_OK);
+	kpnp_test_session_pair_pump(&g_pair);
+	TEST_ASSERT(kpnp_params_peer_rate_sent(kpnp_session_params(g_pair.client.s), &rate));
+	TEST_CHECK_(rate.v == 1000u, "rate %u, not 1000 as sent", (unsigned)rate.v);
+	TEST_CHECK(kpnp_params_peer_limits(kpnp_session_params(g_pair.client.s))->rate.v == 2500u);
+}
+
 TEST_LIST = {
 	{"nothing_before_a_level", nothing_before_a_level},
 	{"level_as_sent", level_as_sent},
 	{"demo_reader_is_a_client_call", demo_reader_is_a_client_call},
 	{"snap_usec_as_sent", snap_usec_as_sent},
+	{"rate_as_sent_below_the_floor", rate_as_sent_below_the_floor},
 	{NULL, NULL}
 };

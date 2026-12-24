@@ -658,8 +658,11 @@ static size_t narrow(uint64_t v)
 	return v > (uint64_t)SIZE_MAX ? SIZE_MAX : (size_t)v;
 }
 
-/* The default budget: the start set, the client's window, max_parts datagrams of its mtu twice (when a snapshot
-   completes, its parts are written as records while they are still held) and one datagram more. */
+/* The default budget: the start set; the client's window and max_message, which bound a record of kind 3 of one
+   datagram (the datagram can make whole a message of max_message bytes, most of them delivered before, and the
+   window's bytes behind it: 6.4, 13); max_parts datagrams of its mtu twice (when a snapshot completes, its parts are
+   written as records while they are still held); and DGRAM_SLACK, one datagram more, which also holds the frame of
+   that message and the head of its record. */
 static size_t default_budget(const kpnp_client *c, const start_out *x)
 {
 	const kpnp_param_limits *own = &c->offer.own;
@@ -669,7 +672,7 @@ static size_t default_budget(const kpnp_client *c, const start_out *x)
 	size_t parts = kpnp_size_mul(2u, kpnp_size_mul(narrow(own->max_parts), kpnp_size_add(own->mtu, HEAD_MAX)));
 	size_t sum = kpnp_size_add(kpnp_size_add(heads, hellos), kpnp_size_add(x->bytes, runs));
 
-	sum = kpnp_size_add(sum, kpnp_size_add(narrow(own->window), parts));
+	sum = kpnp_size_add(sum, kpnp_size_add(kpnp_size_add(narrow(own->window), narrow(own->max_message)), parts));
 	return kpnp_size_add(sum, DGRAM_SLACK);
 }
 

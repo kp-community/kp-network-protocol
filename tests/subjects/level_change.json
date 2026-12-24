@@ -18,6 +18,6 @@
   {"test": "unit.level_change", "case": "built_snapshot_not_counted", "level": "L2", "covers": ["REQ-LEVEL-006", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
   {"test": "unit.level_change", "case": "complete_snapshots_not_counted", "level": "L2", "covers": ["type:kpnp_conn_stats"], "presets": "all", "reference": null},
   {"test": "unit.level_change", "case": "old_record_events_dropped", "level": "L2", "covers": ["REQ-LEVEL-006", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
-  {"test": "unit.level_change", "case": "restart_and_connect_again", "level": "L2", "covers": ["close:6", "api:kpnp_server_close", "api:kpnp_client_connect_word"], "presets": "all", "reference": null},
+  {"test": "unit.level_change", "case": "restart_and_connect_again", "level": "L2", "covers": ["close:6", "api:kpnp_server_close", "api:kpnp_client_connect_word", "REQ-RESTART-001"], "presets": "all", "reference": null},
   {"test": "unit.level_change", "case": "legacy_reconnect_unit", "level": "L2", "covers": ["close:6", "api:kpnp_server_game_bytes"], "presets": "all", "reference": null}
  ]}

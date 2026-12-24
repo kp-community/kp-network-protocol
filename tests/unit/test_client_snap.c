@@ -4,8 +4,10 @@
    kpnp_client_snapshot_read through the caller's bindings, the "event" a snapshot carried, the read's refusals,
    a value its member cannot hold and an entity of a class with no binding, the window a snapshot can be read in,
    a read with no player row or a player of no binding, two snapshots completed in one datagram, the INPUT a poll
-   sends to acknowledge a snapshot no INPUT has named and one the direct queue had no room for, a snapshot with no
-   base the level arena cannot hold (the connection closed for this side's own fault) and the budget the session
+   sends to acknowledge a snapshot no INPUT has named and one the direct queue had no room for, that INPUT queued
+   within 25 ms of the snapshot (commanding or not, at every phase, for a caller whose first poll is late, with the
+   credit spent), a table declared during play at the floor budget once the snapshots fill their room, a snapshot
+   with no base the level arena cannot hold (the connection closed for this side's own fault) and the budget the session
    is given, and the allocation sweep of a level's first SNAP. */
 
 #include <stdbool.h>
@@ -982,6 +984,189 @@ static void acknowledging_input_after_buffer(void)
 	close_client();
 }
 
+/* ---- the 25 milliseconds of 8.3 ---- */
+
+#define ACK_LIMIT 25000u    /* 8.3: an INPUT naming a newly complete snapshot is queued within 25 ms */
+#define QUEUED_NEVER UINT64_MAX
+#define PHASES 12u
+
+/* How long after now, when snapshot n became complete, an INPUT that names n or a newer one is queued (told_now), for
+   a caller that first polls late us after the datagram and then polls when kpnp_client_wake asks, and gives a
+   command at each of the ncmd times cmds (us from now, ascending; a command before the first poll is given without
+   one): QUEUED_NEVER when none is within 200 ms. A wake in the past that a poll leaves standing is polled again, a
+   few times at the most. */
+static uint64_t queued_after(uint64_t n, const uint64_t *cmds, size_t ncmd, uint64_t late)
+{
+	kpnp_cmd_num num = kpnp_cmd_num_of(0u);
+	uint64_t t0 = g.now.v;
+	size_t k = 0u;
+	unsigned steps;
+
+	for (; k < ncmd && cmds[k] <= late; k++) {
+		ch_at(&g, t0 + cmds[k] - g.now.v);
+		CHECK_R(kpnp_client_command(g.c, NULL, g.now, &num), KPNP_OK);
+	}
+	ch_at(&g, t0 + late - g.now.v);
+	for (steps = 0u; steps < 64u; steps++) {
+		uint64_t next;
+
+		(void)ch_drain(&g, 0u); /* the caller takes its events before it asks when to poll */
+		next = kpnp_client_wake(g.c).v;
+		if (told_now() >= n) {
+			return g.now.v - t0;
+		}
+		if (k < ncmd && t0 + cmds[k] < next) {
+			next = t0 + cmds[k];
+		}
+		if (next > t0 + 200000u) {
+			return QUEUED_NEVER;
+		}
+		if (next > g.now.v) {
+			ch_at(&g, next - g.now.v);
+		}
+		while (k < ncmd && t0 + cmds[k] <= g.now.v) {
+			CHECK_R(kpnp_client_command(g.c, NULL, g.now, &num), KPNP_OK);
+			k++;
+		}
+		(void)inputs_polled();
+	}
+	return told_now() >= n ? g.now.v - t0 : QUEUED_NEVER;
+}
+
+/* The latest an INPUT may be queued for a caller whose first poll is late us after the datagram: 25 ms, or that
+   poll itself when it comes later (the library acts only when called). */
+static uint64_t limit_for(uint64_t late)
+{
+	return late > ACK_LIMIT ? late : ACK_LIMIT;
+}
+
+/* The commands of a client that goes on commanding gap us apart, the last given since us before now: ncmd times. */
+static size_t commands_on(uint64_t gap, uint64_t since, uint64_t *cmds, size_t ncmd)
+{
+	size_t i;
+
+	for (i = 0u; i < ncmd; i++) {
+		cmds[i] = gap * (i + 1u) - since % gap;
+	}
+	return ncmd;
+}
+
+/* queued_after within limit_for(late) for PHASES snapshots completing at even steps across a command gap, for a
+   client commanding gap us apart (commanding_client) that goes on commanding (keep) or stops, whose caller first
+   polls late us after the datagram. */
+static void within_over_phases(uint64_t gap, bool keep, uint64_t late)
+{
+	uint64_t cmds[16] = {0};
+	size_t ncmd;
+	unsigned p;
+
+	for (p = 0u; p < PHASES; p++) {
+		uint64_t since = gap * p / PHASES + 1u;
+		uint64_t q;
+
+		commanding_client(gap);
+		ch_at(&g, since);
+		CHECK_R(send_based(2u), KPNP_OK);
+		ncmd = keep ? commands_on(gap, since, cmds, 16u) : 0u;
+		q = queued_after(2u, cmds, ncmd, late);
+		TEST_CHECK_(q <= limit_for(late),
+		            "gap %u us, snapshot %u us after a command, %s, first poll %u us late: queued after %llu us",
+		            (unsigned)gap, (unsigned)since, keep ? "commanding" : "stopped", (unsigned)late,
+		            (unsigned long long)q);
+		close_client();
+	}
+}
+
+/* 8.3, REQ-BASE-007: a snapshot that becomes complete is named by an INPUT queued within 25 ms of the datagram that
+   completed it, for a caller that polls when kpnp_client_wake asks: with no command; with commands at 60 and 40
+   frames a second and at intervals longer than the hold, the client going on commanding or stopping, at every phase
+   of the snapshot against the commands; and for a client that states an "ack_delay" of 100 ms. A caller whose first
+   poll is 5 or 20 ms late still has it queued by 25 ms (a hold for a command ends then), and one 30 ms late has it
+   queued at that poll. */
+static void acknowledgement_queued_within_25_ms(void)
+{
+	static const uint64_t lates[] = {0u, 5000u, 20000u, 30000u};
+	static const uint64_t gaps[] = {16667u, 25000u, 40000u};
+	uint64_t q;
+	size_t i;
+	size_t k;
+
+	for (i = 0u; i < sizeof lates / sizeof lates[0]; i++) {
+		open_default();
+		CHECK_R(send_snap1(1u), KPNP_OK);
+		TEST_CHECK(inputs_polled() == 1u);
+		ch_at(&g, 30000u);
+		CHECK_R(send_based(2u), KPNP_OK);
+		q = queued_after(2u, NULL, 0u, lates[i]);
+		TEST_CHECK_(q <= limit_for(lates[i]), "no command, first poll %u us late: queued after %llu us",
+		            (unsigned)lates[i], (unsigned long long)q);
+		close_client();
+		for (k = 0u; k < sizeof gaps / sizeof gaps[0]; k++) {
+			within_over_phases(gaps[k], true, lates[i]);
+			within_over_phases(gaps[k], false, lates[i]);
+		}
+	}
+	ch_config(&g);
+	g.lim.ack_delay = kpnp_dur_of_ms(100u);
+	open_client();
+	CHECK_R(send_snap1(1u), KPNP_OK);
+	q = queued_after(1u, NULL, 0u, 0u);
+	TEST_CHECK_(q <= ACK_LIMIT, "ack_delay 100 ms: queued after %llu us", (unsigned long long)q);
+	ch_at(&g, 30000u);
+	CHECK_R(send_based(2u), KPNP_OK);
+	q = queued_after(2u, NULL, 0u, 0u);
+	TEST_CHECK_(q <= ACK_LIMIT, "ack_delay 100 ms: queued after %llu us", (unsigned long long)q);
+	close_client();
+}
+
+/* 8.3, 5.5, REQ-BASE-007: the rate delays the datagram, not the queueing: a client whose credit the server's "rate"
+   of 2500 bytes a second has used up, with direct messages waiting, queues the INPUT that names a newly complete
+   snapshot within 25 ms, commanding or not, though no datagram can carry it yet. */
+static void acknowledgement_queued_when_credit_is_spent(void)
+{
+	static const uint8_t filler[400] = {0};
+	kpnp_param m;
+	uint8_t body[32];
+	size_t len = 0u;
+	unsigned pass;
+	uint64_t cmds[16] = {0};
+	size_t ncmd;
+	uint64_t q;
+	size_t k;
+
+	for (pass = 0u; pass < 2u; pass++) {
+		if (pass == 0u) {
+			open_default();
+			CHECK_R(send_snap1(1u), KPNP_OK);
+			(void)inputs_polled();
+		} else {
+			commanding_client(16667u);
+		}
+		memset(&m, 0, sizeof m);
+		m.size = (uint32_t)sizeof m;
+		m.present = kpnp_pid_bit(KPNP_PID_RATE);
+		m.rate = kpnp_rate_of(2500u);
+		TEST_ASSERT(kpnp_param_write(&m, KPNP_FROM_SERVER, kpnp_mspan_of(body, sizeof body), &len) == KPNP_OK);
+		CHECK_R(ch_send(&g, KPNP_MSG_PARAM, body, len), KPNP_OK);
+		(void)ch_drain(&g, 0u);
+		for (k = 0u; k < 8u; k++) {
+			CHECK_R(kpnp_delivery_direct(g.c->conn.d, kpnp_msg_type_of(KPNP_MSG_CEVENT),
+			                             kpnp_span_of(filler, sizeof filler), kpnp_time_of(g.now.v + 10000000u)),
+			        KPNP_OK);
+		}
+		(void)inputs_polled();
+		TEST_ASSERT_(kpnp_delivery_credit(g.c->conn.d, g.now) < 1200u, "credit %u", /* less than a datagram */
+		             (unsigned)kpnp_delivery_credit(g.c->conn.d, g.now));
+		ch_at(&g, 5000u);
+		CHECK_R(send_based(2u), KPNP_OK);
+		ncmd = pass == 0u ? 0u : commands_on(16667u, 5000u, cmds, 16u);
+		q = queued_after(2u, cmds, ncmd, 0u);
+		TEST_CHECK_(q <= ACK_LIMIT, "credit spent, %s: queued after %llu us", pass == 0u ? "no command" : "commanding",
+		            (unsigned long long)q);
+		close_client();
+	}
+}
+
 /* ---- memory ---- */
 
 /* Whether the connection ended for this side's own fault: its CLOSE given, the CLOSED event reason 1, cause
@@ -1077,6 +1262,64 @@ static void floor_cannot_hold_a_second_chunk(void)
 	close_client();
 }
 
+#define LATE_ENTITIES 100u /* entities of each snapshot that fills the pool */
+#define LATE_ENTRIES 12000u /* the entries of the late table: 48,000 bytes of lengths */
+
+/* Snapshot number with no base, LATE_ENTITIES entities in one part, each Count its own for the snapshot so that no
+   row is shared with another snapshot; whether the client gave its snapshot event. */
+static bool fill_snapshot(uint64_t number)
+{
+	static rec_in r[LATE_ENTITIES + 1u];
+	size_t i;
+
+	r[0] = rec(0u, 1u, 7u, 0);
+	for (i = 1u; i <= LATE_ENTITIES; i++) {
+		r[i] = rec((uint32_t)i, 3u, (number * 7u + i) % 250u, 0);
+	}
+	CHECK_R(send_snap(number, 0u, r, LATE_ENTITIES + 1u), KPNP_OK);
+	return ch_drain(&g, KPNP_CEV_SNAPSHOT) == 1u;
+}
+
+/* kpnp/kpnp.h, kpnp_server_tables and the client's configuration: at the floor budget (max_table_bytes 65536,
+   max_manifest 4096), once the snapshot pool is full (a snapshot is dropped for want of room), a table declared
+   during play whose 4 bytes an entry fit in what max_table_bytes + max_manifest leaves beside the level's
+   declarations is held: the client gives its event and stays connected. */
+static void late_table_at_the_floor(void)
+{
+	kpnp_tabledef t;
+	uint8_t body[64];
+	size_t len = 0u;
+	uint64_t n;
+	size_t dropped = 0u;
+	bool table = false;
+
+	ch_config(&g);
+	g.cfg.level_arena_budget =
+	    (size_t)(g.lim.max_table_bytes + g.lim.max_manifest) + kpnp_endpump_arena_room(&g.lim, KPNP_ROOM_CLIENT);
+	open_client();
+	for (n = 1u; n <= 40u && dropped < 2u; n++) {
+		dropped += fill_snapshot(n) ? 0u : 1u;
+	}
+	TEST_ASSERT_(dropped == 2u, "no snapshot dropped after %u", (unsigned)(n - 1u));
+	TEST_ASSERT(!kpnp_endpump_closing(&g.c->conn));
+	memset(&t, 0, sizeof t);
+	t.size = (uint32_t)sizeof t;
+	t.id = kpnp_table_id_of(7u);
+	t.entries = LATE_ENTRIES;
+	t.length = 8u;
+	t.name.len = 8u;
+	memcpy(t.name.text, "TST_late", 8u);
+	TEST_ASSERT(kpnp_tabledef_write(&t, kpnp_mspan_of(body, sizeof body), &len) == KPNP_OK);
+	CHECK_R(ch_send(&g, KPNP_MSG_TABLEDEF, body, len), KPNP_OK);
+	while (ch_next(&g) == KPNP_OK) {
+		table = table || (g.ev.kind == KPNP_CEV_TABLE && g.ev.u.table.id.v == 7u);
+		TEST_CHECK_(g.ev.kind != KPNP_CEV_CLOSED, "closed: cause %u", (unsigned)g.ev.u.closed.cause);
+	}
+	TEST_CHECK(table);
+	TEST_CHECK(!kpnp_endpump_closing(&g.c->conn));
+	close_client();
+}
+
 /* Every allocation a level's first SNAP makes fails in turn: the snapshot is held, or the connection closes for this
    side's fault with KPNP_E_NOMEM; nothing leaks and nothing is misused. */
 static void first_snap_allocation_sweep(void)
@@ -1128,6 +1371,9 @@ TEST_LIST = {
 	{"acknowledgement_of_no_base_snapshot_at_once", acknowledgement_of_no_base_snapshot_at_once},
 	{"acknowledgement_held_ends_at_no_base_want", acknowledgement_held_ends_at_no_base_want},
 	{"held_acknowledgement_refused_leaves_no_past_wake", held_acknowledgement_refused_leaves_no_past_wake},
+	{"acknowledgement_queued_within_25_ms", acknowledgement_queued_within_25_ms},
+	{"acknowledgement_queued_when_credit_is_spent", acknowledgement_queued_when_credit_is_spent},
 	{"first_snap_allocation_sweep", first_snap_allocation_sweep},
+	{"late_table_at_the_floor", late_table_at_the_floor},
 	{NULL, NULL}
 };

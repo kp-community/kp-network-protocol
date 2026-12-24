@@ -146,7 +146,7 @@ kpnp_result kpnp_server_manifest(kpnp_server *s, const kpnp_manifest_entry *e, s
 	}
 	kpnp_srv_settle(s);
 	if (!s->have_level || s->level_sent) {
-		return KPNP_E_STATE; /* the manifest goes with the level, before READY (as the tables) */
+		return KPNP_E_STATE; /* the manifest goes with the level, before READY */
 	}
 	if (n == 0u) {
 		return KPNP_OK;

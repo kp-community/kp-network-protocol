@@ -172,6 +172,8 @@ static kpnp_result decl_body(const kpnp_session *s, const kpnp_session_decl_out 
 	switch (d->type.v) {
 	case KPNP_MSG_CLASSDEF:
 		return d->cls != NULL ? kpnp_class_write(d->cls, out, len) : KPNP_E_INVALID;
+	case KPNP_MSG_TABLEDEF:
+		return d->table != NULL ? kpnp_tabledef_write(d->table, out, len) : KPNP_E_INVALID;
 	case KPNP_MSG_TABLESET:
 		return d->value != NULL ? kpnp_tableset_write(d->value, out, len) : KPNP_E_INVALID;
 	case KPNP_MSG_BASELINE:

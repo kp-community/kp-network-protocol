@@ -434,7 +434,7 @@ static void with_loss_and_swaps(void)
 	close_pair();
 }
 
-/* 13, REQ-DEMO-009, -010: the parts of a snapshot are in the file in the order the client was given them (a
+/* 13, REQ-DEMO-019, -021, -022: the parts of a snapshot are in the file in the order the client was given them (a
    datagram delayed past the next gives a snapshot whose parts are out of their order), each part but the last in a
    record of its own, every record after the first of them with a time of 0, and the file plays to the snapshots the
    client held. */

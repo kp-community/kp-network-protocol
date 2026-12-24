@@ -5,7 +5,8 @@
    of the rows, whose count is the entities its snapshot event gave. The world is small enough that no snapshot
    takes more than four parts. Then a class declared after READY (7.2, REQ-CLASS-015): no record of it is in the
    client's snapshots until the client has acknowledged its CLASSDEF, and its entity is in them after. Then a snapshot
-   that reaches the client before the TABLESET of an entry set before it. */
+   that reaches the client before the TABLESET of an entry set before it. Then a table declared after READY (7.5),
+   its event and its value in the room of a client that keeps the table values. */
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -17,6 +18,7 @@
 #include "endpoint/kpnp_client_impl.h"
 #include "fuzz_snapdec_oracle.h"
 #include "kpnp_test_repl.h"
+#include "sm/kpnp_schema.h"
 
 #define TICKS 24u
 #define WHY 160u
@@ -174,14 +176,33 @@ static void late_class_held_back_until_acknowledged(void)
 	TEST_CHECK(krepl_close(&g_r));
 }
 
-/* 7.5, 8.1, 9.1: a TABLESET goes on stream 0 and a snapshot is a datagram of its own, so a snapshot made after the
-   call can reach the client before the TABLESET does (the datagram with it is kept back here). The client reads the
-   snapshot, and the entry's event comes when its datagram is given: the entry was as it was until then. */
+/* An unreliable event of the profile's sound class for the client at the world's tick. */
+static kpnp_result send_sound(void)
+{
+	gs_sound row;
+	kpnp_event_out e;
+
+	memset(&row, 0, sizeof row);
+	row.entity = kc_player_entity(0u);
+	memset(&e, 0, sizeof e);
+	e.size = (uint32_t)sizeof e;
+	e.cls = kpnp_class_id_of(KC_SOUND + 1u);
+	e.tick = kpnp_tick_of(g_r.world->tick);
+	e.row = &row;
+	return kpnp_server_send_event(g_r.s.s, g_r.cid, &e);
+}
+
+/* 7.5, 8.1, 9.1, REQ-TABLE-010, -011, -012: a TABLESET goes on stream 0 and a snapshot, or an event sent directly, is
+   a datagram of its own, so a snapshot or an event made after the call can reach the client before the TABLESET
+   does (the datagram with it is kept back here); neither side waits for it. The client reads the snapshot and gives
+   the event once, and the entry's event comes when its datagram is given: the entry was as it was until then, and
+   the event is not given again. */
 static void snapshot_before_the_tableset(void)
 {
 	static const char value[] = "models/late.md2";
 	kpnp_rows_out out;
 	size_t sets;
+	size_t events;
 	size_t k;
 
 	TEST_ASSERT(krepl_open(&g_r, 13u) == KPNP_OK);
@@ -194,6 +215,8 @@ static void snapshot_before_the_tableset(void)
 	krepl_hold_next(&g_r);
 	krepl_pump(&g_r, 1u); /* the datagram with the TABLESET is kept */
 	TEST_ASSERT(g_r.has_held && g_r.cev[KPNP_CEV_TABLE_SET] == sets);
+	events = g_r.cev[KPNP_CEV_EVENT];
+	TEST_ASSERT(send_sound() == KPNP_OK);
 	TEST_ASSERT(krepl_tick(&g_r) == KPNP_OK && krepl_snapshot(&g_r) == KPNP_OK);
 	g_r.each = true;
 	for (k = 0u; k < 3u && g_r.snap.v != 2u; k++) {
@@ -202,9 +225,83 @@ static void snapshot_before_the_tableset(void)
 	TEST_CHECK_(g_r.snap.v == 2u && g_r.cev[KPNP_CEV_TABLE_SET] == sets, "snapshot %llu, %u entries set",
 	            (unsigned long long)g_r.snap.v, (unsigned)(g_r.cev[KPNP_CEV_TABLE_SET] - sets));
 	TEST_CHECK(read_back(&g_r, &out) == KPNP_OK);
+	TEST_CHECK_(g_r.cev[KPNP_CEV_EVENT] == events + 1u, "%u events before the TABLESET",
+	            (unsigned)(g_r.cev[KPNP_CEV_EVENT] - events));
 	TEST_CHECK(krepl_release(&g_r) == KPNP_OK);
 	TEST_CHECK(g_r.cev[KPNP_CEV_TABLE_SET] == sets + 1u);
 	TEST_CHECK(g_r.cev_at[KPNP_CEV_TABLE_SET] > g_r.cev_at[KPNP_CEV_SNAPSHOT]);
+	TEST_CHECK(g_r.cev_at[KPNP_CEV_TABLE_SET] > g_r.cev_at[KPNP_CEV_EVENT]);
+	krepl_pump(&g_r, 3u);
+	TEST_CHECK(g_r.cev[KPNP_CEV_EVENT] == events + 1u); /* given once, not again at the TABLESET */
+	TEST_CHECK(krepl_close(&g_r));
+}
+
+#define LATE_TABLE 40u /* a table declared after READY */
+
+/* The KPNP_CEV_TABLE event of LATE_TABLE, as the client gave it. */
+typedef struct table_seen {
+	size_t n;
+	uint64_t entries;
+	uint64_t length;
+	kpnp_name name;
+} table_seen;
+
+static void on_table(void *ctx, const kpnp_client_event *e, const kpnp_client *c)
+{
+	table_seen *t = ctx;
+
+	(void)c;
+	if (e->kind == KPNP_CEV_TABLE && e->u.table.id.v == LATE_TABLE) {
+		t->n++;
+		t->entries = e->u.table.entries;
+		t->length = e->u.table.length;
+		t->name = e->u.table.name;
+	}
+}
+
+/* 7.5, REQ-TABLE-013: a table the server declares during the level, after READY, reaches a client that keeps the
+   table values: the client gives KPNP_CEV_TABLE with its number, entries, length and name, and then, for an entry
+   set after it, KPNP_CEV_TABLE_SET; the value is in the room of the kept values. */
+static void table_declared_during_the_level(void)
+{
+	static const char value[] = "models/late.md2";
+	krepl_hooks h;
+	table_seen seen;
+	kpnp_table_desc t;
+	const kpnp_schema *sc;
+	kpnp_span v;
+	size_t sets;
+	size_t held;
+
+	TEST_ASSERT(krepl_open_keep(&g_r, 17u, 0u, 0u, NULL) == KPNP_OK);
+	memset(&seen, 0, sizeof seen);
+	memset(&h, 0, sizeof h);
+	h.ctx = &seen;
+	h.client_event = on_table;
+	g_r.hooks = &h;
+	sets = g_r.cev[KPNP_CEV_TABLE_SET];
+	sc = kpnp_session_decl_schema(g_r.c.c->conn.sess);
+	TEST_ASSERT(sc != NULL);
+	held = kpnp_schema_values_held(sc);
+	memset(&t, 0, sizeof t);
+	t.size = (uint32_t)sizeof t;
+	t.id = kpnp_table_id_of(LATE_TABLE);
+	t.entries = 4u;
+	t.length = 32u;
+	t.name = "TST_late";
+	TEST_ASSERT(kpnp_server_tables(g_r.s.s, &t, 1u) == KPNP_OK);
+	TEST_ASSERT(kpnp_server_table_set(g_r.s.s, t.id, kpnp_table_ix_of(2u), kpnp_span_of(value, sizeof value - 1u)) ==
+	            KPNP_OK);
+	krepl_pump(&g_r, 10u);
+	TEST_CHECK(seen.n == 1u && seen.entries == 4u && seen.length == 32u);
+	TEST_CHECK(seen.name.len == 8u && memcmp(seen.name.text, "TST_late", 8u) == 0);
+	TEST_CHECK(g_r.cev[KPNP_CEV_TABLE_SET] == sets + 1u);
+	TEST_CHECK(g_r.cev_at[KPNP_CEV_TABLE_SET] > g_r.cev_at[KPNP_CEV_TABLE]);
+	TEST_CHECK(g_r.closed.reason.v == 0u && g_r.cev[KPNP_CEV_CLOSED] == 0u);
+	v = kpnp_schema_value(sc, t.id, kpnp_table_ix_of(2u));
+	TEST_CHECK(v.n == sizeof value - 1u && memcmp(v.p, value, v.n) == 0);
+	TEST_CHECK(kpnp_schema_values_held(sc) > held);
+	g_r.hooks = NULL;
 	TEST_CHECK(krepl_close(&g_r));
 }
 
@@ -212,5 +309,6 @@ TEST_LIST = {
 	{"classic_world_against_the_model", classic_world_against_the_model},
 	{"late_class_held_back_until_acknowledged", late_class_held_back_until_acknowledged},
 	{"snapshot_before_the_tableset", snapshot_before_the_tableset},
+	{"table_declared_during_the_level", table_declared_during_the_level},
 	{NULL, NULL}
 };

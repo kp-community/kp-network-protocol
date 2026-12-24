@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -14
+Category: Standards Track                                      Draft -15
 Updates: none                                              December 2026
 
 
@@ -373,7 +373,8 @@ Table of Contents
    The word lists the KPNP versions the client implements, the one it
    prefers first.  A client MUST NOT list a version twice.  A server
    reads a word that lists a version twice as if the version were listed
-   once, at its first place.  This document defines version 1.
+   once, at its first place.  This document defines version 1, and
+   every draft of it uses version 1 (open issue B.54, Appendix B).
 
    The client MUST send the protocol number 32 in the connect request,
    and MUST send the challenge request and every other part of the
@@ -1867,6 +1868,25 @@ Table of Contents
    client shows a field that refers to an empty entry as it shows
    "none", until the entry is set.
 
+   Neither side waits for a TABLESET: the server does not hold a
+   snapshot or an event back until one is acknowledged, and the client
+   does not hold one back until it arrives.  A snapshot, or an event
+   sent directly in a datagram, that the server makes after it sets an
+   entry can reach the client before the TABLESET does, because the
+   TABLESET travels in stream 0 and they do not.  Until the TABLESET
+   arrives the client shows the entry as it last held it, empty or with
+   its earlier value.  An event that arrives in that time is applied
+   with the entry as the client then holds it, and is not applied again
+   when the TABLESET arrives.  A server that needs an event to find the
+   new value sends the event in stream 0 after the TABLESET.  Classes
+   are held to a stricter rule: no record of a class is sent directly
+   in a datagram before its CLASSDEF is acknowledged (Section 7.2).
+
+   A server MAY declare further tables at any time during a level, so
+   that a class it declares later in the level can refer to a new
+   table.  Section 7.2 requires the table to be declared before such a
+   class, and Section 7.6 bounds the tables of a level.
+
    Table names follow the rule for field names in Section 7.4.  A
    client stores a table whose name it does not know, so that fields
    which refer to it can be shown by tools, and otherwise ignores it.
@@ -2016,13 +2036,30 @@ Table of Contents
 
    The client acknowledges snapshots in its INPUT messages
    (Section 10), by the number of the newest snapshot it holds
-   complete.  An INPUT acknowledges that one snapshot only.  The
-   server MUST use as base only a snapshot of the current level whose
-   number the client has sent in an INPUT, and one whose number is at
-   most the client's "history" below the number of the snapshot it
-   sends.  When there is none, the server sends a snapshot with no
-   base.  A "snap" above the number of the newest snapshot the server
-   has sent is a protocol error.
+   complete.  An INPUT acknowledges that one snapshot only.
+
+   When a snapshot of the current level becomes complete that is newer
+   than the newest the client has named in an INPUT of that level, the
+   client MUST queue an INPUT that names it, or a newer one, within 25
+   milliseconds of its becoming complete.  Queued means ready to go in
+   the next datagram the client sends: the rate of Section 5.5 can
+   delay that datagram, but not the queueing.  The INPUT has a count of
+   zero when the client has no command to send, and it MAY be the INPUT
+   that carries the client's next commands, when that is queued within
+   the 25 milliseconds.  The client SHOULD send it so that it reaches
+   the server before the server makes its next snapshot, because a
+   snapshot made before then has an older base, or none, and is
+   larger.  A client that asks for a snapshot with no base (below)
+   names zero in that INPUT, and queues one for each snapshot that
+   becomes complete while it asks.  The server can base a snapshot only
+   on one that an INPUT has named.
+
+   The server MUST use as base only a snapshot of the current level
+   whose number the client has sent in an INPUT, and one whose number is
+   at most the client's "history" below the number of the snapshot it
+   sends.  When there is none, the server sends a snapshot with no base.
+   A "snap" above the number of the newest snapshot the server has sent
+   is a protocol error.
 
    A client MUST keep each complete snapshot until it has seen a SNAP
    message of the current level numbered more than "history" above
@@ -2097,14 +2134,17 @@ Table of Contents
    them in later snapshots.  Which entities wait is the server's choice.
    A server that knows where the entities are can prefer those nearest
    the client's view, as long as each waiting entity gets its turn.
+   This document sets no bound on how long an entity waits (open issue
+   B.53, Appendix B).
 
    Each choice has a cost, and the balance is the server's.  A
    snapshot of n parts arrives complete only when all n datagrams do:
    at five per cent loss, sixteen parts complete less than half the
-   time, and an incomplete snapshot cannot become a base.  A change
-   that is held back waits at least until the next snapshot, and a
-   server that sends one datagram per snapshot moves only one
-   datagram of change per round trip of the base.
+   time, and an incomplete snapshot cannot become a base (open issue
+   B.55, Appendix B).  A change that is held back waits at least
+   until the next snapshot, and a server that sends one datagram per
+   snapshot moves only one datagram of change per round trip of the
+   base.
 
 8.5.  Baselines
 
@@ -2578,14 +2618,17 @@ Table of Contents
    before the LEVEL in stream 0 is still delivered (an open issue,
    Appendix B), and sent again when it is lost, as any stream bytes
    are.  Datagrams of the level before that are still on their way are
-   discarded by their serial (Section 6.5).  A file transfer in
-   progress is ended as Section 12.3 describes.
+   discarded by their serial (Section 6.5).  A client MAY drop the
+   INPUT and CEVENT messages it has queued to send directly for the
+   level before when it reads the next LEVEL; a server discards those
+   that still arrive by their serial (Sections 9.5 and 10).  A file
+   transfer in progress is ended as Section 12.3 describes.
 
 11.3.  Server Restart
 
-   A server that restarts, or that changes its game directory, closes
-   each KPNP connection with reason 6 (Section 5.6), at the point where
-   it would send a protocol 32 client the reconnect message.  The
+   A server that restarts, or that changes its game directory, MUST
+   close each KPNP connection with reason 6 (Section 5.6), at the point
+   where it would send a protocol 32 client the reconnect message.  The
    client then repeats the whole connect exchange, connect word
    included, and the game module is given the calls it is given for a
    client that connects.
@@ -2811,12 +2854,12 @@ Table of Contents
        1   the body of the client's HELLO
        2   the body of the server's HELLO
        3   one or more whole messages the client received inside
-           stream 0
-       4   the whole messages of one datagram the client
-           received, without STREAM and PAD messages; a
-           recorder can write a SNAP part in a record of its own
-           (below)
-       5   empty; the recording ended in order
+           stream 0, in the order delivered (below)
+       4   one or more whole messages the client received
+           directly in one datagram, in the order read, without
+           STREAM, PAD and CLOSE messages; a recorder can write a
+           SNAP part in a record of its own (below)
+       5   empty; the recording ended
 
    A reader MUST skip a record of a kind it does not know.  A file
    that ends without a record of kind 5, or inside a record, is played
@@ -2839,25 +2882,68 @@ Table of Contents
    A demo holds one record of kind 1 and then one of kind 2 before any
    other, and then the LEVEL, MANIFEST, CLASSDEF, TABLEDEF, TABLESET and
    BASELINE messages in force, READY and the server's PARAM, before the
-   first SNAP.  The time of a record of kind 3 is the time at which its
-   messages were delivered.  Its first SNAP has no base.  A recorder
-   writes classes and tables with the numbers the server gave them.  A
-   recorder that starts in the middle of a level writes those messages
-   itself from what it holds, with the table values as they are at that
-   moment, and obtains a snapshot with no base as Section 8.3 describes.
-   A recorder writes a SNAP only if the client held its snapshot
-   complete.  It writes the record of each datagram when the datagram
-   arrives, and leaves out of it a SNAP whose snapshot that datagram
-   does not complete.  When a datagram completes a snapshot, the
-   recorder first writes the parts it left out, in the order received,
-   each in a record of kind 4 of its own, and then the record of that
-   datagram with its SNAP; each of these records after the first has a
-   time of 0.  A part of a snapshot that is never complete is not
-   written.  A datagram that leaves no message to write makes no
-   record.  File transfers are not recorded.  The manifest is kept
-   because its hashes say exactly which files the recording was made
-   with.  What the client itself sent (INPUT, COMMAND, CEVENT) is not
-   recorded.
+   first SNAP.  The record of kind 1 holds the body of the client's
+   HELLO as the client sent it.  The time of a record is reckoned to
+   the moment at which the client read the datagram it was written for,
+   or, for a record the recorder writes itself, to the moment at which
+   the recording began.  A recorder writes classes and tables with the
+   numbers the server gave them.
+
+   A recorder that starts in the middle of a level writes those
+   messages itself from what it holds, in records of kind 3, with the
+   table values as they are at that moment.  A recorder that starts
+   before the first LEVEL writes the server's PARAM itself, after the
+   two HELLO records, because the server can have sent it before the
+   recording began.  A PARAM that a recorder writes itself holds
+   "rate" and "snap_usec" if the server has sent them, each with the
+   last value the server sent, as sent; a recorder writes none when
+   the server has sent neither.  A reader then reads "snap_usec" as
+   Section 4.6 says, again at each LEVEL with the tick length of that
+   level, and so finds the interval that the client used.
+
+   The first SNAP of a demo has no base.  A recorder that starts in
+   the middle of a level obtains a snapshot with no base as Section 8.3
+   describes.  Until it holds one complete of which it has seen every
+   part, it writes no SNAP that has a base, and no SNAP of a snapshot
+   of which a part arrived before the recording began.  A recorder
+   writes a SNAP only if the client held its snapshot complete.
+
+   A recorder writes the records of each datagram when the datagram
+   arrives.  It writes the messages the client read directly in the
+   datagram, other than STREAM, PAD and CLOSE, and the messages of
+   stream 0 that the datagram made whole, in the order the client read
+   them, each message of stream 0 at the place of the STREAM message
+   that made it whole.  The order matters to a reader: it decides, for
+   instance, whether a SNAP is read before or after a LEVEL that the
+   same datagram made whole.  The recorder leaves out of these records
+   a SNAP whose snapshot the datagram does not complete.  Each run of
+   direct messages among them is one record of kind 4, and each run of
+   stream 0 messages one record of kind 3.  When a SNAP completes a
+   snapshot, the recorder writes the parts it left out, in the order
+   received, each in a record of kind 4 of its own, directly before the
+   record that holds that SNAP; a run of direct messages that already
+   holds a SNAP ends before them.  Of all the records written for one
+   datagram, each after the first has a time of 0.  A part of a
+   snapshot that is never complete is not written.  A datagram that
+   leaves no message to write makes no record.
+
+   A record of kind 3 written for a datagram holds what that one
+   datagram made whole, which the client's "window" and "max_message"
+   bound (Section 6.4); one that holds the messages a recorder writes
+   itself can be longer.  A reader need not hold a record whole: it can
+   play a long one message by message.
+
+   A recorder writes no CLOSE.  It ends the file with a record of kind
+   5 when the recording stops and when the connection ends, so a demo
+   does not show why a connection ended (open issue B.51, Appendix B).
+   A recorder that cannot go on, for want of room or for a fault of its
+   own, leaves a cut file.  A reader that finds a CLOSE in a record of
+   kind 4 ends play there, as the connection would have ended.
+
+   File transfers are not recorded.  The manifest is kept because its
+   hashes say exactly which files the recording was made with.  What
+   the client itself sent (INPUT, COMMAND, CEVENT, and any PARAM after
+   its HELLO) is not recorded.
 
    A demo therefore carries every declaration needed to read it, and a
    program with no game data can list its classes, fields, tables and
@@ -2879,10 +2965,12 @@ Table of Contents
    A program that reads a demo MUST apply to it every check this
    document requires of a client reading the same messages from a
    server.  It applies the client limits of the record of kind 1.  A
-   fault that would be a protocol error on a connection ends play there.
-   A message of a record of kind 3 is in stream 0, and one of kind 4 is
-   directly in a datagram, for the rule of Section 6.5 on where a
-   message can travel; STREAM and PAD are in neither.
+   reader whose own limits are below those cannot hold everything the
+   file can carry; it MAY refuse the file when it has read that record.
+   A fault that would be a protocol error on a connection ends play
+   there.  A message of a record of kind 3 is in stream 0, and one of
+   kind 4 is directly in a datagram, for the rule of Section 6.5 on
+   where a message can travel; STREAM and PAD are in neither.
 
    A reader starts with no current level.  It takes the serial of the
    first LEVEL as current, whatever it is other than zero, and the
@@ -3904,7 +3992,9 @@ Appendix B.  Open Issues
 
    B.32 to B.49 were resolved on 2026-12-20 by the editor on the
    owner's delegation; the owner may reverse any of them.  B.45 has a
-   second resolution of 2026-12-23 by the owner.  B.50 is open.
+   second resolution of 2026-12-23 by the owner.  B.50 to B.61 are
+   open; B.54 asks again the question that B.31 settled, and B.57 has
+   been put to the owner.
 
    B.1.  Name and identifier.  The text uses the name "Kingpin Network
          Protocol", the word "kpnp", the demo signature "KPNP" and
@@ -4484,6 +4574,9 @@ Appendix B.  Open Issues
          every draft uses version 1.  If anyone builds against a
          draft before publication, a draft range can be
          reintroduced.
+         Reopened (2026-12-24): another implementation plans to build
+         against a draft, which is the condition named above; the
+         question is B.54.
 
    B.32. Stuffed text read one message at a time.  Section 9.4 reads
          the text of each message 13 on its own, so a command never
@@ -4685,6 +4778,284 @@ Appendix B.  Open Issues
          alone, as it does for a protocol 32 client, which runs the
          messages before a level change in order, and a game module
          loses nothing that it sent reliably.
+
+   B.51. Why a recorded connection ended.  A recorder writes no CLOSE
+         and ends the file with a record of kind 5 however the
+         connection ended (Section 13).  A demo of a connection that
+         the server closed, for a kick, a shutdown or a fault, shows
+         neither the reason nor the text of the CLOSE, and plays as a
+         recording that stopped.  Should a recording show why the
+         server closed?  The options: keep it as written; let a
+         recorder write the server's CLOSE in a record of kind 4 just
+         before the record of kind 5, which readers of this draft
+         already handle, since they end play at a CLOSE in a record of
+         kind 4; put the reason and the text in the body of the record
+         of kind 5, which every reader of this draft already accepts,
+         since a record of kind 5 ends play whatever its body; or add a
+         record kind that holds the reason and the text, which a reader
+         that does not know it skips.  No byte on the wire changes with
+         any of them.  The second turns the rule that a record holds no
+         CLOSE into a rule with an exception; the third needs no
+         registry entry and no exception, but gives the body of kind 5
+         a layout that a later revision cannot use for anything else;
+         the fourth costs a registry entry and a little reader code.
+         Affects Section 13.
+         Recommendation: keep it as written in version 1.  A later
+         revision can add the third or the fourth option without
+         breaking any reader.
+
+   B.52. A reader and the datagrams of a recording.  A recorder writes
+         what the client read from one datagram as one or more
+         records, and each record after the first has a time of 0
+         (Section 13), but no record marks where a datagram ends.  A
+         reader can hand each record, or each message, to its own code
+         before it reads the next, while a live client can read a
+         whole datagram before it hands anything on.  The two differ
+         in the case of B.50: an event that stands before a LEVEL that
+         the same datagram made whole.  Should Section 13 say that a
+         reader is not bound to the datagram boundaries of the
+         recording?  The options: say so, and accept that play can
+         differ from live in that case unless B.50 is settled as it
+         recommends; or bind a reader to them, which needs a record
+         that marks the end of a datagram, since a time of 0 also
+         follows when two datagrams arrive within one microsecond, and
+         makes a reader hold all the records of a datagram before it
+         plays them.  No byte on the wire changes with either.
+         Affects Section 13.
+         Recommendation: the first, with one sentence in Section 13
+         that also says a reader checks the framing of a record of kind
+         4 as Section 6.2 has a client check a datagram.  The body
+         binds a reader to no boundary as it stands; the sentence is
+         added when the owner decides.  With B.50 settled as it
+         recommends, playing record by record shows what a live client
+         shows.
+
+   B.53. A bound on how long an entity is held back.  Section 8.4 lets
+         a server hold back an entity's change and asks only that each
+         waiting entity gets its turn; it gives no number.  A test that
+         judges a server against a known world has to use a bound of
+         its own, which says nothing about another server.  Should
+         Section 8.4 give one?  The options: no number, as written; a
+         number of snapshots, for instance the client's "history",
+         within which a held change is sent, as a recommendation or as
+         a requirement; or a bound in time.  A client cannot tell a
+         held change from no change without knowing the world, so a
+         bound binds nothing that two builds need in order to work
+         together, and a fixed one cannot be kept when the changes
+         outrun the client's "rate" and "max_parts": the server would
+         have to break it or send more than the client accepts.  What
+         a bound gives is a figure that a test, and a player, can rely
+         on for how old a shown entity can be.  No byte on the wire
+         changes with any of them.  Affects Section 8.4.
+         Recommendation: no number in version 1, as written, because
+         no peer can test it and a fixed one cannot always be kept; a
+         test states its own bound beside the server it judges.
+
+   B.54. Draft versions again.  B.31 settled that every draft uses
+         version 1, and named the condition for reintroducing a draft
+         range: someone building against a draft before publication.
+         That condition is met: another implementation plans to build
+         against a draft.  Two programs built to different drafts that
+         differ on the wire both offer version 1, connect, and then
+         fail on a protocol error or misread each other, where
+         different versions would make them fall back to protocol 32
+         at the connect word, or be refused on a level that is not
+         open (Section 4.3).  A build that reaches players before
+         publication would claim version 1 for good.  The options: keep
+         version 1 for every draft; reintroduce a draft range, for
+         instance versions 900 to 999 as the drafts before Draft -04
+         reserved them, with a new number only for a draft that
+         changes the wire and version 1 only for the published text;
+         or mark the draft with an extension of the draft-name syntax
+         (Section 4.7), which a peer sees only in the HELLO messages,
+         so that a mismatch closes the connection instead of falling
+         back.  The range costs a paragraph in Section 4.1, the
+         registry entry of Section 16, and every vector that holds the
+         version (the HELLO bodies, the first datagram, the demo
+         records), made again for each draft that takes a new number;
+         each implementation changes its number with them, and a
+         client can list a draft beside version 1 only when it
+         implements both.  Affects Sections 4.1, 4.9, 13 and 16 and
+         Appendix A.2.
+         Recommendation: reintroduce a draft range before the other
+         implementation first connects to one built from this
+         document, and before any build reaches players, because a
+         mismatch then falls back cleanly and no draft code claims the
+         published version.  The body and the vectors keep version 1
+         until the owner decides, since the change remakes every
+         vector that holds the version.
+
+   B.55. A snapshot is complete only with every part.  Section 8.4
+         lets a client use a snapshot only when every part has
+         arrived, although each part already stands alone against the
+         base.  With a loss rate p and n parts, a snapshot completes
+         with probability (1 - p)^n: at five per cent loss, 81 per
+         cent of the time with four parts and 44 with sixteen; at two
+         per cent loss, 52 with thirty-two.  A busy server, which needs
+         the most parts, pays in lost snapshots, and a snapshot that is
+         lost cannot become a base, so its changes are sent again.  The
+         options:
+
+         o  keep the rule, with servers that send fewer parts under
+            loss and hold back more (no wire change; the cost is
+            entities that wait longer, Section 8.4);
+
+         o  let the server send a lost part again when the datagram
+            that carried it is found lost (Section 5.4).  No byte
+            changes, but the rule of Section 8.4 that two parts with
+            one part number are a protocol error has to become a
+            discard, since a datagram taken for lost can still arrive,
+            and the part helps only when it arrives before a part of
+            the next snapshot;
+
+         o  a parity part, from which a client rebuilds one lost part
+            of a snapshot, defined as an extension (Section 4.7); it
+            costs a datagram for each snapshot that has one, and code
+            on both sides;
+
+         o  let a client use and acknowledge the parts it has, which
+            changes the wire: an acknowledgement has to name parts, a
+            part has to say which entity numbers it covers so that an
+            entity that a lost part held can be told from one left
+            unchanged, and a base made of some parts needs rules of its
+            own on both sides.
+
+         Affects Sections 8.3, 8.4 and 10.
+         Recommendation: keep the rule until a laboratory measurement,
+         still to come, shows how often a busy server's snapshots are
+         lost for one missing part at realistic loss; the owner
+         decides on that evidence.
+
+   B.56. Compression of the reliable stream and of file data.  Version
+         1 sends stream 0 and FILEDATA as they are.  The declarations
+         at the start of a level, the table values and the manifest
+         repeat names, and much file data compresses well.  Should
+         version 1 say anything about compression?  An extension
+         (Section 4.7) could define a message type whose body holds
+         other messages compressed, and a compressed form of FILEDATA,
+         used only when both sides offer it; files fetched over HTTP
+         (Section 12.4) can use the compression of HTTP itself.  The
+         costs are a compression library in both ends (B.3 names
+         candidates), state for each connection, and a receiver that
+         bounds what it decompresses by its "max_message" and
+         "window", since a small body can expand to any size.  No such
+         extension is planned.  Affects Sections 6.4 and 12.3.
+         Recommendation: no.  If it is taken up it is an extension,
+         and version 1 needs no hook for it.
+
+   B.57. Manifest entries after READY.  A server lists the files of a
+         level in MANIFEST messages before READY (Section 11.1), and
+         the text gives no meaning to an entry that arrives later.  So
+         a file that appears during a level, such as the model of a
+         player who joins with a model of their own, cannot be listed,
+         and the other players cannot fetch it over KPNP.  Should a
+         server be allowed to send MANIFEST after READY?  The options:
+         keep the manifest closed at READY, so that such a file reaches
+         only the players who already have it; or allow further
+         entries during the level, numbered on from the entries before
+         them, each tying its path from its arrival to the end of the
+         level, counted against "max_manifest" as the others are, and
+         with flags bit 0 read as clear, since a client already playing
+         the level is not closed for want of a file.  The second costs
+         a client that fetches during play and shows what it would show
+         without KPNP until the file arrives, and a server that knows
+         which files a joining player brings.  A client built to an
+         earlier draft that refuses a late MANIFEST would close, so a
+         server sends one only to a client that has said it accepts it,
+         or the change waits for publication.  No other byte changes.
+         Affects Sections 11.1, 12.1 and 12.2.
+         Recommendation: allow further entries as a compatible
+         addition, as described.  Awaiting the owner, who has been
+         asked.
+
+   B.58. Spaces in the paths of a manifest.  Section 12.5 lets a path
+         hold only the bytes A-Z, a-z, 0-9, "_", "-", "." and "/".
+         Some files that game content and mods ship have a space in
+         their names; a server can list them, but every client refuses
+         the entry, so the file cannot be fetched and a level that
+         needs it cannot be played.  Should a path be allowed to hold
+         a space?  The options: keep the rule, and leave such files to
+         be renamed; or allow the byte 0x20 inside a part of a path,
+         but not as its first or last byte, since some systems drop a
+         trailing space and a leading one is easily lost.  A space
+         costs care where a path is passed as a console word, and a
+         client built to an earlier draft still refuses such an entry,
+         which it treats as content it could not fetch (Section 12.2).
+         Fetching by hash (Section 12.4) is not affected, since its
+         names are hashes.  Affects Section 12.5.
+         Recommendation: allow a space inside a part, as described,
+         because the content exists, and the rule is there only to keep
+         paths safe on every system, which a space inside a part does
+         not break.
+
+   B.59. The list of Section 9.2 and a game's own configuration
+         strings.  A server does not send a unit whose first byte is a
+         message number that the table of Section 9.2 does not list.
+         Some game modules write the configuration-string message of
+         protocol 32 themselves in a unit of their own, where most use
+         the call of [GAMEAPI] that sets a configuration string.  Such
+         a unit is dropped, and a KPNP client never sees that change.
+         Should Section 9.2 say otherwise?  The options: keep the
+         rule; have the server read such a unit, when it holds exactly
+         one configuration-string message, and send the change as a
+         TABLESET of the registered table whose range holds the index,
+         dropping it when no table does; or add the message to the
+         list, so that a client applies it with its protocol 32
+         reader.  The second makes the server look past the first byte
+         of a unit and needs the ranges that B.28 asks for; the third
+         gives a configuration string two routes to the client, which
+         can disagree with the tables.  No byte on the wire changes
+         with the first two.  Affects Sections 9.2 and 16.
+         Recommendation: the second, because it carries what the game
+         module meant by the route that the rest of the document uses,
+         and a unit that holds anything else is still dropped.
+
+   B.60. Registered layouts of "parts" and "lighting".  A value of
+         these fields is the run of bytes that protocol 32 sends for
+         the same data (Section 16), checked only against its greatest
+         length; the layouts are not written out (B.19, B.28).  An
+         implementation that holds the fields in a structure of its
+         own has to copy them into the form the wire wants, and a
+         second engine has to read source for them.  Should the
+         registry give their layouts?  The options: register the
+         layouts, byte by byte, in Section 16; or register the fields
+         as opaque, read only by the code that reads protocol 32's data
+         for the same fields, and move the layouts to the description
+         of protocol 32 that B.28 asks for.  Registering costs text
+         that has to agree with protocol 32 byte for byte, and binds a
+         receiver to check more than the length; opaque bytes leave
+         interoperation to protocol 32's own reader, which both ends
+         already have.  No byte on the wire changes with either.
+         Affects Sections 7.4 and 16.
+         Recommendation: opaque in version 1, with the layouts in the
+         description of protocol 32 (B.28), because both ends read the
+         bytes with that code already.
+
+   B.61. A map-format extension and an owner field.  A level built by a
+         map compiler other than Kingpin's own needs nothing more on
+         the wire: its sizes are declared already.  What a client has
+         to know is whether it can load the map's format, and that is
+         an extension name with no block (Section 4.7), for instance
+         "KP_MAP_QBSP_V1", which a client offers and which a server
+         that needs it requires, closing with reason 3 otherwise.
+         Extension names are registered in the registry of [KPRFC2].
+         Separately, a client's own missiles are solid to its own
+         prediction unless it knows their owner, and a field that names
+         the owning entity (an entity field, Section 7.3) lets it leave
+         them out.  Should the extension name be registered, and should
+         an owner field be registered in Section 16?  The options for
+         each: register now; register when the first implementation
+         needs it; or leave it to a mod's prefix.  Registering costs
+         an entry and a short definition; leaving the owner field to a
+         prefix makes every mod that needs it name it differently, and
+         per-viewer records, the other way to the same end, would end
+         the sharing of snapshots between clients that the delta bases
+         rest on.  No byte on the wire changes with any of them.
+         Affects Sections 4.7 and 16.
+         Recommendation: register "KP_MAP_QBSP_V1" with a short
+         definition when the map work begins, and register an owner
+         field of entity classes now, because a name registered late
+         is a name that mods have already chosen for themselves.
 
 Appendix C.  Change Log
 
@@ -5485,3 +5856,76 @@ Appendix C.  Change Log
    o  Appendix B: a second resolution of B.45, which removes the
       sign-on filter; B.50 (a reliable event just before a level
       change) is opened.
+
+   Draft -15 (2026-12-24): the owner's acceptance of the points on
+   recording, and points that implementing the library raised, settled
+   on the owner's delegation.  B.51 to B.61 are opened, B.54 on the
+   question that B.31 settled.  Between two peers that keep the rules
+   of Draft -14 no byte on the wire changes, and no vector's bytes or
+   outcome change.  Two requirements are added that a peer built to
+   Draft -14 need not keep: the client's INPUT of Section 8.3 and the
+   server's close of Section 11.3.  A recorder is bound to the order of
+   Section 13; a file written to Draft -14 still plays.
+
+   o  Section 4.1: a pointer to B.54 on the version that drafts use.
+
+   o  Section 7.5: neither side waits for a TABLESET, so a snapshot or
+      an event sent directly can reach the client before it, and the
+      client shows the entry as it last held it until it arrives; an
+      event that arrives in that time is applied with the entry as then
+      held and not again, and a server that needs the new value sends
+      the event in stream 0 after the TABLESET.  A server may declare
+      further tables at any time during a level.
+
+   o  Section 8.3: when a snapshot of the current level becomes
+      complete that is newer than the newest the client has named, the
+      client queues an INPUT that names it, or a newer one, within 25
+      milliseconds, with a count of zero when it has no command; the
+      rate of Section 5.5 can delay the datagram but not the queueing;
+      the INPUT may be the one that carries the next commands; it
+      should reach the server before the server's next snapshot; a
+      client that asks for a snapshot with no base names zero.
+
+   o  Section 8.4: pointers to B.53 (no bound on how long an entity
+      waits) and B.55 (a snapshot is complete only with every part).
+
+   o  Section 11.2: a client may drop the INPUT and CEVENT messages it
+      has queued directly for the level before; a server discards them
+      by their serial.
+
+   o  Section 11.3: the close with reason 6 at a restart is a
+      requirement.
+
+   o  Section 13: the record of kind 1 holds the client's HELLO body as
+      sent, and a later PARAM of the client is not recorded.  The time
+      of a record is reckoned to the moment the client read its
+      datagram, or to the start of the recording.  A recorder writes
+      the messages of a datagram in the order the client read them, a
+      record of kind 4 for each run of direct messages and one of kind
+      3 for each run of stream 0 messages; the parts of a snapshot that
+      it held go directly before the record that holds the completing
+      SNAP, and every record written for one datagram after the first
+      has a time of 0.  A record of kind 3 written for a datagram is
+      bounded by "window" and "max_message", and a reader can play a
+      long one message by message.  A record of kind 4 holds no CLOSE;
+      a reader that finds one ends play there; a recorder that cannot
+      go on leaves a cut file; kind 5 reads "the recording ended".  A
+      recorder that starts before the first LEVEL writes the server's
+      PARAM after the two HELLO records; a PARAM a recorder writes
+      itself holds the server's values as sent, which a reader reads
+      again at each LEVEL as Section 4.6 says.  While a recorder waits
+      for a snapshot with no base it writes no SNAP with a base and no
+      SNAP of a snapshot begun before the recording.  A reader whose
+      limits are below those of the record of kind 1 may refuse the
+      file.  Pointers to B.51.
+
+   o  Appendix B: B.31 is reopened as B.54.  Opened: B.51 (why a
+      recorded connection ended), B.52 (a reader and the datagrams of
+      a recording), B.53 (a bound on how long an entity is held back),
+      B.54 (draft versions again), B.55 (a snapshot is complete only
+      with every part), B.56 (compression of the reliable stream and of
+      file data), B.57 (manifest entries after READY, put to the
+      owner), B.58 (spaces in the paths of a manifest), B.59 (the list
+      of Section 9.2 and a game's own configuration strings), B.60
+      (registered layouts of "parts" and "lighting") and B.61 (a
+      map-format extension and an owner field).

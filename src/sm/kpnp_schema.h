@@ -125,6 +125,11 @@ size_t kpnp_schema_values_need(const kpnp_schema_limits *lim, size_t block_extra
    lengths only. */
 size_t kpnp_schema_values_held(const kpnp_schema *sc);
 
+/* 7.6: the most bytes of the level's arena the tables not yet declared can take for their own bookkeeping (each
+   table's record and 4 bytes an entry, within max_tables and max_table_entries), when the arena writes block_extra
+   bytes of its own beside each block it takes; their values are kpnp_schema_values_need's. 0 for NULL. */
+size_t kpnp_schema_tables_need_left(const kpnp_schema *sc, size_t block_extra);
+
 /* The table t declares: its number not declared before (and 1 to 65535), within max_tables, and its entries within
    what max_table_entries leaves. Every entry is empty. */
 kpnp_result kpnp_schema_table_add(kpnp_schema *sc, const kpnp_tabledef *t, uint32_t decl);
