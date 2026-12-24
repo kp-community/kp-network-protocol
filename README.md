@@ -57,7 +57,8 @@ code includes: `kpnp/kpnp.h`, `kpnp/types.h`, `kpnp/ports.h`, `kpnp/diag.h`, `kp
   until the engine uses them. The numbers they use and the places of the members they use stay as they are.
 - **Not covered.** The tools headers (`kpnp/codec.h` and the rest of `kpnp/codec/`, `kpnp/registry.h`, `kpnp/arena.h`)
   are for tools, which build against the library they ship with.
-- **Pin a commit.** Until the first release, a consumer pins a commit of this repository.
+- **Pin a release or a commit.** A consumer pins a release tag (the first is `v0.1.0`, a pre-release while the
+  specification is a draft) or a commit of this repository.
 
 The test `api.frozen` holds the headers to the lock (`tools/gen_api_lock.py`): every function (exported with
 `KPNP_API`, or `static inline` with its body), typedef, struct member, constant and preprocessor line, members and
