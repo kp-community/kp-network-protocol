@@ -35,6 +35,7 @@
 #define SMALL 65536u
 #define LEVEL_BUDGET 262144u
 #define MAX_FEEDS 100000u
+#define SEEDS 64u /* the seeds the smoke run goes through first, with room for more */
 
 static kpnp_test_alloc g_alloc;
 
@@ -224,6 +225,28 @@ static void feed_all(taker *t, kpnp_span file, size_t chunk, bool each)
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
+/* The smoke run (KPNP_FUZZ_SPARSE) gives the target 200000 inputs after the seeds, and each one creates a player,
+   which takes some 570 KB from the allocator at create (its record buffer and the client's stores, sized by the
+   limits): it takes the seeds (the first SEEDS calls) and then one input in 4, by a hash of its bytes. The fuzzer
+   runs every input. */
+static bool taken_by_smoke(const uint8_t *data, size_t size)
+{
+#ifdef KPNP_FUZZ_SPARSE
+	static size_t calls;
+	uint64_t h = UINT64_C(1469598103934665603);
+	size_t i;
+
+	for (i = 0u; i < size; i++) {
+		h = (h ^ data[i]) * UINT64_C(1099511628211);
+	}
+	return calls++ < SEEDS || (h >> 20) % 4u == 0u;
+#else
+	(void)data;
+	(void)size;
+	return true;
+#endif
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
 	kpnp_limits lim;
@@ -235,7 +258,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	bool finish;
 	kpnp_result r;
 
-	if (size == 0u) {
+	if (size == 0u || !taken_by_smoke(data, size)) {
 		return 0;
 	}
 	ctrl = data[0];
