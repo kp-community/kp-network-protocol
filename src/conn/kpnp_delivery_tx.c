@@ -135,6 +135,11 @@ uint64_t kpnp_delivery_parts_replaced(const kpnp_delivery *d)
 	return d == NULL ? 0u : d->counts.parts_replaced;
 }
 
+uint64_t kpnp_delivery_direct_to_stream(const kpnp_delivery *d)
+{
+	return d == NULL ? 0u : d->counts.direct_to_stream;
+}
+
 kpnp_result kpnp_delivery_peer_hello(kpnp_delivery *d, const kpnp_delivery_limits *peer, kpnp_time_us now)
 {
 	if (d == NULL || peer == NULL || kpnp_time_lt(now, d->now)) {

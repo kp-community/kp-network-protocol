@@ -52,6 +52,15 @@ typedef struct se_rec {
 } se_rec;
 
 /* The state of one kpnp_snapenc_make. */
+/* An entity of the walk with what the walk has read of it: the base's row b and the newest tick's row n, as
+   references and, when the newest tick shows the entity, as kept (rn; its class is the one the entity is judged by). */
+typedef struct se_ent {
+	kpnp_entity e;
+	kpnp_tickstore_ref b;
+	kpnp_tickstore_ref n;
+	kpnp_tickstore_row rn;
+} se_ent;
+
 typedef struct se_walk {
 	kpnp_snapenc *enc;
 	kpnp_tickstore *ts;
@@ -331,8 +340,10 @@ static kpnp_result encode(se_walk *w, const kpnp_snapenc_memo_key *k, const kpnp
 
 /* The record of k: remembered, else computed (and remembered). Rows of the base that the store holds as the same
    bytes give none without a decode. A record from a baseline the entity does not have (fresh_row, KPNP_EMPTY)
-   gives none, and is remembered as an empty record, which a later lookup of k gives as none too. */
-static kpnp_result entity_record(se_walk *w, const kpnp_snapenc_memo_key *k, const kpnp_class *cls, se_rec *out)
+   gives none, and is remembered as an empty record, which a later lookup of k gives as none too. differ: the
+   caller has found the two rows of k different, so they are not compared again. */
+static kpnp_result entity_record(se_walk *w, const kpnp_snapenc_memo_key *k, const kpnp_class *cls, se_rec *out,
+                                 bool differ)
 {
 	kpnp_tickstore_ref b = {k->b};
 	kpnp_tickstore_ref n = {k->n};
@@ -346,7 +357,7 @@ static kpnp_result entity_record(se_walk *w, const kpnp_snapenc_memo_key *k, con
 		out->none = out->bytes.n == 0u;
 		return KPNP_OK;
 	}
-	if (k->start == KPNP_START_BASE && k->ev == 0u && kpnp_tickstore_same(w->ts, b, n)) {
+	if (k->start == KPNP_START_BASE && k->ev == 0u && !differ && kpnp_tickstore_same(w->ts, b, n)) {
 		out->none = true;
 	} else {
 		r = encode(w, k, cls, out);
@@ -365,8 +376,9 @@ static kpnp_result entity_record(se_walk *w, const kpnp_snapenc_memo_key *k, con
    with no baseline of the entity's class the record starts from zero; else both records are computed, each
    remembered under its own key, and the baseline's is used only when it is shorter (a tie goes to zero), computed
    again when the zero record overwrote it in the scratch. k->start is the start used. Any other start is
-   entity_record's. */
-static kpnp_result fresh_record(se_walk *w, kpnp_snapenc_memo_key *k, const kpnp_class *cls, se_rec *out)
+   entity_record's. differ: as entity_record's. */
+static kpnp_result fresh_record(se_walk *w, kpnp_snapenc_memo_key *k, const kpnp_class *cls, se_rec *out,
+                                bool differ)
 {
 	const uint8_t *scratch = w->enc->scratch + 1u;
 	kpnp_snapenc_memo_key zk = *k;
@@ -376,14 +388,14 @@ static kpnp_result fresh_record(se_walk *w, kpnp_snapenc_memo_key *k, const kpnp
 	zk.start = KPNP_START_ZERO;
 	memset(&zero, 0, sizeof zero);
 	if (k->start != KPNP_START_BASELINE) {
-		return entity_record(w, k, cls, out);
+		return entity_record(w, k, cls, out, differ);
 	}
-	r = entity_record(w, k, cls, out);
+	r = entity_record(w, k, cls, out, differ);
 	if (r == KPNP_OK && out->none) {
 		*k = zk; /* no baseline of the class: from zero (not a fault) */
-		return entity_record(w, k, cls, out);
+		return entity_record(w, k, cls, out, differ);
 	}
-	r = r == KPNP_OK ? entity_record(w, &zk, cls, &zero) : r;
+	r = r == KPNP_OK ? entity_record(w, &zk, cls, &zero, differ) : r;
 	if (r != KPNP_OK) {
 		return r;
 	}
@@ -393,7 +405,7 @@ static kpnp_result fresh_record(se_walk *w, kpnp_snapenc_memo_key *k, const kpnp
 		return KPNP_OK;
 	}
 	if (out->bytes.p == scratch && zero.bytes.p == scratch) {
-		r = entity_record(w, k, cls, out); /* the baseline's bytes were overwritten */
+		r = entity_record(w, k, cls, out, differ); /* the baseline's bytes were overwritten */
 	}
 	out->baseline = r == KPNP_OK;
 	return r;
@@ -483,11 +495,13 @@ static kpnp_result record_faults(se_walk *w, kpnp_entity e, const kpnp_class *cl
 }
 
 /* An entity the newest tick holds as row n of class cls, the base holding row b of it or not. */
-static kpnp_result shown(se_walk *w, kpnp_entity e, const kpnp_class *cls, kpnp_tickstore_ref b,
-                         kpnp_tickstore_ref n)
+static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 {
+	const kpnp_entity e = x->e;
+	const kpnp_tickstore_ref b = x->b;
+	const kpnp_tickstore_ref n = x->n;
 	kpnp_snapenc_memo_key k = {e.v, 0u, n.h, 0u, due_event(w, e, cls)};
-	kpnp_tickstore_row rb;
+	kpnp_tickstore_row rb = {{0u}, {0u}, {NULL, 0u}};
 	se_rec rec;
 	kpnp_result r;
 
@@ -502,11 +516,11 @@ static kpnp_result shown(se_walk *w, kpnp_entity e, const kpnp_class *cls, kpnp_
 	}
 	if (w->parts.full) {
 		/* nothing more is sent: no record is computed or judged (a fault closes only for what would be sent) */
-		bool same = k.start == KPNP_START_BASE && k.ev == 0u && kpnp_tickstore_same(w->ts, b, n);
+		bool same = k.start == KPNP_START_BASE && k.ev == 0u && kpnp_tickstore_same_rows(w->ts, &rb, &x->rn);
 
 		return same ? kpnp_tickstore_snap_add(w->ts, e, n) : hold(w, e, b);
 	}
-	r = fresh_record(w, &k, cls, &rec);
+	r = fresh_record(w, &k, cls, &rec, false);
 	if (r != KPNP_OK) {
 		return r;
 	}
@@ -538,9 +552,11 @@ static kpnp_result removed(se_walk *w, kpnp_entity e, kpnp_tickstore_ref b)
 /* Notes entity e for hold-back with a base: nothing to send (row n kept), held (cls NULL with a row n: its class
    not acknowledged), or a candidate with its rank key (a removal when n is none). No record is encoded: rows the
    store holds as other bytes have one (canonical packing). An entity past the work array ends the notes. */
-static kpnp_result note_entity(se_walk *w, kpnp_entity e, const kpnp_class *cls, kpnp_tickstore_ref b,
-                               kpnp_tickstore_ref n)
+static kpnp_result note_entity(se_walk *w, const se_ent *x, const kpnp_class *cls)
 {
+	const kpnp_entity e = x->e;
+	const kpnp_tickstore_ref b = x->b;
+	const kpnp_tickstore_ref n = x->n;
 	kpnp_snapenc_note *t = &w->notes[w->noted];
 	kpnp_tickstore_row rb;
 	uint64_t ev = 0u;
@@ -558,7 +574,7 @@ static kpnp_result note_entity(se_walk *w, kpnp_entity e, const kpnp_class *cls,
 		ev = due_event(w, e, cls);
 		if (b.h != 0u && kpnp_tickstore_row_get(w->ts, b, &rb) == KPNP_OK && rb.cls.v == cls->id.v) {
 			t->start = KPNP_START_BASE;
-			t->what = ev == 0u && kpnp_tickstore_same(w->ts, b, n) ? KPNP_SNAPENC_NOTE_SAME : t->what;
+			t->what = ev == 0u && kpnp_tickstore_same_rows(w->ts, &rb, &x->rn) ? KPNP_SNAPENC_NOTE_SAME : t->what;
 		} else {
 			t->start = (uint8_t)kpnp_snapenc_fresh_start(w->in, e);
 		}
@@ -571,23 +587,22 @@ static kpnp_result note_entity(se_walk *w, kpnp_entity e, const kpnp_class *cls,
 /* Entity e of the walk: in visible or not, held by the base as row b or not; noted instead with notes. */
 static kpnp_result one_entity(se_walk *w, kpnp_entity e, bool in_visible, kpnp_tickstore_ref b)
 {
-	kpnp_tickstore_ref n;
-	kpnp_tickstore_row rn;
+	se_ent x = {e, b, {0u}, {{0u}, {0u}, {NULL, 0u}}};
 	const kpnp_class *cls;
 	const kpnp_rec_ctx *ctx = w->in->ctx;
 
-	if (!in_visible || kpnp_tickstore_row_of(w->ts, e, &n) != KPNP_OK) {
-		n.h = 0u;
-		return b.h == 0u ? KPNP_OK : (w->notes != NULL ? note_entity(w, e, NULL, b, n) : removed(w, e, b));
+	if (!in_visible || kpnp_tickstore_row_of(w->ts, e, &x.n) != KPNP_OK) {
+		x.n.h = 0u;
+		return b.h == 0u ? KPNP_OK : (w->notes != NULL ? note_entity(w, &x, NULL) : removed(w, e, b));
 	}
-	if (kpnp_tickstore_row_get(w->ts, n, &rn) != KPNP_OK) {
+	if (kpnp_tickstore_row_get(w->ts, x.n, &x.rn) != KPNP_OK) {
 		return KPNP_E_INVALID;
 	}
-	cls = ctx->class_of(ctx->user, rn.cls);
-	if (cls == NULL || cls->kind != KPNP_KIND_ENTITY || !class_acked(w->in, rn.cls)) {
-		return w->notes != NULL ? note_entity(w, e, NULL, b, n) : hold(w, e, b);
+	cls = ctx->class_of(ctx->user, x.rn.cls);
+	if (cls == NULL || cls->kind != KPNP_KIND_ENTITY || !class_acked(w->in, x.rn.cls)) {
+		return w->notes != NULL ? note_entity(w, &x, NULL) : hold(w, e, b);
 	}
-	return w->notes != NULL ? note_entity(w, e, cls, b, n) : shown(w, e, cls, b, n);
+	return w->notes != NULL ? note_entity(w, &x, cls) : shown(w, &x, cls);
 }
 
 /* Every entity of visible and of the base, in rising order. */
@@ -617,6 +632,13 @@ static kpnp_result walk(se_walk *w)
 
 /* ---- hold-back with a base ---- */
 
+/* Whether candidate t is known to differ from its base: note_entity found its rows different when it started from
+   the base with no "event". */
+static bool note_differs(const kpnp_snapenc_note *t)
+{
+	return t->start == KPNP_START_BASE && (t->key & KPNP_SNAPENC_KEY_EVENT) == 0u;
+}
+
 /* kpnp_snapenc_stage_fn: candidate t's record, fresh_record's or a removal, judged as every record is
    (record_faults), into room. */
 static kpnp_result stage_record(void *user, kpnp_snapenc_note *t, kpnp_mspan room, size_t *len)
@@ -636,7 +658,7 @@ static kpnp_result stage_record(void *user, kpnp_snapenc_note *t, kpnp_mspan roo
 	r = cls != NULL || t->n.h == 0u ? KPNP_OK : KPNP_E_INVALID;
 	if (cls != NULL) {
 		k.ev = (t->key & KPNP_SNAPENC_KEY_EVENT) != 0u ? due_event(w, t->e, cls) : 0u;
-		r = fresh_record(w, &k, cls, &rec);
+		r = fresh_record(w, &k, cls, &rec, note_differs(t));
 		r = r == KPNP_OK && !rec.none ? record_faults(w, t->e, cls, &rec) : r;
 		t->start = (uint8_t)k.start;
 		t->what = rec.none ? (uint8_t)KPNP_SNAPENC_NOTE_SAME : t->what;

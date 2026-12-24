@@ -199,6 +199,10 @@ size_t kpnp_delivery_credit(const kpnp_delivery *d, kpnp_time_us now);
    object was created. Zero for NULL. */
 uint64_t kpnp_delivery_parts_replaced(const kpnp_delivery *d);
 
+/* How many messages delivery has moved to stream 0 for being too large for a datagram (the direct_to_stream of
+   kpnp_delivery_stats), since the object was created. Zero for NULL. */
+uint64_t kpnp_delivery_direct_to_stream(const kpnp_delivery *d);
+
 /* 4.5, 4.6: what the session learnt from the peer's HELLO and PARAM: mtu, rate, window, max_message, ack_delay.
    Until it is called the limits of 4.5 hold (REQ-HELLO-013: mtu 576, no stream byte at offset 4096 or more, 25000
    bytes a second) and the peer's ack_delay is the default, 25 ms. */
