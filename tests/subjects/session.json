@@ -22,7 +22,7 @@
   {"test": "unit.session", "case": "enter_stale_ignored", "level": "L2", "covers": ["REQ-SIGNON-006"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "enter_zero_ignored", "level": "L2", "covers": ["REQ-SIGNON-006"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "stale_before_first_level", "level": "L2", "covers": ["REQ-MSG-006", "REQ-MSG-002"], "presets": "all", "reference": null},
-  {"test": "unit.session", "case": "server_discards_stale_input_cevent", "level": "L2", "covers": ["REQ-INPUT-004", "REQ-CEVENT-002"], "presets": "all", "reference": null},
+  {"test": "unit.session", "case": "server_discards_stale_input_cevent", "level": "L2", "covers": ["REQ-INPUT-004", "REQ-CEVENT-002", "REQ-LCHANGE-004"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "proto_wrong_side_place_unknown", "level": "L2", "covers": ["REQ-MSG-004", "REQ-MSG-005"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "proto_command_long", "level": "L2", "covers": ["REQ-INPUT-005", "msg:COMMAND"], "presets": "all", "reference": null},
   {"test": "unit.session", "case": "proto_userinfo_long", "level": "L2", "covers": ["REQ-INPUT-005", "msg:USERINFO"], "presets": "all", "reference": null},

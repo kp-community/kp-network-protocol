@@ -543,7 +543,8 @@ static const step_word STEP_WORDS[] = {
 	{"crash", ESIM_ST_CRASH, 1, NULL},
 	{"forge", ESIM_ST_FORGE, -1, NULL},
 	{"link", ESIM_ST_LINK, 4, NULL},
-	{"lateclass", ESIM_ST_LATECLASS, 0, NULL}
+	{"lateclass", ESIM_ST_LATECLASS, 0, NULL},
+	{"latetable", ESIM_ST_LATETABLE, 0, NULL}
 };
 
 static int forge_want(ctx *c, const char *w, esim_forge_want *out)
@@ -606,7 +607,7 @@ static int step_args(ctx *c, esim_step *s, const char *key)
 {
 	line *ln = c->ln;
 
-	if (s->kind == ESIM_ST_NEWLEVEL || s->kind == ESIM_ST_LATECLASS) {
+	if (s->kind == ESIM_ST_NEWLEVEL || s->kind == ESIM_ST_LATECLASS || s->kind == ESIM_ST_LATETABLE) {
 		return 1;
 	}
 	if (s->kind == ESIM_ST_LINK) {

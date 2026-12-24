@@ -149,6 +149,7 @@ void esim_run_step(esim_world *w, const esim_step *s)
 		return;
 	case ESIM_ST_LINK:
 	case ESIM_ST_LATECLASS:
+	case ESIM_ST_LATETABLE:
 		esim_repl_step(w, s);
 		return;
 	case ESIM_ST_MOVE:

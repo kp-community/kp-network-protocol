@@ -71,6 +71,8 @@
                                           from now on, per mille
      at <t> lateclass                     the server declares the entity class again under another number and
                                           name, and every fifth entity present takes it
+     at <t> latetable                     the server declares a table after READY (7.5) and sets some of its
+                                          entries
 
    A client line of a scenario with "world:" also takes history, max_parts, mtu, max_entities and rate: the limits
    its HELLO states (0: the simulator's; rate in bytes a second, the rate the server paces to, 5.5), and fps (frames a
@@ -177,7 +179,8 @@ typedef enum esim_step_kind {
 	ESIM_ST_CRASH = 11,
 	ESIM_ST_FORGE = 12,
 	ESIM_ST_LINK = 13,
-	ESIM_ST_LATECLASS = 14
+	ESIM_ST_LATECLASS = 14,
+	ESIM_ST_LATETABLE = 15
 } esim_step_kind;
 
 /* What kpnp_server_datagram gives a forged datagram. */

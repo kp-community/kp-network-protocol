@@ -756,14 +756,47 @@ static void op_call(fz_cursor *cur, uint8_t op)
 	after();
 }
 
-/* A new level, open or closed, with the classes READY needs, one of them, or none. */
+/* 7.5: a table of the current level, of fuzzed number and entries, and an entry of it set: before READY or after a
+   connection has the level, which a server may do at any time during a level. */
+static void table_call(fz_cursor *cur)
+{
+	kpnp_table_desc t;
+	uint8_t v = 0u;
+	kpnp_result r;
+
+	if (!fz_cur_u8(cur, &v)) {
+		return;
+	}
+	memset(&t, 0, sizeof t);
+	t.size = (uint32_t)sizeof t;
+	t.id = kpnp_table_id_of((uint32_t)(v % 8u));
+	t.entries = 1u + (v >> 3);
+	t.length = 8u;
+	t.name = "TST_fuzz";
+	r = kpnp_server_tables(g.s, &t, 1u);
+	port_results(r);
+	CHECK(r == KPNP_OK || r == KPNP_E_INVALID || r == KPNP_E_STATE || r == KPNP_E_NOMEM || r == KPNP_E_LIMIT);
+	CHECK(r != KPNP_OK || (g.have_level && v % 8u != 0u));
+	if (r == KPNP_OK) {
+		r = kpnp_server_table_set(g.s, t.id, kpnp_table_ix_of(0u), kpnp_span_of("x", 1u));
+		port_results(r);
+		CHECK(r == KPNP_OK || r == KPNP_E_NOMEM || r == KPNP_E_LIMIT);
+	}
+	after();
+}
+
+/* A new level, open or closed, with the classes READY needs, one of them, or none; with bits 5 to 7 all set, a table
+   of the current level instead (table_call). */
 static void op_level_begin(fz_cursor *cur, uint8_t op)
 {
 	kpnp_class_desc c[2];
 	size_t n = (size_t)(op >> 5) % 3u;
 	kpnp_result r;
 
-	(void)cur;
+	if ((op >> 5) == 7u) {
+		table_call(cur);
+		return;
+	}
 	g.level.flags = (op & 0x10u) != 0u ? KPNP_LEVEL_OPEN : 0u;
 	r = kpnp_server_level_begin(g.s, &g.level);
 	port_results(r);

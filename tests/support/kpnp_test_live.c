@@ -1303,7 +1303,7 @@ static size_t given_parts(const klive *l, uint64_t level, uint64_t number, uint6
 	return k;
 }
 
-/* REQ-DEMO-009, -010: the file's parts of one snapshot (indices at[0..n)) against those given: the same order;
+/* REQ-DEMO-019, -021, -022: the file's parts of one snapshot (indices at[0..n)) against those given: the same order;
    all but the last alone in their record; every record after the first with a time of 0. */
 static const char *check_snapshot_parts(const file_part *fp, const size_t *at, size_t n, const uint64_t *given,
 	klive_parts_seen *seen)

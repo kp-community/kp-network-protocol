@@ -66,7 +66,9 @@
    evicted and no_base (the connections' counts), evicted_min (the fewest of a connection), evict_last (when the store
    last evicted, 0: never), nobase_after (the most snapshots without a base a client completed after the last link
    step), late_shown (the most snapshots from a client's CLASS event of the late class to the first that shows its
-   entities with it), late_unshown (clients that never showed them), enc_entities, unranked, from_baseline, client_peak
+   entities with it), late_unshown (clients that never showed them), late_table_missing (clients open at the end
+   that did not get the late table's TABLE event and every TABLE_SET of it), enc_entities, unranked, from_baseline,
+   client_peak
    (the store's most for one client), c_diag (the clients' diagnostics), no_room (KPNP_DIAG_SNAP_NO_ROOM on the clients
    still open), server_over (the server allocator's peak above its fixed part, the default tick_store_budget and each
    connection's arena and two level blocks; 0 within), c_closed, incomplete, direct_dropped, events_dropped (the
@@ -90,6 +92,8 @@
 #define ESIM_REPL_RING 64u   /* ticks and made views kept: 6.4 s at the classic tick */
 #define ESIM_REPL_SLOTS 34u  /* version slots: a base is at most 32 below a snapshot (history kept at 32) */
 #define ESIM_REPL_LATE 9u    /* the class number of the late class */
+#define ESIM_REPL_LATE_TABLE 40u /* the table number of the table declared after READY */
+#define ESIM_REPL_LATE_ENTRIES 64u
 #define ESIM_REPL_PARTS 64u  /* the parts of a snapshot the dump keeps */
 
 /* One tick of the world as the oracle keeps it. tick 0: unused. */
@@ -168,6 +172,8 @@ typedef struct esim_rpeer {
 	uint64_t late_class_t;     /* and when */
 	bool late_class;
 	bool late_shown;
+	bool late_table;           /* its TABLE event of the late table came */
+	uint32_t late_sets;        /* and the TABLE_SET events of that table */
 	esim_rcount n;
 } esim_rpeer;
 
@@ -198,7 +204,7 @@ typedef struct esim_rend {
 	uint64_t held, evicted, no_base, rel_missing, c_diag, c_closed, incomplete, events_dropped, direct_dropped;
 	uint64_t late_unshown, unranked, from_baseline, events_lost, evictions, enc_entities, client_peak, evict_last;
 	uint64_t no_room, server_peak, server_over, server_bound, cmds_missing, s_events_dropped, unrel_missing;
-	uint64_t enc_held, not_remembered, store_bytes, tick_held, evicted_min;
+	uint64_t enc_held, not_remembered, store_bytes, tick_held, evicted_min, late_table_missing;
 } esim_rend;
 
 typedef struct esim_repl {
@@ -225,6 +231,7 @@ typedef struct esim_repl {
 	esim_rpeer *peer;          /* [npeers] */
 	esim_readbuf rb;
 	bool late_on;
+	bool late_table_on;        /* the late table was declared */
 	uint64_t late_at;          /* when the late class was declared */
 	uint64_t link_at;          /* the newest link step */
 	uint64_t evictions;

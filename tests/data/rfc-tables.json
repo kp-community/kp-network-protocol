@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-14",
- "source_sha256": "edec535f49b87658209d76973f2ad1f9632a2fb1d34ff14af7c471f81c02a5e0",
+ "draft": "-15",
+ "source_sha256": "29d64e15e1312db95d7fd2a25485c1dff0d96ee03c0d57fb9e97c3a039b4b272",
  "messages": [
   {
    "type": 0,
@@ -872,19 +872,19 @@
   {
    "value": 3,
    "name": null,
-   "meaning": "one or more whole messages the client received inside stream 0",
+   "meaning": "one or more whole messages the client received inside stream 0, in the order delivered (below)",
    "section": "13"
   },
   {
    "value": 4,
    "name": null,
-   "meaning": "the whole messages of one datagram the client received, without STREAM and PAD messages; a recorder can write a SNAP part in a record of its own (below)",
+   "meaning": "one or more whole messages the client received directly in one datagram, in the order read, without STREAM, PAD and CLOSE messages; a recorder can write a SNAP part in a record of its own (below)",
    "section": "13"
   },
   {
    "value": 5,
    "name": null,
-   "meaning": "empty; the recording ended in order",
+   "meaning": "empty; the recording ended",
    "section": "13"
   }
  ],

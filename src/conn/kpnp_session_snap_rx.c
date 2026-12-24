@@ -96,12 +96,30 @@ size_t kpnp_session_snap_rx_budget(size_t level_budget, size_t held)
 
 /* ---- a SNAP ---- */
 
+/* The arena's record of a block (kpnp_arena.c: a chunk for each block in the level arena), as kpnp_endconf.c counts
+   it. */
+#define BLOCK_RECORD (sizeof(void *) + 2u * sizeof(size_t))
+
+/* 7.5, 7.6: the room the snapshots leave for tables declared later in the level, beside the reserve: their
+   bookkeeping (kpnp_schema_tables_need_left), as far as max_table_bytes + max_manifest has room for it beside the
+   declarations held (decl bytes), which is what the floor of the level arena promises the declarations
+   (kpnp/kpnp.h, the client's configuration). */
+static size_t late_tables_room(const kpnp_session *s, size_t decl)
+{
+	uint64_t promised = s->own.max_table_bytes + s->own.max_manifest; /* each at most 2^32 - 1 (4.5) */
+	size_t left = promised > (uint64_t)decl ? (size_t)(promised - (uint64_t)decl) : 0u;
+	size_t need = kpnp_schema_tables_need_left(kpnp_session_decl_schema(s), BLOCK_RECORD);
+
+	return need < left ? need : left;
+}
+
 /* The level's decoder, made at its first SNAP. */
 static kpnp_result rx_decoder(kpnp_session *s, struct kpnp_session_snap_rx *rx)
 {
 	kpnp_snapdec_config cfg;
 	size_t held;
 	size_t values;
+	size_t decl;
 
 	if (rx->dec != NULL) {
 		return KPNP_OK;
@@ -111,11 +129,13 @@ static kpnp_result rx_decoder(kpnp_session *s, struct kpnp_session_snap_rx *rx)
 	cfg.max_entities = s->own.max_entities;
 	cfg.history = s->own.history;
 	cfg.max_parts = s->own.max_parts;
-	/* the reserve is of what the level arena has left once the decoder's fixed part is taken; the table values a
-	   schema keeps have a part of their own, outside level_budget (kpnp_session_snap_rx_set_budget) */
-	held = kpnp_size_add(kpnp_arena_held(s->level_arena), kpnp_snapdec_fixed_need(cfg.history));
+	/* the reserve is of what the level arena has left once the decoder's fixed part and the room for tables
+	   declared later are taken; the table values a schema keeps have a part of their own, outside level_budget
+	   (kpnp_session_snap_rx_set_budget) */
 	values = kpnp_schema_values_held(kpnp_session_decl_schema(s)); /* counted in the arena's held bytes */
-	held = held > values ? held - values : 0u;
+	decl = kpnp_arena_held(s->level_arena);
+	decl = decl > values ? decl - values : 0u;
+	held = kpnp_size_add(kpnp_size_add(decl, kpnp_snapdec_fixed_need(cfg.history)), late_tables_room(s, decl));
 	cfg.budget = kpnp_session_snap_rx_budget(rx->level_budget, held);
 	return kpnp_snapdec_create(s->level_arena, &cfg, &rx->dec);
 }

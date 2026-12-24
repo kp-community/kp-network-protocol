@@ -145,8 +145,8 @@ bool kpnp_params_snap_usec_due(const kpnp_params *p);
    the first, and on a client. */
 kpnp_dur_us kpnp_params_snap_interval_sent(const kpnp_params *p);
 
-/* 4.6: a client's view of the server's PARAM: true with its "rate" in *out as read (kpnp_params_peer_limits gives the
-   same value), once a PARAM with one was read; false before, and on a server. */
+/* 4.6: a client's view of the server's PARAM: true with its "rate" in *out as the server sent it (before the floor of
+   4.5, which kpnp_params_peer_limits applies), once a PARAM with one was read; false before, and on a server. */
 bool kpnp_params_peer_rate_sent(const kpnp_params *p, kpnp_rate *out);
 
 /* 4.6: a client's view of the server's PARAM: true with its "snap_usec" in *out as the server sent it (before it is

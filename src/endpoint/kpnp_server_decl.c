@@ -291,7 +291,32 @@ static kpnp_result tables_take(kpnp_server *s, const kpnp_table_desc *t, size_t 
 	return r == KPNP_E_NOMEM ? r : KPNP_E_INVALID;
 }
 
-/* 7.5 */
+/* 7.5: the n tables just taken, the last numbers of the level, to every connection that has the level, one after
+   the other. */
+static void tables_send(kpnp_server *s, const kpnp_table_desc *t, size_t n)
+{
+	kpnp_session_decl_out d;
+	kpnp_table_desc one;
+	kpnp_tabledef def;
+	uint32_t first = s->decl_n - (uint32_t)n + 1u; /* tables_take numbered them so */
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		kpnp_arg_load(&one, sizeof one, kpnp_strided_at(t, i));
+		def.size = (uint32_t)sizeof def;
+		if (kpnp_schema_table(s->schema, one.id, &def) != KPNP_OK) {
+			continue; /* tables_take declared every one */
+		}
+		memset(&d, 0, sizeof d);
+		d.type = kpnp_msg_type_of(KPNP_MSG_TABLEDEF);
+		d.table = &def;
+		d.number = first + (uint32_t)i;
+		kpnp_srv_decl_to_conns(s, &d);
+	}
+}
+
+/* 7.5: a table can be declared at any time during a level; one declared once a connection has the level reaches it
+   after READY, so that a class declared later can name it (7.2). */
 kpnp_result kpnp_server_tables(kpnp_server *s, const kpnp_table_desc *t, size_t n)
 {
 	kpnp_result r;
@@ -310,10 +335,13 @@ kpnp_result kpnp_server_tables(kpnp_server *s, const kpnp_table_desc *t, size_t 
 	if (r == KPNP_OK) {
 		r = decl_gate(s, n);
 	}
-	if (r == KPNP_OK && s->level_sent) {
-		r = KPNP_E_STATE; /* 7.5: a table is declared before READY */
+	if (r == KPNP_OK) {
+		r = tables_take(s, t, n);
 	}
-	return r == KPNP_OK ? tables_take(s, t, n) : r;
+	if (r == KPNP_OK && s->level_sent) {
+		tables_send(s, t, n);
+	}
+	return r;
 }
 
 /* 7.5 */

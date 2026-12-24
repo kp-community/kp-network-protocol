@@ -180,6 +180,8 @@ void esim_repl_client_level(esim_world *w, esim_peer *p)
 	rp->prev_num = 0u;
 	rp->late_class = false;
 	rp->late_shown = false;
+	rp->late_table = false;
+	rp->late_sets = 0u;
 	memset(rp->run, 0, r->edicts * sizeof *rp->run);
 	memset(rp->last_run, 0, r->edicts * sizeof *rp->last_run);
 	memset(rp->streak, 0, r->edicts * sizeof *rp->streak);

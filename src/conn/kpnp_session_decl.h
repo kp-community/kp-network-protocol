@@ -103,12 +103,13 @@ uint32_t kpnp_session_decl_acked(const kpnp_session *s);
 
 #define KPNP_SESSION_DECL_RING 16u
 
-/* One declaration of the current level for a client that has the level: a class, an entry set or a baseline, with
-   its number (above the batch's and every number sent before) and the room stream 0 has now (the endpoint's
+/* One declaration of the current level for a client that has the level: a class, a table, an entry set or a baseline,
+   with its number (above the batch's and every number sent before) and the room stream 0 has now (the endpoint's
    figure, which leaves held bytes out). */
 typedef struct kpnp_session_decl_out {
-	kpnp_msg_type type;             /* KPNP_MSG_CLASSDEF, KPNP_MSG_TABLESET or KPNP_MSG_BASELINE */
+	kpnp_msg_type type;             /* KPNP_MSG_CLASSDEF, KPNP_MSG_TABLEDEF, KPNP_MSG_TABLESET or KPNP_MSG_BASELINE */
 	const kpnp_class *cls;          /* CLASSDEF: the class; BASELINE: the entity's class */
+	const kpnp_tabledef *table;     /* TABLEDEF */
 	const kpnp_tableset *value;     /* TABLESET */
 	kpnp_entity entity;             /* BASELINE */
 	const kpnp_wval *row;           /* BASELINE: the values, a row of cls */

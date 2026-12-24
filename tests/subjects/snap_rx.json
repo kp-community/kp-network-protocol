@@ -17,12 +17,12 @@
   {"test": "unit.client_snap", "case": "read_player_of_an_unbound_class", "level": "L2", "covers": ["api:kpnp_client_snapshot_read", "record:player"], "presets": "all", "reference": null},
   {"test": "unit.client_snap", "case": "two_snapshots_in_one_datagram", "level": "L2", "covers": ["msg:SNAP", "api:kpnp_client_next_event"], "presets": "all", "reference": null},
   {"test": "unit.client_snap", "case": "acknowledging_input_after_buffer", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_client_poll"], "presets": "all", "reference": null},
-  {"test": "unit.client_snap", "case": "acknowledgement_rides_the_command", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_client_poll", "api:kpnp_client_command"], "presets": "all", "reference": null},
-  {"test": "unit.client_snap", "case": "acknowledgement_alone_when_no_command", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_client_poll", "api:kpnp_client_wake"], "presets": "all", "reference": null},
+  {"test": "unit.client_snap", "case": "acknowledgement_rides_the_command", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_client_poll", "api:kpnp_client_command", "REQ-BASE-008"], "presets": "all", "reference": null},
+  {"test": "unit.client_snap", "case": "acknowledgement_alone_when_no_command", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_client_poll", "api:kpnp_client_wake", "REQ-BASE-008"], "presets": "all", "reference": null},
   {"test": "unit.client_snap", "case": "acknowledgement_hold_edges", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_client_poll"], "presets": "all", "reference": null},
   {"test": "unit.client_snap", "case": "acknowledgement_hold_ends_at_expected_command", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_client_poll", "api:kpnp_client_wake"], "presets": "all", "reference": null},
-  {"test": "unit.client_snap", "case": "acknowledgement_hold_room_values", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_client_poll", "api:kpnp_client_wake"], "presets": "all", "reference": null},
-  {"test": "unit.client_snap", "case": "acknowledgement_hold_cut_by_round_trip", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_client_poll", "api:kpnp_client_wake"], "presets": "all", "reference": null},
+  {"test": "unit.client_snap", "case": "acknowledgement_hold_room_values", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_client_poll", "api:kpnp_client_wake", "REQ-BASE-009"], "presets": "all", "reference": null},
+  {"test": "unit.client_snap", "case": "acknowledgement_hold_cut_by_round_trip", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_client_poll", "api:kpnp_client_wake", "REQ-BASE-009"], "presets": "all", "reference": null},
   {"test": "unit.client_snap", "case": "acknowledgement_hold_dropped_by_close", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_client_close", "api:kpnp_client_wake"], "presets": "all", "reference": null},
   {"test": "unit.client_snap", "case": "acknowledgement_of_no_base_snapshot_at_once", "level": "L2", "covers": ["REQ-BASE-001", "msg:INPUT", "api:kpnp_client_poll"], "presets": "all", "reference": null},
   {"test": "unit.client_snap", "case": "acknowledgement_held_ends_at_no_base_want", "level": "L2", "covers": ["REQ-BASE-001", "msg:INPUT", "api:kpnp_client_poll"], "presets": "all", "reference": null},
@@ -35,5 +35,8 @@
   {"test": "unit.client_snap", "case": "floor_cannot_hold_a_second_chunk", "level": "L2", "covers": ["port:K2", "api:kpnp_client_datagram"], "presets": "all", "reference": null},
   {"test": "unit.client_snap", "case": "floor_holds_a_snapshot", "level": "L2", "covers": ["port:K2", "api:kpnp_client_datagram"], "presets": "all", "reference": null},
   {"test": "unit.client_snap", "case": "first_snap_allocation_sweep", "level": "L2", "covers": ["port:K2"], "presets": "all", "reference": null},
-  {"test": "unit.session_input", "case": "snap_told_follows_the_inputs", "level": "L2", "covers": ["msg:INPUT"], "presets": "all", "reference": null}
+  {"test": "unit.session_input", "case": "snap_told_follows_the_inputs", "level": "L2", "covers": ["msg:INPUT"], "presets": "all", "reference": null},
+  {"test": "unit.client_snap", "case": "acknowledgement_queued_within_25_ms", "level": "L2", "covers": ["REQ-BASE-007", "msg:INPUT", "api:kpnp_client_poll", "api:kpnp_client_wake", "api:kpnp_client_command"], "presets": "all", "reference": null},
+  {"test": "unit.client_snap", "case": "acknowledgement_queued_when_credit_is_spent", "level": "L2", "covers": ["REQ-BASE-007", "msg:INPUT", "msg:PARAM", "api:kpnp_client_poll", "api:kpnp_client_wake"], "presets": "all", "reference": null},
+  {"test": "unit.client_snap", "case": "late_table_at_the_floor", "level": "L2", "covers": ["REQ-TABLE-013", "msg:TABLEDEF", "api:kpnp_client_datagram", "api:kpnp_client_create"], "presets": "all", "reference": null}
  ]}

@@ -158,6 +158,9 @@ struct kpnp_client {
 	kpnp_time_us ack_end;            /* 8.3: when an acknowledgement waiting for a command INPUT is sent alone; valid when
 	                                    ack_held */
 	bool ack_held;
+	kpnp_time_us ack_from;           /* 8.3: when the oldest snapshot no INPUT has named became complete; valid when
+	                                    ack_open */
+	bool ack_open;
 	size_t conn_budget;
 	size_t s0_queue;                 /* stream 0's send queue: what the budget leaves */
 	uint8_t *conn_block;             /* conn_budget bytes: conn_arena's one fixed block */

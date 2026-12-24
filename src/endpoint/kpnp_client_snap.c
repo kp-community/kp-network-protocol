@@ -117,9 +117,22 @@ static bool newest_has_no_base(const kpnp_session *sess)
 	       kpnp_snap_num_is_none(snap.base);
 }
 
+/* 8.3: end cut to KPNP_CLI_ACK_HOLD_US after the oldest snapshot no INPUT has named became complete, so that a poll
+   that comes late holds no longer than the rule allows. */
+static void hold_cap(const kpnp_client *c, kpnp_time_us *end)
+{
+	kpnp_time_us cap;
+
+	if (c->ack_open && kpnp_time_add(c->ack_from, kpnp_dur_of(KPNP_CLI_ACK_HOLD_US), &cap) &&
+	    kpnp_time_lt(cap, *end)) {
+		*end = cap;
+	}
+}
+
 /* Whether the acknowledgement waits for a command INPUT at now: the next command is soon (hold_end), no snapshot with
    no base is wanted (the server waits for that INPUT), the newest snapshot has a base, and the hold, started at
-   the first poll that found it due with a command soon, is not over. */
+   the first poll that found it due with a command soon and ending at most KPNP_CLI_ACK_HOLD_US after the snapshot
+   became complete (hold_cap), is not over. */
 static bool ack_waits(kpnp_client *c, kpnp_time_us now)
 {
 	kpnp_time_us end;
@@ -129,6 +142,10 @@ static bool ack_waits(kpnp_client *c, kpnp_time_us now)
 	}
 	if (!c->ack_held) {
 		if (!hold_end(c, now, &end)) {
+			return false;
+		}
+		hold_cap(c, &end);
+		if (!kpnp_time_lt(now, end)) {
 			return false;
 		}
 		c->ack_end = end;
@@ -148,6 +165,7 @@ void kpnp_cli_snap_poll(kpnp_client *c, kpnp_time_us now)
 
 	if (c->state != KPNP_CLI_KPNP || !c->connected || kpnp_endpump_closing(&c->conn) || !ack_due(c->conn.sess)) {
 		c->ack_held = false;
+		c->ack_open = false;
 		return; /* no INPUT queued names a newer snapshot than it, or none is held */
 	}
 	if (ack_waits(c, now)) {
@@ -156,6 +174,7 @@ void kpnp_cli_snap_poll(kpnp_client *c, kpnp_time_us now)
 	kpnp_endpump_send_room(&c->conn, now, &room);
 	if (kpnp_session_input_ack(c->conn.sess, &room, now) == KPNP_OK) {
 		c->ack_held = false;
+		c->ack_open = false;
 		kpnp_cli_drain(c); /* the INPUT into delivery, for this poll's datagram */
 	}
 }
