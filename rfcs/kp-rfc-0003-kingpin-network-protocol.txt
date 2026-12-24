@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -15
+Category: Standards Track                                      Draft -16
 Updates: none                                              December 2026
 
 
@@ -237,6 +237,11 @@ Table of Contents
 
    Classic module:  A game module built against [GAMEAPI] (apiversion
       3).
+
+   Level beyond protocol 32:  A level on which a game module holds
+      state that the layouts of [P32] cannot hold, because an
+      extension of the game interface [KPRFC2] has given it that state.
+      The definition of such an extension says when a level is one.
 
    Game host:  The separate process in which a 64-bit Community
       Kingpin server runs a 32-bit classic module.
@@ -813,8 +818,8 @@ Table of Contents
    extension interface of game modules uses [KPRFC2]:
 
      ext-name    = final-name / draft-name
-     final-name  = prefix "_" body "_V" extver
-     draft-name  = prefix "_DRAFT_" body "_" extver
+     final-name  = prefix "_" body %s"_V" extver
+     draft-name  = prefix %s"_DRAFT_" body "_" extver
      prefix      = UPALPHA 1*7(UPALPHA / DIGIT)
      body        = UPALPHA *(["_"] (UPALPHA / DIGIT))
      extver      = %x31-39 *DIGIT           ; no leading zero
@@ -839,6 +844,23 @@ Table of Contents
    A side MUST NOT use anything an extension defines unless the
    extension is active.  The set of active extensions does not change
    during a connection.
+
+   One name MAY identify an extension of the game interface [KPRFC2]
+   and, at the same time, an extension of KPNP.  It then identifies one
+   contract: the document that defines the extension says what a
+   module that asks the server for it gets, and what it means on a
+   connection for the extension to be active.  The two uses do not
+   depend on one another unless that document says so.  The extension
+   is active on a connection when both sides list it in their HELLO
+   messages, as above, whether or not any game module has asked the
+   server for the table.  A document that defines such an extension
+   MUST state which of its rules apply to the server's game module,
+   which to the connection and which to both, and MUST state whether a
+   server that runs a level that needs the extension closes a
+   connection on which it is not active (reason 3, as below).  Such an
+   extension adds no numbered thing and has a base of zero, unless its
+   document says that it needs a block.  Whether one name serves both
+   uses is an open issue (Appendix B).
 
    An extension numbers what it adds from a block of 32 numbers.  The
    server chooses the block for each active extension that needs one and
@@ -1552,12 +1574,13 @@ Table of Contents
    fixed for a level and can differ from one level to the next.
 
    A level is an open level when, at its start, all of the following
-   hold: a classic module runs it; its map is in a format that a
-   Kingpin 1.21 client loads; and the server runs it within the limits
-   of [P32] for entities, clients and configuration strings.  The
-   server makes the test once, before it sends LEVEL to anyone, and
-   the answer holds for the whole level.  A classic module cannot take
-   a level beyond those limits while it runs (Section 14.3).
+   hold: a classic module runs it, and it is not a level beyond
+   protocol 32; its map is in a format that a Kingpin 1.21 client
+   loads; and the server runs it within the limits of [P32] for
+   entities, clients and configuration strings.  The server makes the
+   test once, before it sends LEVEL to anyone, and the answer holds for
+   the whole level.  A level that is not open only because of its map
+   is still within the ranges of protocol 32 (Section 14.3).
 
 7.2.  Classes
 
@@ -2297,10 +2320,16 @@ Table of Contents
 
    A server MUST NOT send in LEGACY a message one of whose values the
    layout of protocol 32 cannot hold.  On an open level every value
-   fits.  On a level that is not open the server cannot tell for
-   bytes that a game module composed, so there it MUST send what the
-   game module writes as GAMEDATA (Section 9.3); its own print and
-   centre print messages MAY still travel as LEGACY.
+   fits.  On a level that is not open only because of its map, the
+   game module is still within the ranges of protocol 32 (Section
+   14.3), so every value fits there too, and the server sends what the
+   game module writes in LEGACY.  On a level beyond protocol 32
+   (Section 2) the server cannot tell for bytes that a game module
+   composed, so there it MUST send what the game module writes as
+   GAMEDATA (Section 9.3); its own print and centre print messages MAY
+   still travel as LEGACY.  A position that such a module writes with
+   a coordinate beyond 4096 units is an example: protocol 32 would
+   keep only its low 16 bits.
 
    As with EVENT, the server sends LEGACY in a datagram or in stream 0
    according to the send call the game module used: an unreliable
@@ -2337,13 +2366,35 @@ Table of Contents
    fixed-width values.  A client reads a GAMEDATA body with the
    message reader it has for protocol 32, taking one item wherever
    that reader takes one value: an item of kind 1 where the layout has
-   a byte, kind 2 for a short, and so on.  Where the layout has a
-   position the client MUST accept one item of kind 6, and MUST also
-   accept three items of kind 2 or three of kind 3, which it reads as
-   eighths of a unit; this serves a module that scales a position
-   itself and writes it as integers.  Any other item whose kind does
-   not suit the layout, an item kind the client does not know, or a
-   body that ends inside a message, is a protocol error.
+   a byte, kind 2 for a short, and so on.
+
+   Each coordinate of a position, as an integer of eighths of a unit,
+   lies from -2147483648 to 2147483647.  A server MUST NOT send a
+   position with a coordinate outside that range.  A client MUST hold
+   a coordinate within that range exactly, and MUST NOT pass it
+   through a float or any other step that changes it before it uses
+   it as an integer.  A coordinate outside the range, in an item of
+   kind 6 or in the three integers of kinds 2 or 3 read as a position,
+   is a protocol error.  Where the layout has a position the client
+   MUST accept one item of kind 6, and MUST also accept three items of
+   kind 2 or three of kind 3, which it reads as eighths of a unit;
+   this serves a module that scales a position itself and writes it as
+   integers.  Any other item whose kind does not suit the layout, an
+   item kind the client does not know, or a body that ends inside a
+   message, is a protocol error.
+
+   An integer item holds the integer that the game module passed to
+   the write call, which is a signed number of 32 bits.  An item of
+   kind 1, 2 or 3 whose integer lies outside the range of -2147483648
+   to 2147483647 is a protocol error.  Where the layout holds a
+   narrower value than the item does, the client keeps the low bits of
+   the integer as a two's complement number, as the write call of
+   protocol 32 does: the low 8 bits for a byte, the low 16 bits for a
+   short and all 32 for a long, so that the message a client reads from
+   GAMEDATA is the message that a protocol 32 client reads from the
+   same call.  The client MUST NOT refuse an integer item for being
+   wider than its layout, nor change it in any other way.  Appendix
+   A.2 has examples.
 
    The numbers a GAMEDATA body can hold, the server's test of each
    unit, the joining of units, and the choice between datagram and
@@ -2356,7 +2407,8 @@ Table of Contents
    fault; it is not a result of the test of Section 9.2.  A server MAY
    use GAMEDATA on an open level too.  It SHOULD use LEGACY there,
    because every item is a byte longer than the value protocol 32
-   sends for it.
+   sends for it.  The same holds for a level that is not open only
+   because of its map.
 
 9.4.  Stuffed Text
 
@@ -3036,10 +3088,11 @@ Table of Contents
    loaded and called exactly as Kingpin 1.21 loads and calls it, and
    the bytes it writes through the game interface are delivered
    unchanged: to protocol 32 clients as [P32] has them, to KPNP clients
-   inside LEGACY.  A server MUST NOT alter, reorder or reinterpret
-   those bytes for a KPNP client, beyond the test of their first byte
-   in Section 9.2.  A classic module that a 64-bit server runs in the
-   game host is treated in the same way.
+   inside LEGACY, except on a level beyond protocol 32, where they are
+   delivered as GAMEDATA items (Section 9.2).  A server MUST NOT
+   alter, reorder or reinterpret those bytes for a KPNP client, beyond
+   the test of their first byte in Section 9.2.  A classic module that
+   a 64-bit server runs in the game host is treated in the same way.
 
    For a level run by a classic module the server declares the classes
    and tables of Section 16 that describe the state of [GAMEAPI]: one
@@ -3056,8 +3109,12 @@ Table of Contents
 
    So that a KPNP client predicts its player exactly as a protocol 32
    client does, the server names the movement code "kp.pmove" in the
-   LEVEL of such a level, with an empty "move_id", and declares the
-   movement fields exact and at the precision of [GAMEAPI]:
+   LEVEL of such a level, with an empty "move_id".  On a level beyond
+   protocol 32 it names instead the movement code that the extension
+   which gave the module that state registers, such as
+   "kp.pmove.wide" with its identity (Section 16).  In either case it
+   declares the movement fields exact and at the precision of
+   [GAMEAPI]:
    "pm.origin" and "pm.velocity" with divisor 8; "pm.delta_angles" and
    the angles of the input class as angles of 16 bits; "pm.type",
    "pm.flags", "pm.time", "pm.gravity" and the other fields of the
@@ -3092,10 +3149,15 @@ Table of Contents
    A classic module has the ranges of protocol 32 built into it: its
    movement state holds a position as 16 bits at one eighth of a unit
    and its configuration string ranges are fixed.  A server MUST NOT
-   present a classic module with values outside those ranges on
-   account of this document.  State beyond them needs a game interface
-   this document does not define.  Until Community Kingpin has such an
-   interface, every level its server runs is an open level.
+   present a classic module with values outside those ranges unless
+   the module has asked the server for an extension of the game
+   interface [KPRFC2] that gives it such state.  A level on which a
+   module has been given state in that way is a level beyond
+   protocol 32, and is not an open level (Section 7.1).  The server
+   then serves it to KPNP clients only (Section 4.3), and sends what
+   the module writes as GAMEDATA (Section 9.2).  On a level that is
+   not open only because of its map, the module is still within those
+   ranges.
 
 14.4.  Other Protocol Numbers and Connect Words
 
@@ -3278,7 +3340,8 @@ Table of Contents
    from its base (Section 4.7) and the names under its prefix need no
    registration; a party MAY register them so that others can find
    them.  Extension names and prefixes are registered in the registry
-   of [KPRFC2], not here.
+   of [KPRFC2], not here.  A name that is also listed in HELLO is
+   marked as such in that registry.
 
    An entry for a field name gives its type (Section 7.4), its unit
    and its meaning, and it can give the range of values the field
@@ -3308,7 +3371,17 @@ Table of Contents
       bit 0, exact.
 
    o  Movement names: "kp.pmove", the player movement of Kingpin 1.21
-      as [GAMEAPI] gives it to a game module, with no identity bytes.
+      as [GAMEAPI] gives it to a game module, with no identity bytes;
+      "kp.pmove.wide", the same movement with a position and a
+      velocity held in 32 bits, as the extension "KP_DRAFT_MOVE_WIDE_1"
+      defines it [KPRFC2].  Its identity is the bytes of that name,
+      without a terminating zero byte, as the server's game module
+      asked for it; a final version of the extension will define its
+      own identity.  A level that names "kp.pmove.wide" declares the
+      movement fields as Section 14.3 lists for "kp.pmove": "pm.origin"
+      and "pm.velocity" are exact with divisor 8, and the value of
+      each is any that fits 32 bits as a signed number.  Registering
+      it while the extension is a draft is an open issue (Appendix B).
 
    o  GAMEDATA item kinds: the table of Section 9.3.
 
@@ -3927,6 +4000,12 @@ A.2.  Test Vectors
 
      01  01 08  01 14  06 80 A6 1D 0F C0 01  07 05
 
+   GAMEDATA items whose integer is wider than the layout's value
+   (Section 9.3).  Where the layout has a byte, the item 01 D8 04
+   (kind 1, the integer 300) reads as 44, and the item 01 01 (kind 1,
+   the integer -1) reads as 255.  Where the layout has a short, the
+   item 02 E0 C5 08 (kind 2, the integer 70000) reads as 4464.
+
    A MANIFEST body with one entry: "maps/sr1.bsp", 1234567 bytes, a
    hash of the bytes 00 to 1F, flags 3:
 
@@ -3992,7 +4071,7 @@ Appendix B.  Open Issues
 
    B.32 to B.49 were resolved on 2026-12-20 by the editor on the
    owner's delegation; the owner may reverse any of them.  B.45 has a
-   second resolution of 2026-12-23 by the owner.  B.50 to B.61 are
+   second resolution of 2026-12-23 by the owner.  B.50 to B.63 are
    open; B.54 asks again the question that B.31 settled, and B.57 has
    been put to the owner.
 
@@ -5057,6 +5136,48 @@ Appendix B.  Open Issues
          field of entity classes now, because a name registered late
          is a name that mods have already chosen for themselves.
 
+   B.62. One name for the game interface and for KPNP.  Section 4.7
+         lets one name identify an extension that a game module asks
+         the server for [KPRFC2] and, at the same time, an extension
+         listed in HELLO.  The first such name is
+         "KP_DRAFT_MOVE_WIDE_1": a module that asks for it can run a
+         level beyond protocol 32, and the server closes with reason
+         3, before that level's LEVEL, a connection on which the name
+         is not active.  Should one name serve both uses?  The
+         options: one name and one contract, as written, with the
+         defining document saying which rules bind the module, which
+         the connection and which both; or two names, one for the
+         table and one for the wire, each with its own definition, and
+         a statement of how a client that offers the wire name says
+         that it understands the wider position.  One name costs a
+         field in the extension registry (KP-RFC 0002, Section 10) and
+         a duty on the defining document; two names cost a second
+         contract that has to be kept in step with the first.  No byte
+         on the wire differs between the two but the name.  KP-RFC
+         0002 has the same question.  Affects Sections 4.7 and 16.
+         Recommendation: one name, as written, while the extension is
+         a draft, because a second name is a second contract to keep
+         in step; look at it again when the extension becomes final.
+
+   B.63. A movement name of a draft extension.  Section 16 registers
+         "kp.pmove.wide", whose identity is the draft extension name
+         "KP_DRAFT_MOVE_WIDE_1".  A draft can still change, and a
+         registered name is never redefined.  Should the name be
+         registered while the extension is a draft?  The options:
+         register it now, as written, so that a final extension gives
+         the same movement another identity under the same name; or
+         register it when the extension is final, and until then name
+         the movement under a party's prefix (Section 7.1).  A
+         registered name now binds its meaning, the movement of
+         Kingpin 1.21 with a position and a velocity of 32 bits, before
+         the extension is final; a prefixed name means a change of name
+         on the wire later, and clients built before it stop
+         predicting on such a level.  Affects Sections 14.3 and 16.
+         Recommendation: register it now, because that meaning does
+         not depend on the details that the draft can still change,
+         and a change of the draft shows in the identity, which a
+         client compares before it predicts.
+
 Appendix C.  Change Log
 
    Draft -00 (2026-12-15): first draft for owner review.
@@ -5929,3 +6050,51 @@ Appendix C.  Change Log
       of Section 9.2 and a game's own configuration strings), B.60
       (registered layouts of "parts" and "lighting") and B.61 (a
       map-format extension and an owner field).
+
+   Draft -16 (2026-12-24): points raised by the first extension of the
+   game interface that gives a module state beyond protocol 32.
+   Between two peers that keep the rules of Draft -15 on an open level
+   no byte on the wire changes.  A peer built to Draft -15 can differ
+   from this draft in three places: an extension name that the ABNF
+   now refuses for its case, a GAMEDATA integer wider than its layout,
+   and a position coordinate outside 32 bits.
+
+   o  Section 2: new term, level beyond protocol 32.
+
+   o  Section 4.7: the ABNF marks "_V" and "_DRAFT_" as case-sensitive
+      [RFC7405], as KP-RFC 0002 does.  One name MAY identify both an
+      extension of the game interface and an extension of KPNP; its
+      defining document says which rules bind the module and which
+      the connection, and whether a connection without it is closed;
+      such an extension has a base of zero unless it needs a block.
+
+   o  Section 7.1: a level beyond protocol 32 is not an open level; a
+      level that is not open only because of its map is still within
+      the ranges of protocol 32.
+
+   o  Section 9.2: GAMEDATA is required on a level beyond protocol 32,
+      not on every level that is not open (owner, 2026-12-23).
+
+   o  Section 9.3: a position coordinate lies within 32 bits of
+      eighths; a server sends none outside, a client holds one within
+      exactly, and one outside is a protocol error.  An integer item
+      holds a signed 32-bit integer; a client keeps the low bits that
+      its layout holds, as protocol 32 does, and refuses none for
+      being wider.  A level that is not open only because of its map
+      uses LEGACY as an open level does.
+
+   o  Section 14.3: the bytes of a module on a level beyond protocol 32
+      travel as GAMEDATA; such a level names the movement code of the
+      extension that gave the module its state; a classic module is
+      given values beyond protocol 32 only through such an extension,
+      and the paragraph that said every level is open is replaced.
+
+   o  Section 16: the movement name "kp.pmove.wide" is registered; an
+      extension name that is also listed in HELLO is marked so in the
+      registry of KP-RFC 0002.
+
+   o  Appendix A.2: vectors for GAMEDATA integers wider than their
+      layout.
+
+   o  Appendix B: B.62 (one name for the game interface and for KPNP)
+      and B.63 (a movement name of a draft extension) are opened.
