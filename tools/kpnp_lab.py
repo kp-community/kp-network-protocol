@@ -2,20 +2,22 @@
 """The runner of libkpnp's performance lab: runs scenes under `kpnp-esim lab`, merges the repeats, writes the results
 and their tables, compares two results, alternates two builds, joins an engine's results and takes profiles.
 
-    kpnp_lab.py run --suite quick|baseline|aa|wire|link|soak --preset P --out DIR [--repeat N] [--cpu N] [--sibling N]
-    kpnp_lab.py ab BUILD_A BUILD_B --suite S --out DIR [--repeat N] [--cpu N] [--sibling N]
+    kpnp_lab.py run --suite quick|baseline|aa|crowd|cliff|wire|link|soak --preset P --out DIR [--repeat N] [--cpu N]
+                    [--sibling N] [--requiet N]
+    kpnp_lab.py ab BUILD_A BUILD_B --suite S --out DIR [--repeat N] [--cpu N] [--sibling N] [--requiet N] [--floor F]
+    kpnp_lab.py ab BUILD_A BUILD_B --benches --out DIR [--cpu N] [--sibling N]
     kpnp_lab.py table FILE [--out FILE]
-    kpnp_lab.py compare A B [--floor A1 A2] [--cross-host] [--all]
+    kpnp_lab.py compare A B [--floor A1 A2 | --floor FLOOR] [--cross-host] [--all]
     kpnp_lab.py join ENGINE [--lab FILE] [--cross-host]
     kpnp_lab.py same FILE FILE...            counted figures equal in every file (the same work on every preset)
     kpnp_lab.py validate FILE [--merged]
-    kpnp_lab.py profile --scene S --clients N --preset P [--link L] [--out DIR]
-    kpnp_lab.py fill --scene S --clients N [--link L] [--seconds T] --out FILE
+    kpnp_lab.py profile --scene S --clients N --preset P [--link L] [--limits lab|engine] [--out DIR]
+    kpnp_lab.py fill --scene S --clients N [--link L] [--limits lab|engine] [--seconds T] --out FILE
     kpnp_lab.py smoke --esim EXE --out DIR [--scene S] [--clients N] [--seconds T]
 
 The files are described in tests/perf/lab/results-schema.md and the way of working in tests/perf/lab/README.md. A
-build is a build folder (or the name of a preset, whose folder is build/<preset>-<host>); its `bin` folder holds
-`kpnp-esim` and `lab_load`.
+build is the name of a preset (its folder is build/<preset>-<host> under the repository: a name is looked up there
+first) or a build folder (one that holds a CMakeCache.txt); its `bin` folder holds `kpnp-esim` and `lab_load`.
 
 A case runs once with the trace and the judge on and the timing off (the hash, the verdict and the counted figures),
 then, when the suite times it, once to warm up and N times with the timing on, the trace and the judge off, pinned to
@@ -23,6 +25,10 @@ one processor. The counted figures of every repeat must equal the first's, and t
 breaks either rule fails the run. The per-tick side files of the timed repeats give each tick's median across the
 repeats, so that a tick an interruption spoiled in one repeat is voted out. The runner waits for a quiet machine
 before each case and takes the machine lock of tools/check.py for the whole run, so that no check builds beside it.
+A timed repeat that ran beside a load above the limits is run again, up to --requiet times (default 3); a case that
+still has a repeat beside such a load is marked not_quiet, and compare gives no verdict on its timed figures. `ab`
+refuses to start on a machine that is not quiet. `ab A A'` on two folders of one commit is the A/A step: the largest
+difference it shows for each figure is written to floor.json, which `ab` and `compare` take with --floor.
 The wire suite runs the wire accountant (tools/kpnp_lab_wire.py --source lib) on each capture it writes and keeps its
 result beside the capture. `fill` writes one filled template; `smoke` runs one filled scene untimed and validates the
 file it wrote (the ctest lab.esim_smoke).
@@ -78,14 +84,25 @@ CAUSES = {
 SERVER_PHASES = ("s.tick", "s.due", "s.snap", "s.event_out", "s.level", "s.poll", "s.recv", "s.events")
 CLIENT_PHASES = ("c.recv", "c.read", "c.cmd", "c.poll", "c.events")
 TOTAL = "total"  # the runner's own phase: the sum of a side's phases tick by tick
+TOTAL_NO_POLL = "total_less_poll"  # the server's total without s.poll, whose calls follow the simulator's turns
 # the micro benches' phases, by bench (results-schema.md): a bench's case names its scene after the bench
 BENCH_PHASES = {
     "snap_clock": {"server": ("tickstore", "encode"), "client": ()},
     "client_clock": {"server": (), "client": ("decode", "read")},
 }
 SUMMARY_KEYS = ("n", "sum", "min", "median", "p90", "p99", "max")
+WORK_MEMBERS = {  # the members of a case's `work`, by group: a summary, or a count
+    "tick_store": ("rows_packed", "rows_copied", "bytes_compared", "evictions"),
+    "encoder": ("rows_unpacked", "records_encoded", "records_remembered", "held"),
+    "snapshots": ("made", "completed", "parts", "held_per_snapshot", "held_snapshots"),
+    "level_change": ("starts", "time_us", "to_based_us"),
+    "client": ("reads", "rows_per_read"),
+}
+FLOOR_SCHEMA = "kpnp-lab-floor/1"  # what `ab` writes for two folders of one commit: the A/A differences, in ppm
+BENCH_PAIRS = 5  # the pairs of runs of `ab --benches`
+QUIET_REPEATS = 3  # the most times one timed repeat is run again for a load beside it
 # equal on every repeat; equal on every preset, but memory (which differs between pointer widths)
-COUNTED = ("bytes", "datagrams", "level", "memory", "latency", "link", "refused", "steady_from_us", "steady_us")
+COUNTED = ("bytes", "datagrams", "level", "memory", "latency", "link", "work", "refused", "steady_from_us", "steady_us")
 COUNTED_PRESET = tuple(m for m in COUNTED if m != "memory")
 SUMMARY_EXTRA = ("dropped", "stride")  # written beside the summary's members only when the series dropped or strode
 SCENE_SOURCES = ("provisional", "measured", "synthetic")
@@ -109,6 +126,7 @@ RUN_KEYS = (
     "priority",
     "clock_resolution_ns",
     "clock_overhead_ns",
+    "phase_overhead_ns",
     "repeats",
     "warmup",
     "started",
@@ -281,29 +299,32 @@ def cross_repeat(repeats, names):
     return server, client
 
 
-def totals(series):
-    """The per-tick (or per-frame) sums of every phase of one side; the s.tick phase of the server is the call to
-    kpnp_server_tick and is one of the summands."""
-    if not series:
+def totals(series, skip=None):
+    """The per-tick (or per-frame) sums of every phase of one side but SKIP; the s.tick phase of the server is the
+    call to kpnp_server_tick and is one of the summands."""
+    kept = [v for name, v in series.items() if name != skip]
+    if not kept:
         return []
-    return [sum(vals) for vals in zip(*series.values(), strict=True)]
+    return [sum(vals) for vals in zip(*kept, strict=True)]
 
 
-def _repeat_sums(ticks):
-    s = sorted(sum(t[4]) for t in ticks.server)
+def _repeat_sums(ticks, skip=None):
+    drop = ticks.server_phases.index(skip) if skip in ticks.server_phases else None
+    s = sorted(sum(v for j, v in enumerate(t[4]) if j != drop) for t in ticks.server)
     c = sorted(sum(f[1]) for peer in sorted(ticks.frames) for f in ticks.frames[peer])
     return s, c
 
 
-def repeat_total_median(ticks):
-    """One repeat's median of the per-tick sums of the server's phases and of the per-frame sums of the clients'."""
-    s, c = _repeat_sums(ticks)
+def repeat_total_median(ticks, skip=None):
+    """One repeat's median of the per-tick sums of the server's phases (but SKIP) and of the per-frame sums of the
+    clients'."""
+    s, c = _repeat_sums(ticks, skip)
     return (median_int(s) if s else 0), (median_int(c) if c else 0)
 
 
-def repeat_total_p99(ticks):
+def repeat_total_p99(ticks, skip=None):
     """One repeat's p99 (nearest rank) of the same sums."""
-    s, c = _repeat_sums(ticks)
+    s, c = _repeat_sums(ticks, skip)
     return nearest_rank(s, 0.99), nearest_rank(c, 0.99)
 
 
@@ -379,6 +400,8 @@ def merge_cpu(timed_cases, ticks_list, names):
                 merged["before_steady"] = merge_before_steady(rep, f"{names[0]}: {side}.{phase}")
             out[side][phase] = merged
         out[side][TOTAL] = total_phase(side, series, ticks_list)
+        if side == "server" and "s.poll" in series:
+            out[side][TOTAL_NO_POLL] = total_phase(side, series, ticks_list, skip="s.poll")
     out["interrupted_ticks"] = median_int([c["cpu"].get("interrupted_ticks", 0) for c in timed_cases])
     out["noise_worst_ns"] = max(c["cpu"].get("noise_worst_ns", 0) for c in timed_cases)
     return out
@@ -392,17 +415,18 @@ def merge_before_steady(rep, what):
     return {"calls": calls.pop(), "sum_ns": median_int([r["before_steady"].get("sum_ns", 0) for r in rep])}
 
 
-def total_phase(side, series, ticks_list):
+def total_phase(side, series, ticks_list, skip=None):
     """The runner's `total` phase of a side: the per-tick sum (per-frame for the clients) of the cross-repeat
-    medians, with the medians, p99s and spread of the repeats' own sums."""
+    medians, with the medians, p99s and spread of the repeats' own sums. With SKIP, a phase left out of every sum
+    (the server's total less s.poll)."""
     which = 0 if side == "server" else 1
-    per_repeat = [repeat_total_median(t)[which] for t in ticks_list]
+    per_repeat = [repeat_total_median(t, skip)[which] for t in ticks_list]
     key = "per_tick_ns" if side == "server" else "per_frame_ns"
     return {
-        key: summarise(totals(series)),
+        key: summarise(totals(series, skip)),
         "repeat_medians": per_repeat,
         "spread": max(per_repeat) - min(per_repeat),
-        "repeat_p99s": [repeat_total_p99(t)[which] for t in ticks_list],
+        "repeat_p99s": [repeat_total_p99(t, skip)[which] for t in ticks_list],
     }
 
 
@@ -462,6 +486,7 @@ LINKS = {
     "clean": "link: delay 20ms",
     "loss1": "link: delay 20ms loss 10",
     "loss5": "link: delay 20ms loss 50",
+    "loss10": "link: delay 20ms loss 100",
     "loss20": "link: delay 20ms loss 200",
     "burst": "link: delay 20ms loss 10 bad_loss 500 to_bad 20 to_good 200",
     "jitter": "link: delay 50ms jitter 30ms reorder 50 reorder_delay 40ms",
@@ -470,6 +495,9 @@ LINKS = {
     "d47": "link: delay 47ms",
     "d95": "link: delay 95ms",
 }
+# the clients' stated limits, filled into a scene's {limits}: the lab's own, and the engine's (mtu 1200, 32 parts and a
+# rate of 25,000 B/s, which the server paces to)
+LIMITS = {"lab": "mtu 1200 max_parts 4", "engine": "rate 25000 mtu 1200 max_parts 32"}
 COUNTS_FULL = (1, 8, 16, 32, 64)
 COUNTS_FIGHT = (8, 16, 32, 64)
 TIMED_SCENES = {  # scene: client counts of the baseline
@@ -481,16 +509,33 @@ TIMED_SCENES = {  # scene: client counts of the baseline
 }
 
 
-def make_case(scene, clients, link="clean", timed=True, trace=True, capture=0, source="provisional"):
+def make_case(
+    scene,
+    clients,
+    link="clean",
+    timed=True,
+    trace=True,
+    capture=0,
+    source="provisional",
+    limits="lab",
+    level_change=False,
+):
+    """One case of a suite. A case at the engine's limits is the scene's template under the name `<scene>-engine`."""
+    if limits not in LIMITS:
+        raise LabError(f"unknown limits {limits}: {', '.join(LIMITS)}")
+    named = scene if limits == "lab" else f"{scene}-{limits}"
     return {
-        "scene": scene,
+        "scene": named,
+        "template": scene,
+        "limits": limits,
+        "level_change": level_change,
         "clients": clients,
         "link": link,
         "timed": timed,
         "trace": trace,
         "capture": capture,
         "scene_source": source,
-        "name": f"{scene}-{clients}-{link}",
+        "name": f"{named}-{clients}-{link}",
     }
 
 
@@ -500,6 +545,15 @@ def suite_cases(suite):
         return [make_case("normal", 8), make_case("normal", 64), make_case("fight", 16), make_case("level", 8)]
     if suite == "baseline":
         return [make_case(s, n) for s, counts in TIMED_SCENES.items() for n in counts]
+    if suite == "crowd":
+        lab = [("crowd", 8), ("crowd", 16), ("fight", 8), ("fight", 16), ("normal", 8), ("idle", 1)]
+        engine = [("crowd", 8), ("crowd", 16), ("fight", 16)]
+        return [make_case(s, n) for s, n in lab] + [make_case(s, n, limits="engine") for s, n in engine]
+    if suite == "cliff":
+        return [
+            make_case("crowd-level", 30, link, timed=False, limits="engine", level_change=True)
+            for link in ("loss1", "loss5", "loss10")
+        ]
     if suite == "wire":
         return [
             make_case(s, n, timed=False, capture=min(2, n))
@@ -518,20 +572,26 @@ def suite_cases(suite):
         return cases
     if suite == "soak":
         return [make_case("soak", 16, "loss1", timed=False, trace=False)]
-    raise LabError(f"unknown suite {suite}: quick, baseline, aa, wire, link or soak")
+    raise LabError(f"unknown suite {suite}: quick, baseline, aa, crowd, cliff, wire, link or soak")
 
 
-SUITES = ("quick", "baseline", "aa", "wire", "link", "soak")
-PLACEHOLDER = re.compile(r"\{(clients|connect|link)\}")
+SUITES = ("quick", "baseline", "aa", "crowd", "cliff", "wire", "link", "soak")
+PLACEHOLDER = re.compile(r"\{(clients|connect|link|limits)\}")
+LIMITS_LINE = re.compile(r"^[^#\n]*\{limits\}", re.M)
 
 
-def fill_template(text, clients, link_name):
-    """A scene template with {clients}, {connect} and {link} replaced outside its comment lines (a comment may name
-    them); LabError when another placeholder is left."""
+def fill_template(text, clients, link_name, limits="lab"):
+    """A scene template with {clients}, {connect}, {link} and {limits} replaced outside its comment lines (a comment
+    may name them); LabError when another placeholder is left, or when the limits are not the lab's and the template
+    has no {limits} to put them in."""
     if link_name not in LINKS:
         raise LabError(f"unknown link {link_name}: {', '.join(sorted(LINKS))}")
+    if limits not in LIMITS:
+        raise LabError(f"unknown limits {limits}: {', '.join(LIMITS)}")
+    if limits != "lab" and not LIMITS_LINE.search(text):
+        raise LabError(f"the template has no {{limits}} line for the {limits} limits")
     connect = "\n".join(f"at {10 * i}ms connect c{i}" for i in range(clients))
-    values = {"clients": str(clients), "connect": connect, "link": LINKS[link_name]}
+    values = {"clients": str(clients), "connect": connect, "link": LINKS[link_name], "limits": LIMITS[limits]}
     lines = []
     for line in text.splitlines(keepends=True):
         if not line.lstrip().startswith("#"):
@@ -565,13 +625,14 @@ def set_seconds(text, seconds):
 def write_scenario(case, scenes_dir, out_dir, target=None, seconds=None):
     """Fills the case's template into TARGET (default: out_dir/scenes/<case>.txt); sets case["scene_source"] from
     the template and returns the path written."""
-    path = os.path.join(scenes_dir, case["scene"] + ".txt")
+    template = case.get("template", case["scene"])
+    path = os.path.join(scenes_dir, template + ".txt")
     if not os.path.isfile(path):
-        raise LabError(f"no scene template {path} (this tree has none for the scene {case['scene']})")
+        raise LabError(f"no scene template {path} (this tree has none for the scene {template})")
     with open(path, encoding="utf-8") as f:
         text = f.read()
     case["scene_source"] = template_source(text, path)
-    filled = fill_template(text, case["clients"], case["link"])
+    filled = fill_template(text, case["clients"], case["link"], case.get("limits", "lab"))
     if seconds is not None:
         filled = set_seconds(filled, seconds)
     target = target or os.path.join(out_dir, "scenes", case["name"] + ".txt")
@@ -649,15 +710,21 @@ class Build:
 
 
 def find_build(spec, root=ROOT):
-    """A build from a folder or a preset name."""
-    if os.path.isdir(spec):
-        return Build(spec)
+    """A build from a preset name or a build folder. A name is a preset first: the folder build/<spec>-<host> under
+    the repository, whatever the current directory holds. Otherwise a path is a build only when it holds a
+    CMakeCache.txt."""
     hosts = [{"nt": "Windows"}.get(os.name, platform.system()), "Linux"]
-    for host in hosts:
+    bare = not any(c in spec for c in (os.sep, os.altsep or os.sep, ":"))
+    for host in hosts if bare else ():
         folder = os.path.join(root, "build", f"{spec}-{host}")
         if os.path.isdir(folder):
             return Build(folder, preset=spec)
-    raise LabError(f"no build folder {spec} or {os.path.join(root, 'build', spec + '-' + hosts[0])}")
+    if os.path.isfile(os.path.join(spec, "CMakeCache.txt")):
+        return Build(spec)
+    raise LabError(
+        f"no build {spec}: not a preset with a folder {os.path.join(root, 'build', spec + '-' + hosts[0])}, and not "
+        "a build folder (one with a CMakeCache.txt)"
+    )
 
 
 def read_cache(build):
@@ -820,6 +887,7 @@ class Session:
         self.opts = opts
         self.out_dir = out_dir
         self.log = log
+        self.threads = machine_description()["threads"]
 
     def raw(self, build, runs):
         """The folder of one case's files on one build."""
@@ -900,6 +968,11 @@ def run_case_on(sess, build, runs):
     run_esim(sess.host, build, argv, f"{runs.name} on {build.name} (untimed)", sess.opts["case_timeout"])
     runs.wall_s = sess.host.clock() - begun
     runs.untimed_run, runs.untimed = read_case_file(path, runs.name)
+    if defn.get("level_change") and not dig(runs.untimed, "work", "level_change", "starts"):
+        raise LabError(
+            f"{runs.name} on {build.name}: no level start fell inside the steady window (the window opened after the "
+            "scene's level change, or the run ended before it): the figures after a level change are not measured"
+        )
     if defn["capture"]:
         account_capture(sess.host, capture, f"{runs.name} on {build.name}")
 
@@ -914,12 +987,31 @@ def account_capture(host, capture, what):
     return out
 
 
+class Repeat:
+    """One timed repeat's files read: its case and run, its side file, and the load that ran beside it (None when
+    lab_load gave none)."""
+
+    def __init__(self, case, run, ticks, name, during):
+        self.case, self.run, self.ticks, self.name, self.during = (case, run, ticks, name, during)
+
+
+def during_quiet(during, threads):
+    """Whether the load beside a repeat is within the limits. The pinned processor is the case itself; the machine's
+    figure includes it (one processor of THREADS), which is not counted against the machine."""
+    if during is None:
+        return False  # lab_load gave nothing readable: the machine is not known to be quiet
+    _, sibling, machine = during
+    own = -(-100 // max(1, threads))
+    return sibling < QUIET_CPU_PCT and machine - own < QUIET_MACHINE_PCT
+
+
 def timed_repeat(sess, build, runs, label):
     """One timed repeat ("warmup" or "repeat<n>"), with lab_load running beside it; the repeat's files are kept
     under raw. lab_load runs for the length of the last timed repeat (the untimed one's before the first), so the
-    repeat seldom waits for it; its machine figure includes the case's own processor."""
+    repeat seldom waits for it; its machine figure includes the case's own processor. Returns the Repeat (None for the
+    warm-up), which the caller keeps or runs again."""
     raw = sess.raw(build, runs)
-    path, ticks = os.path.join(raw, f"{label}.json"), os.path.join(raw, f"{label}.ticks")
+    path, ticks = (os.path.join(raw, f"{label}.json"), os.path.join(raw, f"{label}.ticks"))
     wall = runs.timed_wall_s if runs.timed_wall_s is not None else runs.wall_s
     ms = int(min(max(wall * 1000 + 500, 1000), 3_600_000))
     cpu = sess.opts["cpu"]
@@ -932,19 +1024,33 @@ def timed_repeat(sess, build, runs, label):
         runs.timed_wall_s = sess.host.clock() - begun
         rc, out = beside.wait(ms / 1000 + 60)
     if label == "warmup":
-        return
+        return None
     run, case = read_case_file(path, runs.name)
     with open(ticks, encoding="utf-8") as f:
-        runs.ticks.append(parse_ticks(f.read(), ticks))
-    runs.tick_names.append(os.path.basename(ticks))
-    runs.timed.append(case)
-    runs.timed_runs.append(run)
+        parsed = parse_ticks(f.read(), ticks)
+    during = None
     if rc == 0:
         with contextlib.suppress(ValueError):
             c, s, m = (int(x) for x in out.split())
-            during = runs.load
-            for key, value in (("during_pinned_pct", c), ("during_sibling_pct", s), ("during_machine_pct", m)):
-                during[key] = max(during.get(key, 0), value)
+            during = (c, s, m)
+    return Repeat(case, run, parsed, os.path.basename(ticks), during)
+
+
+def keep_repeat(runs, rep, quiet):
+    """The repeat joins the case's; the highest load beside any of them is the case's, and a repeat that never ran
+    beside a quiet machine marks the case."""
+    runs.timed.append(rep.case)
+    runs.timed_runs.append(rep.run)
+    runs.ticks.append(rep.ticks)
+    runs.tick_names.append(rep.name)
+    if rep.during is not None:
+        for key, value in zip(
+            ("during_pinned_pct", "during_sibling_pct", "during_machine_pct"), rep.during, strict=True
+        ):
+            runs.load[key] = max(runs.load.get(key, 0), value)
+    if not quiet:
+        runs.not_quiet = True
+        runs.load["not_quiet"] = 1
 
 
 def new_results(build, host, opts, repeats):
@@ -965,6 +1071,21 @@ def finish_run_members(results, untimed_run, timed_runs, opts):
     results["run"] = {k: run[k] for k in RUN_KEYS if k in run}
 
 
+def one_repeat(sess, build, runs, label):
+    """A timed repeat, run again (up to --requiet times) while the load beside it is over the limits; kept as the
+    last run, with the case marked not_quiet when that one was loaded too."""
+    for attempt in range(sess.opts.get("requiet", QUIET_REPEATS) + 1):
+        rep = timed_repeat(sess, build, runs, label)
+        if rep is None:
+            return
+        quiet = during_quiet(rep.during, sess.threads)
+        if quiet or attempt == sess.opts.get("requiet", QUIET_REPEATS):
+            keep_repeat(runs, rep, quiet)
+            return
+        sess.log(f"{runs.name} on {build.name} ({label}): load beside it {rep.during}: waiting, then run again")
+        wait_quiet(sess.host, build, sess.opts, sess.log)
+
+
 def timed_repeats(sess, builds, per, case):
     """The warm-up and the timed repeats of one case, the builds alternating; the order within a pair alternates
     too (A B, B A, ...), so that a drift inside a pair does not always fall on the same build."""
@@ -977,7 +1098,7 @@ def timed_repeats(sess, builds, per, case):
     for index in range(-1, sess.opts["repeats"]):
         order = builds if (index + 1) % 2 == 0 else builds[::-1]
         for b in order:
-            timed_repeat(sess, b, per[b.name], "warmup" if index < 0 else f"repeat{index + 1}")
+            one_repeat(sess, b, per[b.name], "warmup" if index < 0 else f"repeat{index + 1}")
 
 
 def run_one_case(sess, builds, case, results):
@@ -1091,10 +1212,68 @@ def make_tables(results):
         ),
         (
             "Server processor time per tick (one process, one core: the clients' work shares the cache)",
-            ["median us", "p99 us", "median us per client", "interrupted ticks", "spread us", "clock cost us"],
+            [
+                "median us",
+                "p99 us",
+                "median us per client",
+                "median us less s.poll",
+                "p99 us less s.poll",
+                "interrupted ticks",
+                "spread us",
+                "clock cost us",
+            ],
             _row_server,
         ),
-        ("Client processor time per frame", ["median us", "p99 us"], _row_client),
+        (
+            "Client processor time per frame (a frame reads only the snapshots its events named: c.read per read "
+            "and the mean of a frame, most of which give 0)",
+            ["median us", "p99 us", "c.read per read median us", "c.read per read p99 us", "c.read per frame mean us"],
+            _row_client,
+        ),
+        (
+            "Counted work (steady window: per tick the tick store's and the encoder's, per snapshot what it held back)",
+            [
+                "rows packed/tick",
+                "rows copied/tick",
+                "bytes compared/tick",
+                "evictions",
+                "rows unpacked/tick",
+                "records encoded/tick",
+                "records remembered/tick",
+                "held/tick",
+                "parts/snapshot median",
+                "held/snapshot median",
+                "held/snapshot p99",
+                "snapshots that held",
+                "held at the part cap",
+                "held below it",
+                "rows/read",
+            ],
+            _row_work,
+        ),
+        (
+            "Snapshot loss (counted: what clients completed of what the server made in the steady window; "
+            "(1-p)^parts is what the link's loss alone leaves complete)",
+            [
+                "made",
+                "completed",
+                "complete %",
+                "(1-p)^parts %",
+                "parts (mean)",
+                "base age median",
+                "base age p99",
+                "step-backs",
+                "deep step-backs",
+                "snapshots that held",
+                "of them after a level start",
+                "records held",
+                "of them after a level start",
+                "level starts in the window",
+                "to first snapshot ms (median)",
+                "to first based ms (median)",
+            ],
+            _row_loss,
+        ),
         (
             "Memory",
             ["server peak B", "server end B", "client max peak B", "allocs in steady window", "allocs in level starts"],
@@ -1215,7 +1394,9 @@ def clock_cost_ns(case, run):
     phases = dig(case, "cpu", "server") or {}
     overhead = (run or {}).get("clock_overhead_ns")
     ticks = dig(phases, TOTAL, "per_tick_ns", "n") or dig(phases, "s.tick", "per_tick_ns", "n")
-    calls = sum(p.get("calls", 0) for name, p in phases.items() if name != TOTAL and isinstance(p, dict))
+    calls = sum(
+        p.get("calls", 0) for name, p in phases.items() if name not in (TOTAL, TOTAL_NO_POLL) and isinstance(p, dict)
+    )
     if overhead is None or not ticks:
         return None
     return calls * overhead // ticks
@@ -1227,10 +1408,13 @@ def _row_server(c, run=None):
         return None
     n = max(1, c.get("clients", 1))
     total = dig(c, "cpu", "server", TOTAL) or {}
+    less = dig(c, "cpu", "server", TOTAL_NO_POLL, "per_tick_ns") or {}
     return [
         us(med),
         us(server_tick(c, "p99")),
         us(med // n),
+        us(less.get("median")),
+        us(less.get("p99")),
         dig(c, "cpu", "interrupted_ticks"),
         us(total.get("spread")),
         us(clock_cost_ns(c, run)),
@@ -1239,7 +1423,91 @@ def _row_server(c, run=None):
 
 def _row_client(c, run=None):
     med = client_frame(c, "median")
-    return None if med is None else [us(med), us(client_frame(c, "p99"))]
+    if med is None:
+        return None
+    read = dig(c, "cpu", "client", "c.read") or {}
+    each = read.get("per_call_ns") or {}
+    frames = read.get("per_frame_ns") or {}
+    mean = frames["sum"] / frames["n"] if frames.get("n") else None
+    return [
+        us(med),
+        us(client_frame(c, "p99")),
+        us(each.get("median")),
+        us(each.get("p99")),
+        None if mean is None else round(mean / 1000, 2),
+    ]
+
+
+def _row_work(c, run=None):
+    w = c.get("work")
+    if not w:
+        return None
+    ts, en, sn = (w.get("tick_store") or {}, w.get("encoder") or {}, w.get("snapshots") or {})
+    stat = lambda obj, key, which="median": dig(obj.get(key) or {}, which)  # noqa: E731
+    return [
+        stat(ts, "rows_packed"),
+        stat(ts, "rows_copied"),
+        stat(ts, "bytes_compared"),
+        dig(ts, "evictions", "sum"),
+        stat(en, "rows_unpacked"),
+        stat(en, "records_encoded"),
+        stat(en, "records_remembered"),
+        stat(en, "held"),
+        stat(sn, "parts"),
+        stat(sn, "held_per_snapshot"),
+        stat(sn, "held_per_snapshot", "p99"),
+        sn.get("held_snapshots"),
+        sn.get("held_at_part_cap"),
+        sn.get("held_below_part_cap"),
+        dig(w, "client", "rows_per_read", "median"),
+    ]
+
+
+LOSS_WORD = re.compile(r"\bloss (\d+)\b")
+
+
+def link_loss(case):
+    """The link's loss as a fraction (its configured per-mille rate; None for a link with a burst or a name the
+    runner does not know)."""
+    line = LINKS.get(case_link(case), "")
+    found = LOSS_WORD.search(line)
+    if "bad_loss" in line:
+        return None
+    return int(found.group(1)) / 1000 if found else 0.0
+
+
+def _row_loss(c, run=None):
+    """The figures of the loss cliff, for a case that made snapshots: completed against made (both counted over the
+    one window) and against what the link's loss alone leaves, and the level starts inside the window."""
+    sn = dig(c, "work", "snapshots") or {}
+    made = sn.get("made")
+    if not made:
+        return None
+    done = sn.get("completed")
+    parts = sn.get("parts") or {}
+    mean = parts["sum"] / parts["n"] if parts.get("n") else None
+    loss = link_loss(c)
+    expect = None if mean is None or loss is None else round(100 * (1 - loss) ** mean, 1)
+    lv = dig(c, "work", "level_change") or {}
+    ms = lambda v: None if v is None else round(v / 1000, 1)  # noqa: E731
+    return [
+        made,
+        done,
+        None if done is None else round(100 * done / made, 1),
+        expect,
+        None if mean is None else round(mean, 2),
+        dig(c, "latency", "base_age", "median"),
+        dig(c, "latency", "base_age", "p99"),
+        dig(c, "judge", "stepbacks"),
+        dig(c, "judge", "deep_stepbacks"),
+        sn.get("held_snapshots"),
+        sn.get("held_snapshots_after_level_start"),
+        dig(sn, "held_per_snapshot", "sum"),
+        sn.get("held_records_after_level_start"),
+        lv.get("starts"),
+        ms(dig(lv, "time_us", "median")),
+        ms(dig(lv, "to_based_us", "median")),
+    ]
 
 
 def _row_memory(c, run=None):
@@ -1388,40 +1656,129 @@ def threshold(fig_a, fig_b, floor):
     return max(MIN_THRESHOLD, fig_a.noise, fig_b.noise, floor)
 
 
+class Floor(dict):
+    """{(case key, figure): relative difference}, with what it was made of (machine, preset, session, repeats) in
+    IDENT when it came from a file."""
+
+    ident = None
+
+
+def not_quiet_case(case):
+    return bool(dig(case, "load", "not_quiet"))
+
+
+def floor_of_pair(a, b, skipped=None):
+    """{(case key, figure): relative difference of the timed figures} between two results of one scene set. A case
+    that ran on a machine that was not quiet is left out (its name goes to SKIPPED). One draw of |A - A'| is a poor
+    estimate of a figure's noise (half of them fall below it), so each figure's is the larger of its own and the
+    median over the suite of the same statistic (median or p99)."""
+    first, second = by_key(a), by_key(b)
+    raw = {}
+    for key in first.keys() & second.keys():
+        if not_quiet_case(first[key]) or not_quiet_case(second[key]):
+            if skipped is not None:
+                skipped.append(key_text(key))
+            continue
+        fa, fb = timed_figures(first[key]), timed_figures(second[key])
+        for name in fa.keys() & fb.keys():
+            if fa[name].value:
+                raw[(key, name)] = abs(fb[name].value - fa[name].value) / fa[name].value
+    typical = {}
+    for stat in ("median", "p99"):
+        drawn = sorted(v for (_, name), v in raw.items() if name.endswith("." + stat))
+        typical[stat] = drawn[len(drawn) // 2] if drawn else 0.0
+    out = Floor()
+    for (key, name), diff in raw.items():
+        out[(key, name)] = max(diff, typical[name.rsplit(".", 1)[-1]])
+    return out
+
+
+def floor_ident(result):
+    run = result.get("run", {})
+    return {k: run.get(k) for k in ("machine", "preset", "session_id", "repeats", "commit")}
+
+
+def refuse_floor(floor, a, b, cross_host):
+    """The notes of a floor for these two files; LabError when it was made on another machine or preset."""
+    ident = getattr(floor, "ident", None)
+    if not ident:
+        return []
+    notes = []
+    run = a.get("run", {})
+    if not cross_host and ident.get("machine") != run.get("machine"):
+        raise LabError("--floor: the floor was made on another machine than these files (--cross-host overrides)")
+    if ident.get("preset") != run.get("preset"):
+        raise LabError(f"--floor: the floor is of the preset {ident.get('preset')}, the files of {run.get('preset')}")
+    sessions = {dig(a, "run", "session_id"), dig(b, "run", "session_id")}
+    if len(sessions) > 1:
+        notes.append(
+            "the floor is of one session and these files are of two: it is what that session's two builds differed by"
+        )
+    return notes
+
+
+def floor_file(floor, ident=None, skipped=()):
+    """The A/A differences as a file of integers (parts per million): `ab` writes it for two folders of one commit.
+    IDENT (machine, preset, session, repeats, commit) and the cases left out are kept in it."""
+    figures = [
+        {"key": list(key), "figure": name, "ppm": round(diff * 1_000_000)}
+        for (key, name), diff in sorted(floor.items(), key=str)
+    ]
+    worst = max(figures, key=lambda f: f["ppm"], default=None)
+    return {
+        "schema": FLOOR_SCHEMA,
+        "largest_ppm": worst["ppm"] if worst else 0,
+        "largest": f"{key_text(tuple(worst['key']))} {worst['figure']}" if worst else "",
+        **{f"of_{k}": v for k, v in (ident or {}).items()},
+        "left_out": list(skipped),
+        "figures": figures,
+    }
+
+
+def floor_from_file(data):
+    floor = Floor({(tuple(f["key"]), f["figure"]): f["ppm"] / 1_000_000 for f in data["figures"]})
+    floor.ident = {k[3:]: v for k, v in data.items() if k.startswith("of_")}
+    return floor
+
+
 def aa_floor(floor_files):
-    """{(case key, figure): relative difference} between the two files of an A/A pair, or None when no pair is given.
-    The two files must come from two sessions (hours apart), or they say nothing about the noise between sessions."""
+    """{(case key, figure): relative difference} from an A/A floor file (what `ab` writes for two folders of one
+    commit), or between the two files of an A/A pair; None when none is given. The two files must come from two
+    sessions (hours apart), or they say nothing about the noise between sessions."""
     if not floor_files:
         return None
+    if len(floor_files) > 2:
+        raise LabError("--floor takes an A/A floor file, or the two files of an A/A pair")
+    if len(floor_files) == 1:
+        data = load_json(floor_files[0])
+        if data.get("schema") != FLOOR_SCHEMA:
+            raise LabError(f"--floor: {floor_files[0]} is not a {FLOOR_SCHEMA} file (or give the two files of a pair)")
+        return floor_from_file(data)
     data = [load_json(floor_files[0]), load_json(floor_files[1])]
     sessions = [dig(d, "run", "session_id") for d in data]
     if sessions[0] is not None and sessions[0] == sessions[1]:
         raise LabError(f"--floor: both files come from session {sessions[0]}: an A/A pair is two sessions")
-    first, second = by_key(data[0]), by_key(data[1])
-    out = {}
-    for key in first.keys() & second.keys():
-        fa, fb = timed_figures(first[key]), timed_figures(second[key])
-        for name in fa.keys() & fb.keys():
-            if fa[name].value:
-                out[(key, name)] = abs(fb[name].value - fa[name].value) / fa[name].value
-    return out
+    return floor_of_pair(data[0], data[1])
 
 
 class Change:
     """One figure before and after. ABSENT names the side that lacks it ("before" or "after", read as 0); a
     PROVISIONAL timed change was judged without an A/A floor between two sessions."""
 
-    def __init__(self, key, name, before, after, limit, kind, absent=None, provisional=False):
-        self.key, self.name, self.before, self.after, self.limit, self.kind = key, name, before, after, limit, kind
+    def __init__(self, key, name, before, after, limit, kind, absent=None, provisional=False, unjudged=False):
+        self.key, self.name, self.before, self.after, self.limit, self.kind = (key, name, before, after, limit, kind)
         self.absent = absent
         self.provisional = provisional
+        self.unjudged = unjudged
         self.delta = after - before
         self.rel = (self.delta / before) if before else (math.inf if after else 0.0)
 
     def line(self):
         pct = "new" if math.isinf(self.rel) else f"{self.rel * 100:+.1f} %"
         verdict = "CHANGED" if self.changed else "within noise"
-        limit = "" if self.kind == "counted" else f" (threshold {self.limit * 100:.1f} %)"
+        if self.unjudged:
+            verdict = "not judged (the machine was not quiet)"
+        limit = "" if self.kind == "counted" or self.unjudged else f" (threshold {self.limit * 100:.1f} %)"
         if self.provisional:
             limit += " (provisional: no A/A floor)"
         before = "absent" if self.absent == "before" else self.before
@@ -1436,7 +1793,7 @@ class Change:
 
     @property
     def changed(self):
-        if self.delta == 0:
+        if self.delta == 0 or self.unjudged:
             return False
         return True if self.kind == "counted" else abs(self.rel) > self.limit
 
@@ -1458,9 +1815,11 @@ def compare_results(a, b, floor=None, cross_host=False):
     and the A/A difference). Without a floor, files of two sessions get provisional timed verdicts."""
     refuse_hosts(a, b, cross_host)
     provisional = floor is None and dig(a, "run", "session_id") != dig(b, "run", "session_id")
+    has_floor = floor is not None
+    floor_notes = refuse_floor(floor, a, b, cross_host) if has_floor else []
     floor = floor or {}
     ca, cb = by_key(a), by_key(b)
-    notes, hashes, changes = [], [], []
+    notes, hashes, changes = list(floor_notes), [], []
     if provisional:
         notes.append("no A/A floor: timed verdicts are provisional (--floor A1 A2 gives one)")
     bits_equal = dig(a, "run", "pointer_bits") == dig(b, "run", "pointer_bits")
@@ -1476,7 +1835,13 @@ def compare_results(a, b, floor=None, cross_host=False):
         ta, tb = timed_figures(ca[key]), timed_figures(cb[key])
         for name in sorted(ta.keys() & tb.keys()):
             limit = threshold(ta[name], tb[name], floor.get((key, name), 0.0))
-            changes.append(Change(key, name, ta[name].value, tb[name].value, limit, "timed", None, provisional))
+            quiet = not (dig(ca[key], "load", "not_quiet") or dig(cb[key], "load", "not_quiet"))
+            unfloored = has_floor and (key, name) not in floor  # no floor for it: provisional, as with none at all
+            changes.append(
+                Change(
+                    key, name, ta[name].value, tb[name].value, limit, "timed", None, provisional or unfloored, not quiet
+                )
+            )
     for key in sorted(ca.keys() ^ cb.keys(), key=str):
         notes.append(f"{key_text(key)}: only in {'the first' if key in ca else 'the second'} file")
     return hashes, changes, notes
@@ -1488,12 +1853,21 @@ def render_compare(hashes, changes, notes, show_all):
         lines.append(f"HASH CHANGED  {key_text(key)}: {before} -> {after}")
     changed = [c for c in changes if c.changed]
     lines += [c.line() for c in changed]
+    unjudged = [c for c in changes if c.unjudged and c.delta]
+    if unjudged:
+        cases = sorted({key_text(c.key) for c in unjudged})
+        lines.append(
+            f"note: no verdict on the timed figures of {len(cases)} case(s) that ran on a machine that was not quiet"
+        )
+        lines += [f"note:   {name}" for name in cases]
     if show_all:
         lines += [c.line() for c in changes if not c.changed and c.delta != 0]
     lines += [f"note: {n}" for n in notes]
     lines.append(
-        f"{len(changed)} figure(s) changed, {sum(1 for c in changes if not c.changed and c.delta)} within noise, "
-        f"{sum(1 for c in changes if c.delta == 0)} equal; {len(hashes)} hash change(s)"
+        f"{len(changed)} figure(s) changed, "
+        f"{sum(1 for c in changes if not c.changed and not c.unjudged and c.delta)} within noise, "
+        f"{sum(1 for c in changes if c.delta == 0)} equal, "
+        f"{sum(1 for c in changes if c.unjudged and c.delta)} not judged; {len(hashes)} hash change(s)"
     )
     return "\n".join(lines)
 
@@ -1730,12 +2104,31 @@ def _case_members_problems(case, where, problems):
         problems.append(f"{where}.refused.listed: more than {MAX_REFUSED_LISTED}")
 
 
+def _work_problems(case, where, problems):
+    """The members of `work`: four groups of whole numbers and summaries."""
+    work = case.get("work")
+    if work is None:
+        return
+    if not isinstance(work, dict):
+        problems.append(f"{where}.work: not an object")
+        return
+    for group, members in WORK_MEMBERS.items():
+        obj = work.get(group)
+        if not isinstance(obj, dict):
+            problems.append(f"{where}.work.{group}: missing")
+            continue
+        for name in members:
+            value = obj.get(name)
+            if isinstance(value, bool) or not isinstance(value, (dict, int)) or (isinstance(value, int) and value < 0):
+                problems.append(f"{where}.work.{group}.{name}: missing or not a count or a summary")
+
+
 def _cpu_problems(case, where, problems):
     bench = BENCH_PHASES.get(case.get("scene"))
     for side, sim in (("server", SERVER_PHASES), ("client", CLIENT_PHASES)):
         known = bench[side] if bench is not None else sim
         for phase, obj in ((case.get("cpu") or {}).get(side) or {}).items():
-            if phase not in known and phase != TOTAL:
+            if phase not in known and phase not in (TOTAL, TOTAL_NO_POLL):
                 problems.append(f"{where}.cpu.{side}: phase {phase} is not one of {known}")
             elif not isinstance(obj, dict) or not any(k in obj for k in ("per_tick_ns", "per_frame_ns")):
                 problems.append(f"{where}.cpu.{side}.{phase}: neither per_tick_ns nor per_frame_ns")
@@ -1757,7 +2150,7 @@ def validate_results(data, merged=False):
         if k not in RUN_KEYS:
             problems.append(f"run.{k}: not a member of the schema")
     if merged:
-        problems += [f"run.{k}: missing" for k in RUN_KEYS if k not in run]
+        problems += [f"run.{k}: missing" for k in RUN_KEYS if k not in run and k != "phase_overhead_ns"]
     cases = data.get("cases")
     if not isinstance(cases, list) or not cases:
         return [*problems, "cases: none"]
@@ -1773,6 +2166,7 @@ def validate_results(data, merged=False):
         _bytes_problems(case, where, problems)
         _case_members_problems(case, where, problems)
         _cpu_problems(case, where, problems)
+        _work_problems(case, where, problems)
         _walk_summaries({k: v for k, v in case.items() if k != "memory"}, where, problems)
     return problems
 
@@ -1935,31 +2329,65 @@ def profile_with_wpr(host, build, scenario, out, name, opts):
     return etl, export, "wpr"
 
 
+def wsl_prefix():
+    """The command that runs a program in WSL, in the distribution KPNP_WSL_DISTRO names (the default distribution is
+    never used: it may not be the one the build tools are installed in). Empty on Linux."""
+    if os.name != "nt":
+        return []
+    distro = os.environ.get("KPNP_WSL_DISTRO")
+    if not distro:
+        raise LabError("KPNP_WSL_DISTRO is not set: name the WSL distribution that holds perf (wsl -l -q lists them)")
+    return ["wsl", "-d", distro, "-e"]
+
+
 def find_perf(host):
     rc, out, _ = host.run(
-        ["wsl", "-e", "sh", "-c", "command -v perf || ls /usr/lib/linux-tools/*/perf 2>/dev/null | tail -1"], 60
+        [*wsl_prefix(), "sh", "-c", "command -v perf || ls /usr/lib/linux-tools/*/perf 2>/dev/null | tail -1"], 60
     )
     path = out.strip().splitlines()[-1] if rc == 0 and out.strip() else ""
     return path or None
 
 
 def profile_with_perf(host, build, scenario, out, name, opts):
+    """Records in the distribution's own /tmp (a record cannot write into a Windows drive), reports there, and copies
+    the data file to OUT; the report text is written to OUT from what the report prints."""
     perf = find_perf(host)
     if not perf:
         raise LabError("WSL has no perf: install linux-tools for the WSL kernel (it is not a Windows tool)")
-    data = to_wsl_path(os.path.join(out, f"profile-{name}.perf"))
+    prefix = wsl_prefix()
+    work = f"/tmp/kpnp-lab-{os.getpid()}"
+    scratch = f"{work}/profile-{name}.perf"
     exe = to_wsl_path(build.esim) if os.name == "nt" else build.esim
     scen = to_wsl_path(scenario) if os.name == "nt" else scenario
-    prefix = ["wsl", "-e"] if os.name == "nt" else []
-    run = [*prefix, perf, "record", "-g", "-F", "4999", "-o", data, "--", *profile_argv(exe, scen)]
-    run_esim(host, build, run, name, opts["case_timeout"])
+    data = os.path.join(out, f"profile-{name}.perf")
     report = os.path.join(out, f"profile-{name}.txt")
-    rc, text, err = host.run(
-        [*prefix, perf, "report", "-i", data, "--no-children", "--sort", "symbol,srcfile", "--stdio", "-g", "none"],
-        1800,
-    )
-    if rc != 0:
-        raise LabError(f"perf report failed: {err.strip()}", EXIT_FINDING)
+    host.run([*prefix, "mkdir", "-p", work], 60)
+    try:
+        run = [*prefix, perf, "record", "-g", "-F", "4999", "-o", scratch, "--", *profile_argv(exe, scen)]
+        run_esim(host, build, run, name, opts["case_timeout"])
+        rc, text, err = host.run(
+            [
+                *prefix,
+                perf,
+                "report",
+                "-i",
+                scratch,
+                "--no-children",
+                "--sort",
+                "symbol,srcfile",
+                "--stdio",
+                "-g",
+                "none",
+            ],
+            1800,
+        )
+        if rc != 0:
+            raise LabError(f"perf report failed: {err.strip()}", EXIT_FINDING)
+        rc, _, err = host.run([*prefix, "cp", scratch, to_wsl_path(data) if os.name == "nt" else data], 600)
+        if rc != 0:
+            raise LabError(f"the profile's data file could not be copied out of WSL: {err.strip()}", EXIT_FINDING)
+    finally:
+        host.run([*prefix, "rm", "-rf", work], 60)
     with open(report, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     return data, report, "perf"
@@ -1972,7 +2400,7 @@ def do_profile(args, host=None):
         raise LabError(f"{build.esim} is not built")
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
-    case = make_case(args.scene, args.clients, args.link)
+    case = make_case(args.scene, args.clients, args.link, limits=args.limits)
     scenario = write_scenario(case, args.scenes, out)
     opts = {"case_timeout": CASE_TIMEOUT_S}
     wsl = args.preset.endswith("wsl-clang") or "Linux" in os.path.basename(build.folder)
@@ -2044,11 +2472,12 @@ def session_options(args):
     return {
         "cpu": args.cpu,
         "sibling": args.sibling,
-        "repeats": args.repeat if args.suite not in ("link", "soak", "wire") else 0,
+        "repeats": args.repeat if args.suite not in ("link", "soak", "wire", "cliff") else 0,
         "scenes": args.scenes,
         "load_ms": args.load_ms,
         "load_wait": args.load_wait,
         "case_timeout": CASE_TIMEOUT_S,
+        "requiet": args.requiet,
         "session_id": f"{int(time.time()):x}-{os.getpid():x}",
     }
 
@@ -2058,15 +2487,63 @@ def command_run(args, host=None):
     return run_command(args, builds, host)
 
 
-def command_ab(args, host=None):
-    builds = [find_build(args.build_a), find_build(args.build_b)]
+def distinct_names(builds):
+    """Builds of one name (two folders of one commit, or one folder twice) get numbered names, so that each has its
+    own results and folder."""
     if builds[0].name == builds[1].name:
-        raise LabError("ab needs two different builds")
+        for k, b in enumerate(builds, 1):
+            b.name = f"{b.name}-{k}"
+    return builds
+
+
+def command_ab(args, host=None):
+    host = host or Host()
+    builds = distinct_names([find_build(args.build_a), find_build(args.build_b)])
+    if args.benches:
+        for b in builds:
+            b.check()
+        return run_benches(args, builds, host)
     args.suite = args.suite or "quick"
-    return run_command(args, builds, host)
+    return run_command(args, builds, host, check_quiet=True)
 
 
-def run_command(args, builds, host):
+def refuse_loaded_machine(args, build, host):
+    """ab judges two builds against each other in one session: it does not start on a machine that is not quiet."""
+    opts = session_options(args)
+    load, quiet = wait_quiet(host, build, opts, print)
+    if not quiet:
+        raise LabError(
+            f"the machine is not quiet (pinned {load['pinned_pct']} %, sibling {load['sibling_pct']} %, machine "
+            f"{load['machine_pct']} %) after {args.load_wait} s: ab does not start; stop what runs and try again"
+        )
+
+
+def aa_note(results, builds, out):
+    """For two builds of one commit and one preset: the A/A differences of the timed figures, written as floor.json,
+    with the largest said. Nothing for builds of two commits (an ordinary A/B); the refusal, said, for builds of one
+    commit that differ in preset, compiler, build type, flags or pointer width: their difference is not noise."""
+    a, b = (results[x.name] for x in builds)
+    ra, rb = a.get("run", {}), b.get("run", {})
+    if ra.get("commit") != rb.get("commit") or ra.get("dirty") or rb.get("dirty") or ra.get("commit") == "unknown":
+        return None
+    differ = [k for k in ("preset", "compiler", "build_type", "c_flags", "pointer_bits") if ra.get(k) != rb.get(k)]
+    if differ:
+        return f"not an A/A pair: the builds differ in {', '.join(differ)}; no floor written"
+    skipped = []
+    floor = floor_of_pair(a, b, skipped)
+    data = floor_file(floor, floor_ident(a), skipped)
+    write_json(os.path.join(out, "floor.json"), data)
+    left = (
+        f"; {len(skipped)} case(s) left out for a machine that was not quiet: {', '.join(skipped)}" if skipped else ""
+    )
+    return (
+        f"A/A pair (one commit, {len(floor)} timed figures): the largest difference is "
+        f"{data['largest_ppm'] / 10000:.1f} % ({data['largest']}); "
+        f"{os.path.join(out, 'floor.json')} holds each figure's, for --floor{left}"
+    )
+
+
+def run_command(args, builds, host, check_quiet=False):
     for b in builds:
         b.check()
     opts = session_options(args)
@@ -2075,6 +2552,8 @@ def run_command(args, builds, host):
     os.makedirs(out, exist_ok=True)
     lock = None if args.no_lock else hold_machine_lock(args.lock_timeout)
     try:
+        if check_quiet:
+            refuse_loaded_machine(args, builds[0], host)
         results = run_session(builds, cases, opts, out, host)
     finally:
         if lock:
@@ -2083,10 +2562,98 @@ def run_command(args, builds, host):
         print(f"{name}: {len(res['cases'])} case(s) in {os.path.join(out, name if len(builds) > 1 else '')}")
     if len(builds) == 2:
         a, b = (results[x.name] for x in builds)
-        text = render_compare(*compare_results(a, b), show_all=False)
+        floor = aa_floor(args.floor) if getattr(args, "floor", None) else None
+        text = render_compare(*compare_results(a, b, floor), show_all=False)
+        note = aa_note(results, builds, out)
+        text = text if note is None else f"{text}\n{note}"
         with open(os.path.join(out, "compare.txt"), "w", encoding="utf-8", newline="\n") as f:
             f.write(text + "\n")
         print(text)
+    return 0
+
+
+def bench_exe(build):
+    exe = os.path.join(build.bin, "snap_clock" + (EXE if build.windows else ""))
+    if not os.path.isfile(exe):
+        raise LabError(f"{exe} is not built: build the lab's tools first (the kpnp_lab_tools target)")
+    return exe
+
+
+def bench_run(host, build, opts, path, log=print):
+    """One run of snap_clock on BUILD, pinned, its file at PATH, after the wait for a quiet machine: the file read
+    and whether the machine was quiet."""
+    exe = bench_exe(build)
+    _, quiet = wait_quiet(host, build, opts, log)
+    rc, out, err = host.run([exe, "--pin", str(opts["cpu"]), "--json", path], opts["case_timeout"])
+    if rc != 0:
+        raise LabError(f"snap_clock on {build.name} exited {rc}: {(out + err).strip()[-300:]}", EXIT_FINDING)
+    return load_json(path), quiet
+
+
+def bench_figures(data):
+    """{(case, phase): median ns per tick} of a snap_clock file; a case is named by its direct_max."""
+    out = {}
+    for case in data.get("cases", []):
+        name = f"{case.get('scene')} x{case.get('clients')} direct_max {dig(case, 'scene_stats', 'direct_max')}"
+        for phase, obj in (dig(case, "cpu", "server") or {}).items():
+            out[(name, phase)] = dig(obj, "per_tick_ns", "median")
+    return out
+
+
+def bench_table(figures):
+    """Rows (case, phase, A median, B median, change %, spread A, spread B) from {build index: [figures per pair]}."""
+    rows = []
+    for key in sorted(figures[0][0]):
+        med, spread = [], []
+        for side in (0, 1):
+            if any(key not in pair for pair in figures[side]):
+                raise LabError(f"snap_clock: {key[0]} {key[1]} is missing from a run: the builds ran other cases")
+            values = [pair[key] for pair in figures[side]]
+            med.append(median_int(values))
+            spread.append(max(values) - min(values))
+        change = None if not med[0] else round(100 * (med[1] - med[0]) / med[0], 1)
+        rows.append([key[0], key[1], med[0], med[1], change, spread[0], spread[1]])
+    return rows
+
+
+def run_benches(args, builds, host):
+    """snap_clock (the tick store and the encoder) of two builds alternated, BENCH_PAIRS pairs, the order within a
+    pair alternating: the median over the pairs of each phase's median, and the spread of the pairs."""
+    opts = session_options(args)
+    out = os.path.abspath(args.out)
+    os.makedirs(out, exist_ok=True)
+    lock = None if args.no_lock else hold_machine_lock(args.lock_timeout)
+    figures = ([], [])
+    loaded = 0
+    try:
+        for b in builds:
+            bench_exe(b)
+        refuse_loaded_machine(args, builds[0], host)
+        for pair in range(BENCH_PAIRS):
+            for side in (0, 1) if pair % 2 == 0 else (1, 0):
+                path = os.path.join(out, f"snap_clock-{builds[side].name}-{pair + 1}.json")
+                data, quiet = bench_run(host, builds[side], opts, path)
+                figures[side].append(bench_figures(data))
+                loaded += 0 if quiet else 1
+    finally:
+        if lock:
+            lock.release()
+    head = [
+        "case",
+        "phase",
+        f"{builds[0].name} median ns",
+        f"{builds[1].name} median ns",
+        "change %",
+        "spread A ns",
+        "spread B ns",
+    ]
+    text = f"# snap_clock, {BENCH_PAIRS} pairs (medians over the pairs, spread = largest less least)\n\n"
+    text += md_table(head, bench_table(figures))
+    if loaded:
+        text += f"\nnote: {loaded} of {2 * BENCH_PAIRS} runs started on a machine that was not quiet\n"
+    with open(os.path.join(out, "benches.md"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    print(text)
     return 0
 
 
@@ -2101,8 +2668,8 @@ def command_table(args):
 
 
 def command_compare(args):
-    if args.floor and len(args.floor) != 2:
-        raise LabError("--floor takes the two files of an A/A pair")
+    if args.floor and len(args.floor) not in (1, 2):
+        raise LabError("--floor takes an A/A floor file, or the two files of an A/A pair")
     a, b = load_json(args.a), load_json(args.b)
     hashes, changes, notes = compare_results(a, b, aa_floor(args.floor), args.cross_host)
     print(render_compare(hashes, changes, notes, args.all))
@@ -2124,7 +2691,7 @@ def command_same(args):
     for path, data in zip(args.files[1:], files[1:], strict=True):
         other = by_key(data)
         for key in sorted(first.keys() & other.keys(), key=str):
-            fa, fb = counted_figures(first[key], False), counted_figures(other[key], False)
+            fa, fb = (counted_figures(first[key], False), counted_figures(other[key], False))
             for c in counted_changes(key, fa, fb):
                 if c.changed:
                     before = "absent" if c.absent == "before" else c.before
@@ -2147,9 +2714,12 @@ def command_validate(args):
 
 
 def command_fill(args):
-    case = make_case(args.scene, args.clients, args.link)
+    case = make_case(args.scene, args.clients, args.link, limits=args.limits)
     write_scenario(case, args.scenes, os.path.dirname(os.path.abspath(args.out)), args.out, args.seconds)
-    print(f"{args.out}: {args.scene} at {args.clients} clients, link {args.link}, source {case['scene_source']}")
+    print(
+        f"{args.out}: {args.scene} at {args.clients} clients, link {args.link}, {args.limits} limits, "
+        f"source {case['scene_source']}"
+    )
     return 0
 
 
@@ -2185,6 +2755,12 @@ def make_parser():
         sp.add_argument("--scenes", default=SCENES_DIR, help="the folder of scene templates")
         sp.add_argument("--load-ms", type=int, default=LOAD_MS, help="the period of one load reading")
         sp.add_argument("--load-wait", type=int, default=LOAD_WAIT_S, help="seconds to wait for a quiet machine")
+        sp.add_argument(
+            "--requiet",
+            type=int,
+            default=QUIET_REPEATS,
+            help="times a timed repeat that ran beside too much load is run again (default %(default)s)",
+        )
         sp.add_argument("--no-lock", action="store_true", help="do not take the machine lock of tools/check.py")
         sp.add_argument("--lock-timeout", type=int, default=3600, help="seconds to wait for the machine lock")
 
@@ -2198,6 +2774,8 @@ def make_parser():
     ab.add_argument("build_a")
     ab.add_argument("build_b")
     ab.add_argument("--suite", choices=SUITES, default="quick")
+    ab.add_argument("--benches", action="store_true", help="the micro bench snap_clock instead of a suite")
+    ab.add_argument("--floor", nargs="*", metavar="FILE", help="an A/A floor file (floor.json of an earlier ab A A')")
     common(ab)
     ab.set_defaults(func=command_ab)
     t = sub.add_parser("table", help="the tables of a results file")
@@ -2231,6 +2809,7 @@ def make_parser():
     pr.add_argument("--clients", type=int, required=True)
     pr.add_argument("--preset", required=True)
     pr.add_argument("--link", default="clean")
+    pr.add_argument("--limits", choices=sorted(LIMITS), default="lab", help="the clients' stated limits")
     pr.add_argument("--out", required=True)
     pr.add_argument("--scenes", default=SCENES_DIR)
     pr.set_defaults(func=lambda a: do_profile(a))
@@ -2238,6 +2817,7 @@ def make_parser():
     f.add_argument("--scene", required=True)
     f.add_argument("--clients", type=int, required=True)
     f.add_argument("--link", default="clean")
+    f.add_argument("--limits", choices=sorted(LIMITS), default="lab", help="the clients' stated limits")
     f.add_argument("--seconds", type=int, help="the scenario's length (default: the template's)")
     f.add_argument("--out", required=True, help="the scenario file to write")
     f.add_argument("--scenes", default=SCENES_DIR)

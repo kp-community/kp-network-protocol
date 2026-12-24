@@ -8,33 +8,71 @@
 
    Allocation calls are read at each server tick, so a call is placed in the steady or the level count, and its
    time in allocs_last_us, to the tick after it. Live bytes are read at a server tick too: a level begun in the last
-   60 s of the run gives no reading. */
+   60 s of the run gives no reading.
+
+   The counted work is read the same way: at each server tick the tick store's and the encoder's own counts, and the
+   growth since the tick before goes into the window's series. A count that falls (the store and the encoder are made
+   anew with a level) starts again from zero. A snapshot's parts and held-back records, and the entities of a
+   frame's read, are added where they happen. */
 
 #include "esim_lab_priv.h"
 
 #include <string.h>
 
-#include "conn/kpnp_delivery.h"
+#include "conn/kpnp_delivery_impl.h"
+#include "conn/kpnp_session.h"
 #include "conn/kpnp_session_snap_tx.h"
+#include "endpoint/kpnp_endpump.h"
 #include "endpoint/kpnp_server_impl.h"
 #include "esim_repl.h"
 #include "kpnp/arena.h"
+#include "sm/kpnp_streams.h"
 
 enum { SPLIT_TICK_STORE, SPLIT_CONNS, SPLIT_LEVELS };
 
-bool esim_lab_mem_reserve(struct esim_lab *l, uint64_t seconds)
+/* A series for about est values (as esim_lab.c's own: every k-th above LAB_SERIES_MAX). */
+static bool reserve_for(lab_series *s, uint64_t est)
+{
+	size_t cap = est < 64u ? 64u : (est > LAB_SERIES_MAX ? LAB_SERIES_MAX : (size_t)est);
+
+	return lab_series_reserve_for(s, cap, est);
+}
+
+static bool work_reserve(lab_work *k, uint64_t ticks, uint64_t snaps)
+{
+	bool ok = reserve_for(&k->parts, snaps) && reserve_for(&k->held, snaps) && reserve_for(&k->rows, snaps) &&
+		reserve_for(&k->level_us, snaps) && reserve_for(&k->based_us, snaps);
+	unsigned i;
+
+	for (i = 0u; i < LAB_WORK; i++) {
+		ok = ok && reserve_for(&k->per_tick[i], ticks);
+	}
+	return ok;
+}
+
+bool esim_lab_mem_reserve(struct esim_lab *l, uint64_t seconds, uint64_t ticks, uint64_t snaps)
 {
 	size_t cap = seconds + 2u > LAB_SERIES_MAX ? LAB_SERIES_MAX : (size_t)seconds + 2u;
 
 	return lab_series_reserve(&l->mem.server_lvl, cap) && lab_series_reserve(&l->mem.client_lvl, cap) &&
-		lab_series_reserve(&l->mem.lvl_at, cap);
+		lab_series_reserve(&l->mem.lvl_at, cap) && work_reserve(&l->work, ticks, snaps);
 }
 
 void esim_lab_mem_free(struct esim_lab *l)
 {
+	unsigned i;
+
 	lab_series_free(&l->mem.server_lvl);
 	lab_series_free(&l->mem.client_lvl);
 	lab_series_free(&l->mem.lvl_at);
+	for (i = 0u; i < LAB_WORK; i++) {
+		lab_series_free(&l->work.per_tick[i]);
+	}
+	lab_series_free(&l->work.parts);
+	lab_series_free(&l->work.held);
+	lab_series_free(&l->work.rows);
+	lab_series_free(&l->work.level_us);
+	lab_series_free(&l->work.based_us);
 }
 
 /* The most live (or peak) bytes of any client's allocator. */
@@ -100,6 +138,47 @@ void esim_lab_mem_steady(esim_world *w)
 		if (r->peer[i].plain != NULL) {
 			lab_alloc_mark(r->peer[i].plain);
 		}
+	}
+}
+
+/* A connection's block by part, in bytes, read from the first connection that holds one (every connection is made
+   from the same configuration): stream 0's send queue, stream 1's, the receive streams (ring, bitmap and message
+   buffer), the direct queue, the session (its scratch, hold queue and parameters at their most), the rest of
+   delivery (the send streams' segment tables, the acknowledgement window, pacing, counts), the endpoint's own
+   (the datagram buffer and the peer's limits), what the block has left, and the block. */
+enum { CP_S0, CP_S1, CP_RX, CP_DIRECT, CP_SESSION, CP_DELIVERY, CP_ENDPOINT, CP_FREE, CP_BLOCK, CP_COUNT };
+
+_Static_assert(CP_COUNT == LAB_CONN_PARTS, "the parts of a connection's block the lab keeps");
+
+static void conn_parts_read(const kpnp_server *s, uint64_t out[CP_COUNT])
+{
+	size_t i;
+
+	for (i = 0u; i < s->n_slots; i++) {
+		const kpnp_srv_slot *x = &s->slot[i];
+		const kpnp_delivery *d = x->has_mem ? x->conn.d : NULL;
+		kpnp_params_config pc;
+		uint64_t rx;
+		uint64_t named;
+
+		if (d == NULL || x->conn.sess == NULL) {
+			continue;
+		}
+		kpnp_srv_session_config(s, x, &pc);
+		rx = (d->rx[0] != NULL ? 1u : 0u) + (d->rx[1] != NULL ? 1u : 0u);
+		rx *= kpnp_stream_rx_size(d->cfg.own.window, d->cfg.own.max_message);
+		out[CP_S0] = d->cfg.send_queue[0];
+		out[CP_S1] = d->tx[1] != NULL ? d->cfg.send_queue[1] : 0u;
+		out[CP_RX] = rx;
+		out[CP_DIRECT] = d->cfg.direct_queue;
+		out[CP_SESSION] = kpnp_session_need(&pc);
+		named = out[CP_S0] + out[CP_S1] + out[CP_RX] + out[CP_DIRECT];
+		out[CP_DELIVERY] = kpnp_delivery_size(&d->cfg) - named;
+		out[CP_ENDPOINT] = kpnp_endpump_conn_extra();
+		out[CP_BLOCK] = s->conn_budget;
+		named += out[CP_SESSION] + out[CP_DELIVERY] + out[CP_ENDPOINT];
+		out[CP_FREE] = out[CP_BLOCK] > named ? out[CP_BLOCK] - named : 0u;
+		return;
 	}
 }
 
@@ -179,6 +258,7 @@ void esim_lab_mem_sample(esim_world *w)
 	if (live > m->split_live) {
 		m->split_live = live;
 		split_read(w->s, m->split);
+		conn_parts_read(w->s, m->conn_parts);
 	}
 }
 
@@ -243,6 +323,22 @@ static lab_allocs client_allocs_most(const esim_world *w, const struct esim_lab 
 	return most;
 }
 
+/* "conn_parts": one connection's block by part (conn_parts_read), as the split was read. */
+static void json_conn_parts(lab_json *j, const uint64_t *p)
+{
+	lab_json_object(j, "conn_parts");
+	lab_json_u64(j, "s0_queue", p[CP_S0]);
+	lab_json_u64(j, "s1_queue", p[CP_S1]);
+	lab_json_u64(j, "rx_streams", p[CP_RX]);
+	lab_json_u64(j, "direct_queue", p[CP_DIRECT]);
+	lab_json_u64(j, "session", p[CP_SESSION]);
+	lab_json_u64(j, "delivery_other", p[CP_DELIVERY]);
+	lab_json_u64(j, "endpoint", p[CP_ENDPOINT]);
+	lab_json_u64(j, "free", p[CP_FREE]);
+	lab_json_u64(j, "block", p[CP_BLOCK]);
+	lab_json_end(j);
+}
+
 void esim_lab_mem_json(const esim_world *w, lab_json *j)
 {
 	const struct esim_lab *l = w->lab;
@@ -266,6 +362,7 @@ void esim_lab_mem_json(const esim_world *w, lab_json *j)
 		lab_json_u64(j, "conns", l->mem.split[SPLIT_CONNS]);
 		lab_json_u64(j, "levels", l->mem.split[SPLIT_LEVELS]);
 		lab_json_u64(j, "live", l->mem.split_live);
+		json_conn_parts(j, l->mem.conn_parts);
 		lab_json_end(j);
 	}
 	lab_json_end(j);
@@ -311,4 +408,146 @@ void esim_lab_mem_server_diag(const esim_world *w, uint64_t *sum, size_t codes)
 			sum[d] += counts[d];
 		}
 	}
+}
+
+/* ---- the counted work ---- */
+
+enum {
+	WK_ROWS_PACKED, WK_ROWS_COPIED, WK_BYTES_COMPARED, WK_EVICTIONS, WK_ROWS_UNPACKED, WK_RECORDS_ENCODED,
+	WK_RECORDS_REMEMBERED, WK_HELD
+};
+
+_Static_assert(WK_HELD + 1u == LAB_WORK, "the counts of the work figures");
+
+/* The library's own counts, in the order of the enum above (zero before the first tick). */
+static void work_read(const kpnp_server *s, uint64_t out[LAB_WORK])
+{
+	kpnp_tickstore_stats ts;
+	kpnp_snapenc_stats en;
+
+	memset(out, 0, LAB_WORK * sizeof *out);
+	if (s->ts != NULL) {
+		memset(&ts, 0, sizeof ts);
+		kpnp_tickstore_stats_get(s->ts, &ts);
+		out[WK_ROWS_PACKED] = ts.rows_packed;
+		out[WK_ROWS_COPIED] = ts.rows_copied;
+		out[WK_BYTES_COMPARED] = ts.bytes_compared;
+		out[WK_EVICTIONS] = ts.evictions;
+	}
+	if (s->enc != NULL) {
+		memset(&en, 0, sizeof en);
+		kpnp_snapenc_stats_get(s->enc, &en);
+		out[WK_ROWS_UNPACKED] = en.rows_unpacked;
+		out[WK_RECORDS_ENCODED] = en.records_encoded;
+		out[WK_RECORDS_REMEMBERED] = en.records_remembered;
+		out[WK_HELD] = en.held;
+	}
+}
+
+void esim_lab_work_tick(esim_world *w, struct esim_lab *l)
+{
+	lab_work *k = &l->work;
+	uint64_t now[LAB_WORK];
+	unsigned i;
+
+	work_read(w->s, now);
+	for (i = 0u; i < LAB_WORK; i++) {
+		uint64_t grown = now[i] >= k->seen[i] ? now[i] - k->seen[i] : now[i];
+
+		k->seen[i] = now[i];
+		if (l->steady) {
+			lab_series_add(&k->per_tick[i], grown);
+		}
+	}
+}
+
+void esim_lab_snapshot(esim_world *w, uint32_t peer, uint64_t parts, uint64_t held, uint64_t max_parts)
+{
+	struct esim_lab *l = w != NULL ? w->lab : NULL;
+	uint64_t base_cap = max_parts < KPNP_SNAPENC_BASE_PARTS ? max_parts : KPNP_SNAPENC_BASE_PARTS;
+	lab_work *k;
+
+	if (l == NULL || peer >= w->sc->npeers || !l->steady || l->failed) {
+		return;
+	}
+	if (l->peer[peer].last_nobase) {
+		base_cap = max_parts; /* a snapshot with no base may have all the parts the client takes */
+	}
+	k = &l->work;
+	k->snapshots++;
+	lab_series_add(&k->parts, parts);
+	lab_series_add(&k->held, held);
+	if (held != 0u) {
+		k->held_snaps++;
+		k->held_snaps_lvl += l->peer[peer].lvl_open ? 1u : 0u;
+		k->held_records_lvl += l->peer[peer].lvl_open ? held : 0u;
+		k->by_parts += parts >= base_cap ? 1u : 0u;
+		k->by_credit += parts >= base_cap ? 0u : 1u;
+	}
+}
+
+void esim_lab_read(esim_world *w, uint32_t peer, size_t rows)
+{
+	struct esim_lab *l = w != NULL ? w->lab : NULL;
+
+	if (l == NULL || peer >= w->sc->npeers || !l->steady || l->failed) {
+		return;
+	}
+	l->work.reads++;
+	l->work.multi_frames += ++l->peer[peer].reads_in_frame == 2u ? 1u : 0u;
+	lab_series_add(&l->work.rows, rows);
+}
+
+static void work_series(lab_json *j, const char *key, lab_series *s)
+{
+	lab_summary sum;
+
+	lab_series_summary(s, &sum);
+	lab_json_summary(j, key, &sum);
+}
+
+void esim_lab_work_json(const esim_world *w, lab_json *j)
+{
+	struct esim_lab *l = w->lab;
+	lab_work *k;
+
+	if (l == NULL || w->repl == NULL) {
+		return;
+	}
+	k = &l->work;
+	lab_json_object(j, "work");
+	lab_json_object(j, "tick_store");
+	work_series(j, "rows_packed", &k->per_tick[WK_ROWS_PACKED]);
+	work_series(j, "rows_copied", &k->per_tick[WK_ROWS_COPIED]);
+	work_series(j, "bytes_compared", &k->per_tick[WK_BYTES_COMPARED]);
+	work_series(j, "evictions", &k->per_tick[WK_EVICTIONS]);
+	lab_json_end(j);
+	lab_json_object(j, "encoder");
+	work_series(j, "rows_unpacked", &k->per_tick[WK_ROWS_UNPACKED]);
+	work_series(j, "records_encoded", &k->per_tick[WK_RECORDS_ENCODED]);
+	work_series(j, "records_remembered", &k->per_tick[WK_RECORDS_REMEMBERED]);
+	work_series(j, "held", &k->per_tick[WK_HELD]);
+	lab_json_end(j);
+	lab_json_object(j, "snapshots");
+	lab_json_u64(j, "made", k->snapshots);
+	lab_json_u64(j, "completed", k->completed);
+	work_series(j, "parts", &k->parts);
+	work_series(j, "held_per_snapshot", &k->held);
+	lab_json_u64(j, "held_snapshots", k->held_snaps);
+	lab_json_u64(j, "held_at_part_cap", k->by_parts);
+	lab_json_u64(j, "held_below_part_cap", k->by_credit);
+	lab_json_u64(j, "held_snapshots_after_level_start", k->held_snaps_lvl);
+	lab_json_u64(j, "held_records_after_level_start", k->held_records_lvl);
+	lab_json_end(j);
+	lab_json_object(j, "level_change");
+	lab_json_u64(j, "starts", k->level_starts);
+	work_series(j, "time_us", &k->level_us);
+	work_series(j, "to_based_us", &k->based_us);
+	lab_json_end(j);
+	lab_json_object(j, "client");
+	lab_json_u64(j, "reads", k->reads);
+	lab_json_u64(j, "frames_with_several_reads", k->multi_frames);
+	work_series(j, "rows_per_read", &k->rows);
+	lab_json_end(j);
+	lab_json_end(j);
 }

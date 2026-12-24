@@ -21,15 +21,18 @@
 /* The members of "run" a program knows. */
 typedef struct lab_run_info {
 	uint64_t grain_ns;    /* lab_clock_grain_ns, measured outside timed code */
-	uint64_t overhead_ns; /* the cost of one timed begin and end, measured on the program's own pair */
+	uint64_t overhead_ns; /* the cost of one timed begin and end of the wall clock, measured on the program's own pair */
 	uint32_t pin_cpu;     /* the processor the process is pinned to, UINT32_MAX when not pinned */
 	uint32_t repeats;     /* the repeats each figure is taken over */
 	uint32_t warmup;      /* the repeats run first and discarded */
+	uint64_t phase_overhead_ns; /* the cost of one lab_phase_begin and lab_phase_end pair (both clocks), when has_phase */
+	bool has_phase;       /* phase_overhead_ns is written, after clock_overhead_ns */
 } lab_run_info;
 
 /* Starts the file on f: lab_json_begin, the top object, "schema": "kpnp-lab/1" and "run" (side lib, pointer_bits,
-   the clock's grain and overhead, the processor and the high priority class when pinned, repeats, warmup). The
-   caller writes "cases" and ends the top object. */
+   the clock's grain and overhead, "phase_overhead_ns" when has_phase, the processor and the high priority class when
+   pinned, repeats, warmup). A caller sets every member of r (memset it first). The caller writes "cases" and ends
+   the top object. */
 void lab_json_file_begin(lab_json *j, FILE *f, const lab_run_info *r);
 
 /* An interrupted tick: one whose wall time passed its thread time by more than 10 % and 50 us (a switch away; on
@@ -58,6 +61,9 @@ void lab_phase_begin(lab_phase *p);
 void lab_phase_end(lab_phase *p, uint64_t calls);
 /* The cost of one lab_phase_begin and lab_phase_end pair on a scratch phase, over many pairs, in ns. */
 uint64_t lab_phase_overhead_ns(void);
+/* The cost of one begin and end of the wall clock alone, over many pairs, in ns: the pair the simulator's lab brackets
+   each timed call with, so that a bench's clock_overhead_ns reads as the simulator's. */
+uint64_t lab_wall_overhead_ns(void);
 
 /* A phase's repeats kept for the median across repeats tick by tick: repeat r's tick i at v[r * ticks + i]. */
 typedef struct lab_repeats {

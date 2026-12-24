@@ -20,6 +20,8 @@
 #define LAB_SERIES_MAX ((size_t)1u << 20) /* values one series keeps; above its estimate it keeps every k-th */
 #define LAB_STEADY_DELAY_US UINT64_C(2000000) /* the steady window begins this long after the last first snapshot */
 #define LAB_LEVEL_AGE_US UINT64_C(60000000)   /* the live bytes are read this long after a level's start */
+#define LAB_CONN_PARTS 9u         /* the parts of a connection's block that the memory figures name */
+#define LAB_PEND_MAX 32u          /* the snapshots a frame client can have waiting: its history, at most */
 #define LAB_PENDING 64u           /* level starts whose live bytes wait for LAB_LEVEL_AGE_US */
 
 /* A command or a snapshot noted by number (a ring slot holds the newest of its residue). */
@@ -46,7 +48,13 @@ typedef struct lab_peer {
 	bool has_first;          /* a snapshot was read */
 	bool lvl_wait;           /* a level begun inside the steady window: its first snapshot is awaited */
 	bool pend;               /* (fps above 0) a snapshot taken and not yet read by a frame */
-	uint64_t pend_recv_at;   /* ... the time of the datagram call that completed it */
+	uint32_t reads_in_frame; /* the snapshots the frame under way has read */
+	uint64_t pend_at[LAB_PEND_MAX]; /* (fps above 0) the datagram times of the snapshots a frame has yet to read */
+	uint32_t pend_n;
+	uint64_t lvl_start;      /* a level start inside the window: when it began */
+	bool lvl_open;           /* ... and its first snapshot, or first based one, is awaited */
+	bool lvl_snap;           /* ... the first snapshot was read */
+	bool last_nobase;        /* the newest snapshot made for it had no base */
 	uint64_t pend_input;     /* ... and the newest command it covers */
 	uint64_t recv_at;        /* the client's newest kpnp_client_datagram call */
 	uint64_t recv_transit;   /* ... and the transit of the datagram it took (UINT64_MAX: not known) */
@@ -94,7 +102,29 @@ typedef struct lab_mem {
 	uint64_t split[3];              /* tick store, connections, levels */
 	lab_allocs server;              /* the server's allocation calls */
 	lab_allocs client[ESIM_MAX_PEERS];
+	uint64_t conn_parts[LAB_CONN_PARTS]; /* a connection's block by part (esim_lab_mem.c), as the split was read */
 } lab_mem;
+
+/* The counted work of the steady window (esim_lab_mem.c): what the library did, read from its own counts, so that a
+   change of the work shows as a change of a figure and not of a clock. The first four are the tick store's, the next
+   four the encoder's; each is summarised over the ticks of the window. */
+#define LAB_WORK 8u
+
+typedef struct lab_work {
+	uint64_t seen[LAB_WORK];         /* each count as of the last tick */
+	lab_series per_tick[LAB_WORK];   /* each count's growth in a tick of the window */
+	lab_series parts, held;          /* per snapshot made in the window: its parts, the records held back */
+	lab_series rows;                 /* per frame read in the window: the entities it gave */
+	uint64_t snapshots, held_snaps;  /* snapshots made, and those that held records back */
+	uint64_t by_parts, by_credit;    /* of those: made with the most parts the snapshot may have, or fewer */
+	uint64_t held_snaps_lvl, held_records_lvl; /* of those, and their records: made while a level start of the
+	                                              window awaited the client's first based snapshot */
+	uint64_t completed;              /* snapshots clients completed that were made inside the window */
+	lab_series level_us, based_us;   /* a level start inside the window: to the first snapshot, to the first with a base */
+	uint64_t level_starts;           /* those level starts */
+	uint64_t reads;                  /* frame reads */
+	uint64_t multi_frames;           /* frames that read two snapshots or more (events came in faster than frames) */
+} lab_work;
 
 struct esim_lab {
 	esim_lab_cfg cfg;
@@ -130,18 +160,24 @@ struct esim_lab {
 	size_t nout;
 	uint64_t closes, nobase, nobase_bytes, enc_bytes;
 	lab_mem mem;
+	lab_work work;
 };
 
 _Static_assert(ESIM_PH_S_EVENTS + 1 == ESIM_PH_C_RECV, "the server's phases come first, then the client's");
 _Static_assert(LAB_SPH == 8u && LAB_CPH == 5u, "the side file's T and F lines name eight and five phases");
 
 /* esim_lab_mem.c: called by esim_lab.c. */
-bool esim_lab_mem_reserve(struct esim_lab *l, uint64_t seconds);
+bool esim_lab_mem_reserve(struct esim_lab *l, uint64_t seconds, uint64_t ticks, uint64_t snaps);
 void esim_lab_mem_free(struct esim_lab *l);
 /* The steady window opened: every allocator counts its calls from here. */
 void esim_lab_mem_steady(esim_world *w);
 /* The "memory" member of the case (nothing without a world). */
 void esim_lab_mem_json(const esim_world *w, lab_json *j);
+/* The "work" member of the case (nothing without a world). */
+void esim_lab_work_json(const esim_world *w, lab_json *j);
+/* A server tick is over (its snapshots made): the library's counts are read, and in the steady window their growth
+   in the tick is added to the figures. */
+void esim_lab_work_tick(esim_world *w, struct esim_lab *l);
 /* The server connection of peer: its count of snapshots made with no base, and the bytes the server's encoder has
    copied so far (white-box); false when the peer has no live connection on the server. */
 bool esim_lab_mem_nobase(const esim_world *w, uint32_t peer, uint64_t *no_base, uint64_t *enc_bytes);
