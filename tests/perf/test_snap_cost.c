@@ -53,6 +53,7 @@
 typedef struct cost {
 	kpnp_snapenc_stats enc;
 	uint64_t bytes_compared;
+	uint64_t rows_read;    /* the rows the encoder read from the tick store */
 	uint64_t player_bytes; /* the player rows compared, one a client a tick */
 	uint64_t usec[TICKS];
 } cost;
@@ -128,6 +129,7 @@ static bool run(size_t clients, bool shared, cost *out)
 	kpnp_tickstore_stats_get(t->ts, &t1);
 	kpnp_snapenc_stats_get(t->enc, &out->enc);
 	out->bytes_compared = t1.bytes_compared - t0.bytes_compared;
+	out->rows_read = t1.rows_read - t0.rows_read;
 	kc_world_destroy(w);
 	TEST_CHECK(kts_close());
 	return true;
@@ -137,11 +139,12 @@ static void report(const char *name, size_t clients, cost *c)
 {
 	qsort(c->usec, TICKS, sizeof c->usec[0], by_value);
 	printf("%s, %llu clients: a tick %llu us median, %llu us 99th; a tick: rows decoded %llu, records computed %llu, "
-	       "written %llu, bytes copied %llu, bytes compared %llu\n",
+	       "written %llu, bytes copied %llu, bytes compared %llu, rows read %llu\n",
 	       name, (unsigned long long)clients, (unsigned long long)c->usec[TICKS / 2u],
 	       (unsigned long long)c->usec[TICKS * 99u / 100u], (unsigned long long)(c->enc.rows_unpacked / TICKS),
 	       (unsigned long long)(c->enc.records_encoded / TICKS), (unsigned long long)(c->enc.records_written / TICKS),
-	       (unsigned long long)(c->enc.bytes_copied / TICKS), (unsigned long long)(c->bytes_compared / TICKS));
+	       (unsigned long long)(c->enc.bytes_copied / TICKS), (unsigned long long)(c->bytes_compared / TICKS),
+	       (unsigned long long)(c->rows_read / TICKS));
 	printf("%s, %llu clients, in all: records written %llu, bytes copied %llu\n", name, (unsigned long long)clients,
 	       (unsigned long long)c->enc.records_written, (unsigned long long)c->enc.bytes_copied);
 }
@@ -191,6 +194,8 @@ static bool run_ranked(size_t pool, unsigned late, cost *out, uint64_t *over, ui
 {
 	kts_config c = {BUDGET, CLIENTS, EDICTS, EDICTS, 16384u, pool};
 	kc_world_config wc = {0x5EED0501u, CLIENTS, PRESENT, VISIBLE, EDICTS, {0}};
+	kpnp_tickstore_stats t0;
+	kpnp_tickstore_stats t1;
 	kc_world *w;
 	kts *t = NULL;
 	unsigned step;
@@ -206,6 +211,7 @@ static bool run_ranked(size_t pool, unsigned late, cost *out, uint64_t *over, ui
 		TEST_CHECK(kts_close());
 		return false;
 	}
+	kpnp_tickstore_stats_get(t->ts, &t0);
 	for (step = 1u; step <= TICKS; step++) {
 		uint64_t start;
 		size_t i;
@@ -236,7 +242,10 @@ static bool run_ranked(size_t pool, unsigned late, cost *out, uint64_t *over, ui
 		}
 		out->usec[step - 1u] = now_usec() - start;
 	}
+	kpnp_tickstore_stats_get(t->ts, &t1);
 	kpnp_snapenc_stats_get(t->enc, &out->enc);
+	out->bytes_compared = t1.bytes_compared - t0.bytes_compared;
+	out->rows_read = t1.rows_read - t0.rows_read;
 	kc_world_destroy(w);
 	TEST_CHECK(kts_close());
 	return true;

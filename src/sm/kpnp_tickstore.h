@@ -147,6 +147,7 @@ typedef struct kpnp_tickstore_stats {
 	uint64_t rows_copied;     /* rows copied from the newest tick (kpnp_tickstore_tick_same) */
 	uint64_t row_bytes_packed; /* bytes of the rows packed: rows copied (rows_copied) are not in it */
 	uint64_t bytes_compared;  /* by kpnp_tickstore_same and _same_rows */
+	uint64_t rows_read;       /* rows kpnp_tickstore_row_get found, kpnp_tickstore_same's two included */
 	uint64_t entries_written; /* history entries, player rows included */
 } kpnp_tickstore_stats;
 
@@ -208,8 +209,8 @@ kpnp_result kpnp_tickstore_newest(const kpnp_tickstore *ts, kpnp_tick *t);
 /* The newest tick's row of entity e: KPNP_EMPTY when that tick does not hold e (or there is none). */
 kpnp_result kpnp_tickstore_row_of(const kpnp_tickstore *ts, kpnp_entity e, kpnp_tickstore_ref *out);
 
-/* The row ref names, if it is kept: KPNP_E_INVALID otherwise. */
-kpnp_result kpnp_tickstore_row_get(const kpnp_tickstore *ts, kpnp_tickstore_ref ref, kpnp_tickstore_row *out);
+/* The row ref names, if it is kept (counted in rows_read): KPNP_E_INVALID otherwise. */
+kpnp_result kpnp_tickstore_row_get(kpnp_tickstore *ts, kpnp_tickstore_ref ref, kpnp_tickstore_row *out);
 
 /* Whether two kept rows hold the same values: the same reference, else the same class and packed bytes (counted in
    bytes_compared). A reference that names no kept row is the same as no other. */

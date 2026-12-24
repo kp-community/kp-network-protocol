@@ -83,6 +83,7 @@
 #include <stdio.h>
 
 #include "conn/kpnp_session_snap_tx.h"
+#include "esim_rqueue.h"
 #include "esim_world.h"
 #include "kpnp_test_classic.h"
 #include "lab_alloc.h"
@@ -91,7 +92,6 @@
 #define ESIM_REPL_SLOTS 34u  /* version slots: a base is at most 32 below a snapshot (history kept at 32) */
 #define ESIM_REPL_LATE 9u    /* the class number of the late class */
 #define ESIM_REPL_PARTS 64u  /* the parts of a snapshot the dump keeps */
-#define ESIM_REPL_QUEUE 32u  /* the snapshot events a client's frame has yet to read (its history, at most this) */
 
 /* One tick of the world as the oracle keeps it. tick 0: unused. */
 typedef struct esim_tickrec {
@@ -131,16 +131,10 @@ typedef struct esim_rcount {
 	uint64_t parts_max, cap4, cap4_held, late_after, first_bytes;
 	uint64_t read_gone; /* frame reads that found their snapshot given up (8.3: KPNP_E_STATE), and events that found
 	                       no room in the queue */
+	uint64_t snap_events, frame_reads, frames_multi; /* a frame client's snapshot events, the snapshots its frames
+	                                                    read, and the frames that read two or more */
+	uint64_t level_dropped; /* snapshot events a LEVEL event dropped before a frame read them */
 } esim_rcount;
-
-/* The snapshot events a frame client has taken and not yet read, oldest first: the number each named and the
-   entities it gave. The frame reads each one once, as an engine reads at its event. */
-typedef struct esim_rqueue {
-	kpnp_snap_num num[ESIM_REPL_QUEUE];
-	size_t ents[ESIM_REPL_QUEUE];
-	uint32_t head;
-	uint32_t count;
-} esim_rqueue;
 
 /* One peer's side of the world: the server's engine's and the client's engine's. */
 typedef struct esim_rpeer {

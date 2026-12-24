@@ -526,7 +526,8 @@ static void same_rows(void)
 }
 
 /* kpnp_tickstore_same_rows agrees with kpnp_tickstore_same on rows as row_get gave them, and counts the same
-   bytes: equal rows, different rows, one row twice, and a row not kept. */
+   bytes: equal rows, different rows, one row twice, and a row not kept. Each row found is counted read, a
+   reference to none is not, and same_rows reads none. */
 static void same_rows_agree(void)
 {
 	kpnp_tickstore_config c = config(BIG_BUDGET, 1u, ENTITIES, 0u);
@@ -539,6 +540,7 @@ static void same_rows_agree(void)
 	kpnp_tickstore_row none = {{0u}, {0u}, {NULL, 0u}};
 	bool held[ENTITIES];
 	uint64_t before;
+	uint64_t reads;
 
 	store_open(&c, 0u);
 	CHECK_R(kpnp_tickstore_client_reset(g_ts, 0u, 8u), KPNP_OK);
@@ -556,13 +558,19 @@ static void same_rows_agree(void)
 		a = s.entries[1].ref;
 		other = s.entries[2].ref;
 	}
+	reads = stats().rows_read;
 	CHECK_R(kpnp_tickstore_row_get(g_ts, a, &ra), KPNP_OK);
 	CHECK_R(kpnp_tickstore_row_get(g_ts, b, &rb), KPNP_OK);
 	CHECK_R(kpnp_tickstore_row_get(g_ts, other, &ro), KPNP_OK);
+	TEST_CHECK(stats().rows_read == reads + 3u);
+	TEST_CHECK(kpnp_tickstore_row_get(g_ts, (kpnp_tickstore_ref){0u}, &ro) == KPNP_E_INVALID);
+	TEST_CHECK(stats().rows_read == reads + 3u);
 
 	before = stats().bytes_compared;
 	TEST_CHECK(kpnp_tickstore_same_rows(g_ts, &rb, &rb) && stats().bytes_compared == before); /* the same storage */
+	TEST_CHECK(stats().rows_read == reads + 3u);
 	TEST_CHECK(kpnp_tickstore_same_rows(g_ts, &ra, &rb) == kpnp_tickstore_same(g_ts, a, b));
+	TEST_CHECK(stats().rows_read == reads + 5u);
 	TEST_CHECK(stats().bytes_compared == before + 2u * rb.packed.n); /* each call compared the packed bytes once */
 	TEST_CHECK(kpnp_tickstore_same_rows(g_ts, &ro, &rb) == kpnp_tickstore_same(g_ts, other, b));
 	TEST_CHECK(!kpnp_tickstore_same_rows(g_ts, &ro, &rb));

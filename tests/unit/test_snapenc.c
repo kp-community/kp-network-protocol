@@ -619,8 +619,8 @@ static void changed_rows_are_compared_once(void)
 	kpnp_snapenc_stats s1;
 	kpnp_tickstore_stats t0;
 	kpnp_tickstore_stats t1;
-	kpnp_tickstore_row rb;
-	kpnp_tickstore_row rn;
+	kpnp_tickstore_row base_row;
+	kpnp_tickstore_row new_row;
 	kpnp_tickstore_ref nref;
 	kpnp_snapenc_in in;
 	size_t player = 0u;
@@ -628,6 +628,8 @@ static void changed_rows_are_compared_once(void)
 
 	TEST_ASSERT(m[0] != NULL && m[1] != NULL);
 	if (!open_ranked()) {
+		kref_map_destroy(m[0]);
+		kref_map_destroy(m[1]);
 		TEST_CHECK(close_fixture());
 		return;
 	}
@@ -637,9 +639,9 @@ static void changed_rows_are_compared_once(void)
 	CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
 	TEST_ASSERT(kts_apply(g, &g_out, NULL, m[0]) == KREF_OK);
 	kts_tick(g, 2u, g->cls[KC_ENTITY + 1u], COUNT, 2000u); /* every row changes, to as many bytes */
-	CHECK_R(kpnp_tickstore_row_get(g->ts, ref_in(1u, COUNT), &rb), KPNP_OK);
+	CHECK_R(kpnp_tickstore_row_get(g->ts, ref_in(1u, COUNT), &base_row), KPNP_OK);
 	CHECK_R(kpnp_tickstore_row_of(g->ts, kpnp_entity_of(COUNT), &nref), KPNP_OK);
-	CHECK_R(kpnp_tickstore_row_get(g->ts, nref, &rn), KPNP_OK);
+	CHECK_R(kpnp_tickstore_row_get(g->ts, nref, &new_row), KPNP_OK);
 	CHECK_R(kpnp_rowpack_size(g->cls[KC_PLAYER + 1u], g->player, &player), KPNP_OK);
 	kpnp_tickstore_stats_get(g->ts, &t0);
 	kpnp_snapenc_stats_get(g->enc, &s0);
@@ -650,8 +652,8 @@ static void changed_rows_are_compared_once(void)
 	kpnp_snapenc_stats_get(g->enc, &s1);
 	TEST_CHECK(g_out.records == COUNT && g_out.held == 0u && g_out.base.v == 1u);
 	TEST_CHECK_(s1.records_encoded - s0.records_encoded == COUNT, "every record is computed");
-	TEST_CHECK_(rb.packed.n == rn.packed.n, "the rows keep their size");
-	TEST_CHECK_(t1.bytes_compared - t0.bytes_compared == player + (uint64_t)COUNT * rb.packed.n,
+	TEST_CHECK_(base_row.packed.n == new_row.packed.n, "the rows keep their size");
+	TEST_CHECK_(t1.bytes_compared - t0.bytes_compared == player + (uint64_t)COUNT * base_row.packed.n,
 	            "compared %llu bytes", (unsigned long long)(t1.bytes_compared - t0.bytes_compared));
 	TEST_ASSERT(kts_apply(g, &g_out, m[0], m[1]) == KREF_OK);
 	for (e = 1u; e <= COUNT; e++) {

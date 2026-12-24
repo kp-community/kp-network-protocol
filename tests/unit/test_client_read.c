@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.client_read: kpnp_client_snapshot_read (8.1, 16) through the client's public calls, the server played by hand
    (client_harness.h): rows of several classes in runs and interleaved, a class with no binding, a read with no
-   player row, a class larger than the stride refused before any row, the capacity, a value a member cannot hold,
-   and the "event" of an entity the snapshot has no record of. */
+   player row, a snapshot of the player alone, a class larger than the stride refused before any row, the capacity,
+   a value a member cannot hold, the "event" of an entity the snapshot has no record of, and a level whose class
+   numbers name the other classes. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -10,19 +11,13 @@
 #include <string.h>
 
 #include "acutest.h"
-#include "base/kpnp_arith.h"
 #include "base/kpnp_bytes.h"
 #include "client_harness.h"
-#include "conn/kpnp_session_input.h"
-#include "endpoint/kpnp_client_impl.h"
 #include "kpnp/codec/control.h"
 #include "kpnp/codec/payload.h"
-#include "kpnp/diag.h"
 #include "kpnp_test_arena.h"
 #include "kpnp_test_dgram.h"
 #include "kpnp_test_result.h"
-#include "conn/kpnp_session_snap_rx.h"
-#include "sm/kpnp_snapdec.h"
 
 #define FIELDS 3u
 #define ROWS 4u
@@ -46,10 +41,7 @@ static kpnp_arena g_cls_arena;
 static const kpnp_class *g_cls[5]; /* by class number: 1 player, 2 input, 3 "kp.entity", 4 "kp.other" */
 static kpnp_fielddef g_fd[FIELDS];
 static uint8_t g_body[2048];
-/* the part write_snap writes (0: the player and the input; a later part has entities only) and whether it is not the last */
-static uint64_t g_part;
-static bool g_more;
-static kpnp_span g_vis; /* the area bits write_snap writes */
+static uint64_t g_level; /* the level serial write_snap names: SERIAL, or the level a case changed to */
 
 /* ---- the level and its classes ---- */
 
@@ -158,16 +150,18 @@ static void bind_all(void)
 	CHECK_R(kpnp_client_bind(g.c, b, 3u), KPNP_OK);
 }
 
-/* The sign-on of level serial: LEVEL, the four classes, READY; its events taken. */
-static void signon(uint64_t serial)
+/* The sign-on of level serial: LEVEL, the four classes, READY; its events taken. swapped: classes 3 and 4 are
+   "kp.other" and "kp.entity" (the same fields, so the writers' compiled classes serve both). */
+static void signon(uint64_t serial, bool swapped)
 {
 	CHECK_R(ch_send_level(&g, serial, "main", "m1", "Level"), KPNP_OK);
 	CHECK_R(ch_send_class(&g, 1u, KPNP_KIND_PLAYER, "kp.player", g_fd, 1u), KPNP_OK);
 	CHECK_R(ch_send_class(&g, 2u, KPNP_KIND_INPUT, "kp.input", NULL, 0u), KPNP_OK);
-	CHECK_R(ch_send_class(&g, 3u, KPNP_KIND_ENTITY, "kp.entity", g_fd, FIELDS), KPNP_OK);
-	CHECK_R(ch_send_class(&g, 4u, KPNP_KIND_ENTITY, "kp.other", g_fd, FIELDS), KPNP_OK);
+	CHECK_R(ch_send_class(&g, 3u, KPNP_KIND_ENTITY, swapped ? "kp.other" : "kp.entity", g_fd, FIELDS), KPNP_OK);
+	CHECK_R(ch_send_class(&g, 4u, KPNP_KIND_ENTITY, swapped ? "kp.entity" : "kp.other", g_fd, FIELDS), KPNP_OK);
 	CHECK_R(ch_send_ready(&g, serial), KPNP_OK);
 	(void)ch_drain(&g, 0u);
+	g_level = serial;
 }
 
 /* A client of the harness's configuration (the caller may have changed it), connected, bound and signed on to level
@@ -178,7 +172,7 @@ static void open_client(void)
 	TEST_ASSERT(ch_create(&g) == KPNP_OK);
 	bind_all(); /* before the connect word */
 	TEST_ASSERT(ch_connected(&g) == KPNP_OK);
-	signon(SERIAL);
+	signon(SERIAL, false);
 }
 
 static void open_default(void)
@@ -246,23 +240,23 @@ static void rec_of(const rec_in *r, kpnp_record *rec, kpnp_wval *row, kpnp_wval 
 	rec->head = head;
 }
 
-/* A SNAP of level SERIAL in one part: number on the snapshot base_back before it (0: none), tick 40 + number,
-   input 2 + number, the area bits g_vis, the n records of r (the player's first, then rising entities); its length
-   in g_body. */
+/* A SNAP of level g_level in one part: number on the snapshot base_back before it (0: none), tick 40 + number,
+   input 2 + number, no area bits, the n records of r (the player's first, then rising entities); its length in
+   g_body. */
 static size_t write_snap(uint64_t number, uint64_t base_back, const rec_in *r, size_t n)
 {
+	const kpnp_span no_vis = {NULL, 0u};
 	kpnp_body_writer bw;
 	kpnp_snap_head h;
 	size_t i;
 
 	memset(&h, 0, sizeof h);
 	h.size = (uint32_t)sizeof h;
-	h.level = kpnp_level_serial_of(SERIAL);
+	h.level = kpnp_level_serial_of(g_level);
 	h.number = kpnp_snap_num_of(number);
 	h.base_back = kpnp_snap_num_of(base_back);
 	h.tick = kpnp_tick_of(40u + number);
-	h.input = kpnp_cmd_num_of(g_part == 0u ? 2u + number : 0u);
-	h.pf = g_part << 1;
+	h.input = kpnp_cmd_num_of(2u + number);
 	memset(&bw, 0, sizeof bw);
 	bw.size = (uint32_t)sizeof bw;
 	CHECK_R(kpnp_body_writer_init(&bw, kpnp_mspan_of(g_body, sizeof g_body)), KPNP_OK);
@@ -273,16 +267,14 @@ static size_t write_snap(uint64_t number, uint64_t base_back, const rec_in *r, s
 		kpnp_wval start[FIELDS];
 
 		rec_of(&r[i], &rec, row, start);
-		if (i == 0u && g_part == 0u) {
+		if (i == 0u) {
 			CHECK_R(kpnp_snap_write_player(&bw, &rec, g_cls[r[i].cls], r[i].base ? start : NULL, row), KPNP_OK);
-			CHECK_R(kpnp_snap_write_vis(&bw, g_vis), KPNP_OK);
+			CHECK_R(kpnp_snap_write_vis(&bw, no_vis), KPNP_OK);
 		} else {
 			CHECK_R(kpnp_body_write_record(&bw, &rec, g_cls[r[i].cls], NULL, row), KPNP_OK);
 		}
 	}
-	if (!g_more) {
-		CHECK_R(kpnp_snap_mark_last(&bw), KPNP_OK);
-	}
+	CHECK_R(kpnp_snap_mark_last(&bw), KPNP_OK);
 	return bw.len;
 }
 
@@ -415,8 +407,10 @@ static void large_class_refused_before_any_row(void)
 	CHECK_R(send_classes(1u, cls, 3u), KPNP_OK);
 	read_init(&o, ROWS, sizeof(ent_row) - 1u);
 	CHECK_R(kpnp_client_snapshot_read(g.c, kpnp_snap_num_of(1u), &o.out), KPNP_E_INVALID);
-	TEST_CHECK(o.ents[0].v == 0u && o.ents[2].v == 0u && o.cls[0].v == 0u && o.cls[2].v == 0u);
-	TEST_CHECK(o.rows[0].count == 0xABu && o.rows[2].count == 0xABu && o.player.count == 0u);
+	TEST_CHECK(o.ents[0].v == 0u && o.ents[1].v == 0u && o.ents[2].v == 0u);
+	TEST_CHECK(o.cls[0].v == 0u && o.cls[1].v == 0u && o.cls[2].v == 0u);
+	TEST_CHECK(o.rows[0].count == 0xABu && o.rows[1].count == 0xABu && o.rows[2].count == 0xABu);
+	TEST_CHECK(o.player.count == 0u);
 	close_client();
 }
 
@@ -437,8 +431,8 @@ static void capacity_is_checked_first(void)
 	close_client();
 }
 
-/* A value a member cannot hold (Count 300 in a U8) in a later row of the class: KPNP_E_CANNOT_HOLD, the rows
-   before it read. */
+/* A value a member cannot hold (Count 300 in a U8) in a later row of the class: KPNP_E_CANNOT_HOLD (the rows
+   already written are then unspecified). */
 static void value_member_cannot_hold(void)
 {
 	rec_in r[4];
@@ -451,7 +445,6 @@ static void value_member_cannot_hold(void)
 	open_default();
 	CHECK_R(send_snap(1u, 0u, r, 4u), KPNP_OK);
 	CHECK_R(read_snap(1u, &o), KPNP_E_CANNOT_HOLD);
-	TEST_CHECK(o.rows[0].count == 5u && o.rows[1].count == 6u);
 	close_client();
 }
 
@@ -476,6 +469,44 @@ static void entity_without_record_has_zero_event(void)
 	close_client();
 }
 
+/* A snapshot of the player alone: KPNP_OK, no entity, the player's row read. */
+static void player_alone(void)
+{
+	read_out o;
+
+	open_default();
+	CHECK_R(send_classes(1u, NULL, 0u), KPNP_OK);
+	CHECK_R(read_snap(1u, &o), KPNP_OK);
+	TEST_CHECK(o.out.count == 0u && o.player.count == 7u && o.out.player_class.v == 1u);
+	TEST_CHECK(o.rows[0].count == 0xABu);
+	close_client();
+}
+
+/* A level whose class 3 is "kp.other" and class 4 "kp.entity", after a level where they were the other way round
+   and were read: class 4 is read through the binding of "kp.entity", class 3 is zeroed. */
+static void level_with_the_classes_swapped(void)
+{
+	static const uint32_t cls[4] = {3u, 4u, 3u, 4u};
+	read_out o;
+	size_t i;
+
+	open_default();
+	CHECK_R(send_classes(1u, cls, 4u), KPNP_OK);
+	CHECK_R(read_snap(1u, &o), KPNP_OK);
+	TEST_CHECK(o.rows[0].count == 10u && o.rows[1].count == 0u);
+	signon(SERIAL + 1u, true);
+	CHECK_R(send_classes(1u, cls, 4u), KPNP_OK);
+	CHECK_R(read_snap(1u, &o), KPNP_OK);
+	TEST_CHECK(o.out.count == 4u && o.player.count == 7u);
+	for (i = 0u; i < 4u; i++) {
+		TEST_CHECK(o.cls[i].v == cls[i]);
+		TEST_CHECK_(o.rows[i].count == (cls[i] == 4u ? 10u + i : 0u), "row %llu: Count %u", (unsigned long long)i,
+		            (unsigned)o.rows[i].count);
+		TEST_CHECK(o.rows[i].event == (cls[i] == 4u ? (int32_t)i : 0));
+	}
+	close_client();
+}
+
 TEST_LIST = {
 	{"classes_in_runs_and_interleaved", classes_in_runs_and_interleaved},
 	{"unbound_class_zeroes_the_row", unbound_class_zeroes_the_row},
@@ -484,5 +515,7 @@ TEST_LIST = {
 	{"capacity_is_checked_first", capacity_is_checked_first},
 	{"value_member_cannot_hold", value_member_cannot_hold},
 	{"entity_without_record_has_zero_event", entity_without_record_has_zero_event},
+	{"player_alone", player_alone},
+	{"level_with_the_classes_swapped", level_with_the_classes_swapped},
 	{NULL, NULL}
 };

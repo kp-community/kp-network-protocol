@@ -303,8 +303,8 @@ static void shadow_make(kpnp_server *s, size_t entities)
 		return;
 	}
 	s->shadow_on = true;
-	s->shadow = p;
-	s->shadow_cls = (kpnp_class_id *)(void *)((uint8_t *)p + entities * row);
+	s->shadow_cls = p;
+	s->shadow = (uint8_t *)p + entities * sizeof(kpnp_class_id);
 	s->shadow_row = row;
 }
 

@@ -57,7 +57,8 @@ typedef struct kpnp_delivery_counts {
 	uint64_t bytes_sent;
 	uint64_t bytes_received;
 	uint64_t direct_dropped;
-	uint64_t direct_to_stream;
+	uint64_t direct_to_stream;     /* direct messages too large, sent on stream 0 instead; read by the endpoint
+	                                  pump, so counted under KPNP_STATS_OFF too */
 	uint64_t parts_replaced;       /* direct messages of a group that gave way to a newer group's (also dropped);
 	                                  read by the session, so counted under KPNP_STATS_OFF too */
 	uint64_t diagnostics;

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The private state of the lab mode's timing, latency, link and memory figures (esim_lab.c and esim_lab_mem.c
-   share it; esim_lab.h holds the contract the rest of the simulator sees). esim_lab_mem.c alone reads the server's
-   internals; esim_lab.c reads the client's (its held snapshots and its delivery's diagnostic counts). Not part of
-   the library. */
+/* The private state of the lab mode's timing, latency, link, memory and work figures (esim_lab.c, esim_lab_mem.c
+   and esim_lab_work.c share it; esim_lab.h holds the contract the rest of the simulator sees). esim_lab_mem.c and
+   esim_lab_work.c alone read the server's internals; esim_lab.c reads the client's (its held snapshots and its
+   delivery's diagnostic counts). Not part of the library. */
 
 #ifndef ESIM_LAB_PRIV_H
 #define ESIM_LAB_PRIV_H
@@ -105,16 +105,17 @@ typedef struct lab_mem {
 	uint64_t conn_parts[LAB_CONN_PARTS]; /* a connection's block by part (esim_lab_mem.c), as the split was read */
 } lab_mem;
 
-/* The counted work of the steady window (esim_lab_mem.c): what the library did, read from its own counts, so that a
-   change of the work shows as a change of a figure and not of a clock. The first four are the tick store's, the next
+/* The counted work of the steady window (esim_lab_work.c): what the library did, read from its own counts, so that a
+   change of the work shows as a change of a figure and not of a clock. The first five are the tick store's, the next
    four the encoder's; each is summarised over the ticks of the window. */
-#define LAB_WORK 8u
+#define LAB_WORK 9u
 
 typedef struct lab_work {
 	uint64_t seen[LAB_WORK];         /* each count as of the last tick */
 	lab_series per_tick[LAB_WORK];   /* each count's growth in a tick of the window */
 	lab_series parts, held;          /* per snapshot made in the window: its parts, the records held back */
 	lab_series rows;                 /* per frame read in the window: the entities it gave */
+	lab_series runs;                 /* ... and the runs of one class among its rows, the player's included */
 	uint64_t snapshots, held_snaps;  /* snapshots made, and those that held records back */
 	uint64_t by_parts, by_credit;    /* of those: made with the most parts the snapshot may have, or fewer */
 	uint64_t held_snaps_lvl, held_records_lvl; /* of those, and their records: made while a level start of the
@@ -167,12 +168,16 @@ _Static_assert(ESIM_PH_S_EVENTS + 1 == ESIM_PH_C_RECV, "the server's phases come
 _Static_assert(LAB_SPH == 8u && LAB_CPH == 5u, "the side file's T and F lines name eight and five phases");
 
 /* esim_lab_mem.c: called by esim_lab.c. */
-bool esim_lab_mem_reserve(struct esim_lab *l, uint64_t seconds, uint64_t ticks, uint64_t snaps);
+bool esim_lab_mem_reserve(struct esim_lab *l, uint64_t seconds);
 void esim_lab_mem_free(struct esim_lab *l);
 /* The steady window opened: every allocator counts its calls from here. */
 void esim_lab_mem_steady(esim_world *w);
 /* The "memory" member of the case (nothing without a world). */
 void esim_lab_mem_json(const esim_world *w, lab_json *j);
+/* esim_lab_work.c: called by esim_lab.c. The series for about ticks server ticks and snaps snapshots in the window;
+   false when one cannot be reserved. */
+bool esim_lab_work_reserve(lab_work *k, uint64_t ticks, uint64_t snaps);
+void esim_lab_work_free(lab_work *k);
 /* The "work" member of the case (nothing without a world). */
 void esim_lab_work_json(const esim_world *w, lab_json *j);
 /* A server tick is over (its snapshots made): the library's counts are read, and in the steady window their growth

@@ -754,20 +754,19 @@ static void frame_read_one(esim_world *w, esim_peer *p, kpnp_snap_num n, size_t 
 			p->cfg->name, n.v, (int)res, out.count, entities);
 		return;
 	}
-	esim_lab_read(w, p->index, out.count);
+	w->repl->peer[p->index].n.frame_reads++;
+	esim_lab_read(w, p->index, &out);
 }
 
 /* The snapshots the client's events named since its last frame, each read once, oldest first. */
 static void frame_read(esim_world *w, esim_peer *p)
 {
-	esim_rqueue *q = &w->repl->peer[p->index].reads;
+	esim_rpeer *rp = &w->repl->peer[p->index];
+	kpnp_snap_num n;
+	size_t entities;
 
-	while (q->count != 0u) {
-		kpnp_snap_num n = q->num[q->head];
-		size_t entities = q->ents[q->head];
-
-		q->head = (q->head + 1u) % ESIM_REPL_QUEUE;
-		q->count--;
+	rp->n.frames_multi += rp->reads.count >= 2u ? 1u : 0u;
+	while (esim_rqueue_take(&rp->reads, &n, &entities)) {
 		frame_read_one(w, p, n, entities);
 	}
 }
@@ -776,18 +775,10 @@ static void frame_read(esim_world *w, esim_peer *p)
    history; a number that finds no room is counted gone, as a snapshot the library released unread. */
 static void frame_queue(esim_rpeer *rp, const kpnp_client_event *ev)
 {
-	esim_rqueue *q = &rp->reads;
-	uint32_t room = rp->lim.history < ESIM_REPL_QUEUE ? rp->lim.history : ESIM_REPL_QUEUE;
-	uint32_t at;
-
-	if (q->count >= room) {
+	rp->n.snap_events++;
+	if (!esim_rqueue_put(&rp->reads, rp->lim.history, ev->u.snapshot.number, ev->u.snapshot.entities)) {
 		rp->n.read_gone++;
-		return;
 	}
-	at = (q->head + q->count) % ESIM_REPL_QUEUE;
-	q->num[at] = ev->u.snapshot.number;
-	q->ents[at] = ev->u.snapshot.entities;
-	q->count++;
 }
 
 /* One frame of a client's engine at its fps. The datagrams that arrived are in already (each at its own time), and
@@ -901,6 +892,7 @@ static void client_level(esim_world *w, esim_peer *p, const kpnp_client_event *e
 	esim_rpeer *rp = &w->repl->peer[p->index];
 
 	rp->level = ev->u.level.serial.v;
+	rp->n.level_dropped += rp->reads.count;
 	memset(&rp->reads, 0, sizeof rp->reads); /* the snapshots of the old level that no frame read are dropped unread */
 	rp->last_rel = 0u;
 	memset(rp->unrel_tick, 0, ESIM_REPL_RING * sizeof *rp->unrel_tick);

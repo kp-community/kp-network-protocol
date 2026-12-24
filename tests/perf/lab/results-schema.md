@@ -37,11 +37,13 @@ the same form.
                      "server_split": { "tick_store", "conns", "levels", "live",
                                        "conn_parts": { "s0_queue", "s1_queue", "rx_streams", "direct_queue", "session",
                                                        "delivery_other", "endpoint", "free", "block" } } },
-      "work":      { "tick_store": { "rows_packed", "rows_copied", "bytes_compared", "evictions": SUMMARY },
+      "work":      { "tick_store": { "rows_packed", "rows_copied", "bytes_compared", "rows_read",
+                                     "evictions": SUMMARY },
                      "encoder": { "rows_unpacked", "records_encoded", "records_remembered", "held": SUMMARY },
                      "snapshots": { "made", "parts": SUMMARY, "held_per_snapshot": SUMMARY, "held_snapshots",
                                     "held_at_part_cap", "held_below_part_cap" },
-                     "client": { "reads", "frames_with_several_reads", "rows_per_read": SUMMARY } },
+                     "client": { "reads", "frames_with_several_reads", "rows_per_read": SUMMARY,
+                                 "class_runs_per_read": SUMMARY } },
       "latency":   { "send_delay_us", "take_delay_us", "delivery_delay_us", "frame_phase_us", "cmd_to_state_us",
                      "base_age": SUMMARY, "cmd_unmatched", "snap_unmatched", "send_unmatched" },
       "link":      { "gap_max_ms", "gaps_over_250ms", "recover_ms": [..], "recover_based_ms": [..], "unrecovered",
@@ -148,7 +150,8 @@ What the members mean:
   and the block (`block`, the sum of the others).
 - `work` is what the library did, counted in the steady window, equal on every repeat and on every preset: the tick
   store's and the encoder's own counts, the growth of each in every server tick as a SUMMARY (`rows_packed`,
-  `rows_copied`, `bytes_compared`, `evictions`; `rows_unpacked`, `records_encoded`, `records_remembered`, `held`);
+  `rows_copied`, `bytes_compared`, `rows_read` (the rows the encoder read from the store), `evictions`;
+  `rows_unpacked`, `records_encoded`, `records_remembered`, `held`);
   `snapshots` the snapshots made in the window (`made`), their parts and the records each held back as SUMMARYs over
   the snapshots, how many held any (`held_snapshots`) and whether such a snapshot had as many parts as it may (a
   snapshot with a base at most the client's `max_parts` or 4, one with no base `max_parts`) (`held_at_part_cap`: the
@@ -163,7 +166,9 @@ What the members mean:
   `to_based_us` the time from each, as the server's `kpnp_server_level` call returned OK, to the client's first
   snapshot and to its first with a base. `level.time_us`, which holds every level start (the first, at connect, too),
   is not this. `client` has the frame reads, the frames that read two snapshots or more (events came in faster than
-  frames) and the entities each read gave.
+  frames), the entities each read gave and the runs of one class among each read's rows (the player's row first; a
+  row whose class differs from the row before begins a run). The client's read looks a class up once a run, not
+  once a row.
 - `latency` figures are SUMMARYs in virtual microseconds; `send_delay_us`, `take_delay_us` and `delivery_delay_us` are
   the library's own delays, `frame_phase_us` the wait from the datagram that completed a snapshot to the client frame
   that reads it (up to one client frame; one value for each snapshot a frame reads, so a frame that reads two gives

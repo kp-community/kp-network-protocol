@@ -51,7 +51,6 @@ typedef struct se_rec {
 	bool baseline;
 } se_rec;
 
-/* The state of one kpnp_snapenc_make. */
 /* An entity of the walk with what the walk has read of it: the base's row b and the newest tick's row n, as
    references and, when the newest tick shows the entity, as kept (rn; its class is the one the entity is judged by). */
 typedef struct se_ent {
@@ -61,6 +60,7 @@ typedef struct se_ent {
 	kpnp_tickstore_row rn;
 } se_ent;
 
+/* The state of one kpnp_snapenc_make. */
 typedef struct se_walk {
 	kpnp_snapenc *enc;
 	kpnp_tickstore *ts;
@@ -390,12 +390,12 @@ static kpnp_result fresh_record(se_walk *w, kpnp_snapenc_memo_key *k, const kpnp
 	if (k->start != KPNP_START_BASELINE) {
 		return entity_record(w, k, cls, out, differ);
 	}
-	r = entity_record(w, k, cls, out, differ);
+	r = entity_record(w, k, cls, out, false); /* a baseline start: "differ" is of a base only */
 	if (r == KPNP_OK && out->none) {
 		*k = zk; /* no baseline of the class: from zero (not a fault) */
-		return entity_record(w, k, cls, out, differ);
+		return entity_record(w, k, cls, out, false);
 	}
-	r = r == KPNP_OK ? entity_record(w, &zk, cls, &zero, differ) : r;
+	r = r == KPNP_OK ? entity_record(w, &zk, cls, &zero, false) : r;
 	if (r != KPNP_OK) {
 		return r;
 	}
@@ -405,7 +405,7 @@ static kpnp_result fresh_record(se_walk *w, kpnp_snapenc_memo_key *k, const kpnp
 		return KPNP_OK;
 	}
 	if (out->bytes.p == scratch && zero.bytes.p == scratch) {
-		r = entity_record(w, k, cls, out, differ); /* the baseline's bytes were overwritten */
+		r = entity_record(w, k, cls, out, false); /* the baseline's bytes were overwritten */
 	}
 	out->baseline = r == KPNP_OK;
 	return r;
@@ -497,19 +497,17 @@ static kpnp_result record_faults(se_walk *w, kpnp_entity e, const kpnp_class *cl
 /* An entity the newest tick holds as row n of class cls, the base holding row b of it or not. */
 static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 {
-	const kpnp_entity e = x->e;
-	const kpnp_tickstore_ref b = x->b;
-	const kpnp_tickstore_ref n = x->n;
-	kpnp_snapenc_memo_key k = {e.v, 0u, n.h, 0u, due_event(w, e, cls)};
-	kpnp_tickstore_row rb = {{0u}, {0u}, {NULL, 0u}};
+	kpnp_entity e = x->e;
+	kpnp_snapenc_memo_key k = {e.v, 0u, x->n.h, 0u, due_event(w, e, cls)};
+	kpnp_tickstore_row rb;
 	se_rec rec;
 	kpnp_result r;
 
-	if (b.h != 0u && kpnp_tickstore_row_get(w->ts, b, &rb) == KPNP_OK && rb.cls.v == cls->id.v) {
-		if (k.ev == 0u && kpnp_tickstore_ref_eq(b, n)) {
-			return kpnp_tickstore_snap_add(w->ts, e, n);
+	if (x->b.h != 0u && kpnp_tickstore_row_get(w->ts, x->b, &rb) == KPNP_OK && rb.cls.v == cls->id.v) {
+		if (k.ev == 0u && kpnp_tickstore_ref_eq(x->b, x->n)) {
+			return kpnp_tickstore_snap_add(w->ts, e, x->n);
 		}
-		k.b = b.h;
+		k.b = x->b.h;
 		k.start = KPNP_START_BASE;
 	} else {
 		k.start = kpnp_snapenc_fresh_start(w->in, e);
@@ -518,20 +516,20 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 		/* nothing more is sent: no record is computed or judged (a fault closes only for what would be sent) */
 		bool same = k.start == KPNP_START_BASE && k.ev == 0u && kpnp_tickstore_same_rows(w->ts, &rb, &x->rn);
 
-		return same ? kpnp_tickstore_snap_add(w->ts, e, n) : hold(w, e, b);
+		return same ? kpnp_tickstore_snap_add(w->ts, e, x->n) : hold(w, e, x->b);
 	}
 	r = fresh_record(w, &k, cls, &rec, false);
 	if (r != KPNP_OK) {
 		return r;
 	}
 	if (rec.none) {
-		return kpnp_tickstore_snap_add(w->ts, e, n);
+		return kpnp_tickstore_snap_add(w->ts, e, x->n);
 	}
 	r = record_faults(w, e, cls, &rec);
 	if (r == KPNP_OK) {
 		size_t before = w->out->records;
 
-		r = place(w, e, &rec, b, n);
+		r = place(w, e, &rec, x->b, x->n);
 		if (k.ev != 0u && w->out->records != before) {
 			w->out->events++;
 		}
@@ -554,9 +552,7 @@ static kpnp_result removed(se_walk *w, kpnp_entity e, kpnp_tickstore_ref b)
    store holds as other bytes have one (canonical packing). An entity past the work array ends the notes. */
 static kpnp_result note_entity(se_walk *w, const se_ent *x, const kpnp_class *cls)
 {
-	const kpnp_entity e = x->e;
-	const kpnp_tickstore_ref b = x->b;
-	const kpnp_tickstore_ref n = x->n;
+	kpnp_entity e = x->e;
 	kpnp_snapenc_note *t = &w->notes[w->noted];
 	kpnp_tickstore_row rb;
 	uint64_t ev = 0u;
@@ -567,12 +563,12 @@ static kpnp_result note_entity(se_walk *w, const se_ent *x, const kpnp_class *cl
 	}
 	memset(t, 0, sizeof *t);
 	t->e = e;
-	t->b = b;
-	t->n = n;
-	t->what = cls == NULL && n.h != 0u ? KPNP_SNAPENC_NOTE_HELD : KPNP_SNAPENC_NOTE_CAND;
+	t->b = x->b;
+	t->n = x->n;
+	t->what = cls == NULL && x->n.h != 0u ? KPNP_SNAPENC_NOTE_HELD : KPNP_SNAPENC_NOTE_CAND;
 	if (cls != NULL) {
 		ev = due_event(w, e, cls);
-		if (b.h != 0u && kpnp_tickstore_row_get(w->ts, b, &rb) == KPNP_OK && rb.cls.v == cls->id.v) {
+		if (x->b.h != 0u && kpnp_tickstore_row_get(w->ts, x->b, &rb) == KPNP_OK && rb.cls.v == cls->id.v) {
 			t->start = KPNP_START_BASE;
 			t->what = ev == 0u && kpnp_tickstore_same_rows(w->ts, &rb, &x->rn) ? KPNP_SNAPENC_NOTE_SAME : t->what;
 		} else {

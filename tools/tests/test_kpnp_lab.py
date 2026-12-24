@@ -1204,7 +1204,9 @@ class NewFigures(unittest.TestCase):
             "total": {"per_frame_ns": summary(100), "repeat_medians": [100], "spread": 0},
         }
         case["work"] = {
-            "tick_store": {k: summary(3) for k in ("rows_packed", "rows_copied", "bytes_compared", "evictions")},
+            "tick_store": {
+                k: summary(3) for k in ("rows_packed", "rows_copied", "bytes_compared", "rows_read", "evictions")
+            },
             "encoder": {k: summary(4) for k in ("rows_unpacked", "records_encoded", "records_remembered", "held")},
             "snapshots": {
                 "made": 100,
@@ -1218,7 +1220,7 @@ class NewFigures(unittest.TestCase):
                 "held_records_after_level_start": 400,
             },
             "level_change": {"starts": 30, "time_us": summary(960000), "to_based_us": summary(1020000)},
-            "client": {"reads": 10, "rows_per_read": summary(300)},
+            "client": {"reads": 10, "rows_per_read": summary(300), "class_runs_per_read": summary(12)},
         }
         case["scene_stats"]["visible_per_snapshot"] = summary(*([300] * 80))
         case["judge"] = {"on": True, "breaches": 0, "stepbacks": 7, "deep_stepbacks": 2}

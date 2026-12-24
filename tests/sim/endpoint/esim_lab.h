@@ -5,11 +5,12 @@
    counting allocators, and the judge and the trace can be switched off for the timed repeats. Off (w->lab NULL), a
    timed call costs one test and the run is the same as without this file.
 
-   Three files hold the parts: esim_lab.c (the timing, the latency, the link figures and the results file),
-   esim_lab_mem.c (the memory samples, read white-box from the server's internals) and esim_lab_wire.c (the datagram
-   counts and the capture). Every function here returns at once when w, or the part it works on (w->lab or
-   w->wire), is NULL. The owner of a part may add a private header of its own for its structure (struct esim_lab is
-   defined in esim_lab.c, so esim_lab_mem.c needs one); that is not a change of this header.
+   Four files hold the parts: esim_lab.c (the timing, the latency, the link figures and the results file),
+   esim_lab_mem.c (the memory samples, read white-box from the server's internals), esim_lab_work.c (the counted
+   work, read the same way) and esim_lab_wire.c (the datagram counts and the capture). Every function here returns
+   at once when w, or the part it works on (w->lab or w->wire), is NULL. The owner of a part may add a private
+   header of its own for its structure (struct esim_lab is defined in esim_lab.c, so esim_lab_mem.c and
+   esim_lab_work.c need one); that is not a change of this header.
 
    Three forwards from esim_lab.c to esim_lab_wire.c are part of the contract, and esim_lab.c keeps them:
      esim_lab_level          calls esim_lab_wire_window(w, peer, ESIM_WIN_LEVEL): the level window of that client begins
@@ -73,7 +74,7 @@ typedef struct esim_lab_cfg {
 	bool plain_alloc;         /* lab_alloc for every side; false: the test adapter */
 } esim_lab_cfg;
 
-struct esim_lab;      /* esim_lab.c, esim_lab_mem.c */
+struct esim_lab;      /* esim_lab.c, esim_lab_mem.c, esim_lab_work.c */
 struct esim_lab_wire; /* esim_lab_wire.c */
 
 /* ---- esim_lab.c ---- */
@@ -110,10 +111,11 @@ bool esim_lab_records(const esim_world *w);
 /* The server made a snapshot for peer's connection (kpnp_server_snapshot returned KPNP_OK): the parts it has, the
    records it held back, and the client's stated max_parts (a snapshot with a base has at most the least of that and
    the encoder's four; one with no base, max_parts). In the steady window
-   it adds to the counted work (esim_lab_mem.c). */
+   it adds to the counted work (esim_lab_work.c). */
 void esim_lab_snapshot(esim_world *w, uint32_t peer, uint64_t parts, uint64_t held, uint64_t max_parts);
-/* A client's frame read a snapshot in full and gave rows entities (a client with frames). */
-void esim_lab_read(esim_world *w, uint32_t peer, size_t rows);
+/* A client's frame read a snapshot in full into out (a client with frames): its entities, and the runs of one class
+   among its rows, go into the counted work. */
+void esim_lab_read(esim_world *w, uint32_t peer, const kpnp_rows_out *out);
 
 /* ---- esim_lab_mem.c ---- */
 

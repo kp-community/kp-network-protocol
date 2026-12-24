@@ -92,11 +92,11 @@ BENCH_PHASES = {
 }
 SUMMARY_KEYS = ("n", "sum", "min", "median", "p90", "p99", "max")
 WORK_MEMBERS = {  # the members of a case's `work`, by group: a summary, or a count
-    "tick_store": ("rows_packed", "rows_copied", "bytes_compared", "evictions"),
+    "tick_store": ("rows_packed", "rows_copied", "bytes_compared", "rows_read", "evictions"),
     "encoder": ("rows_unpacked", "records_encoded", "records_remembered", "held"),
     "snapshots": ("made", "completed", "parts", "held_per_snapshot", "held_snapshots"),
     "level_change": ("starts", "time_us", "to_based_us"),
-    "client": ("reads", "rows_per_read"),
+    "client": ("reads", "rows_per_read", "class_runs_per_read"),
 }
 FLOOR_SCHEMA = "kpnp-lab-floor/1"  # what `ab` writes for two folders of one commit: the A/A differences, in ppm
 BENCH_PAIRS = 5  # the pairs of runs of `ab --benches`
@@ -1236,6 +1236,7 @@ def make_tables(results):
                 "rows packed/tick",
                 "rows copied/tick",
                 "bytes compared/tick",
+                "rows read/tick",
                 "evictions",
                 "rows unpacked/tick",
                 "records encoded/tick",
@@ -1248,6 +1249,7 @@ def make_tables(results):
                 "held at the part cap",
                 "held below it",
                 "rows/read",
+                "class runs/read",
             ],
             _row_work,
         ),
@@ -1448,6 +1450,7 @@ def _row_work(c, run=None):
         stat(ts, "rows_packed"),
         stat(ts, "rows_copied"),
         stat(ts, "bytes_compared"),
+        stat(ts, "rows_read"),
         dig(ts, "evictions", "sum"),
         stat(en, "rows_unpacked"),
         stat(en, "records_encoded"),
@@ -1460,6 +1463,7 @@ def _row_work(c, run=None):
         sn.get("held_at_part_cap"),
         sn.get("held_below_part_cap"),
         dig(w, "client", "rows_per_read", "median"),
+        dig(w, "client", "class_runs_per_read", "median"),
     ]
 
 

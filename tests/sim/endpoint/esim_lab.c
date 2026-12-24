@@ -272,6 +272,7 @@ static void free_series(struct esim_lab *l)
 	lab_series_free(&l->lat.state);
 	lab_series_free(&l->lat.base_age);
 	esim_lab_mem_free(l);
+	esim_lab_work_free(&l->work);
 }
 
 void esim_lab_destroy(esim_world *w)
@@ -386,8 +387,8 @@ static bool lab_reserve(esim_world *w, struct esim_lab *l)
 	}
 	l->tick_us = w->repl->tick_us;
 	c = lab_counts_of(w, l);
-	ok = reserve_figures(l, &c) && reserve_rings(l, w, &c) && esim_lab_mem_reserve(l, w->repl->stop_at / 1000000u, c.ticks, c.snaps) &&
-		(!l->cfg.time || reserve_timing(l, &c));
+	ok = reserve_figures(l, &c) && reserve_rings(l, w, &c) && esim_lab_mem_reserve(l, w->repl->stop_at / 1000000u) &&
+		esim_lab_work_reserve(&l->work, c.ticks, c.snaps) && (!l->cfg.time || reserve_timing(l, &c));
 	if (!ok) {
 		fprintf(stderr, "kpnp-esim: lab: out of memory for the figures of this run\n");
 	}

@@ -40,7 +40,9 @@ static const count_fact COUNT_FACTS[] = {
 	CF("cmds_sent", cmds_sent, AGG_SUM), CF("cmds_taken", cmds_taken, AGG_SUM),
 	CF("nobase_after", nobase_after, AGG_MAX), CF("late_shown", late_after, AGG_MAX), CF("read", read, AGG_SUM),
 	CF("kept_max", kept_max, AGG_MAX), CF("above_max", above_max, AGG_SUM), CF("first_based", first_based, AGG_SUM),
-	CF("parts_max", parts_max, AGG_MAX), CF("cap4", cap4, AGG_SUM)};
+	CF("parts_max", parts_max, AGG_MAX), CF("cap4", cap4, AGG_SUM), CF("read_gone", read_gone, AGG_SUM),
+	CF("snap_events", snap_events, AGG_SUM), CF("frame_reads", frame_reads, AGG_SUM),
+	CF("frames_multi", frames_multi, AGG_SUM)};
 
 static uint64_t count_of(const esim_rcount *n, size_t off)
 {
@@ -185,12 +187,27 @@ static void check_served(esim_world *w, const esim_peer *p)
 	}
 }
 
+/* A frame client accounts for every snapshot event: read by a frame, given up (read_gone), dropped by a LEVEL
+   event, or still waiting for a frame when the run ends. */
+static void check_frames(esim_world *w, const esim_peer *p)
+{
+	const esim_rpeer *rp = &w->repl->peer[p->index];
+	const esim_rcount *n = &rp->n;
+
+	if (n->snap_events != n->frame_reads + n->read_gone + n->level_dropped + rp->reads.count) {
+		esim_breach(w, "%s: %" PRIu64 " snapshot events, %" PRIu64 " read, %" PRIu64 " gone, %" PRIu64
+			" dropped at a level and %u waiting", p->cfg->name, n->snap_events, n->frame_reads, n->read_gone,
+			n->level_dropped, (unsigned)rp->reads.count);
+	}
+}
+
 static void check_peer(esim_world *w, const esim_peer *p)
 {
 	const esim_rpeer *rp = &w->repl->peer[p->index];
 	uint32_t bound = w->sc->world.bound;
 
 	check_served(w, p);
+	check_frames(w, p);
 	if (rp->counts.held == 0u && rp->counts.made != 0u && rp->n.stepbacks != 0u) {
 		esim_breach(w, "%s: %" PRIu64 " step-backs on a connection that held nothing back", p->cfg->name,
 			rp->n.stepbacks);

@@ -203,9 +203,9 @@ struct kpnp_server {
 	kpnp_mspan snap_out;             /* in tick_arena: the parts of the snapshot being made, 8 x KPNP_MTU_MAX */
 	kpnp_arena shadow_arena;         /* the shadow's own, outside the store's share (shadow_on) */
 	bool shadow_on;
-	uint8_t *shadow;                 /* in shadow_arena: ts_entities rows of shadow_row bytes, what the binding
-	                                    reads of each entity's row in the newest kept tick; NULL: none */
-	kpnp_class_id *shadow_cls;       /* in shadow_arena with it: the class each shadow row was read under (0: none) */
+	uint8_t *shadow;                 /* in shadow_arena after shadow_cls: ts_entities rows of shadow_row bytes, what
+	                                    the binding reads of each entity's row in the newest kept tick; NULL: none */
+	kpnp_class_id *shadow_cls;       /* in shadow_arena, first: the class each shadow row was read under (0: none) */
 	size_t shadow_row;               /* the bytes of one shadow row, a multiple of 8 */
 	uint64_t ts_level;               /* the level_gen whose ticks it holds */
 	size_t ts_entities;              /* the entity numbers it was made for */

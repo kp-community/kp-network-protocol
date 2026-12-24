@@ -828,7 +828,7 @@ kpnp_result kpnp_tickstore_row_of(const kpnp_tickstore *ts, kpnp_entity e, kpnp_
 	return out->h != 0u ? KPNP_OK : KPNP_EMPTY;
 }
 
-kpnp_result kpnp_tickstore_row_get(const kpnp_tickstore *ts, kpnp_tickstore_ref ref, kpnp_tickstore_row *out)
+kpnp_result kpnp_tickstore_row_get(kpnp_tickstore *ts, kpnp_tickstore_ref ref, kpnp_tickstore_row *out)
 {
 	ts_head h = {0u, 0u, 0u, 0u};
 	const uint8_t *packed = ts != NULL && out != NULL ? head_of(ts, ref, &h) : NULL;
@@ -839,6 +839,7 @@ kpnp_result kpnp_tickstore_row_get(const kpnp_tickstore *ts, kpnp_tickstore_ref 
 	out->cls = kpnp_class_id_of(h.cls);
 	out->tick = ts->slot[h.slot].t;
 	out->packed = kpnp_span_of(packed, h.size);
+	ts->st.rows_read++;
 	return KPNP_OK;
 }
 

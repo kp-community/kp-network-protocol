@@ -11,10 +11,11 @@
 #include "endpoint/kpnp_client_impl.h"
 #include "endpoint/kpnp_endargs.h"
 
-/* The class last looked up in a read: rows come in runs of a class, and a class is few. An entry of a class with no
-   binding is held too (bind NULL). */
+/* The class last looked up in a read: rows come in runs of a class, and classes are few. An entry of a class with
+   no binding is held too (bind NULL). */
 typedef struct read_class {
-	const kpnp_rec_ctx *ctx; /* the session's classes, for the unpack */
+	const kpnp_rec_ctx *ctx; /* the session's classes, for the unpack: the read's, kept here to spare read_row a
+	                            sixth parameter */
 	bool valid;
 	kpnp_class_id id;
 	const kpnp_binding *bind;
@@ -22,17 +23,16 @@ typedef struct read_class {
 	size_t size;           /* the binding's row size */
 } read_class;
 
-/* The class's binding, from the held entry when it is the class asked for. */
-static const read_class *read_class_get(const kpnp_client *c, read_class *hold, kpnp_class_id id)
+/* Makes hold the entry of class id: kept when it already is, else looked up. */
+static void read_class_get(const kpnp_client *c, read_class *hold, kpnp_class_id id)
 {
-	if (!hold->valid || hold->id.v != id.v) {
+	if (!hold->valid || !kpnp_class_id_eq(hold->id, id)) {
 		hold->valid = true;
 		hold->id = id;
 		hold->size = 0u;
 		hold->cls = NULL;
 		hold->bind = kpnp_session_decl_binding(c->conn.sess, id, &hold->size);
 	}
-	return hold;
 }
 
 /* 8.1: before any row is written, every class among the snapshot's rows, the player's included when its row is
@@ -44,13 +44,12 @@ static kpnp_result read_strides(const kpnp_client *c, const kpnp_snapdec_snap *s
 
 	for (i = out->player_row != NULL ? 0u : 1u; i <= snap->count; i++) {
 		kpnp_snapdec_row row;
-		const read_class *k;
 
 		if (kpnp_snapdec_row_at(snap, i, &row) != KPNP_OK) {
 			return KPNP_E_STATE;
 		}
-		k = read_class_get(c, hold, row.cls);
-		if (k->bind != NULL && k->size > out->row_stride) {
+		read_class_get(c, hold, row.cls);
+		if (hold->bind != NULL && hold->size > out->row_stride) {
 			return KPNP_E_INVALID;
 		}
 	}
@@ -76,7 +75,6 @@ static kpnp_result read_row(const kpnp_client *c, const kpnp_snapdec_snap *snap,
 {
 	kpnp_wval wire[KPNP_CLASS_MAX_FIELDS];
 	uint8_t none = 0u; /* a row of no bytes: the binding holds no member, and writes nothing */
-	const read_class *k;
 	kpnp_snapdec_row row;
 	size_t kept;
 	void *dst = read_dst(out, i);
@@ -88,8 +86,8 @@ static kpnp_result read_row(const kpnp_client *c, const kpnp_snapdec_snap *snap,
 		out->entities[i - 1u] = row.entity;
 		out->class_of[i - 1u] = row.cls;
 	}
-	k = read_class_get(c, hold, row.cls);
-	if (k->bind == NULL || dst == NULL) {
+	read_class_get(c, hold, row.cls);
+	if (hold->bind == NULL || dst == NULL) {
 		if (i != 0u && dst != NULL) {
 			memset(dst, 0, out->row_stride);
 		}
@@ -105,7 +103,7 @@ static kpnp_result read_row(const kpnp_client *c, const kpnp_snapdec_snap *snap,
 	if (kept != KPNP_ROWPACK_NONE) {
 		wire[kept].v = row.event;
 	}
-	return kpnp_bind_to_row(k->bind, wire, k->size != 0u ? dst : &none);
+	return kpnp_bind_to_row(hold->bind, wire, hold->size != 0u ? dst : &none);
 }
 
 /* 8.1: the rows of the snapshot, the player's first. */
@@ -118,8 +116,11 @@ static kpnp_result read_rows(const kpnp_client *c, const kpnp_snapdec_snap *snap
 	memset(&hold, 0, sizeof hold);
 	hold.ctx = kpnp_session_decl_rec_ctx(c->conn.sess);
 	r = read_strides(c, snap, out, &hold);
+	if (r == KPNP_OK && hold.ctx == NULL) {
+		return KPNP_E_STATE;
+	}
 	for (i = 0u; r == KPNP_OK && i <= snap->count; i++) {
-		r = hold.ctx != NULL ? read_row(c, snap, i, out, &hold) : KPNP_E_STATE;
+		r = read_row(c, snap, i, out, &hold);
 	}
 	return r;
 }
