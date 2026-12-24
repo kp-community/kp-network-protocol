@@ -920,6 +920,89 @@ static void level_with_larger_rows(void)
 	finish();
 }
 
+/* ---- an entity whose row keeps changing rests ---- */
+
+/* The rest of kpnp_server_tick.c: the changed ticks in a row that begin it, and its ticks. */
+#define REST_CHANGES 3u
+#define REST_TICKS 32u
+
+/* The server's counts of rows compared with the shadow and of rows packed with no compare. */
+static uint64_t compared(void)
+{
+	return g.s->shadow_compared;
+}
+
+static uint64_t skipped(void)
+{
+	return g.s->shadow_skipped;
+}
+
+/* Entity 1 changes at every tick, entity 3 until a tick inside its rest, entity 2 never. After REST_CHANGES changes
+   in a row an entity rests: REST_TICKS ticks packed with no compare. The tick after keeps its bytes again (packed);
+   from the next, entity 3, which stopped, is copied, and entity 1, which did not, rests again. */
+static void changing_rows_rest(void)
+{
+	uint32_t t;
+
+	server_shape(F_N, false, 0u);
+	world(4u);
+	put(1u, 1u);
+	put(2u, 2u);
+	put(3u, 3u);
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	for (t = 2u; t <= 1u + REST_CHANGES + REST_TICKS; t++) {
+		put(1u, 100u + t);
+		put(3u, 200u + (t < 20u ? t : 20u));
+		TEST_CHECK(tick(t) == KPNP_OK);
+		if (t == 1u + REST_CHANGES) { /* the third change: packed, compared, and the rest begins */
+			TEST_CHECK(counts().rows_packed == 3u + 2u * REST_CHANGES && counts().rows_copied == REST_CHANGES);
+			TEST_CHECK(compared() == 3u + 3u * REST_CHANGES && skipped() == 0u);
+		}
+	}
+	TEST_CHECK(skipped() == 2u * REST_TICKS && compared() == 3u + 3u * REST_CHANGES + REST_TICKS);
+	TEST_CHECK(counts().rows_packed == 3u + 2u * (REST_CHANGES + REST_TICKS));
+	TEST_CHECK(counts().rows_copied == REST_CHANGES + REST_TICKS);
+	TEST_CHECK(holds(1u, 100u + t - 1u) && holds(2u, 2u) && holds(3u, 220u));
+	put(1u, 100u + t);
+	TEST_CHECK(tick(t) == KPNP_OK); /* the tick after the rest: 1 and 3 packed, their bytes kept */
+	TEST_CHECK(counts().rows_packed == 5u + 2u * (REST_CHANGES + REST_TICKS));
+	TEST_CHECK(compared() == 6u + 3u * REST_CHANGES + REST_TICKS);
+	put(1u, 101u + t);
+	TEST_CHECK(tick(t + 1u) == KPNP_OK); /* 1 changed again: it rests; 3 is copied */
+	TEST_CHECK(counts().rows_packed == 6u + 2u * (REST_CHANGES + REST_TICKS));
+	TEST_CHECK(counts().rows_copied == 3u + REST_CHANGES + REST_TICKS);
+	put(1u, 102u + t);
+	TEST_CHECK(tick(t + 2u) == KPNP_OK);
+	TEST_CHECK(skipped() == 2u * REST_TICKS + 1u && counts().rows_copied == 5u + REST_CHANGES + REST_TICKS);
+	TEST_CHECK(holds(1u, 102u + t) && holds(2u, 2u) && holds(3u, 220u));
+	finish();
+}
+
+/* Rows that change on fewer ticks in a row than begin a rest are copied whenever they do not: an "event" given and
+   cleared (two changes), and a row that changes at every other tick. */
+static void short_changes_do_not_rest(void)
+{
+	uint32_t t;
+
+	server_shape(F_N, false, 0u);
+	world(3u);
+	put(1u, 1u);
+	put(2u, 2u);
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	for (t = 2u; t <= 41u; t++) {
+		g_row[1].event = t % 10u == 2u ? 7u : 0u; /* given at ticks 2, 12, 22, 32, cleared at the tick after */
+		if (t % 2u == 0u) {
+			put(2u, 100u + t);
+		}
+		TEST_CHECK(tick(t) == KPNP_OK);
+	}
+	TEST_CHECK(skipped() == 0u);
+	TEST_CHECK_(counts().rows_packed == 2u + 8u + 20u && counts().rows_copied == 40u - 8u + 20u,
+	            "packed %llu copied %llu", (unsigned long long)counts().rows_packed,
+	            (unsigned long long)counts().rows_copied);
+	finish();
+}
+
 /* ---- two servers, one with no room for the shadow ---- */
 
 #define RUN_TICKS 160u
@@ -1089,7 +1172,8 @@ static void servers_store_equal_ticks(void)
 }
 
 /* A crowded world of 300 entities over 40 steady ticks: the rows packed in a tick are the rows that changed, the
-   rest are copied. Idle: six move in a tick; crowded: 108 do (90 moving, 18 animated). */
+   rest are copied. Idle: six move at every tick; crowded: 108 do (90 moving, 18 animated). The same entities move
+   at every tick, as the lab's movers do, so those that rest are those that change. */
 static void rows_packed_equal_rows_changed(void)
 {
 	static const uint32_t moving[2] = {6u, 108u};
@@ -1112,7 +1196,7 @@ static void rows_packed_equal_rows_changed(void)
 		TEST_CHECK(before.rows_packed == 300u && before.rows_copied == 0u);
 		for (t = 2u; t <= 41u; t++) {
 			for (e = 0u; e < moving[pass]; e++) {
-				put(1u + (uint32_t)((t * 7u + e * 13u) % 300u), ++serial);
+				put(1u + (e * 37u) % 300u, ++serial);
 			}
 			TEST_CHECK(tick(t) == KPNP_OK);
 		}
@@ -1409,6 +1493,8 @@ TEST_LIST = {
 	{"refused_before_rows_keeps_the_shadow", refused_before_rows_keeps_the_shadow},
 	{"refused_after_rows_forgets_the_shadow", refused_after_rows_forgets_the_shadow},
 	{"level_with_larger_rows", level_with_larger_rows},
+	{"changing_rows_rest", changing_rows_rest},
+	{"short_changes_do_not_rest", short_changes_do_not_rest},
 	{"rows_packed_equal_rows_changed", rows_packed_equal_rows_changed},
 	{"class_larger_than_the_shadow_row", class_larger_than_the_shadow_row},
 	{"shadow_is_outside_the_stores_share", shadow_is_outside_the_stores_share},

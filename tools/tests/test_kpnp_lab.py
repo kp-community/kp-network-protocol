@@ -1205,7 +1205,16 @@ class NewFigures(unittest.TestCase):
         }
         case["work"] = {
             "tick_store": {
-                k: summary(3) for k in ("rows_packed", "rows_copied", "bytes_compared", "rows_read", "evictions")
+                k: summary(3)
+                for k in (
+                    "rows_packed",
+                    "rows_copied",
+                    "rows_compared",
+                    "rows_compare_skipped",
+                    "bytes_compared",
+                    "rows_read",
+                    "evictions",
+                )
             },
             "encoder": {k: summary(4) for k in ("rows_unpacked", "records_encoded", "records_remembered", "held")},
             "snapshots": {

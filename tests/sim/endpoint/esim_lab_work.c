@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The lab mode's counted work (esim_lab.h, esim_lab_priv.h): what the library did in the steady window, read from its
    own counts, so that a change of the work shows as a change of a figure and not of a clock. At each server tick the
-   tick store's and the encoder's own counts are read (white-box) and the growth since the tick before goes into the
-   window's series. A count that falls (the store and the encoder are made anew with a level) starts again from zero.
+   tick store's and the encoder's own counts, and the server's of the rows its tick compared with the shadow and of
+   those it packed with no compare (kpnp_server_tick.c, "The rest"), are read (white-box) and the growth since the
+   tick before goes into the window's series. A count that falls (the store and the encoder are made anew with a level) starts again from zero.
    A snapshot's parts and held-back records, and the entities and class runs of a frame's read, are added where they
    happen. */
 
@@ -51,8 +52,8 @@ void esim_lab_work_free(lab_work *k)
 }
 
 enum {
-	WK_ROWS_PACKED, WK_ROWS_COPIED, WK_BYTES_COMPARED, WK_ROWS_READ, WK_EVICTIONS, WK_ROWS_UNPACKED,
-	WK_RECORDS_ENCODED, WK_RECORDS_REMEMBERED, WK_HELD
+	WK_ROWS_PACKED, WK_ROWS_COPIED, WK_ROWS_COMPARED, WK_ROWS_COMPARE_SKIPPED, WK_BYTES_COMPARED, WK_ROWS_READ,
+	WK_EVICTIONS, WK_ROWS_UNPACKED, WK_RECORDS_ENCODED, WK_RECORDS_REMEMBERED, WK_HELD
 };
 
 _Static_assert(WK_HELD + 1u == LAB_WORK, "the counts of the work figures");
@@ -64,6 +65,8 @@ static void work_read(const kpnp_server *s, uint64_t out[LAB_WORK])
 	kpnp_snapenc_stats en;
 
 	memset(out, 0, LAB_WORK * sizeof *out);
+	out[WK_ROWS_COMPARED] = s->shadow_compared;
+	out[WK_ROWS_COMPARE_SKIPPED] = s->shadow_skipped;
 	if (s->ts != NULL) {
 		memset(&ts, 0, sizeof ts);
 		kpnp_tickstore_stats_get(s->ts, &ts);
@@ -174,6 +177,8 @@ void esim_lab_work_json(const esim_world *w, lab_json *j)
 	lab_json_object(j, "tick_store");
 	work_series(j, "rows_packed", &k->per_tick[WK_ROWS_PACKED]);
 	work_series(j, "rows_copied", &k->per_tick[WK_ROWS_COPIED]);
+	work_series(j, "rows_compared", &k->per_tick[WK_ROWS_COMPARED]);
+	work_series(j, "rows_compare_skipped", &k->per_tick[WK_ROWS_COMPARE_SKIPPED]);
 	work_series(j, "bytes_compared", &k->per_tick[WK_BYTES_COMPARED]);
 	work_series(j, "rows_read", &k->per_tick[WK_ROWS_READ]);
 	work_series(j, "evictions", &k->per_tick[WK_EVICTIONS]);

@@ -37,8 +37,8 @@ the same form.
                      "server_split": { "tick_store", "conns", "levels", "live",
                                        "conn_parts": { "s0_queue", "s1_queue", "rx_streams", "direct_queue", "session",
                                                        "delivery_other", "endpoint", "free", "block" } } },
-      "work":      { "tick_store": { "rows_packed", "rows_copied", "bytes_compared", "rows_read",
-                                     "evictions": SUMMARY },
+      "work":      { "tick_store": { "rows_packed", "rows_copied", "rows_compared", "rows_compare_skipped",
+                                     "bytes_compared", "rows_read", "evictions": SUMMARY },
                      "encoder": { "rows_unpacked", "records_encoded", "records_remembered", "held": SUMMARY },
                      "snapshots": { "made", "parts": SUMMARY, "held_per_snapshot": SUMMARY, "held_snapshots",
                                     "held_at_part_cap", "held_below_part_cap" },
@@ -150,7 +150,9 @@ What the members mean:
   and the block (`block`, the sum of the others).
 - `work` is what the library did, counted in the steady window, equal on every repeat and on every preset: the tick
   store's and the encoder's own counts, the growth of each in every server tick as a SUMMARY (`rows_packed`,
-  `rows_copied`, `bytes_compared`, `rows_read` (the rows the encoder read from the store), `evictions`;
+  `rows_copied`, `rows_compared` and `rows_compare_skipped` (the server's: the rows its tick compared with the bytes
+  it kept of the tick before, and the rows it packed with no compare because their entity had changed on the ticks
+  before and rests), `bytes_compared`, `rows_read` (the rows the encoder read from the store), `evictions`;
   `rows_unpacked`, `records_encoded`, `records_remembered`, `held`);
   `snapshots` the snapshots made in the window (`made`), their parts and the records each held back as SUMMARYs over
   the snapshots, how many held any (`held_snapshots`) and whether such a snapshot had as many parts as it may (a

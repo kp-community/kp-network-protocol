@@ -17,6 +17,8 @@
   {"test": "unit.server_tick", "case": "refused_before_rows_keeps_the_shadow", "level": "L2", "covers": ["type:kpnp_tick"], "presets": "all", "reference": null},
   {"test": "unit.server_tick", "case": "refused_after_rows_forgets_the_shadow", "level": "L2", "covers": ["type:kpnp_tick"], "presets": "all", "reference": null},
   {"test": "unit.server_tick", "case": "level_with_larger_rows", "level": "L2", "covers": ["type:kpnp_tick", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "changing_rows_rest", "level": "L2", "covers": ["type:kpnp_tick", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.server_tick", "case": "short_changes_do_not_rest", "level": "L2", "covers": ["type:kpnp_tick", "REQ-REG-016"], "presets": "all", "reference": null},
   {"test": "unit.server_tick", "case": "rows_packed_equal_rows_changed", "level": "L2", "covers": ["type:kpnp_tick", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.server_tick", "case": "servers_store_equal_ticks", "level": "L2x", "covers": ["type:kpnp_tick", "record:entity", "REQ-REG-016"], "presets": "all", "reference": null},
   {"test": "unit.bind_keep", "case": "equal_rows_judge_alike", "level": "L2", "covers": ["type:kpnp_field_bind"], "presets": "all", "reference": null},

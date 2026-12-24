@@ -37,24 +37,37 @@
    the share; so a budget that holds the store without it is never refused for it. Otherwise neither is taken, and
    a snapshot with a base is made by the rule with no base.
 
-   The shadow. A row that equals the row of the tick before is neither judged nor packed again: the store copies
-   the newest tick's packed row (kpnp_tickstore_tick_same). For that the server keeps, for each entity number the
-   store is made for, the bytes of the caller's row that its binding reads (kpnp_bind_member_bytes, at most
-   shadow_row of them, the greatest of the level's entity classes) and the class they were read under. It is
-   taken in an arena of its own over the allocator, outside the store's share, so the store holds as many pages,
-   and evicts as often, as it would without it; it is taken only when tick_store_budget is 0 (a configured budget
-   is a ceiling for the store and the blocks, and leaves no room beside it) and when it is at most an ENC_SHARE-th
-   of the store's share (entity numbers x (shadow_row + 4) bytes: at 2048 entity numbers and 96-byte rows about
+   The shadow. A row that equals the row of the tick before is neither judged nor packed again: the store copies the
+   newest tick's packed row (kpnp_tickstore_tick_same). For that the server keeps, for each entity number the store
+   is made for, the bytes of the caller's row that its binding reads (kpnp_bind_member_bytes, at most shadow_row of
+   them, the greatest of the level's entity classes) and the class they were read under. It is taken in an arena of
+   its own over the allocator, outside the store's share, so the store holds as many pages, and evicts as often, as
+   it would without it; it is taken only when tick_store_budget is 0 (a configured budget is a ceiling for the store
+   and the blocks, and leaves no room beside it) and when it is at most an ENC_SHARE-th of the store's share (entity
+   numbers x (shadow_row + 5) bytes, the rest's byte included: at 2048 entity numbers and 96-byte rows about
    200 KB). Otherwise, or when the allocator cannot give it, there is none and every row is judged and packed; a
-   store made without one gets one when it is made again for a level that has room for it. A row is copied only
-   when all of these hold: the shadow holds bytes for the entity under the row's class, the row's bytes equal
-   them, the newest tick recorded no "event" for the entity (a repeated "event" is recorded at every tick it is
-   given), and the store holds the entity in the newest tick (kpnp_tickstore_tick_same refuses a row beyond a
-   smaller count than the tick before gave); any doubt judges and packs the row. A class whose members do not fit
-   shadow_row is judged every tick. The shadow holds only rows of the newest kept tick: it is forgotten whole when
-   a tick that walked rows is not kept (a tick refused before its first row walked nothing and keeps it), when the
-   store is reset for a new level, and with the store when that is made again (a level whose rows need a larger
-   shadow row). A present row of class 0 forgets its entity's. */
+   store made without one gets one when it is made again for a level that has room for it. A row is copied only when
+   all of these hold: the shadow holds bytes for the entity under the row's class, the row's bytes equal them, the
+   newest tick recorded no "event" for the entity (a repeated "event" is recorded at every tick it is given), and
+   the store holds the entity in the newest tick (kpnp_tickstore_tick_same refuses a row beyond a smaller count than
+   the tick before gave); any doubt judges and packs the row. A class whose members do not fit shadow_row is judged
+   every tick. The shadow holds only rows of the newest kept tick: it is forgotten whole when a tick that walked
+   rows is not kept (a tick refused before its first row walked nothing and keeps it), when the store is reset for a
+   new level, and with the store when that is made again (a level whose rows need a larger shadow row). A present
+   row of class 0 forgets its entity's.
+
+   The rest. Comparing a row that changes costs work and saves none, and in a fight nearly every row changes each
+   tick. So an entity whose row changed on SHADOW_CHANGES ticks in a row (compared under the same class, its bytes
+   differing) rests: for the next SHADOW_REST ticks its row is judged and packed with no compare, as with no shadow,
+   and its shadow holds nothing. The tick after the rest keeps its bytes again (it is packed: the shadow held none)
+   and leaves one change short of a rest, so an entity that still moves rests again at the next tick, and one that
+   has stopped is copied from it on. A moving entity thus pays a compare on 2 ticks of every SHADOW_REST + 2; an
+   entity that stops is packed for at most SHADOW_REST ticks more, which costs what every row cost before the
+   shadow. Three changes in a row, so that an "event" given and cleared (two changes) or a row that changes once (a
+   door that starts, an item taken) keeps its copies; 32 ticks, a few seconds at the rates servers run, so that a
+   moving entity is compared on one tick in 17. One byte for each entity number holds this, after the shadow's rows
+   (shadow_rest): below SHADOW_CHANGES the changes in a row, above it the ticks of rest left plus SHADOW_CHANGES. It
+   is forgotten with the shadow. Whether a row is copied or packed never changes the bytes of the tick. */
 
 #include <string.h>
 
@@ -74,6 +87,10 @@
 #define ENC_SHARE ((size_t)8u)
 /* What the shadow's arena may take beyond the shadow itself: its chunk's head and alignment. */
 #define SHADOW_HEAD ((size_t)256u)
+/* The rest (the header comment): the changed ticks in a row that begin it, and its ticks. */
+#define SHADOW_CHANGES 3u
+#define SHADOW_REST 32u
+_Static_assert(SHADOW_CHANGES >= 1u && SHADOW_CHANGES + SHADOW_REST <= 255u, "the rest fits a byte");
 
 /* ---- the budget ---- */
 
@@ -172,6 +189,7 @@ void kpnp_srv_tick_release(kpnp_server *s)
 	s->shadow = NULL;
 	s->shadow_cls = NULL;
 	s->shadow_row = 0u;
+	s->shadow_rest = NULL;
 	s->ts_level = 0u;
 	s->ts_entities = 0u;
 	s->ts_page = 0u;
@@ -262,6 +280,13 @@ static bool hold_back_fits(kpnp_tickstore_config *cfg, size_t budget)
 	return true;
 }
 
+/* The bytes of a shadow of row bytes a row for each of entities entity numbers: the class, the row and the rest's
+   byte of each. */
+static size_t shadow_bytes(size_t entities, size_t row)
+{
+	return kpnp_size_mul(entities, kpnp_size_add(kpnp_size_add(row, sizeof(kpnp_class_id)), 1u));
+}
+
 /* The bytes of one shadow row for the classes of the current level: the most any entity class binding reads,
    to a multiple of 8, at least 8. */
 static size_t shadow_row_for(const kpnp_server *s)
@@ -283,7 +308,7 @@ static size_t shadow_row_for(const kpnp_server *s)
    default, and the shadow is at most an ENC_SHARE-th of the store's share (the header comment). */
 static bool shadow_room(const kpnp_server *s, size_t entities, size_t row)
 {
-	size_t bytes = kpnp_size_mul(entities, kpnp_size_add(row, sizeof(kpnp_class_id)));
+	size_t bytes = shadow_bytes(entities, row);
 
 	return s->tick_budget == 0u && bytes <= store_budget(s, entities) / ENC_SHARE;
 }
@@ -292,7 +317,7 @@ static bool shadow_room(const kpnp_server *s, size_t entities, size_t row)
 static void shadow_make(kpnp_server *s, size_t entities)
 {
 	size_t row = shadow_row_for(s);
-	size_t bytes = kpnp_size_mul(entities, kpnp_size_add(row, sizeof(kpnp_class_id)));
+	size_t bytes = shadow_bytes(entities, row);
 	void *p = NULL;
 
 	if (!shadow_room(s, entities, row) ||
@@ -307,21 +332,24 @@ static void shadow_make(kpnp_server *s, size_t entities)
 	s->shadow_cls = p;
 	s->shadow = (uint8_t *)p + entities * sizeof(kpnp_class_id);
 	s->shadow_row = row;
+	s->shadow_rest = s->shadow + entities * row;
 }
 
-/* The shadow holds no bytes for entity i (an entity number past the store's has none). */
+/* The shadow holds no bytes for entity i, which does not rest (an entity number past the store's has none). */
 static void shadow_clear(kpnp_server *s, size_t i)
 {
 	if (s->shadow_cls != NULL && i < s->ts_entities) {
 		s->shadow_cls[i].v = 0u;
+		s->shadow_rest[i] = 0u;
 	}
 }
 
-/* The shadow holds nothing. */
+/* The shadow holds nothing, and no entity rests. */
 static void shadow_forget(kpnp_server *s)
 {
 	if (s->shadow_cls != NULL) {
 		memset(s->shadow_cls, 0, s->ts_entities * sizeof s->shadow_cls[0]);
+		memset(s->shadow_rest, 0, s->ts_entities);
 	}
 }
 
@@ -445,30 +473,67 @@ static bool event_at_newest(const kpnp_server *s, const walk_state *ws, kpnp_ent
 	return kpnp_tickstore_event(s->ts, e, &value, &t) == KPNP_OK && t.v == ws->newest.v;
 }
 
-/* Entity i of the tick being built, row of class ws->k at row: copied from the newest tick when the shadow holds
-   this row's bytes under this class (the header comment), else judged and packed and the shadow keeps its bytes. */
+/* Entity i, which rests: judged and packed with no compare, one tick of its rest gone; after the last its shadow
+   is kept again and counts as one change (the header comment). */
+static kpnp_result row_rest(kpnp_server *s, const walk_state *ws, size_t i, const void *row)
+{
+	uint8_t left = (uint8_t)(s->shadow_rest[i] - 1u);
+
+	s->shadow_rest[i] = left > SHADOW_CHANGES ? left : (uint8_t)(SHADOW_CHANGES - 1u);
+	s->shadow_skipped++;
+	return row_put(s, ws->k, kpnp_entity_of((uint32_t)i), row);
+}
+
+/* Entity i of the tick being built, row of class ws->k at row, not copied: judged and packed. The shadow keeps its
+   bytes (they are in it already) under the class, and when it held them under this class the changes in a row
+   count this one if changed (else they begin again); or the entity rests when they reach SHADOW_CHANGES, and the
+   shadow holds none (the header comment). */
+static kpnp_result row_keep(kpnp_server *s, const walk_state *ws, size_t i, const void *row, bool changed)
+{
+	uint8_t *rest = &s->shadow_rest[i];
+	bool same_class = s->shadow_cls[i].v == ws->k->cls->id.v;
+	kpnp_result r = row_put(s, ws->k, kpnp_entity_of((uint32_t)i), row);
+
+	if (same_class) {
+		*rest = changed ? (uint8_t)(*rest + 1u) : 0u;
+	}
+	if (r != KPNP_OK || *rest == SHADOW_CHANGES) {
+		*rest = r == KPNP_OK ? (uint8_t)(SHADOW_CHANGES + SHADOW_REST) : 0u;
+		s->shadow_cls[i].v = 0u;
+		return r;
+	}
+	s->shadow_cls[i] = ws->k->cls->id;
+	return r;
+}
+
+/* Entity i of the tick being built, row of class ws->k at row: packed with no compare while it rests, else copied
+   from the newest tick when the shadow holds this row's bytes under this class (the header comment), else judged
+   and packed (row_keep). */
 static kpnp_result row_take(kpnp_server *s, const walk_state *ws, size_t i, const void *row)
 {
 	kpnp_entity e = kpnp_entity_of((uint32_t)i);
-	kpnp_class_id *cls;
 	kpnp_result r;
+	bool same_class;
 	bool equal;
 
 	if (!ws->shadowed) {
 		shadow_clear(s, i);
 		return row_put(s, ws->k, e, row);
 	}
-	cls = &s->shadow_cls[i];
+	if (s->shadow_rest[i] > SHADOW_CHANGES) {
+		return row_rest(s, ws, i, row);
+	}
+	same_class = s->shadow_cls[i].v == ws->k->cls->id.v;
 	equal = kpnp_bind_compare_update(ws->k->binding, row, s->shadow + i * s->shadow_row);
-	if (equal && cls->v == ws->k->cls->id.v && ws->have_newest && !event_at_newest(s, ws, e)) {
+	s->shadow_compared++;
+	if (equal && same_class && ws->have_newest && !event_at_newest(s, ws, e)) {
 		r = kpnp_tickstore_tick_same(s->ts, e);
 		if (r != KPNP_E_INVALID) {
+			s->shadow_rest[i] = 0u;
 			return r; /* copied, or the store has no room */
 		}
 	}
-	r = row_put(s, ws->k, e, row);
-	cls->v = r == KPNP_OK ? ws->k->cls->id.v : 0u;
-	return r;
+	return row_keep(s, ws, i, row, same_class && !equal);
 }
 
 /* The class of id for the walk: KPNP_E_INVALID for a class the level does not declare or not of kind 1. */

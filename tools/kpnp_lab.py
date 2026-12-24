@@ -92,7 +92,15 @@ BENCH_PHASES = {
 }
 SUMMARY_KEYS = ("n", "sum", "min", "median", "p90", "p99", "max")
 WORK_MEMBERS = {  # the members of a case's `work`, by group: a summary, or a count
-    "tick_store": ("rows_packed", "rows_copied", "bytes_compared", "rows_read", "evictions"),
+    "tick_store": (
+        "rows_packed",
+        "rows_copied",
+        "rows_compared",
+        "rows_compare_skipped",
+        "bytes_compared",
+        "rows_read",
+        "evictions",
+    ),
     "encoder": ("rows_unpacked", "records_encoded", "records_remembered", "held"),
     "snapshots": ("made", "completed", "parts", "held_per_snapshot", "held_snapshots"),
     "level_change": ("starts", "time_us", "to_based_us"),
@@ -1235,6 +1243,8 @@ def make_tables(results):
             [
                 "rows packed/tick",
                 "rows copied/tick",
+                "rows compared/tick",
+                "compares skipped/tick",
                 "bytes compared/tick",
                 "rows read/tick",
                 "evictions",
@@ -1449,6 +1459,8 @@ def _row_work(c, run=None):
     return [
         stat(ts, "rows_packed"),
         stat(ts, "rows_copied"),
+        stat(ts, "rows_compared"),
+        stat(ts, "rows_compare_skipped"),
         stat(ts, "bytes_compared"),
         stat(ts, "rows_read"),
         dig(ts, "evictions", "sum"),
