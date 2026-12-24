@@ -712,6 +712,53 @@ kpnp_result kpnp_tickstore_tick_row(kpnp_tickstore *ts, kpnp_entity e, const kpn
 	return KPNP_OK;
 }
 
+/* Copies the row ref names, as it is stored, into slot s (the head names s, the packed bytes are the same): the
+   new reference, or a result. */
+static kpnp_result row_copy(kpnp_tickstore *ts, uint32_t s, kpnp_tickstore_ref ref, kpnp_tickstore_ref *out)
+{
+	ts_head h;
+	const uint8_t *src = head_of(ts, ref, &h);
+	size_t at;
+	uint32_t p;
+
+	if (src == NULL) {
+		return KPNP_E_INVALID;
+	}
+	p = row_room(ts, s, sizeof h + h.size, &at); /* may evict: never the newest tick, whose page src is in */
+	if (p == NONE) {
+		return KPNP_E_NOMEM;
+	}
+	h.slot = s;
+	memcpy(ts->dir[p].mem + at, &h, sizeof h);
+	memcpy(ts->dir[p].mem + at + sizeof h, src, h.size);
+	ts->st.rows_copied++;
+	*out = ref_at(ts, p, at);
+	return KPNP_OK;
+}
+
+kpnp_result kpnp_tickstore_tick_same(kpnp_tickstore *ts, kpnp_entity e)
+{
+	kpnp_tickstore_ref src;
+	kpnp_tickstore_ref ref;
+	kpnp_result r;
+
+	if (ts == NULL || e.v == 0u || e.v >= ts->cfg.entities) {
+		return KPNP_E_INVALID;
+	}
+	if (ts->building == NONE) {
+		return KPNP_E_STATE;
+	}
+	src.h = ts->newest != NONE ? ts->idx_new[e.v] : 0u;
+	if (ts->idx_build[e.v] != 0u || src.h == 0u) {
+		return KPNP_E_INVALID;
+	}
+	r = row_copy(ts, ts->building, src, &ref);
+	if (r == KPNP_OK) {
+		ts->idx_build[e.v] = ref.h;
+	}
+	return r;
+}
+
 static void tick_keep(kpnp_tickstore *ts)
 {
 	uint32_t *idx = ts->idx_new;

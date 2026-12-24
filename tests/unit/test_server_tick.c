@@ -25,6 +25,7 @@ static sh g;
 /* ---- the entity class of these tests ---- */
 
 #define ENT_CLASS 3u
+#define ENT_CLASS_B 4u
 #define BYTES_ROOM 8u
 
 /* Its row: "xval" (form 0, unsigned), "xreal" (form 1), "event" (16: kept beside the row, not in it) and "xbytes"
@@ -57,10 +58,14 @@ static void field(size_t i, const char *name, uint64_t form, uint64_t param, uin
 	g_fb[i].count = 1u;
 }
 
-/* The least classes, and the entity class over rows of row_size bytes whose "xbytes" holds at most room bytes. */
-static kpnp_result classes_with(kpnp_server *s, size_t row_size, size_t room)
+/* The least classes, and the entity class over rows of row_size bytes whose "xbytes" holds at most room bytes, with
+   the first fields of ent_row (F_N: all of them) and, when two, a second entity class of the same fields (a class
+   change that no byte shows). */
+static kpnp_result classes_n(kpnp_server *s, size_t row_size, size_t room, size_t fields, bool two)
 {
-	kpnp_class_desc c[3];
+	kpnp_class_desc c[4];
+	size_t n = two ? 4u : 3u;
+	size_t i;
 
 	field(F_XVAL, "xval", 0u, 0u, KPNP_CT_U32, offsetof(ent_row, xval));
 	field(F_XREAL, "xreal", 1u, 0u, KPNP_CT_F32, offsetof(ent_row, xreal));
@@ -68,7 +73,6 @@ static kpnp_result classes_with(kpnp_server *s, size_t row_size, size_t room)
 	field(F_XBYTES, "xbytes", 2u, room, KPNP_CT_BYTES, offsetof(ent_row, len));
 	g_fb[F_XBYTES].capacity = room;
 	memset(c, 0, sizeof c);
-	c[0].size = c[1].size = c[2].size = (uint32_t)sizeof c[0];
 	c[0].id = kpnp_class_id_of(1u);
 	c[0].kind = KPNP_KIND_PLAYER;
 	c[0].name = "kp.player";
@@ -78,10 +82,23 @@ static kpnp_result classes_with(kpnp_server *s, size_t row_size, size_t room)
 	c[2].id = kpnp_class_id_of(ENT_CLASS);
 	c[2].kind = KPNP_KIND_ENTITY;
 	c[2].name = "kp.entity";
-	c[2].row_size = row_size;
-	c[2].fields = g_fd;
-	c[2].field_count = F_N;
-	return kpnp_server_classes(s, c, 3u);
+	c[3].id = kpnp_class_id_of(ENT_CLASS_B);
+	c[3].kind = KPNP_KIND_ENTITY;
+	c[3].name = "kp.entity2";
+	for (i = 0u; i < n; i++) {
+		c[i].size = (uint32_t)sizeof c[0];
+		if (i >= 2u) {
+			c[i].row_size = row_size;
+			c[i].fields = g_fd;
+			c[i].field_count = fields;
+		}
+	}
+	return kpnp_server_classes(s, c, n);
+}
+
+static kpnp_result classes_with(kpnp_server *s, size_t row_size, size_t room)
+{
+	return classes_n(s, row_size, room, F_N, false);
 }
 
 static kpnp_result classes(kpnp_server *s)
@@ -395,6 +412,7 @@ static void page_from_the_classes(void)
 	}
 	TEST_CHECK(tick(1u) == KPNP_OK);
 	TEST_CHECK(g.s->ts_page >= (size_t)BIG_ROOM + KPNP_TICKSTORE_ROW_HEAD);
+	TEST_CHECK(g.s->shadow == NULL); /* rows of 20 KB leave no room for one */
 	TEST_MSG("page %llu", (unsigned long long)g.s->ts_page);
 	finish();
 }
@@ -658,12 +676,627 @@ static void hold_back_memory_one_byte_either_side(void)
 	TEST_MSG("from %llu", (unsigned long long)on);
 }
 
+/* ---- rows that equal the tick before are copied, not judged and packed again ---- */
+
+static void level_shape(size_t fields, bool two)
+{
+	TEST_ASSERT(sh_level(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(classes_n(g.s, sizeof(ent_row), BYTES_ROOM, fields, two) == KPNP_OK);
+}
+
+static void server_shape(size_t fields, bool two, size_t budget)
+{
+	sh_config(&g, 1u);
+	g.cfg.tick_store_budget = budget;
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(classes_n(g.s, sizeof(ent_row), BYTES_ROOM, fields, two) == KPNP_OK);
+}
+
+static kpnp_tickstore_stats counts(void)
+{
+	kpnp_tickstore_stats st;
+
+	memset(&st, 0, sizeof st);
+	TEST_ASSERT(store() != NULL);
+	kpnp_tickstore_stats_get(store(), &st);
+	return st;
+}
+
+/* The newest tick's row of entity e: its class and "xval" (0 and 0 for none). */
+static uint32_t class_in_newest(uint32_t e, uint64_t *xval)
+{
+	const kpnp_srv_class *k = kpnp_srv_class_of(g.s, kpnp_class_id_of(ENT_CLASS));
+	kpnp_tickstore_ref ref;
+	kpnp_tickstore_row row;
+	kpnp_wval wv[F_N];
+
+	*xval = 0u;
+	if (k == NULL || kpnp_tickstore_row_of(store(), kpnp_entity_of(e), &ref) != KPNP_OK ||
+	    kpnp_tickstore_row_get(store(), ref, &row) != KPNP_OK || kpnp_rowpack_unpack(k->cls, row.packed, wv) != KPNP_OK) {
+		return 0u;
+	}
+	*xval = wv[F_XVAL].v;
+	return row.cls.v;
+}
+
+/* A row whose bytes equal the tick before's, under the same class, is copied; one whose class changes with the
+   same bytes is packed under the new class. */
+static void copies_unchanged_rows_only(void)
+{
+	kpnp_tickstore_stats st;
+
+	server_shape(F_N, true, 0u);
+	world(6u);
+	put(1u, 1u);
+	put(2u, 2u);
+	put(3u, 3u);
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	TEST_CHECK(g.s->shadow != NULL && g.s->shadow_row == sizeof(ent_row));
+	TEST_CHECK(counts().rows_packed == 3u && counts().rows_copied == 0u);
+	TEST_CHECK(tick(2u) == KPNP_OK);
+	st = counts();
+	TEST_CHECK(st.rows_packed == 3u && st.rows_copied == 3u);
+	TEST_CHECK(holds(1u, 1u) && holds(2u, 2u) && holds(3u, 3u));
+	put(2u, 9u);
+	TEST_CHECK(tick(3u) == KPNP_OK);
+	st = counts();
+	TEST_CHECK(st.rows_packed == 4u && st.rows_copied == 5u);
+	TEST_CHECK(holds(1u, 1u) && holds(2u, 9u) && holds(3u, 3u));
+	finish();
+}
+
+/* An entity whose class changes between ticks with the same row bytes is packed under the new class, and copied
+   again from the tick after. */
+static void class_change_with_the_same_bytes(void)
+{
+	uint64_t x;
+
+	server_shape(F_N, true, 0u);
+	world(4u);
+	put(1u, 1u);
+	put(2u, 2u);
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	g_cls[1] = kpnp_class_id_of(ENT_CLASS_B);
+	TEST_CHECK(tick(2u) == KPNP_OK);
+	TEST_CHECK(class_in_newest(1u, &x) == ENT_CLASS_B && x == 1001u);
+	TEST_CHECK(class_in_newest(2u, &x) == ENT_CLASS && x == 1002u);
+	TEST_CHECK(counts().rows_packed == 3u && counts().rows_copied == 1u);
+	TEST_CHECK(tick(3u) == KPNP_OK);
+	TEST_CHECK(class_in_newest(1u, &x) == ENT_CLASS_B);
+	TEST_CHECK(counts().rows_packed == 3u && counts().rows_copied == 3u);
+	g_cls[1] = kpnp_class_id_of(ENT_CLASS); /* and back */
+	TEST_CHECK(tick(4u) == KPNP_OK);
+	TEST_CHECK(class_in_newest(1u, &x) == ENT_CLASS && counts().rows_packed == 4u);
+	g_cls[2] = kpnp_class_id_of(0u); /* gone, and back with the bytes it had */
+	TEST_CHECK(tick(5u) == KPNP_OK && absent(2u));
+	g_cls[2] = kpnp_class_id_of(ENT_CLASS);
+	TEST_CHECK(tick(6u) == KPNP_OK);
+	TEST_CHECK(class_in_newest(2u, &x) == ENT_CLASS && x == 1002u && counts().rows_packed == 5u);
+	finish();
+}
+
+/* A tick with fewer rows than the one before, then one with more: the rows past the smaller count are not in the
+   newest tick, so the store refuses to copy them and they are judged and packed. */
+static void rows_past_a_smaller_count(void)
+{
+	uint32_t e;
+
+	server_shape(F_N, false, 0u);
+	world(10u);
+	for (e = 1u; e <= 9u; e++) {
+		put(e, e);
+	}
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	g_w.count = 5u;
+	TEST_CHECK(tick(2u) == KPNP_OK);
+	TEST_CHECK(counts().rows_packed == 9u && counts().rows_copied == 4u);
+	TEST_CHECK(holds(4u, 4u) && absent(5u) && absent(9u));
+	g_w.count = 10u;
+	TEST_CHECK(tick(3u) == KPNP_OK);
+	TEST_CHECK(counts().rows_packed == 9u + 5u && counts().rows_copied == 4u + 4u);
+	for (e = 1u; e <= 9u; e++) {
+		TEST_CHECK(holds(e, e));
+	}
+	TEST_CHECK(tick(4u) == KPNP_OK && counts().rows_copied == 4u + 4u + 9u);
+	finish();
+}
+
+/* The same non-zero "event" on three ticks in a row is recorded at each, and a zero one after it records nothing
+   new. */
+static void repeated_event_is_recorded_each_tick(void)
+{
+	uint64_t ev = 0u;
+	kpnp_tick at = kpnp_tick_of(0u);
+	uint64_t t;
+
+	server_shape(F_N, false, 0u);
+	world(3u);
+	put(1u, 1u);
+	put(2u, 2u);
+	g_row[1].event = 5u;
+	for (t = 1u; t <= 3u; t++) {
+		TEST_CHECK(tick(t) == KPNP_OK);
+		TEST_CHECK(kpnp_tickstore_event(store(), kpnp_entity_of(1u), &ev, &at) == KPNP_OK && ev == 5u && at.v == t);
+	}
+	TEST_CHECK(counts().rows_packed == 4u && counts().rows_copied == 2u); /* entity 2 copied twice */
+	g_row[1].event = 0u;
+	TEST_CHECK(tick(4u) == KPNP_OK);
+	TEST_CHECK(counts().rows_packed == 5u && counts().rows_copied == 3u);
+	TEST_CHECK(tick(5u) == KPNP_OK);
+	TEST_CHECK(counts().rows_packed == 5u && counts().rows_copied == 5u);
+	TEST_CHECK(kpnp_tickstore_event(store(), kpnp_entity_of(1u), &ev, &at) == KPNP_OK && ev == 5u && at.v == 3u);
+	finish();
+}
+
+/* A tick refused when it begins walked no row: the shadow stays, and the next tick copies what did not change and
+   packs what did, whether it changed before or after the refused call. */
+static void refused_before_rows_keeps_the_shadow(void)
+{
+	server_shape(F_N, false, 0u);
+	world(5u);
+	put(1u, 1u);
+	put(2u, 2u);
+	put(3u, 3u);
+	TEST_CHECK(tick(5u) == KPNP_OK);
+	put(1u, 11u);
+	TEST_CHECK(tick(5u) == KPNP_E_INVALID); /* not above the newest: before any row */
+	TEST_CHECK(counts().rows_packed == 3u && counts().rows_copied == 0u);
+	TEST_CHECK(tick(6u) == KPNP_OK);
+	TEST_CHECK(counts().rows_packed == 4u && counts().rows_copied == 2u);
+	TEST_CHECK(holds(1u, 11u) && holds(2u, 2u) && holds(3u, 3u));
+	finish();
+}
+
+/* A tick refused after rows were walked forgets the shadow: the next tick judges and packs every row. */
+static void refused_after_rows_forgets_the_shadow(void)
+{
+	server_shape(F_N, false, 0u);
+	world(5u);
+	put(1u, 1u);
+	put(2u, 2u);
+	put(3u, 3u);
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	g_row[3].xreal = f32_of(0x7F800000u);
+	TEST_CHECK(tick(2u) == KPNP_E_RANGE);
+	TEST_CHECK(counts().rows_packed == 3u && counts().rows_copied == 2u); /* rows 1 and 2 of the dropped tick */
+	put(3u, 3u);
+	TEST_CHECK(tick(2u) == KPNP_OK);
+	TEST_CHECK(counts().rows_packed == 6u && counts().rows_copied == 2u);
+	TEST_CHECK(tick(3u) == KPNP_OK);
+	TEST_CHECK(counts().rows_packed == 6u && counts().rows_copied == 5u);
+	TEST_CHECK(holds(1u, 1u) && holds(2u, 2u) && holds(3u, 3u));
+	finish();
+}
+
+/* A level whose rows need a larger shadow row than the level before: the store is made again, and the shadow holds
+   the new classes' rows, so they are copied. */
+static void level_with_larger_rows(void)
+{
+	kpnp_tickstore_stats before;
+	uint64_t x;
+
+	server_shape(2u, false, 0u);
+	world(4u);
+	put(1u, 1u);
+	put(2u, 2u);
+	TEST_CHECK(tick(1u) == KPNP_OK && tick(2u) == KPNP_OK);
+	TEST_CHECK(g.s->shadow != NULL && g.s->shadow_row == 8u && counts().rows_copied == 2u);
+	level_shape(F_N, false);
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	TEST_CHECK(g.s->shadow != NULL && g.s->shadow_row == sizeof(ent_row) && counts().rows_packed == 2u);
+	TEST_CHECK(tick(2u) == KPNP_OK);
+	TEST_CHECK(counts().rows_packed == 2u && counts().rows_copied == 2u);
+	TEST_CHECK(class_in_newest(2u, &x) == ENT_CLASS && x == 1002u);
+	level_shape(2u, false); /* and back to rows that fit: the store is kept, the shadow forgotten */
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	before = counts();
+	TEST_CHECK(tick(2u) == KPNP_OK);
+	TEST_CHECK(counts().rows_packed == before.rows_packed && counts().rows_copied == before.rows_copied + 2u);
+	finish();
+}
+
+/* ---- two servers, one with no room for the shadow ---- */
+
+#define RUN_TICKS 160u
+#define RUN_ENTITIES 40u
+#define RUN_COUNT 48u
+#define RUN_LEVEL_AT 90u
+#define NO_SHADOW_BUDGET ((size_t)64u << 20) /* a configured budget leaves no room for a shadow */
+
+typedef struct run_trace {
+	kpnp_result result[RUN_TICKS];
+	uint64_t digest[RUN_TICKS];
+	uint64_t packed;
+	uint64_t copied;
+	bool shadow;
+} run_trace;
+
+static uint32_t g_seed;
+static uint8_t g_class_was[WORLD_MAX];
+
+static uint32_t draw(uint32_t n)
+{
+	g_seed ^= g_seed << 13;
+	g_seed ^= g_seed >> 17;
+	g_seed ^= g_seed << 5;
+	return g_seed % n;
+}
+
+static uint64_t mix(uint64_t h, uint64_t v)
+{
+	return (h ^ v) * 1099511628211u;
+}
+
+/* What the newest tick holds of the world: every entity's class, tick and packed bytes, and its newest "event". */
+static uint64_t newest_digest(size_t count)
+{
+	uint64_t h = 14695981039346656037u;
+	uint32_t e;
+
+	for (e = 1u; e < count; e++) {
+		kpnp_tickstore_ref ref;
+		kpnp_tickstore_row row;
+		uint64_t ev = 0u;
+		kpnp_tick at = kpnp_tick_of(0u);
+		size_t i;
+
+		if (kpnp_tickstore_row_of(store(), kpnp_entity_of(e), &ref) == KPNP_OK &&
+		    kpnp_tickstore_row_get(store(), ref, &row) == KPNP_OK) {
+			h = mix(mix(mix(h, e), row.cls.v), row.tick.v);
+			for (i = 0u; i < row.packed.n; i++) {
+				h = mix(h, row.packed.p[i]);
+			}
+		}
+		if (kpnp_tickstore_event(store(), kpnp_entity_of(e), &ev, &at) == KPNP_OK) {
+			h = mix(mix(h, ev), at.v);
+		}
+	}
+	return h;
+}
+
+/* One tick's changes to the world: moves, removals, returns with the bytes they had, class changes with the
+   same bytes, events given and cleared. */
+static void world_turn(uint32_t *serial)
+{
+	uint32_t e;
+
+	for (e = 1u; e <= RUN_ENTITIES; e++) {
+		uint32_t d = draw(100u);
+
+		if (d < 55u) {
+			continue;
+		}
+		if (d < 70u && g_cls[e].v != 0u) {
+			uint32_t was = g_cls[e].v;
+			uint32_t ev = g_row[e].event;
+
+			put(e, ++*serial);
+			g_cls[e] = kpnp_class_id_of(was);
+			g_row[e].event = ev;
+		} else if (d < 76u && g_cls[e].v != 0u) {
+			g_class_was[e] = (uint8_t)g_cls[e].v;
+			g_cls[e] = kpnp_class_id_of(0u);
+		} else if (d < 84u && g_cls[e].v == 0u) {
+			g_cls[e] = kpnp_class_id_of(g_class_was[e] != 0u ? g_class_was[e] : ENT_CLASS);
+		} else if (d < 90u && g_cls[e].v != 0u) {
+			g_cls[e] = kpnp_class_id_of(g_cls[e].v == ENT_CLASS ? ENT_CLASS_B : ENT_CLASS);
+		} else if (d < 95u) {
+			g_row[e].event = 1u + draw(3u);
+		} else {
+			g_row[e].event = 0u;
+		}
+	}
+}
+
+/* The seeded run at a budget: its tick results, what the store holds after each, the counts, whether there was a
+   shadow. */
+static void seeded_run(size_t budget, run_trace *out)
+{
+	uint32_t serial = 0u;
+	uint64_t now = 0u;
+	uint32_t e;
+	uint32_t i;
+
+	memset(out, 0, sizeof *out);
+	g_seed = 0x2468ACEu;
+	server_shape(F_N, true, budget);
+	world(RUN_COUNT);
+	memset(g_class_was, 0, sizeof g_class_was);
+	for (e = 1u; e <= RUN_ENTITIES; e++) {
+		put(e, ++serial);
+	}
+	out->shadow = false;
+	for (i = 0u; i < RUN_TICKS; i++) {
+		kpnp_result r;
+		bool refuse = i % 31u == 30u;
+		bool again = i % 23u == 22u;
+
+		if (i == RUN_LEVEL_AT) {
+			level_shape(F_N, true);
+			now = 0u;
+		}
+		world_turn(&serial);
+		g_w.count = i % 9u == 8u && i != RUN_LEVEL_AT && now != 0u ? 30u : RUN_COUNT;
+		if (refuse) { /* the last entity fails the judge, so every row before it is walked */
+			put(RUN_ENTITIES, ++serial);
+			g_row[RUN_ENTITIES].xreal = f32_of(0x7F800000u);
+		}
+		r = tick(again ? now : ++now);
+		if (refuse) {
+			put(RUN_ENTITIES, ++serial);
+		}
+		out->result[i] = r;
+		out->shadow = out->shadow || g.s->shadow != NULL;
+		out->digest[i] = store() != NULL ? newest_digest(RUN_COUNT) : 0u;
+	}
+	out->packed = counts().rows_packed;
+	out->copied = counts().rows_copied;
+	finish();
+}
+
+/* What the newest tick of the store holds, after each tick of a seeded world (moves, removals, returns with the
+   bytes they had, class changes with the same bytes, events, ticks refused before and after their rows, a count
+   that varies, a level change): the same in a server with a shadow and in one without. */
+static void servers_store_equal_ticks(void)
+{
+	static run_trace a;
+	static run_trace b;
+	size_t i;
+	size_t differ = 0u;
+	size_t begin_refused = 0u;
+	size_t walk_refused = 0u;
+
+	seeded_run(0u, &a);
+	seeded_run(NO_SHADOW_BUDGET, &b);
+	TEST_CHECK(a.shadow && !b.shadow);
+	for (i = 0u; i < RUN_TICKS; i++) {
+		differ += a.result[i] != b.result[i] || a.digest[i] != b.digest[i] ? 1u : 0u;
+		begin_refused += a.result[i] == KPNP_E_INVALID ? 1u : 0u;
+		walk_refused += a.result[i] == KPNP_E_RANGE ? 1u : 0u;
+	}
+	TEST_CHECK_(differ == 0u, "%u of %u ticks differ", (unsigned)differ, (unsigned)RUN_TICKS);
+	TEST_CHECK_(begin_refused >= 5u && walk_refused >= 4u, "%u ticks refused before their rows, %u after",
+	            (unsigned)begin_refused, (unsigned)walk_refused);
+	TEST_CHECK_(b.copied == 0u && a.copied > a.packed / 4u, "copied %llu packed %llu (no shadow: %llu, %llu)",
+	            (unsigned long long)a.copied, (unsigned long long)a.packed, (unsigned long long)b.copied,
+	            (unsigned long long)b.packed);
+	TEST_CHECK(a.packed + a.copied == b.packed);
+}
+
+/* A crowded world of 300 entities over 40 steady ticks: the rows packed in a tick are the rows that changed, the
+   rest are copied. Idle: six move in a tick; crowded: 108 do (90 moving, 18 animated). */
+static void rows_packed_equal_rows_changed(void)
+{
+	static const uint32_t moving[2] = {6u, 108u};
+	size_t pass;
+
+	for (pass = 0u; pass < 2u; pass++) {
+		kpnp_tickstore_stats before;
+		kpnp_tickstore_stats after;
+		uint32_t serial = 0u;
+		uint32_t e;
+		uint64_t t;
+
+		server_shape(F_N, false, 0u);
+		world(301u);
+		for (e = 1u; e <= 300u; e++) {
+			put(e, ++serial);
+		}
+		TEST_CHECK(tick(1u) == KPNP_OK);
+		before = counts();
+		TEST_CHECK(before.rows_packed == 300u && before.rows_copied == 0u);
+		for (t = 2u; t <= 41u; t++) {
+			for (e = 0u; e < moving[pass]; e++) {
+				put(1u + (uint32_t)((t * 7u + e * 13u) % 300u), ++serial);
+			}
+			TEST_CHECK(tick(t) == KPNP_OK);
+		}
+		after = counts();
+		TEST_CHECK_(after.rows_packed - before.rows_packed == 40u * moving[pass] &&
+		            after.rows_copied == 40u * (300u - moving[pass]),
+		            "per tick: packed %.1f copied %.1f", (double)(after.rows_packed - before.rows_packed) / 40.0,
+		            (double)after.rows_copied / 40.0);
+		finish();
+	}
+}
+
+/* A late class declared with the first fields of ent_row (F_N: all). */
+static kpnp_result class_late(kpnp_server *s, size_t fields)
+{
+	kpnp_class_desc c;
+
+	memset(&c, 0, sizeof c);
+	c.size = (uint32_t)sizeof c;
+	c.id = kpnp_class_id_of(ENT_CLASS_B);
+	c.kind = KPNP_KIND_ENTITY;
+	c.name = "kp.entity2";
+	c.row_size = sizeof(ent_row);
+	c.fields = g_fd;
+	c.field_count = fields;
+	return kpnp_server_classes(s, &c, 1u);
+}
+
+/* The "xval" of the newest tick's row of entity e, which must be of class cls. */
+static bool row_xval_is(uint32_t e, uint32_t cls, uint64_t xval)
+{
+	const kpnp_srv_class *k = kpnp_srv_class_of(g.s, kpnp_class_id_of(cls));
+	kpnp_tickstore_ref ref;
+	kpnp_tickstore_row row;
+	kpnp_wval wv[F_N];
+
+	return k != NULL && kpnp_tickstore_row_of(store(), kpnp_entity_of(e), &ref) == KPNP_OK &&
+	       kpnp_tickstore_row_get(store(), ref, &row) == KPNP_OK && row.cls.v == cls &&
+	       kpnp_rowpack_unpack(k->cls, row.packed, wv) == KPNP_OK && wv[F_XVAL].v == xval;
+}
+
+/* A class declared after the first tick whose members are larger than the shadow's row is judged and packed every
+   tick, beside entities of the class that fits, which are copied; an entity that changes between the two classes
+   is packed each time, and no entity's bytes are read from another's. */
+static void class_larger_than_the_shadow_row(void)
+{
+	uint32_t e;
+
+	server_shape(2u, false, 0u); /* "xval" and "xreal": a shadow row of 8 bytes */
+	world(8u);
+	for (e = 1u; e <= 6u; e++) {
+		put(e, e);
+	}
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	TEST_CHECK(g.s->shadow != NULL && g.s->shadow_row == 8u && counts().rows_packed == 6u);
+	TEST_ASSERT(class_late(g.s, F_N) == KPNP_OK); /* 24 bytes of members, after the store was made */
+	for (e = 4u; e <= 6u; e++) {
+		g_cls[e] = kpnp_class_id_of(ENT_CLASS_B);
+	}
+	for (e = 2u; e <= 4u; e++) {
+		uint64_t t = e; /* ticks 2, 3 and 4: entity 1 alternates, the others hold still */
+
+		g_cls[1] = kpnp_class_id_of(t % 2u == 0u ? ENT_CLASS_B : ENT_CLASS);
+		TEST_CHECK(tick(t) == KPNP_OK);
+	}
+	TEST_CHECK(counts().rows_copied == 6u && counts().rows_packed == 18u);
+	TEST_CHECK(g.s->shadow_row == 8u);
+	TEST_CHECK(row_xval_is(1u, ENT_CLASS_B, 1001u));
+	TEST_CHECK(row_xval_is(2u, ENT_CLASS, 1002u) && row_xval_is(3u, ENT_CLASS, 1003u));
+	TEST_CHECK(row_xval_is(4u, ENT_CLASS_B, 1004u) && row_xval_is(5u, ENT_CLASS_B, 1005u) &&
+	           row_xval_is(6u, ENT_CLASS_B, 1006u));
+	finish();
+}
+
+/* The shadow has room only under the library's default budget, and is then outside the store's share: a server
+   with a shadow and one with the same share configured (no shadow) hold the same pages, and a configured budget
+   that the store reaches keeps no shadow. */
+static void run_pages(size_t budget, kpnp_tickstore_stats *out, size_t *held, bool *shadow)
+{
+	uint32_t serial = 0u;
+	uint32_t e;
+	uint64_t t;
+
+	server_shape(F_N, false, budget);
+	world(301u);
+	for (e = 1u; e <= 300u; e++) {
+		put(e, ++serial);
+	}
+	for (t = 1u; t <= 40u; t++) {
+		for (e = 0u; e < 108u; e++) {
+			put(1u + (uint32_t)((t * 7u + e * 13u) % 300u), ++serial);
+		}
+		TEST_CHECK(tick(t) == KPNP_OK);
+	}
+	*out = counts();
+	*shadow = g.s->shadow != NULL;
+	*held = kpnp_arena_held(&g.s->tick_arena);
+	finish();
+}
+
+static void shadow_is_outside_the_stores_share(void)
+{
+	kpnp_tickstore_stats a;
+	kpnp_tickstore_stats b;
+	size_t held_a;
+	size_t held_b;
+	bool shadow_a;
+	bool shadow_b;
+	size_t same_share = kpnp_tickstore_default_budget(1u, 2048u) + 2u * KPNP_SRV_LEVEL_BLOCK;
+
+	run_pages(0u, &a, &held_a, &shadow_a);
+	run_pages(same_share, &b, &held_b, &shadow_b);
+	TEST_CHECK(shadow_a && !shadow_b);
+	TEST_CHECK(a.pages == b.pages && a.page_bytes == b.page_bytes && a.fixed_bytes == b.fixed_bytes);
+	TEST_CHECK(held_a == held_b); /* the store's arena holds the same */
+	TEST_CHECK(a.evictions == b.evictions && a.ticks_peak == b.ticks_peak);
+	TEST_CHECK(a.rows_packed + a.rows_copied == b.rows_packed);
+}
+
+/* One snapshot of the newest tick for the client in slot 0 (its player row is class 1 with no fields). */
+static kpnp_result snapshot_of_newest(uint64_t n, uint32_t count)
+{
+	kpnp_tickstore *ts = store();
+	const kpnp_srv_class *pk = kpnp_srv_class_of(g.s, kpnp_class_id_of(1u));
+	kpnp_wval pw[KPNP_CLASS_MAX_FIELDS];
+	kpnp_tickstore_wire player;
+	kpnp_result r;
+	uint32_t e;
+
+	memset(pw, 0, sizeof pw);
+	player.cls = pk->cls;
+	player.row = pw;
+	r = kpnp_tickstore_snap_begin(ts, 0u, kpnp_snap_num_of(n), player, count);
+	for (e = 1u; e <= count && r == KPNP_OK; e++) {
+		kpnp_tickstore_ref ref;
+
+		if (kpnp_tickstore_row_of(ts, kpnp_entity_of(e), &ref) == KPNP_OK) {
+			r = kpnp_tickstore_snap_add(ts, kpnp_entity_of(e), ref);
+		}
+	}
+	TEST_CHECK(kpnp_tickstore_snap_end(ts, r == KPNP_OK) == KPNP_OK);
+	return r;
+}
+
+/* A configured budget that the store reaches: it evicts, holds within the budget, and has no shadow to take
+   pages from it. */
+static void configured_budget_at_its_ceiling(void)
+{
+	uint64_t t;
+	uint32_t e;
+
+	server_shape(F_N, false, (size_t)1u << 20);
+	world(1001u);
+	for (e = 1u; e <= 1000u; e++) {
+		put(e, e);
+	}
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	TEST_CHECK(kpnp_srv_tick_client(g.s, &g.s->slot[0], 32u) == KPNP_OK);
+	for (t = 1u; t <= 100u; t++) {
+		for (e = 1u; e <= 1000u; e++) {
+			put(e, (uint32_t)(t * 1000u + e));
+		}
+		TEST_CHECK(tick(t + 1u) == KPNP_OK);
+		TEST_CHECK(snapshot_of_newest(t, 1000u) == KPNP_OK);
+	}
+	TEST_CHECK(g.s->shadow == NULL && counts().rows_copied == 0u);
+	TEST_CHECK(counts().evictions > 0u);
+	TEST_CHECK(kpnp_arena_held(&g.s->tick_arena) <= (size_t)1u << 20);
+	TEST_MSG("evictions %llu", (unsigned long long)counts().evictions);
+	finish();
+}
+
+/* A store made without a shadow (the rows of its level were too large for the room) is made again for a level
+   whose rows leave room for one. */
+static void store_gains_a_shadow_when_remade(void)
+{
+	uint32_t len = BIG_ROOM;
+	size_t i;
+
+	sh_config(&g, 1u);
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(classes_with(g.s, sizeof g_big[0], BIG_ROOM) == KPNP_OK);
+	memset(g_big, 0x5A, sizeof g_big);
+	world(4u);
+	g_w.base = g_big;
+	g_w.stride = sizeof g_big[0];
+	for (i = 1u; i < 4u; i++) {
+		g_cls[i] = kpnp_class_id_of(ENT_CLASS);
+		memset(g_big[i], 0, offsetof(ent_row, len));
+		memcpy(g_big[i] + offsetof(ent_row, len), &len, sizeof len);
+	}
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	TEST_CHECK(g.s->shadow == NULL);
+	next_level();
+	world(4u);
+	put(1u, 1u);
+	put(2u, 2u);
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	TEST_CHECK(g.s->shadow != NULL && tick(2u) == KPNP_OK && counts().rows_copied == 2u);
+	finish();
+}
+
 /* The allocator fails at each of its calls in turn over two levels of ticks: every failure is KPNP_E_NOMEM and
    leaves nothing allocated. */
 static kpnp_result scenario(void *ctx, const kpnp_allocator *a, const kpnp_random *r)
 {
 	static sh h;
 	kpnp_result res;
+	bool noshadow = false;
 
 	(void)ctx;
 	sh_config(&h, 1u);
@@ -683,6 +1316,7 @@ static kpnp_result scenario(void *ctx, const kpnp_allocator *a, const kpnp_rando
 	if (res == KPNP_OK) {
 		res = kpnp_server_tick(h.s, kpnp_tick_of(1u), &g_w);
 	}
+	noshadow = noshadow || (res == KPNP_OK && h.s->shadow == NULL);
 	if (res == KPNP_OK) {
 		res = kpnp_server_tick(h.s, kpnp_tick_of(2u), &g_w);
 	}
@@ -695,8 +1329,11 @@ static kpnp_result scenario(void *ctx, const kpnp_allocator *a, const kpnp_rando
 	if (res == KPNP_OK) {
 		res = kpnp_server_tick(h.s, kpnp_tick_of(1u), &g_w);
 	}
+	noshadow = noshadow || (res == KPNP_OK && h.s->shadow == NULL);
 	kpnp_server_destroy(h.s);
-	return res;
+	/* the shadow is optional memory: a failed allocation for it gives a server that works without one, and the sweep
+	   counts that as the refusal it injected */
+	return res == KPNP_OK && noshadow ? KPNP_E_NOMEM : res;
 }
 
 static bool expect_nomem(void *ctx, size_t failed_call, kpnp_result result)
@@ -739,6 +1376,19 @@ TEST_LIST = {
 	{"least_budget_without_hold_back_memory", least_budget_without_hold_back_memory},
 	{"hold_back_memory_whole_or_none", hold_back_memory_whole_or_none},
 	{"hold_back_memory_one_byte_either_side", hold_back_memory_one_byte_either_side},
+	{"copies_unchanged_rows_only", copies_unchanged_rows_only},
+	{"class_change_with_the_same_bytes", class_change_with_the_same_bytes},
+	{"rows_past_a_smaller_count", rows_past_a_smaller_count},
+	{"repeated_event_is_recorded_each_tick", repeated_event_is_recorded_each_tick},
+	{"refused_before_rows_keeps_the_shadow", refused_before_rows_keeps_the_shadow},
+	{"refused_after_rows_forgets_the_shadow", refused_after_rows_forgets_the_shadow},
+	{"level_with_larger_rows", level_with_larger_rows},
+	{"rows_packed_equal_rows_changed", rows_packed_equal_rows_changed},
+	{"class_larger_than_the_shadow_row", class_larger_than_the_shadow_row},
+	{"shadow_is_outside_the_stores_share", shadow_is_outside_the_stores_share},
+	{"configured_budget_at_its_ceiling", configured_budget_at_its_ceiling},
+	{"store_gains_a_shadow_when_remade", store_gains_a_shadow_when_remade},
+	{"servers_store_equal_ticks", servers_store_equal_ticks},
 	{"sweep_alloc_ticks", sweep_alloc_ticks},
 	{NULL, NULL}
 };

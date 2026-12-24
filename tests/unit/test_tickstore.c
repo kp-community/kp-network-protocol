@@ -572,6 +572,189 @@ static void same_rows_agree(void)
 	store_close();
 }
 
+/* ---- rows copied from the newest tick ---- */
+
+static uint64_t kept_from(size_t k, uint64_t hi);
+
+/* The newest tick's row of entity e as the store keeps it. */
+static kpnp_tickstore_row row_in_newest(uint32_t e)
+{
+	kpnp_tickstore_row row;
+	kpnp_tickstore_ref ref;
+
+	memset(&row, 0, sizeof row);
+	CHECK_R(kpnp_tickstore_row_of(g_ts, kpnp_entity_of(e), &ref), KPNP_OK);
+	CHECK_R(kpnp_tickstore_row_get(g_ts, ref, &row), KPNP_OK);
+	return row;
+}
+
+/* A copied row is a row of the tick being built: its class, tick and packed bytes are the newest tick's row's, the
+   tick is the new one, no "event" is recorded for it, and the counts say copied and not packed. */
+static void tick_same_copies_the_newest_row(void)
+{
+	kpnp_tickstore_config c = config(BIG_BUDGET, 1u, ENTITIES, 0u);
+	kpnp_wval row[KC_MAX_FIELDS];
+	kpnp_tickstore_row was;
+	kpnp_tickstore_row now;
+	kpnp_tickstore_stats before;
+	uint64_t v = 0u;
+	kpnp_tick t;
+
+	store_open(&c, 0u);
+	CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(1u)), KPNP_OK);
+	entity_row(row, 11u, 0u);
+	CHECK_R(kpnp_tickstore_tick_row(g_ts, kpnp_entity_of(1u), g_cls[KC_ENTITY], row), KPNP_OK);
+	entity_row(row, 12u, 7u);
+	CHECK_R(kpnp_tickstore_tick_row(g_ts, kpnp_entity_of(2u), g_cls[KC_ENTITY], row), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_end(g_ts, true), KPNP_OK);
+	before = stats();
+	TEST_CHECK(before.rows_copied == 0u && before.rows_packed == 2u);
+	was = row_in_newest(1u);
+	CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(2u)), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(1u)), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(2u)), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_end(g_ts, true), KPNP_OK);
+	now = row_in_newest(1u);
+	TEST_CHECK(now.cls.v == was.cls.v && now.tick.v == 2u && was.tick.v == 1u);
+	TEST_CHECK(now.packed.n == was.packed.n && memcmp(now.packed.p, was.packed.p, was.packed.n) == 0);
+	TEST_CHECK(now.packed.p != was.packed.p);
+	now = row_in_newest(2u);
+	TEST_CHECK(now.tick.v == 2u && now.cls.v == g_cls[KC_ENTITY]->id.v);
+	CHECK_R(kpnp_tickstore_event(g_ts, kpnp_entity_of(2u), &v, &t), KPNP_OK);
+	TEST_CHECK(v == 7u && t.v == 1u); /* the copy records no "event": the one of tick 1 stays */
+	TEST_CHECK(stats().rows_copied == 2u && stats().rows_packed == before.rows_packed);
+	TEST_CHECK(stats().row_bytes_packed == before.row_bytes_packed);
+	store_close();
+}
+
+static kpnp_result same_in_tick(uint64_t t, uint32_t e)
+{
+	kpnp_result r;
+
+	CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(t)), KPNP_OK);
+	r = kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(e));
+	CHECK_R(kpnp_tickstore_tick_end(g_ts, false), KPNP_OK);
+	return r;
+}
+
+/* A row is copied only for an entity the newest tick holds, once, while a tick is being built. */
+static void tick_same_refusals(void)
+{
+	kpnp_tickstore_config c = config(BIG_BUDGET, 1u, ENTITIES, 0u);
+	kpnp_wval row[KC_MAX_FIELDS];
+
+	store_open(&c, 0u);
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(1u)), KPNP_E_STATE);
+	CHECK_R(same_in_tick(1u, 1u), KPNP_E_INVALID); /* there is no newest tick */
+	CHECK_R(kpnp_tickstore_tick_same(NULL, kpnp_entity_of(1u)), KPNP_E_INVALID);
+	CHECK_R(tick_put(1u, 3u, 10u, true), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(2u)), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(0u)), KPNP_E_INVALID);
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(ENTITIES)), KPNP_E_INVALID);
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(ENTITIES + 5u)), KPNP_E_INVALID);
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(4u)), KPNP_E_INVALID); /* not in the newest tick */
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(2u)), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(2u)), KPNP_E_INVALID); /* twice */
+	entity_row(row, 5u, 0u);
+	CHECK_R(kpnp_tickstore_tick_row(g_ts, kpnp_entity_of(2u), g_cls[KC_ENTITY], row), KPNP_E_INVALID);
+	CHECK_R(kpnp_tickstore_tick_row(g_ts, kpnp_entity_of(3u), g_cls[KC_ENTITY], row), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(3u)), KPNP_E_INVALID); /* given as a row */
+	CHECK_R(kpnp_tickstore_tick_end(g_ts, true), KPNP_OK);
+	TEST_CHECK(stats().rows_copied == 1u);
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(2u)), KPNP_E_STATE);
+	store_close();
+}
+
+/* A dropped tick drops its copies: the newest tick and the rows it holds stay as they were. */
+static void tick_same_dropped_with_its_tick(void)
+{
+	kpnp_tickstore_config c = config(BIG_BUDGET, 1u, ENTITIES, 0u);
+	kpnp_tickstore_ref copied;
+	kpnp_tickstore_row row;
+	kpnp_tickstore_stats before;
+	size_t e;
+
+	store_open(&c, 0u);
+	CHECK_R(tick_put(1u, 8u, 10u, true), KPNP_OK);
+	before = stats();
+	CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(2u)), KPNP_OK);
+	for (e = 1u; e <= 8u; e++) {
+		CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of((uint32_t)e)), KPNP_OK);
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g_ts, false), KPNP_OK);
+	TEST_CHECK(stats().ticks_kept == before.ticks_kept);
+	CHECK_R(kpnp_tickstore_row_of(g_ts, kpnp_entity_of(1u), &copied), KPNP_OK);
+	CHECK_R(kpnp_tickstore_row_get(g_ts, copied, &row), KPNP_OK);
+	TEST_CHECK(row.tick.v == 1u && frame_of(copied) == 11u);
+	CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(2u)), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(1u)), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_end(g_ts, true), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(3u)), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_same(g_ts, kpnp_entity_of(1u)), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_end(g_ts, false), KPNP_OK);
+	CHECK_R(kpnp_tickstore_row_of(g_ts, kpnp_entity_of(1u), &copied), KPNP_OK);
+	CHECK_R(kpnp_tickstore_row_get(g_ts, copied, &row), KPNP_OK); /* tick 2's row stays */
+	TEST_CHECK(row.tick.v == 2u && frame_of(copied) == 11u && stats().rows_copied == 8u + 1u + 1u);
+	store_close();
+}
+
+/* 30 rows a tick over a budget that evicts, one in four changing: with every unchanged row packed again, and with
+   it copied, the same snapshots are dropped at the same ticks. */
+static void eviction_run(bool copy, uint64_t *evictions, uint64_t *signature, uint64_t *copied)
+{
+	kpnp_tickstore_config c = config(0u, 3u, ENTITIES, 0u);
+	uint64_t t;
+	size_t k;
+
+	c.budget = kpnp_tickstore_fixed_bytes(&c) + 1024u + 8u * (KPNP_TICKSTORE_PAGE_MIN + 256u);
+	store_open(&c, 0u);
+	for (k = 0u; k < 3u; k++) {
+		CHECK_R(kpnp_tickstore_client_reset(g_ts, k, 32u), KPNP_OK);
+	}
+	*signature = 0u;
+	for (t = 1u; t <= 60u; t++) {
+		kpnp_wval row[KC_MAX_FIELDS];
+		size_t e;
+
+		CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(t)), KPNP_OK);
+		for (e = 1u; e <= 30u; e++) {
+			bool moves = (e + t) % 4u == 0u;
+
+			if (copy && t > 1u && !moves && kpnp_tickstore_tick_same(g_ts, kpnp_entity_of((uint32_t)e)) == KPNP_OK) {
+				continue;
+			}
+			entity_row(row, moves ? 1000u * t + e : e, 0u);
+			CHECK_R(kpnp_tickstore_tick_row(g_ts, kpnp_entity_of((uint32_t)e), g_cls[KC_ENTITY], row), KPNP_OK);
+		}
+		CHECK_R(kpnp_tickstore_tick_end(g_ts, true), KPNP_OK);
+		for (k = 0u; k < 3u; k++) {
+			CHECK_R(snap_put(k, t, 30u, 0u, NULL), KPNP_OK);
+			*signature = *signature * 131u + kept_from(k, t);
+		}
+		CHECK_R(kpnp_tickstore_drop_below(g_ts, 2u, kpnp_snap_num_of(t)), KPNP_OK);
+	}
+	*evictions = stats().evictions;
+	*copied = stats().rows_copied;
+	store_close();
+}
+
+static void tick_same_evicts_as_packed_rows(void)
+{
+	uint64_t ev_pack;
+	uint64_t ev_copy;
+	uint64_t sig_pack;
+	uint64_t sig_copy;
+	uint64_t copied;
+	uint64_t none;
+
+	eviction_run(false, &ev_pack, &sig_pack, &none);
+	eviction_run(true, &ev_copy, &sig_copy, &copied);
+	TEST_CHECK_(ev_pack > 0u, "the budget evicts: %u", (unsigned)ev_pack);
+	TEST_CHECK_(ev_pack == ev_copy && sig_pack == sig_copy, "evictions %u and %u, snapshots kept %s",
+	            (unsigned)ev_pack, (unsigned)ev_copy, sig_pack == sig_copy ? "the same" : "differ");
+	TEST_CHECK(none == 0u && copied > 0u);
+}
+
 /* ---- the model of reference counts ---- */
 
 typedef struct model_snap {
@@ -936,6 +1119,10 @@ TEST_LIST = {
 	{"history_put_get_drop", history_put_get_drop},
 	{"same_rows", same_rows},
 	{"same_rows_agree", same_rows_agree},
+	{"tick_same_copies_the_newest_row", tick_same_copies_the_newest_row},
+	{"tick_same_refusals", tick_same_refusals},
+	{"tick_same_dropped_with_its_tick", tick_same_dropped_with_its_tick},
+	{"tick_same_evicts_as_packed_rows", tick_same_evicts_as_packed_rows},
 	{"client_block_bytes", client_block_bytes},
 	{"refcounts_against_a_model", refcounts_against_a_model},
 	{"eviction_order_and_mark", eviction_order_and_mark},
