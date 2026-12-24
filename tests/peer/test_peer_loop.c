@@ -100,7 +100,7 @@ static void through_relay(void)
 		TEST_ASSERT(peer_udp_send(cli, &to, kpnp_span_of(out, sizes[k])));
 		TEST_ASSERT(get(rel, srv, &g) == 1);
 		TEST_CHECK(g.n == sizes[k] && memcmp(g.b, out, g.n) == 0);
-		TEST_MSG("size %zu: got %zu", sizes[k], g.n);
+		TEST_MSG("size %u: got %u", (unsigned)sizes[k], (unsigned)g.n);
 		/* the server sees the relay's address, not the client's */
 		TEST_CHECK(g.from.port != peer_udp_port(cli) && g.from.port != peer_udp_port(srv));
 		/* the answer goes back through the relay to the client */
