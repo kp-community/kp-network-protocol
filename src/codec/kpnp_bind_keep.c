@@ -14,10 +14,26 @@ size_t kpnp_bind_member_bytes(const kpnp_binding *b)
 	return b != NULL ? b->held : 0u;
 }
 
+/* The held members' bytes of row from field i on into last, which is at their place for field i. */
+static void keep_from(const kpnp_binding *b, size_t i, const uint8_t *src, uint8_t *last)
+{
+	for (; i < b->count; i++) {
+		const bind_field *f = &b->fields[i];
+		size_t n;
+
+		if (f->mode == MODE_NONE) {
+			continue;
+		}
+		n = kpnp_ct_size(f->ctype, f->capacity);
+		memcpy(last, src + f->offset, n); /* NOLINT: n bytes of a member that lies in the row (compile) */
+		last += n;
+	}
+}
+
+/* Compared field by field up to the first that differs; from that field on the bytes are only copied. */
 bool kpnp_bind_compare_update(const kpnp_binding *b, const void *row, uint8_t *last)
 {
 	const uint8_t *src = row;
-	bool same = true;
 	size_t i;
 
 	if (b == NULL || row == NULL || last == NULL) {
@@ -32,10 +48,10 @@ bool kpnp_bind_compare_update(const kpnp_binding *b, const void *row, uint8_t *l
 		}
 		n = kpnp_ct_size(f->ctype, f->capacity);
 		if (memcmp(last, src + f->offset, n) != 0) {
-			memcpy(last, src + f->offset, n); /* NOLINT: n bytes of a member that lies in the row (compile) */
-			same = false;
+			keep_from(b, i, src, last);
+			return false;
 		}
 		last += n;
 	}
-	return same;
+	return true;
 }

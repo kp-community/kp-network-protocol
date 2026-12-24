@@ -209,6 +209,10 @@ struct kpnp_server {
 	                                    the binding reads of each entity's row in the newest kept tick; NULL: none */
 	kpnp_class_id *shadow_cls;       /* in shadow_arena, first: the class each shadow row was read under (0: none) */
 	size_t shadow_row;               /* the bytes of one shadow row, a multiple of 8 */
+	uint8_t *shadow_rest;            /* in shadow_arena after the rows: each entity's changed ticks in a row, or the
+	                                    ticks it rests (kpnp_server_tick.c, "The rest") */
+	uint64_t shadow_compared;        /* rows compared with the shadow, since the server was created */
+	uint64_t shadow_skipped;         /* rows judged and packed with no compare because their entity rests */
 	uint64_t ts_level;               /* the level_gen whose ticks it holds */
 	size_t ts_entities;              /* the entity numbers it was made for */
 	size_t ts_page;                  /* its page */
