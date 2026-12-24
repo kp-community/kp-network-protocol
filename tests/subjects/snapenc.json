@@ -15,6 +15,7 @@
   {"test": "unit.snapenc", "case": "record_cases_against_the_base", "level": "L2x", "covers": ["record:entity", "REQ-RECORD-001", "REQ-PART-009"], "presets": "all", "reference": null},
   {"test": "unit.snapenc", "case": "event_due_and_not", "level": "L2x", "covers": ["REQ-REG-016", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.snapenc", "case": "unchanged_costs_no_decode", "level": "L2", "covers": ["REQ-PART-009", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc", "case": "changed_rows_are_compared_once", "level": "L2", "covers": ["REQ-PART-009", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.snapenc", "case": "base_beyond_history_unused", "level": "L2", "covers": ["REQ-BASE-001", "type:kpnp_snap_num"], "presets": "all", "reference": null},
   {"test": "unit.snapenc", "case": "no_base_max_parts_little_room", "level": "L2x", "covers": ["REQ-PART-001", "param:max_parts"], "presets": "all", "reference": null},
   {"test": "unit.snapenc", "case": "faults_name_class_and_bytes", "level": "L2", "covers": ["REQ-LIMIT-001", "REQ-PART-006", "enc:0/5"], "presets": "all", "reference": null},

@@ -306,6 +306,27 @@ static void large_direct_messages_go_on_stream_0(void)
 	TEST_CHECK(ds_poll(0u, &g) == KPNP_EMPTY);
 }
 
+static void direct_to_stream_is_counted(void)
+{
+	uint8_t body[600];
+	kpnp_conn_stats st;
+
+	memset(body, 9, sizeof body);
+	TEST_CHECK(kpnp_delivery_direct_to_stream(NULL) == 0u);
+	ds_open_as(KPNP_FROM_SERVER);
+	TEST_CHECK(kpnp_delivery_direct_to_stream(dl) == 0u);
+	TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(body, 100u),
+		kpnp_time_of(UINT64_MAX)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_direct_to_stream(dl) == 0u);
+	TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(body, sizeof body),
+		kpnp_time_of(UINT64_MAX)) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_direct_to_stream(dl) == 1u);
+	memset(&st, 0, sizeof st);
+	st.size = (uint32_t)sizeof st;
+	TEST_ASSERT(kpnp_delivery_stats(dl, &st) == KPNP_OK);
+	TEST_CHECK(st.direct_to_stream == kpnp_delivery_direct_to_stream(dl));
+}
+
 static void direct_message_fits_the_peers_mtu(void)
 {
 	uint8_t body[600];
@@ -1267,6 +1288,7 @@ TEST_LIST = {
 	{"rate_holds_the_poll", rate_holds_the_poll},
 	{"peer_rate_changes_what_follows", peer_rate_changes_what_follows},
 	{"large_direct_messages_go_on_stream_0", large_direct_messages_go_on_stream_0},
+	{"direct_to_stream_is_counted", direct_to_stream_is_counted},
 	{"direct_message_fits_the_peers_mtu", direct_message_fits_the_peers_mtu},
 	{"direct_messages_expire", direct_messages_expire},
 	{"direct_queue_is_bounded", direct_queue_is_bounded},
