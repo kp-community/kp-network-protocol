@@ -100,6 +100,20 @@ void esim_lab_server_event(esim_world *w, uint32_t peer, const kpnp_server_event
 void esim_lab_client_event(esim_world *w, uint32_t peer, const kpnp_client_event *ev);
 /* The end of the run: writes the files; false when one could not be written. */
 bool esim_lab_finish(esim_world *w);
+/* Whether the oracles that read the connections' statistics each turn cannot run: the judge is off and so is the
+   trace (a timed repeat, and a profile). The simulator then does not make those reads, which a profile of the library
+   would count. */
+bool esim_lab_pulls_idle(const esim_world *w);
+/* Whether a results file is written, so that the tick records (the oracle's digests of each tick) feed the scene's
+   changes per frame even with the judge off. */
+bool esim_lab_records(const esim_world *w);
+/* The server made a snapshot for peer's connection (kpnp_server_snapshot returned KPNP_OK): the parts it has, the
+   records it held back, and the client's stated max_parts (a snapshot with a base has at most the least of that and
+   the encoder's four; one with no base, max_parts). In the steady window
+   it adds to the counted work (esim_lab_mem.c). */
+void esim_lab_snapshot(esim_world *w, uint32_t peer, uint64_t parts, uint64_t held, uint64_t max_parts);
+/* A client's frame read a snapshot in full and gave rows entities (a client with frames). */
+void esim_lab_read(esim_world *w, uint32_t peer, size_t rows);
 
 /* ---- esim_lab_mem.c ---- */
 

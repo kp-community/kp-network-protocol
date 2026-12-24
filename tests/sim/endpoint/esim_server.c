@@ -205,13 +205,14 @@ bool esim_server_events(esim_world *w)
 
 void esim_server_pulls(esim_world *w)
 {
+	bool pull = !esim_lab_pulls_idle(w);
 	uint32_t i;
 
 	for (i = 0u; i < w->sc->npeers; i++) {
 		esim_peer *p = &w->peer[i];
 		kpnp_conn_stats st;
 
-		if (p->srv_live) {
+		if (pull && p->srv_live) {
 			memset(&st, 0, sizeof st);
 			st.size = (uint32_t)sizeof st;
 			if (kpnp_server_conn_stats(w->s, p->cid, &st) == KPNP_OK) {

@@ -25,6 +25,9 @@ void lab_json_file_begin(lab_json *j, FILE *f, const lab_run_info *r)
 	}
 	lab_json_u64(j, "clock_resolution_ns", r->grain_ns);
 	lab_json_u64(j, "clock_overhead_ns", r->overhead_ns);
+	if (r->has_phase) {
+		lab_json_u64(j, "phase_overhead_ns", r->phase_overhead_ns);
+	}
 	lab_json_u64(j, "repeats", r->repeats);
 	lab_json_u64(j, "warmup", r->warmup);
 	lab_json_end(j);
@@ -88,6 +91,23 @@ uint64_t lab_phase_overhead_ns(void)
 	}
 	total = lab_wall_ns() - total;
 	lab_phase_free(&p);
+	return total / OVERHEAD_PAIRS;
+}
+
+uint64_t lab_wall_overhead_ns(void)
+{
+	volatile uint64_t sink = 0u; /* the difference is kept, so that the pair is not removed */
+	uint64_t total;
+	uint32_t i;
+
+	total = lab_wall_ns();
+	for (i = 0u; i < OVERHEAD_PAIRS; i++) {
+		uint64_t begun = lab_wall_ns();
+
+		sink = lab_wall_ns() - begun;
+	}
+	total = lab_wall_ns() - total;
+	(void)sink;
 	return total / OVERHEAD_PAIRS;
 }
 

@@ -650,6 +650,21 @@ static void after_turn(esim_world *w)
 	}
 }
 
+/* The statistics of the clients in frames (a bit each), kept for the summary oracle; a timed run has no oracle. */
+static void pull_clients(esim_world *w, uint64_t frames)
+{
+	uint32_t i;
+
+	if (esim_lab_pulls_idle(w)) {
+		return;
+	}
+	for (i = 0u; i < w->sc->npeers; i++) {
+		if (((frames >> i) & 1u) != 0u) {
+			esim_client_pull(&w->peer[i]);
+		}
+	}
+}
+
 static void turn(esim_world *w)
 {
 	uint32_t round;
@@ -673,9 +688,7 @@ static void turn(esim_world *w)
 		}
 	}
 	esim_server_pulls(w);
-	for (i = 0u; i < w->sc->npeers; i++) {
-		esim_client_pull(&w->peer[i]);
-	}
+	pull_clients(w, ~UINT64_C(0));
 	after_turn(w);
 }
 
@@ -707,11 +720,7 @@ static void turn_clients(esim_world *w, uint64_t frames)
 			break;
 		}
 	}
-	for (i = 0u; i < w->sc->npeers; i++) {
-		if (((frames >> i) & 1u) != 0u) {
-			esim_client_pull(&w->peer[i]);
-		}
-	}
+	pull_clients(w, frames);
 	after_turn(w);
 }
 
