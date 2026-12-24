@@ -106,8 +106,9 @@ typedef struct lab_mem {
 } lab_mem;
 
 /* The counted work of the steady window (esim_lab_work.c): what the library did, read from its own counts, so that a
-   change of the work shows as a change of a figure and not of a clock. The first five are the tick store's, the next
-   four the encoder's; each is summarised over the ticks of the window. */
+   change of the work shows as a change of a figure and not of a clock. The first seven are the tick store's (two
+   of them the server's walk over it: the rows compared with the shadow and those packed with no compare), the
+   next four the encoder's; each is summarised over the ticks of the window. */
 #define LAB_WORK 11u
 
 typedef struct lab_work {

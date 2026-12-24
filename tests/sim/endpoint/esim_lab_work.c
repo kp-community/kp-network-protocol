@@ -3,9 +3,9 @@
    own counts, so that a change of the work shows as a change of a figure and not of a clock. At each server tick the
    tick store's and the encoder's own counts, and the server's of the rows its tick compared with the shadow and of
    those it packed with no compare (kpnp_server_tick.c, "The rest"), are read (white-box) and the growth since the
-   tick before goes into the window's series. A count that falls (the store and the encoder are made anew with a level) starts again from zero.
-   A snapshot's parts and held-back records, and the entities and class runs of a frame's read, are added where they
-   happen. */
+   tick before goes into the window's series. A count that falls (the store and the encoder are made anew with a
+   level) starts again from zero. A snapshot's parts and held-back records, and the entities and class runs of a
+   frame's read, are added where they happen. */
 
 #include "esim_lab_priv.h"
 

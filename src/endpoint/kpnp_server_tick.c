@@ -58,16 +58,22 @@
 
    The rest. Comparing a row that changes costs work and saves none, and in a fight nearly every row changes each
    tick. So an entity whose row changed on SHADOW_CHANGES ticks in a row (compared under the same class, its bytes
-   differing) rests: for the next SHADOW_REST ticks its row is judged and packed with no compare, as with no shadow,
-   and its shadow holds nothing. The tick after the rest keeps its bytes again (it is packed: the shadow held none)
-   and leaves one change short of a rest, so an entity that still moves rests again at the next tick, and one that
-   has stopped is copied from it on. A moving entity thus pays a compare on 2 ticks of every SHADOW_REST + 2; an
-   entity that stops is packed for at most SHADOW_REST ticks more, which costs what every row cost before the
-   shadow. Three changes in a row, so that an "event" given and cleared (two changes) or a row that changes once (a
-   door that starts, an item taken) keeps its copies; 32 ticks, a few seconds at the rates servers run, so that a
-   moving entity is compared on one tick in 17. One byte for each entity number holds this, after the shadow's rows
-   (shadow_rest): below SHADOW_CHANGES the changes in a row, above it the ticks of rest left plus SHADOW_CHANGES. It
-   is forgotten with the shadow. Whether a row is copied or packed never changes the bytes of the tick. */
+   differing; a class change begins the count again) rests: for the next SHADOW_REST ticks its row is judged and
+   packed with no compare, as with no shadow, and its shadow holds nothing. The tick after the rest keeps its bytes
+   again (it is packed: the shadow held none) and leaves one change short of a rest, so an entity that still moves
+   rests again at the next tick, and one that has stopped is copied from the tick after on. A moving entity thus
+   pays a compare on 2 ticks of every SHADOW_REST + 2; an entity that stops is packed for at most SHADOW_REST + 1
+   ticks more (the rest and the tick after it), which costs what every row cost before the shadow. Three changes in
+   a row, so that an "event" given and cleared (two changes) or a row that changes once (a door that starts, an item
+   taken) keeps its copies; 32 ticks, a few seconds at the rates servers run, so that a moving entity is compared on
+   one tick in 17. One pattern does worse than a shadow with no rest, though never worse than no shadow: bursts of
+   change of three ticks or more with stills shorter than about a rest (a door or a lift that moves and waits, a
+   player who steps and stands). An entity that rests at a burst and keeps its bytes again just before the next one
+   rests again at it, and so loses most of its copies; at worst, three changes and 31 still ticks over and over, it
+   is packed at all 34 ticks of each and compared at 2, where a shadow with no rest packs 3 and compares 34, and no
+   shadow packs 34. One byte for each entity number holds this, after the shadow's rows (shadow_rest): below
+   SHADOW_CHANGES the changes in a row, above it the ticks of rest left plus SHADOW_CHANGES. It is forgotten with
+   the shadow. Whether a row is copied or packed never changes the bytes of the tick. */
 
 #include <string.h>
 
@@ -486,8 +492,8 @@ static kpnp_result row_rest(kpnp_server *s, const walk_state *ws, size_t i, cons
 
 /* Entity i of the tick being built, row of class ws->k at row, not copied: judged and packed. The shadow keeps its
    bytes (they are in it already) under the class, and when it held them under this class the changes in a row
-   count this one if changed (else they begin again); or the entity rests when they reach SHADOW_CHANGES, and the
-   shadow holds none (the header comment). */
+   count this one if changed (else, or under another class, they begin again); or the entity rests when they reach
+   SHADOW_CHANGES, and the shadow holds none (the header comment). */
 static kpnp_result row_keep(kpnp_server *s, const walk_state *ws, size_t i, const void *row, bool changed)
 {
 	uint8_t *rest = &s->shadow_rest[i];
@@ -496,6 +502,8 @@ static kpnp_result row_keep(kpnp_server *s, const walk_state *ws, size_t i, cons
 
 	if (same_class) {
 		*rest = changed ? (uint8_t)(*rest + 1u) : 0u;
+	} else if (s->shadow_cls[i].v != 0u) {
+		*rest = 0u; /* a class change begins the count again; after a rest the shadow holds no class */
 	}
 	if (r != KPNP_OK || *rest == SHADOW_CHANGES) {
 		*rest = r == KPNP_OK ? (uint8_t)(SHADOW_CHANGES + SHADOW_REST) : 0u;

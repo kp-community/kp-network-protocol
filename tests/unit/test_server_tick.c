@@ -1003,6 +1003,46 @@ static void short_changes_do_not_rest(void)
 	finish();
 }
 
+/* The one pattern the rest does worse at than a shadow with no rest (kpnp_server_tick.c, "The rest"): three
+   changes and 31 still ticks, over and over. Once the entity rests at a burst, its rest ends and its bytes are kept
+   just before the next burst, which begins a rest again: in each 34 ticks it is packed at all 34, never copied, and
+   compared at 2 (a shadow with no rest packs 3 and compares 34; no shadow packs 34). Entity 2, which never
+   changes, is copied throughout. */
+static void bursts_bound(void)
+{
+	const uint32_t period = 3u + 31u;
+	kpnp_tickstore_stats before;
+	uint64_t compared_before = 0u;
+	uint64_t skipped_before = 0u;
+	uint32_t serial = 1u;
+	uint32_t t;
+
+	memset(&before, 0, sizeof before);
+	server_shape(F_N, false, 0u);
+	world(3u);
+	put(1u, serial);
+	put(2u, 2u);
+	for (t = 1u; t <= 37u + 3u * period; t++) {
+		if (t > 1u && (t - 1u) % period < 3u) {
+			put(1u, ++serial);
+		}
+		TEST_CHECK(tick(t) == KPNP_OK);
+		if (t == 37u) { /* the third change of the second burst: the rest begins */
+			before = counts();
+			compared_before = compared();
+			skipped_before = skipped();
+		}
+	}
+	TEST_CHECK_(counts().rows_packed - before.rows_packed == 3u * period, "packed %llu",
+	            (unsigned long long)(counts().rows_packed - before.rows_packed));
+	TEST_CHECK(counts().rows_copied - before.rows_copied == 3u * period); /* entity 2 alone */
+	TEST_CHECK_(compared() - compared_before == 3u * 2u + 3u * period && skipped() - skipped_before == 3u * 32u,
+	            "compared %llu skipped %llu", (unsigned long long)(compared() - compared_before),
+	            (unsigned long long)(skipped() - skipped_before));
+	TEST_CHECK(holds(1u, serial) && holds(2u, 2u));
+	finish();
+}
+
 /* ---- two servers, one with no room for the shadow ---- */
 
 #define RUN_TICKS 160u
@@ -1016,6 +1056,9 @@ typedef struct run_trace {
 	uint64_t digest[RUN_TICKS];
 	uint64_t packed;
 	uint64_t copied;
+	uint64_t skipped;        /* rows packed with no compare because their entity rested */
+	uint32_t copied_rested;  /* rows copied at the tick after an entity's rest ended (rest_ended) */
+	uint32_t walk_refused;
 	bool shadow;
 } run_trace;
 
@@ -1062,9 +1105,9 @@ static uint64_t newest_digest(size_t count)
 	return h;
 }
 
-/* One tick's changes to the world: moves, removals, returns with the bytes they had, class changes with the
-   same bytes, events given and cleared. */
-static void world_turn(uint32_t *serial)
+/* One tick's changes to the world: moves, removals (of an entity above kept), returns with the bytes they had,
+   class changes with the same bytes, events given and cleared. */
+static void world_turn(uint32_t *serial, uint32_t kept)
 {
 	uint32_t e;
 
@@ -1081,7 +1124,7 @@ static void world_turn(uint32_t *serial)
 			put(e, ++*serial);
 			g_cls[e] = kpnp_class_id_of(was);
 			g_row[e].event = ev;
-		} else if (d < 76u && g_cls[e].v != 0u) {
+		} else if (d < 76u && g_cls[e].v != 0u && e > kept) {
 			g_class_was[e] = (uint8_t)g_cls[e].v;
 			g_cls[e] = kpnp_class_id_of(0u);
 		} else if (d < 84u && g_cls[e].v == 0u) {
@@ -1096,50 +1139,130 @@ static void world_turn(uint32_t *serial)
 	}
 }
 
-/* The seeded run at a budget: its tick results, what the store holds after each, the counts, whether there was a
-   shadow. */
-static void seeded_run(size_t budget, run_trace *out)
+/* The entities whose rest ended at the tick just walked: their bytes are kept again, one change short of a rest.
+   The last tick of a rest leaves the rest's byte one change short with no class in the shadow (waiting[e] on
+   entry), and the tick after keeps the bytes under the class (ended[e] on return); waiting[e] is made ready for the
+   next tick. None when the server has no shadow. */
+static void rest_ended(const kpnp_server *s, bool *waiting, bool *ended)
 {
-	uint32_t serial = 0u;
-	uint64_t now = 0u;
+	uint32_t e;
+
+	for (e = 1u; e < RUN_COUNT; e++) {
+		bool short_one = s->shadow_rest != NULL && s->shadow_rest[e] == REST_CHANGES - 1u;
+
+		ended[e] = short_one && waiting[e] && s->shadow_cls[e].v != 0u;
+		waiting[e] = short_one && s->shadow_cls[e].v == 0u;
+	}
+}
+
+/* Entities whose rest ended at the tick before (ended), whose rows are the same as at it, with no "event", and
+   which the shadow now holds with the changes begun again: only a copy does that (a row that repeats an "event" or
+   that the store refuses to copy keeps the count too, and those are left out; a tick refused forgets the shadow,
+   and the caller counts only when both ticks were kept). */
+static uint32_t copied_after_rest(const kpnp_server *s, const bool *ended, const ent_row *was_row,
+                                  const kpnp_class_id *was_cls)
+{
+	uint32_t n = 0u;
+	uint32_t e;
+
+	for (e = 1u; e < RUN_COUNT && s->shadow_rest != NULL; e++) {
+		bool same = memcmp(&was_row[e], &g_row[e], sizeof g_row[e]) == 0 && was_cls[e].v == g_cls[e].v;
+
+		bool copied = s->shadow_rest[e] == 0u && s->shadow_cls[e].v != 0u;
+
+		n += ended[e] && same && g_row[e].event == 0u && copied ? 1u : 0u;
+	}
+	return n;
+}
+
+/* How a seeded run goes: a walk refused every refuse_every ticks, and entities 1 to kept never removed (their rests
+   are not cut short). */
+typedef struct run_shape {
+	uint32_t refuse_every;
+	uint32_t kept;
+} run_shape;
+
+/* What a seeded run keeps between its ticks: the serial of the values put, the tick number, the rows as they were
+   before the tick's changes, and the entities whose rest ends (rest_ended). */
+typedef struct run_state {
+	ent_row was_row[RUN_COUNT];
+	kpnp_class_id was_cls[RUN_COUNT];
+	bool waiting[RUN_COUNT];
+	bool ended[RUN_COUNT];
+	uint32_t serial;
+	uint64_t now;
+} run_state;
+
+/* Tick i of a seeded run as shape says, into out. */
+static void run_step(const run_shape *shape, uint32_t i, run_state *st, run_trace *out)
+{
+	kpnp_result r;
+	bool refuse = i % shape->refuse_every == shape->refuse_every - 1u;
+	bool again = i % 23u == 22u;
+	bool level = i == RUN_LEVEL_AT;
+
+	if (level) {
+		level_shape(F_N, true);
+		st->now = 0u;
+	}
+	memcpy(st->was_row, g_row, sizeof st->was_row);
+	memcpy(st->was_cls, g_cls, sizeof st->was_cls);
+	world_turn(&st->serial, shape->kept);
+	g_w.count = i % 9u == 8u && !level && st->now != 0u ? 30u : RUN_COUNT;
+	if (refuse) { /* the last entity fails the judge, so every row before it is walked */
+		put(RUN_ENTITIES, ++st->serial);
+		g_row[RUN_ENTITIES].xreal = f32_of(0x7F800000u);
+	}
+	r = tick(again ? st->now : ++st->now);
+	if (r == KPNP_OK && !level && i > 0u && out->result[i - 1u] == KPNP_OK) {
+		out->copied_rested += copied_after_rest(g.s, st->ended, st->was_row, st->was_cls);
+	}
+	rest_ended(g.s, st->waiting, st->ended);
+	if (refuse) {
+		put(RUN_ENTITIES, ++st->serial);
+	}
+	out->result[i] = r;
+	out->walk_refused += r == KPNP_E_RANGE ? 1u : 0u;
+	out->shadow = out->shadow || g.s->shadow != NULL;
+	out->digest[i] = store() != NULL ? newest_digest(RUN_COUNT) : 0u;
+}
+
+/* The seeded run at a budget, as shape says: its tick results, what the store holds after each, the counts, whether
+   there was a shadow and the copies of an entity at the tick after its rest ended. */
+static void seeded_run(size_t budget, const run_shape *shape, run_trace *out)
+{
+	static run_state st;
 	uint32_t e;
 	uint32_t i;
 
 	memset(out, 0, sizeof *out);
+	memset(&st, 0, sizeof st);
 	g_seed = 0x2468ACEu;
 	server_shape(F_N, true, budget);
 	world(RUN_COUNT);
 	memset(g_class_was, 0, sizeof g_class_was);
 	for (e = 1u; e <= RUN_ENTITIES; e++) {
-		put(e, ++serial);
+		put(e, ++st.serial);
 	}
-	out->shadow = false;
 	for (i = 0u; i < RUN_TICKS; i++) {
-		kpnp_result r;
-		bool refuse = i % 31u == 30u;
-		bool again = i % 23u == 22u;
-
-		if (i == RUN_LEVEL_AT) {
-			level_shape(F_N, true);
-			now = 0u;
-		}
-		world_turn(&serial);
-		g_w.count = i % 9u == 8u && i != RUN_LEVEL_AT && now != 0u ? 30u : RUN_COUNT;
-		if (refuse) { /* the last entity fails the judge, so every row before it is walked */
-			put(RUN_ENTITIES, ++serial);
-			g_row[RUN_ENTITIES].xreal = f32_of(0x7F800000u);
-		}
-		r = tick(again ? now : ++now);
-		if (refuse) {
-			put(RUN_ENTITIES, ++serial);
-		}
-		out->result[i] = r;
-		out->shadow = out->shadow || g.s->shadow != NULL;
-		out->digest[i] = store() != NULL ? newest_digest(RUN_COUNT) : 0u;
+		run_step(shape, i, &st, out);
 	}
 	out->packed = counts().rows_packed;
 	out->copied = counts().rows_copied;
+	out->skipped = g.s->shadow_skipped;
 	finish();
+}
+
+/* The ticks of two runs whose result or newest tick differ. */
+static size_t runs_differ(const run_trace *a, const run_trace *b)
+{
+	size_t differ = 0u;
+	size_t i;
+
+	for (i = 0u; i < RUN_TICKS; i++) {
+		differ += a->result[i] != b->result[i] || a->digest[i] != b->digest[i] ? 1u : 0u;
+	}
+	return differ;
 }
 
 /* What the newest tick of the store holds, after each tick of a seeded world (moves, removals, returns with the
@@ -1147,33 +1270,107 @@ static void seeded_run(size_t budget, run_trace *out)
    that varies, a level change): the same in a server with a shadow and in one without. */
 static void servers_store_equal_ticks(void)
 {
+	static const run_shape shape = {31u, 0u};
 	static run_trace a;
 	static run_trace b;
 	size_t i;
-	size_t differ = 0u;
+	size_t differ;
 	size_t begin_refused = 0u;
-	size_t walk_refused = 0u;
 
-	seeded_run(0u, &a);
-	seeded_run(NO_SHADOW_BUDGET, &b);
+	seeded_run(0u, &shape, &a);
+	seeded_run(NO_SHADOW_BUDGET, &shape, &b);
 	TEST_CHECK(a.shadow && !b.shadow);
+	differ = runs_differ(&a, &b);
 	for (i = 0u; i < RUN_TICKS; i++) {
-		differ += a.result[i] != b.result[i] || a.digest[i] != b.digest[i] ? 1u : 0u;
 		begin_refused += a.result[i] == KPNP_E_INVALID ? 1u : 0u;
-		walk_refused += a.result[i] == KPNP_E_RANGE ? 1u : 0u;
 	}
 	TEST_CHECK_(differ == 0u, "%u of %u ticks differ", (unsigned)differ, (unsigned)RUN_TICKS);
-	TEST_CHECK_(begin_refused >= 5u && walk_refused >= 4u, "%u ticks refused before their rows, %u after",
-	            (unsigned)begin_refused, (unsigned)walk_refused);
+	TEST_CHECK_(begin_refused >= 5u && a.walk_refused >= 4u, "%u ticks refused before their rows, %u after",
+	            (unsigned)begin_refused, (unsigned)a.walk_refused);
 	TEST_CHECK_(b.copied == 0u && a.copied > a.packed / 4u, "copied %llu packed %llu (no shadow: %llu, %llu)",
 	            (unsigned long long)a.copied, (unsigned long long)a.packed, (unsigned long long)b.copied,
 	            (unsigned long long)b.packed);
 	TEST_CHECK(a.packed + a.copied == b.packed);
 }
 
+/* The seeded world with a walk refused only every 70 ticks, so that the shadow is kept for 69 ticks before the
+   first refusal and 49 after the level change, and twenty entities never removed: rests begin and end (the tick
+   after one keeps the entity's bytes again, and an entity that has stopped is copied at the next), and the server
+   with a shadow stores the same ticks as the one without. */
+static void servers_store_equal_ticks_after_rests(void)
+{
+	static const run_shape shape = {70u, 20u};
+	static run_trace a;
+	static run_trace b;
+	size_t differ;
+
+	seeded_run(0u, &shape, &a);
+	seeded_run(NO_SHADOW_BUDGET, &shape, &b);
+	TEST_CHECK(a.shadow && !b.shadow);
+	differ = runs_differ(&a, &b);
+	TEST_CHECK_(differ == 0u, "%u of %u ticks differ", (unsigned)differ, (unsigned)RUN_TICKS);
+	TEST_CHECK(a.walk_refused == 2u && b.skipped == 0u);
+	TEST_CHECK_(a.skipped > 0u && a.copied_rested > 0u, "packed with no compare %llu, copied after a rest %u",
+	            (unsigned long long)a.skipped, (unsigned)a.copied_rested);
+	TEST_CHECK(a.packed + a.copied == b.packed && b.copied == 0u);
+}
+
+#define SCATTER_TICKS 40u
+#define SCATTER_MOVING 108u
+
+/* The crowded world of rows_packed_equal_rows_changed with a different set of 108 entities changing at each tick,
+   at a budget: what the newest tick holds after each of the 40 steady ticks, and the rows packed and copied in
+   them. */
+static void scattered_run(size_t budget, uint64_t digest[SCATTER_TICKS], uint64_t *packed, uint64_t *copied)
+{
+	kpnp_tickstore_stats before;
+	uint32_t serial = 0u;
+	uint32_t e;
+	uint32_t t;
+
+	server_shape(F_N, false, budget);
+	world(301u);
+	for (e = 1u; e <= 300u; e++) {
+		put(e, ++serial);
+	}
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	before = counts();
+	for (t = 2u; t <= 1u + SCATTER_TICKS; t++) {
+		for (e = 0u; e < SCATTER_MOVING; e++) {
+			put(1u + (t * 7u + e * 13u) % 300u, ++serial);
+		}
+		TEST_CHECK(tick(t) == KPNP_OK);
+		digest[t - 2u] = newest_digest(301u);
+	}
+	*packed = counts().rows_packed - before.rows_packed;
+	*copied = counts().rows_copied - before.rows_copied;
+	finish();
+}
+
+/* Rows that change on scattered ticks: some change on three ticks in a row and rest, and are packed while they do,
+   so the rows packed are at least the rows that changed; every present row is packed or copied, and the ticks are
+   those of a server with no shadow. */
+static void scattered_rows(void)
+{
+	static uint64_t with[SCATTER_TICKS];
+	static uint64_t without[SCATTER_TICKS];
+	uint64_t packed = 0u;
+	uint64_t copied = 0u;
+	uint64_t packed_none = 0u;
+	uint64_t copied_none = 0u;
+
+	scattered_run(0u, with, &packed, &copied);
+	scattered_run(NO_SHADOW_BUDGET, without, &packed_none, &copied_none);
+	TEST_CHECK(memcmp(with, without, sizeof with) == 0);
+	TEST_CHECK_(packed >= SCATTER_TICKS * SCATTER_MOVING && packed + copied == SCATTER_TICKS * 300u,
+	            "per tick: packed %.1f copied %.1f", (double)packed / SCATTER_TICKS, (double)copied / SCATTER_TICKS);
+	TEST_CHECK(packed_none == SCATTER_TICKS * 300u && copied_none == 0u);
+}
+
 /* A crowded world of 300 entities over 40 steady ticks: the rows packed in a tick are the rows that changed, the
    rest are copied. Idle: six move at every tick; crowded: 108 do (90 moving, 18 animated). The same entities move
-   at every tick, as the lab's movers do, so those that rest are those that change. */
+   at every tick, as the lab's movers do, so those that rest are those that change. A last pass moves a different
+   set at each tick (scattered_rows). */
 static void rows_packed_equal_rows_changed(void)
 {
 	static const uint32_t moving[2] = {6u, 108u};
@@ -1207,6 +1404,7 @@ static void rows_packed_equal_rows_changed(void)
 		            (double)after.rows_copied / 40.0);
 		finish();
 	}
+	scattered_rows();
 }
 
 /* A late class declared with the first fields of ent_row (F_N: all). */
@@ -1495,12 +1693,14 @@ TEST_LIST = {
 	{"level_with_larger_rows", level_with_larger_rows},
 	{"changing_rows_rest", changing_rows_rest},
 	{"short_changes_do_not_rest", short_changes_do_not_rest},
+	{"bursts_bound", bursts_bound},
 	{"rows_packed_equal_rows_changed", rows_packed_equal_rows_changed},
 	{"class_larger_than_the_shadow_row", class_larger_than_the_shadow_row},
 	{"shadow_is_outside_the_stores_share", shadow_is_outside_the_stores_share},
 	{"configured_budget_at_its_ceiling", configured_budget_at_its_ceiling},
 	{"store_gains_a_shadow_when_remade", store_gains_a_shadow_when_remade},
 	{"servers_store_equal_ticks", servers_store_equal_ticks},
+	{"servers_store_equal_ticks_after_rests", servers_store_equal_ticks_after_rests},
 	{"sweep_alloc_ticks", sweep_alloc_ticks},
 	{NULL, NULL}
 };

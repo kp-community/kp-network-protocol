@@ -152,7 +152,8 @@ What the members mean:
   store's and the encoder's own counts, the growth of each in every server tick as a SUMMARY (`rows_packed`,
   `rows_copied`, `rows_compared` and `rows_compare_skipped` (the server's: the rows its tick compared with the bytes
   it kept of the tick before, and the rows it packed with no compare because their entity had changed on the ticks
-  before and rests), `bytes_compared`, `rows_read` (the rows the encoder read from the store), `evictions`;
+  before and rests; absent from results written before they were counted, which still validate and compare),
+  `bytes_compared`, `rows_read` (the rows the encoder read from the store), `evictions`;
   `rows_unpacked`, `records_encoded`, `records_remembered`, `held`);
   `snapshots` the snapshots made in the window (`made`), their parts and the records each held back as SUMMARYs over
   the snapshots, how many held any (`held_snapshots`) and whether such a snapshot had as many parts as it may (a

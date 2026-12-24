@@ -106,6 +106,9 @@ WORK_MEMBERS = {  # the members of a case's `work`, by group: a summary, or a co
     "level_change": ("starts", "time_us", "to_based_us"),
     "client": ("reads", "rows_per_read", "class_runs_per_read"),
 }
+# members a results file written before they were counted does not have: absent is accepted, so that such files
+# still validate and compare (their table cells are empty)
+WORK_LATER = {("tick_store", "rows_compared"), ("tick_store", "rows_compare_skipped")}
 FLOOR_SCHEMA = "kpnp-lab-floor/1"  # what `ab` writes for two folders of one commit: the A/A differences, in ppm
 BENCH_PAIRS = 5  # the pairs of runs of `ab --benches`
 QUIET_REPEATS = 3  # the most times one timed repeat is run again for a load beside it
@@ -2135,6 +2138,8 @@ def _work_problems(case, where, problems):
             continue
         for name in members:
             value = obj.get(name)
+            if value is None and (group, name) in WORK_LATER:
+                continue
             if isinstance(value, bool) or not isinstance(value, (dict, int)) or (isinstance(value, int) and value < 0):
                 problems.append(f"{where}.work.{group}.{name}: missing or not a count or a summary")
 

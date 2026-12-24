@@ -1255,6 +1255,15 @@ class NewFigures(unittest.TestCase):
         self.assertIn("cpu.server.total_less_poll.per_tick_ns.median", kl.timed_figures(case))
         self.assertEqual(kl.validate_results(results_of([case]) | {"run": {"side": "lib"}}), [])
 
+    def test_results_from_before_the_compare_counts_still_validate(self):
+        case = self.case()
+        for name in ("rows_compared", "rows_compare_skipped"):
+            del case["work"]["tick_store"][name]
+        self.assertEqual(kl.validate_results(results_of([case]) | {"run": {"side": "lib"}}), [])
+        self.assertIn("rows compared/tick", kl.make_tables(results_of([case])))
+        del case["work"]["tick_store"]["rows_copied"]
+        self.assertTrue(kl.validate_results(results_of([case]) | {"run": {"side": "lib"}}))
+
     def test_a_floor_file_has_whole_numbers_and_round_trips(self):
         a, b = results_of([merged_case(median=1000)]), results_of([merged_case(median=1100)])
         floor = kl.floor_of_pair(a, b)
