@@ -94,7 +94,7 @@ static void request_limits(void)
 	/* 4.1: a double quote, a line feed and a byte from 0x80 up are not sent in the string */
 	for (k = 0u; k < sizeof bad_text / sizeof bad_text[0]; k++) {
 		TEST_CHECK(BUILD(b, sizeof b, 1u, 2u, bad_text[k], &w) == 0u);
-		TEST_MSG("string %zu", k);
+		TEST_MSG("string %u", (unsigned)k);
 	}
 	memset(big, 'x', sizeof big - 1u);
 	big[sizeof big - 1u] = '\0';
@@ -148,7 +148,7 @@ static void challenge(void)
 	v = 7;
 	for (k = 0u; k < sizeof not_one / sizeof not_one[0]; k++) {
 		TEST_CHECK(!kpnp_oob_parse_challenge(text_span(not_one[k]), &v) && v == 7);
-		TEST_MSG("packet %zu", k);
+		TEST_MSG("packet %u", (unsigned)k);
 	}
 }
 

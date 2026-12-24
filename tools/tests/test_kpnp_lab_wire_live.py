@@ -11,13 +11,20 @@ accountant with the second codec written from the RFC alone. A stored extract wo
 either; this does. The files go to OUT_DIR (the test's binary folder), never the source tree; the scenario is copied
 there under its own name and without "dump 1", so that the run writes nothing the scenario's own test or the second
 codec's test reads. Exit status 0 when every figure agrees, 1 when one differs, 2 when a program could not be run.
+
+Under unittest (tools/tests is discovered as a whole) the parts that need no build are tested: the scenario's own
+copy, the figures of both sides under the same names, and the usage error.
 """
 
+import contextlib
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
+import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WIRE = os.path.join(os.path.dirname(HERE), "kpnp_lab_wire.py")
@@ -113,6 +120,60 @@ def main(argv):
         return 1
     print(f"lab.wire_live: {len(mine)} figures agree ({capture_info['datagrams']} datagrams)")
     return 0
+
+
+class Parts(unittest.TestCase):
+    """What the live run is made of, without kpnp-esim."""
+
+    def test_the_own_copy_has_its_own_name_and_no_dump(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("KPNP_TEST_TMP") or None) as tmp:
+            scenario = os.path.join(tmp, "two.txt")
+            with open(scenario, "w", encoding="utf-8", newline="\n") as f:
+                f.write("# a scenario\nscenario: two\nworld: classic present 2 seed 1 dump 1\nclient: c0 dump 12\n")
+            out = os.path.join(tmp, "out")
+            os.makedirs(out)
+            path = own_copy(scenario, out)
+            self.assertEqual(path, os.path.join(out, "two-live.txt"))
+            with open(path, encoding="utf-8", newline="") as f:
+                text = f.read()
+        want = "# a scenario\nscenario: two-live\nworld: classic present 2 seed 1\nclient: c0 dump 12\n"
+        self.assertEqual(text, want)
+
+    @staticmethod
+    def case(refused):
+        by_type = {"SNAP": {"count": 2, "bytes": 90}}
+        case = {"bytes": {}, "datagrams": {}}
+        for n, d in enumerate(DIRS):
+            case["bytes"][d] = {"run": {"total": 100 + n, "header": 20 + n, "by_type": by_type}}
+            case["datagrams"][d] = {"run": {"total": 5 + n, "by_cause": {"snap": 2}}}
+        if refused:
+            case["refused"] = {"count": 3, "connectionless": 1}
+        return case
+
+    @staticmethod
+    def result():
+        by_type = {"SNAP": {"count": 2, "bytes": 90}}
+        datagrams = {
+            d: {"bytes": 100 + n, "header": 20 + n, "count": 5 + n, "by_type": by_type, "by_cause": {"snap": 2}}
+            for n, d in enumerate(DIRS)
+        }
+        return {"datagrams": datagrams, "capture": {"malformed": 3, "connectionless": 1}}
+
+    def test_both_sides_give_the_same_figures_under_the_same_names(self):
+        for refused in (False, True):
+            mine = c_figures(self.case(refused))
+            self.assertEqual(mine, wire_figures(self.result(), "refused.count" in mine))
+            self.assertEqual("refused.connectionless" in mine, refused)
+
+    def test_the_refused_counts_are_read_where_an_older_run_put_them(self):
+        case = self.case(False)
+        case["datagrams"]["refused"] = {"count": 3, "connectionless": 1}
+        self.assertEqual(c_figures(case), wire_figures(self.result(), True))
+
+    def test_a_wrong_number_of_arguments_is_a_usage_error(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(["only-one"]), 2)
+        self.assertIn("KPNP_ESIM SCENARIO OUT_DIR", err.getvalue())
 
 
 if __name__ == "__main__":

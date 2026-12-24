@@ -10,6 +10,7 @@ import copy
 import io
 import json
 import os
+import platform
 import re
 import shutil
 import sys
@@ -23,6 +24,9 @@ import kpnp_lab as kl  # noqa: E402  (the module under test)
 
 FIXTURES = os.path.join(HERE, "fixtures", "lab")
 TICK_HEAD = " ".join(["kpnp-lab-ticks/1", *kl.SERVER_PHASES, *kl.CLIENT_PHASES])
+# a perf preset of the host the tests run on, and the folder build/<preset>-<host> find_build looks for first
+HOST_PRESET = "perf-msvc-x86" if os.name == "nt" else "perf-wsl-clang"
+HOST_FOLDER = HOST_PRESET + "-" + {"nt": "Windows"}.get(os.name, platform.system())
 
 
 def fixture(name):
@@ -1480,26 +1484,26 @@ class Builds(Temp):
 
     def test_a_preset_name_finds_its_folder(self):
         root = self.path("repo")
-        os.makedirs(os.path.join(root, "build", "perf-msvc-x86-Windows", "bin"))
-        found = kl.find_build("perf-msvc-x86", root)
-        self.assertEqual(found.preset, "perf-msvc-x86")
+        os.makedirs(os.path.join(root, "build", HOST_FOLDER, "bin"))
+        found = kl.find_build(HOST_PRESET, root)
+        self.assertEqual(found.preset, HOST_PRESET)
         with self.assertRaises(kl.LabError):
             kl.find_build("no-such-preset", root)
 
     def test_a_name_is_a_preset_before_it_is_a_folder_in_the_current_directory(self):
         root = self.path("repo")
-        os.makedirs(os.path.join(root, "build", "perf-msvc-x86-Windows", "bin"))
+        os.makedirs(os.path.join(root, "build", HOST_FOLDER, "bin"))
         elsewhere = self.path("cwd")
-        os.makedirs(os.path.join(elsewhere, "perf-msvc-x86", "bin"))
-        with open(os.path.join(elsewhere, "perf-msvc-x86", "CMakeCache.txt"), "w", encoding="utf-8") as f:
+        os.makedirs(os.path.join(elsewhere, HOST_PRESET, "bin"))
+        with open(os.path.join(elsewhere, HOST_PRESET, "CMakeCache.txt"), "w", encoding="utf-8") as f:
             f.write("")
         here = os.getcwd()
         os.chdir(elsewhere)
         try:
-            found = kl.find_build("perf-msvc-x86", root)
+            found = kl.find_build(HOST_PRESET, root)
         finally:
             os.chdir(here)
-        self.assertEqual(found.preset, "perf-msvc-x86")
+        self.assertEqual(found.preset, HOST_PRESET)
         self.assertIn(os.path.join("repo", "build"), found.folder)
 
     def test_a_path_is_not_looked_up_as_a_preset(self):
