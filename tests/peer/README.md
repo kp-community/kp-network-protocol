@@ -65,11 +65,15 @@ and an end that is clean (its own close, or the peer's with reason 0 or 6). No h
 the world and the connection.
 
 Files are judged by progress, not by a deadline: every file asked for is done, or at the end of the connection its
-transfer is still moving. Moving means both: stream 1, which carries the files, delivered bytes within the last 3
-seconds (a transfer that stops for longer fails: "a file stopped making progress"), and the stream 1 bytes since the
-level's first file was asked for are at least a quarter of what the stated rate allows over that time less the other
-bytes received meanwhile, the snapshots and events among them ("a file fell behind the rate"). Over the run, the
-files done and those still moving must number at least `--files`. Each client logs its figures in a "files" line.
+transfer is still moving. Moving means both: stream 1, which carries the files, never went more than 3 seconds
+without delivering bytes since the level's first file was asked for, the end included (a transfer that stops for
+longer fails, also when it resumed: "a file stopped making progress"; at a rate where 8 datagrams of the mtu take
+longer than 3 seconds, that time is the limit), and the stream 1 bytes since then are at least a quarter of what the
+stated rate allows over that time less the other bytes received meanwhile, the snapshots and events among them ("a
+file fell behind the rate"). When other traffic fills the rate, that second test asks for nothing and only the
+first judges. The second takes the server to send at the client's stated rate: against a server that sends slower,
+give `--rate` at or below what it sends. Over the run, the files done and those still moving must number at least
+`--files`. Each client logs its figures in a "files" line.
 
 ## Tests
 

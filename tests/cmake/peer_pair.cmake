@@ -14,7 +14,7 @@
 #   peer.pair.cut      clients stating 64 entities against a world numbered to 127: the server cuts each view (it
 #                      must have left some out) and the judge expects the cut, with no protocol error.
 #   peer.pair.slow_files  files at a rate the snapshots nearly fill, judged by progress (peer_client.c): every file
-#                      done or still moving at the end.
+#                      done or still moving at the end, at least one done and file bytes on the last level.
 #   peer.connect       a server and a client as two processes (check_connect.py): the client judges the world, then
 #                      the connection alone with two files (--judge connection).
 target_sources(kpnp_peer_obj PRIVATE support/kpnp_test_classic.c support/kpnp_test_kpclasses.c
@@ -56,6 +56,8 @@ kpnp_add_peer_pair(kingpin --clients 2 --seconds 3 --seed 14 --classes kingpin -
 kpnp_add_peer_pair(cut --clients 2 --seconds 3 --seed 15 --max-entities 64)
 set_tests_properties(peer.pair.cut PROPERTIES PASS_REGULAR_EXPRESSION "[1-9][0-9]* entities at or above.*\"ok\":true")
 kpnp_add_peer_pair(slow_files --clients 1 --seconds 10 --seed 3 --files 3 --link lan --rate 4000)
+set_tests_properties(peer.pair.slow_files PROPERTIES PASS_REGULAR_EXPRESSION
+	"[1-9][0-9]* done, [0-9]+ of the last level's [0-9]+ done, [1-9][0-9]* bytes on it.*\"ok\":true")
 
 kpnp_add_py_test(NAME peer.connect SCRIPT peer/check_connect.py ARGS "$<TARGET_FILE:kpnp-peer>" LABELS "peer;slow")
 set_tests_properties(peer.connect PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)

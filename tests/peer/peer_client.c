@@ -8,11 +8,15 @@
    is the caller's: peer_cli_step is given a clock.
 
    Files are judged by progress: a file asked for passes when it is done, or when, at the end of the connection, its
-   transfer is still moving. Moving is both of: stream 1, which carries the files, delivered bytes within
-   FILE_STALL_US of the end (a transfer that stops for longer fails), and its bytes since the level's first file was
-   asked for are at least 1/FILE_PACE_SHARE of what the stated rate allows over that time less the other bytes
-   received meanwhile (the snapshots, events and every head). Over the run, files done and files moving at the end
-   must reach --files. */
+   transfer is still moving. Moving is both of: stream 1, which carries the files, never went without delivering
+   bytes for longer than the stall limit since the level's first file was asked for, the end included (a transfer
+   that stops for longer fails, also when it resumed), and its bytes since then are at least 1/FILE_PACE_SHARE of
+   what the stated rate allows over that time less the other bytes received meanwhile (the snapshots, events and
+   every head). The stall limit is FILE_STALL_US, or the time FILE_STALL_DGRAMS datagrams of the stated mtu take at
+   the stated rate when that is longer. When other traffic fills the rate, the pace test asks for nothing and only
+   the stall limit judges; the pace test also takes the server to send at the stated rate, so a client of a server
+   that sends slower states a rate no higher. Over the run, files done and files moving at the end must reach
+   --files. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +38,7 @@
 #define RESEND_US UINT64_C(250000)
 #define CONNECT_TRIES 4u /* connect requests sent with one challenge before asking for a new one (4.4) */
 #define FILE_STALL_US UINT64_C(3000000)
+#define FILE_STALL_DGRAMS 8u
 #define FILE_PACE_SHARE 4u
 
 typedef enum cli_state { CS_CHALLENGE = 0, CS_CONNECT, CS_LIVE, CS_OVER } cli_state;
@@ -74,6 +79,7 @@ struct peer_cli {
 	uint64_t file_s1_since;   /* and its stream 1 bytes delivered */
 	uint64_t file_s1_seen;    /* the most stream 1 bytes delivered seen since */
 	uint64_t file_moved;      /* when a transfer last moved: a file asked for, stream 1 bytes, or a file done */
+	uint64_t file_gap;        /* the longest time the transfer did not move, since the level's first file */
 	char file_why[160];       /* why the files failed at the end of the last connection, empty when they did not */
 	uint32_t reconnects;
 	uint32_t bad;
@@ -194,6 +200,7 @@ static void files_begin(peer_cli *c)
 	c->file_recv_since = st.bytes_received;
 	c->file_s1_since = st.stream1_delivered;
 	c->file_s1_seen = st.stream1_delivered;
+	c->file_gap = 0u;
 }
 
 static void file_want(peer_cli *c, const kpnp_client_event *ev)
@@ -217,6 +224,17 @@ static void file_want(peer_cli *c, const kpnp_client_event *ev)
 	c->file_moved = c->now;
 }
 
+/* Stream 1 delivered s1 bytes in all, more than seen: the transfer moved now, and the time since it last moved is a
+   gap. */
+static void files_moved(peer_cli *c, uint64_t s1)
+{
+	uint64_t gap = c->now > c->file_moved ? c->now - c->file_moved : 0u;
+
+	c->file_gap = gap > c->file_gap ? gap : c->file_gap;
+	c->file_s1_seen = s1;
+	c->file_moved = c->now;
+}
+
 /* While a file of the level is not done: when stream 1 delivered more, the transfer moved. */
 static void files_watch(peer_cli *c)
 {
@@ -228,8 +246,7 @@ static void files_watch(peer_cli *c)
 	memset(&st, 0, sizeof st);
 	st.size = (uint32_t)sizeof st;
 	if (kpnp_client_conn_stats(c->c, &st) == KPNP_OK && st.stream1_delivered > c->file_s1_seen) {
-		c->file_s1_seen = st.stream1_delivered;
-		c->file_moved = c->now;
+		files_moved(c, st.stream1_delivered);
 	}
 }
 
@@ -310,23 +327,26 @@ static void files_judge(peer_cli *c, const kpnp_conn_stats *end)
 	uint64_t still;
 	uint64_t ms = less(c->now, c->file_since) / 1000u;
 	uint64_t left;
+	/* FILE_STALL_DGRAMS datagrams of the mtu at the rate (a rate of at least 1, an mtu of 16 bits): it fits */
+	uint64_t limit = (uint64_t)FILE_STALL_DGRAMS * c->lim.mtu * 1000000u / (c->lim.rate.v != 0u ? c->lim.rate.v : 1u);
 
 	memset(c->file_why, 0, sizeof c->file_why);
 	if (c->files_done_lv >= c->files_wanted_lv) {
 		return;
 	}
 	if (end != NULL && end->stream1_delivered > c->file_s1_seen) {
-		c->file_s1_seen = end->stream1_delivered;
-		c->file_moved = c->now;
+		files_moved(c, end->stream1_delivered);
 	}
 	bytes = less(c->file_s1_seen, c->file_s1_since);
 	still = less(c->now, c->file_moved);
+	still = still > c->file_gap ? still : c->file_gap;
+	limit = limit > FILE_STALL_US ? limit : FILE_STALL_US;
 	/* what the rate allowed less the other bytes: the rate (32 bits) times ms (at most 37 bits) fits */
 	left = less(c->lim.rate.v * ms / 1000u, less(less(received, c->file_recv_since), bytes));
-	if (still > FILE_STALL_US) {
+	if (still > limit) {
 		(void)snprintf(c->file_why, sizeof c->file_why,
 			"a file stopped making progress: no bytes for %llu ms, the limit is %llu ms",
-			(unsigned long long)(still / 1000u), (unsigned long long)(FILE_STALL_US / 1000u));
+			(unsigned long long)(still / 1000u), (unsigned long long)(limit / 1000u));
 	} else if (bytes * FILE_PACE_SHARE < left) {
 		(void)snprintf(c->file_why, sizeof c->file_why,
 			"a file fell behind the rate: %llu bytes in %llu ms, where the rate left %llu and 1/%u is needed",
