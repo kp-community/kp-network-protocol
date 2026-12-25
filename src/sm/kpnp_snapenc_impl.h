@@ -14,9 +14,10 @@
 #include "sm/kpnp_tickstore.h"
 
 /* Hold-back with a base: the bytes of one entry of the work array, a note of each entity of the walk
-   (kpnp_snapenc_note: its uint64_t rank key among them; no pointer), and of the staging buffer, where records are
-   encoded once each before they are placed, one after the other: twice the most a snapshot with a base sends, for
-   those of the rising pass and those the rank then reaches. kpnp_snapenc_bytes counts both. */
+   (kpnp_snapenc_note: its uint64_t rank key among them; no pointer), and of the staging buffer, where the records of
+   a snapshot that ranks are encoded once each before they are placed, one after the other: twice the most a
+   snapshot with a base sends, for those of the rising pass and those the rank then reaches. kpnp_snapenc_bytes
+   counts both. */
 #define KPNP_SNAPENC_WORK_ENTRY 32u
 #define KPNP_SNAPENC_STAGE_BYTES (2u * KPNP_SNAPENC_BASE_PARTS * KPNP_MTU_MAX)
 
@@ -33,6 +34,9 @@ typedef struct kpnp_snapenc_parts {
 	kpnp_body_writer w;    /* the current part */
 	uint64_t credit_used;  /* by the parts before the current one */
 	uint64_t room_used;
+	size_t lim;            /* the current part's body lengths that fit are those below lim
+	                          (kpnp_snapenc_parts_limit, when the part begins) */
+	size_t alone_head;     /* the head of a later part, in bytes (kpnp_snapenc_parts_alone) */
 	bool full;             /* a record did not fit: every later one is left out */
 } kpnp_snapenc_parts;
 
@@ -51,6 +55,14 @@ size_t kpnp_snapenc_parts_alone(const kpnp_snapenc_parts *p, kpnp_entity e, size
    one. False when it does not fit: the snapshot is full and every later record is refused too. *copied is the
    bytes written. */
 bool kpnp_snapenc_parts_put(kpnp_snapenc_parts *p, kpnp_entity e, kpnp_span rec, size_t *copied);
+
+/* Whether the current part, at len body bytes, fits out and direct_max, and with the parts before it the credit and
+   the room. */
+bool kpnp_snapenc_parts_affordable(const kpnp_snapenc_parts *p, size_t len);
+
+/* One past the longest body of the current part that kpnp_snapenc_parts_affordable accepts; 0 when it accepts none.
+   The framed size's varint is taken as it is for that length. */
+size_t kpnp_snapenc_parts_limit(const kpnp_snapenc_parts *p);
 
 /* Marks the current part the last and gives the count of parts. */
 size_t kpnp_snapenc_parts_close(kpnp_snapenc_parts *p);
@@ -104,6 +116,13 @@ typedef struct kpnp_snapenc_note {
 
 _Static_assert(sizeof(kpnp_snapenc_note) <= KPNP_SNAPENC_WORK_ENTRY, "a note fits a work entry");
 _Static_assert(KPNP_SNAPENC_STAGE_BYTES <= 65535u, "a staged record's place fits its note");
+
+/* Whether in-part bounds of sum bytes, the largest most, fit budget over cap parts with the part ends' loss:
+   sum + (cap - 1) x (most - 1). The selection's test, and the direct path's (kpnp_snapenc.c). */
+static inline bool kpnp_snapenc_fits(uint64_t budget, size_t cap, uint64_t sum, size_t most)
+{
+	return sum + (uint64_t)(cap - 1u) * (most - 1u) <= budget;
+}
 
 static inline uint64_t kpnp_snapenc_key(bool due, uint16_t state, uint64_t g, kpnp_entity e)
 {

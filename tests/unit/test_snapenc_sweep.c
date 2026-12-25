@@ -510,19 +510,23 @@ static void check_seen(const sw_config *c, const sw_seen *s)
 }
 
 /* The encoder's counts at the end of a run: the fallback to the rule without a base taken past the work array
-   only, and the memo full only where it is too small. */
+   only, the memo full only where it is too small, and with a base records both written straight into parts and
+   staged for a rank. */
 static void check_counts(const sw_config *c)
 {
 	kpnp_snapenc_stats st;
 
 	memset(&st, 0, sizeof st);
 	kpnp_snapenc_stats_get(g->enc, &st);
-	printf("%s: unranked %llu, not remembered %llu, staged %llu\n", c->name, (unsigned long long)st.unranked,
-	       (unsigned long long)st.not_remembered, (unsigned long long)st.records_staged);
+	printf("%s: unranked %llu, not remembered %llu, staged %llu, direct %llu\n", c->name,
+	       (unsigned long long)st.unranked, (unsigned long long)st.not_remembered,
+	       (unsigned long long)st.records_staged, (unsigned long long)st.records_direct);
 	TEST_CHECK_((st.unranked != 0u) == (c->work == WORK_SHORT), "%s: unranked %llu", c->name,
 	            (unsigned long long)st.unranked);
 	TEST_CHECK_((st.not_remembered != 0u) == (c->slots == KPNP_SNAPENC_SLOTS_MIN), "%s: not remembered %llu",
 	            c->name, (unsigned long long)st.not_remembered);
+	TEST_CHECK_(c->lag[0] == 0u || (st.records_direct != 0u && st.records_staged != 0u), "%s: direct and staged",
+	            c->name);
 }
 
 static void run(const sw_config *c)
