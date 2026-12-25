@@ -44,8 +44,10 @@ typedef struct peer_classes {
 	size_t table_count;
 	const kpnp_level_desc *level;
 	kpnp_class_id entity_class;
+	kpnp_class_id beam_class;   /* the class of an entity drawn as a beam; zero when the profile has none */
 	kpnp_class_id player_class;
-	size_t entity_size; /* the size of a row of the entity class */
+	size_t entity_size; /* the size of a row of the entity class (and of the beam class) */
+	bool fresh_old_origin; /* old_origin of the entity class is fresh (8.2); the beam class's is not */
 	const kc_field *(*fields)(size_t k, size_t *count); /* class k by the classic index (KC_ENTITY ...) */
 	void (*entity_row)(const gs_entity *s, void *out);   /* the world's entity row in this profile's shape */
 	void (*player_row)(const gs_player *p, void *out);   /* the world's player row in this profile's shape */
@@ -53,6 +55,11 @@ typedef struct peer_classes {
 
 /* The profile, made on first use. */
 const peer_classes *peer_classes_of(peer_classes_kind kind);
+
+/* The class of entity e of the world under the profile: none for an entity not in use; the beam class for one in eight
+   of the world's movers (entities that are not players), chosen by the world's seed, when the profile has one; else
+   the entity class. */
+kpnp_class_id peer_entity_class(const peer_classes *pc, const kc_world *w, uint32_t e);
 
 /* The rows of one tick as a server hands them to the library: the classic profile's are the world's own rows; the
    kingpin profile's are made here from them. */

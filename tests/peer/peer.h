@@ -43,7 +43,7 @@ typedef enum peer_role { PEER_SERVE = 1, PEER_CONNECT = 2, PEER_PAIR = 3 } peer_
 #define PEER_FILES_MAX 16u
 
 /* The class profiles a run can use (--classes): the classic level's, and the classes Community Kingpin's server
-   declares (tests/support/kpnp_test_kpclasses.h). */
+   declares (tests/support/kpnp_test_kpclasses.h), with a fresh old origin and a beam class. */
 typedef enum peer_classes_kind { PEER_CLASSES_CLASSIC = 0, PEER_CLASSES_KINGPIN = 1 } peer_classes_kind;
 
 /* The limits a client states when its command line names none (4.5). */
