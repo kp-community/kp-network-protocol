@@ -61,10 +61,17 @@
                                           dump 1 (client 0's chain of the first level is written for the second
                                           codec), settle (time: the engines stop ticking this long before the
                                           end, so that what was sent can arrive), store (the server's
-                                          tick_store_budget; 0, the default: the library's)
+                                          tick_store_budget; 0, the default: the library's), fresh (1: the entity
+                                          class's old_origin fields are declared fresh, 8.2, by the server and
+                                          bound by the clients, and each snapshot is judged by this library's
+                                          rule for them; 0, the default: none), count (full, the default: a tick
+                                          gives the rows of every entity number; tight: the level states
+                                          entity_capacity, the edicts, and a tick gives the rows up to the
+                                          highest entity in use, plus one)
      clients <prefix> <n>: <key> <value> ...
                                           n kpnp_clients prefix0 to prefix<n-1>, on hosts from the given host up;
-                                          the keys of a client line
+                                          the keys of a client line, and snap (the snapshot interval its HELLO
+                                          states, in ticks of the first level, 1 to 10; 0, the default: none)
      bound: <n>                           the hold-back bound in snapshots (asserted on the largest streak)
      at <t> link <name>|all c>s|s>c loss <n>
                                           the loss of that direction of the peer's link (or of every peer's)
@@ -165,6 +172,7 @@ typedef struct esim_peer_cfg {
 	uint32_t max_entities;
 	uint32_t rate;             /* KPNP: the rate its HELLO states, bytes a second; 0: the simulator's */
 	uint32_t fps;              /* KPNP: frames a second of its engine; 0: one command a tick and no read */
+	uint32_t snap_ticks;       /* KPNP: the snapshot interval its HELLO states, in ticks of the first level; 0: none */
 } esim_peer_cfg;
 
 /* The trace shows a step by its number, so a number keeps its meaning (1 is no longer used). */
@@ -240,6 +248,9 @@ typedef struct esim_world_cfg {
 	uint32_t events;            /* the most sound EVENTs a client a tick ("sounds"; "events" in a classic world) */
 	uint32_t units;             /* the most temporary-entity units a client a tick, one an entity that fired; 0: none */
 	uint32_t unreliable;        /* 1: every sound EVENT unreliable; 0, the default: reliable or not by the seed */
+	uint32_t fresh;             /* 1: the entity class's old origin is fresh (8.2) and judged so; 0: not */
+	uint32_t tight;             /* 1: the level states entity_capacity and a tick gives the rows up to the highest
+	                               entity in use, plus one; 0: every entity number's row */
 	uint32_t read;
 	uint32_t dump;
 	uint32_t bound;

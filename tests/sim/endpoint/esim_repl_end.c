@@ -42,7 +42,9 @@ static const count_fact COUNT_FACTS[] = {
 	CF("kept_max", kept_max, AGG_MAX), CF("above_max", above_max, AGG_SUM), CF("first_based", first_based, AGG_SUM),
 	CF("parts_max", parts_max, AGG_MAX), CF("cap4", cap4, AGG_SUM), CF("read_gone", read_gone, AGG_SUM),
 	CF("snap_events", snap_events, AGG_SUM), CF("frame_reads", frame_reads, AGG_SUM),
-	CF("frames_multi", frames_multi, AGG_SUM)};
+	CF("frames_multi", frames_multi, AGG_SUM), CF("new_entries", new_entries, AGG_SUM),
+	CF("fresh_entries", fresh_entries, AGG_SUM), CF("steady_judged", steady_judged, AGG_SUM),
+	CF("steady_new", steady_new, AGG_SUM)};
 
 static uint64_t count_of(const esim_rcount *n, size_t off)
 {
@@ -239,11 +241,16 @@ static void check_peer(esim_world *w, const esim_peer *p)
 static void trace_peer(esim_world *w, const esim_peer *p)
 {
 	const esim_rcount *n = &w->repl->peer[p->index].n;
+	char entries[40] = "";
 
+	if (w->sc->world.fresh != 0u) {
+		/* only where the world has fresh fields, so that the trace of every other scenario is as it was */
+		snprintf(entries, sizeof entries, " fresh_entries %" PRIu64, n->fresh_entries);
+	}
 	esim_line(w, "end %s world: judged %" PRIu64 " fresh %" PRIu64 " held %" PRIu64 " back %" PRIu64
-		" deep %" PRIu64 " protected %" PRIu64 " streak %" PRIu64 " unsettled %" PRIu64 " g_max %" PRIu64,
+		" deep %" PRIu64 " protected %" PRIu64 " streak %" PRIu64 " unsettled %" PRIu64 " g_max %" PRIu64 "%s",
 		p->cfg->name, n->judged, n->fresh, n->held, n->stepbacks, n->deep, n->protected_, n->streak_max,
-		n->unsettled, n->g_max);
+		n->unsettled, n->g_max, entries);
 	if (p->cfg->fps != 0u) {
 		/* a line of its own, only where frames run, so that the trace of a scenario without frames is as it was */
 		esim_line(w, "end %s frames: read_gone %" PRIu64, p->cfg->name, n->read_gone);

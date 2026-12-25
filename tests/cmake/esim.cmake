@@ -14,10 +14,13 @@
 #                   no chain for xcodec.repl
 #   esim.rqueue     the queue of snapshot events a frame client waits to read: its room, its order across the end
 #                   of the ring, a room above the ring, an empty queue (test_esim_rqueue.c)
+#   esim.fresh      the judge's rule of fresh fields, without the encoder: an entity that stays has its base's value,
+#                   a new one the world's, a class change makes one new (test_esim_fresh.c)
 kpnp_add_test_tool(NAME kpnp-esim SOURCES
 	sim/endpoint/kpnp_esim.c sim/endpoint/esim_client.c sim/endpoint/esim_oracle.c sim/endpoint/esim_p32.c
 	sim/endpoint/esim_repl.c sim/endpoint/esim_repl_dump.c sim/endpoint/esim_repl_end.c sim/endpoint/esim_rqueue.c
-	sim/endpoint/esim_repl_judge.c sim/endpoint/esim_scenario.c sim/endpoint/esim_scenario_repl.c
+	sim/endpoint/esim_repl_judge.c sim/endpoint/esim_fresh.c sim/endpoint/esim_scenario.c
+	sim/endpoint/esim_scenario_repl.c
 	sim/endpoint/esim_server.c sim/endpoint/esim_step.c sim/endpoint/esim_world.c
 	sim/endpoint/esim_lab.c sim/endpoint/esim_lab_mem.c sim/endpoint/esim_lab_work.c sim/endpoint/esim_lab_wire.c
 	support/kpnp_test_alloc.c support/kpnp_test_classic.c support/kpnp_test_random.c)
@@ -29,6 +32,7 @@ target_compile_definitions(kpnp-esim PRIVATE KPNP_ESIM_DUMP_DIR="${PROJECT_BINAR
 	_CRT_SECURE_NO_WARNINGS)
 
 kpnp_add_test(NAME esim.rqueue SOURCES sim/endpoint/test_esim_rqueue.c sim/endpoint/esim_rqueue.c LABELS "esim")
+kpnp_add_test(NAME esim.fresh SOURCES sim/endpoint/test_esim_fresh.c sim/endpoint/esim_fresh.c LABELS "esim")
 
 file(GLOB kpnp_esim_scenarios CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tests/sim/endpoint/scenarios/*.txt")
 foreach(scenario IN LISTS kpnp_esim_scenarios)
@@ -44,7 +48,9 @@ foreach(scenario IN LISTS kpnp_esim_scenarios)
 	else()
 		set_tests_properties(esim.${test_id} PROPERTIES LABELS "esim" TIMEOUT 120)
 	endif()
-	if(stem MATCHES "^repl-")
+	# a scenario whose hash is pending fails by design: it does not hold up the tests that wait for the chains
+	file(STRINGS "${scenario}" pending_line REGEX "^hash:[ \t]*pending")
+	if(stem MATCHES "^repl-" AND NOT pending_line)
 		set_tests_properties(esim.${test_id} PROPERTIES FIXTURES_SETUP kpnp_repl_bodies)
 	endif()
 endforeach()
