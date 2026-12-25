@@ -1400,12 +1400,14 @@ static void server_event_sizes_refused(void)
 	TEST_ASSERT(pair_connected(&p, 0u));
 	for (i = 0u; i < COUNT_OF(bad); i++) {
 		unsigned char before[sizeof ev];
+		unsigned char after[sizeof ev];
 
 		memset(&ev, 0xA5, sizeof ev);
 		ev.size = bad[i];
 		memcpy(before, &ev, sizeof ev);
 		EXPECT(kpnp_server_next_event(p.s, &ev), KPNP_E_STRUCT_SIZE);
-		TEST_CHECK_(memcmp(before, &ev, sizeof ev) == 0, "size %u: untouched", (unsigned)bad[i]);
+		memcpy(after, &ev, sizeof ev); /* its bytes, padding included: the call wrote none of them */
+		TEST_CHECK_(memcmp(before, after, sizeof ev) == 0, "size %u: untouched", (unsigned)bad[i]);
 	}
 	memset(&ev, 0, sizeof ev);
 	ev.size = now;

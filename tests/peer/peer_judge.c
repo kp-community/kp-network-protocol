@@ -395,7 +395,7 @@ static void fresh_judge(peer_judge *j, uint32_t e, kpnp_class_id cls, const void
 	bool kept = known && j->shown_cls[from].v == cls.v;
 	const float *want = NULL;
 
-	if (!j->pc->fresh_old_origin) {
+	if (!j->pc->fresh_old_origin || j->fresh_val == NULL || j->shown_cls == NULL) {
 		return;
 	}
 	if (cls.v == j->pc->beam_class.v) {

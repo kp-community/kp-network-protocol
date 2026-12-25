@@ -1240,7 +1240,7 @@ static void fr_tick(uint64_t tick, const fr_ent *v, size_t n)
    or its class has no such field. */
 static uint64_t fr_value(const kref_map *m, uint32_t e, const char *name)
 {
-	const kpnp_class *c = m->held[e] && m->cls[e] < KTS_CLASSES ? g->cls[m->cls[e]] : NULL;
+	const kpnp_class *c = m != NULL && m->held[e] && m->cls[e] < KTS_CLASSES ? g->cls[m->cls[e]] : NULL;
 	const kref_val *v = c != NULL ? kref_map_get(m, e, (uint32_t)field_at(c, name)) : NULL;
 
 	return v != NULL ? v->v : UINT64_MAX;
@@ -1431,7 +1431,7 @@ static void fresh_class_change_to_a_beam(void)
 
 		fr_tick(n, &t[n - 1u], 1u);
 		fr_snap(n, n - 1u, 1u, m[(n + 1u) & 1u], now);
-		TEST_CHECK_(g_out.records == records[n - 1u] && now->cls[1] == t[n - 1u].cls &&
+		TEST_CHECK_(g_out.records == records[n - 1u] && now != NULL && now->cls[1] == t[n - 1u].cls &&
 		                    fr_value(now, 1u, "old_origin.x") == old_x[n - 1u],
 		            "snapshot %llu: records %llu, old_origin.x %llu", (unsigned long long)n,
 		            (unsigned long long)g_out.records, (unsigned long long)fr_value(now, 1u, "old_origin.x"));
