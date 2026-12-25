@@ -33,16 +33,23 @@ kpnp_result kpnp_cli_player_create(const kpnp_demo_player_config *cfg, kpnp_clie
 
 /* 13, 4.5: the records of kind 2 and 1 at the recording's time now: the server's body names the version; the
    connection opens with the limits and extensions of the client's body; the server's body is given
-   (KPNP_CEV_CONNECTED), and *max_message is the client body's "max_message". KPNP_E_LIMIT: a limit of the client's
-   body above the player's own (its "max_message" above kpnp_cli_player_message); KPNP_E_PROTOCOL: a body the client
-   refuses (play ends); an extension the library lacks ends play (cause DEMO). */
+   (KPNP_CEV_CONNECTED). Each client limit is the lower of the client body's and the player's own, and *max_message
+   is that of "max_message" (the player's being kpnp_cli_player_message). KPNP_E_LIMIT: a limit of the client's body
+   above the player's own that the player cannot hold lower (kpnp_client_play.c, Limits); KPNP_E_PROTOCOL: a body the
+   client refuses (play ends); an extension the library lacks ends play (cause DEMO). */
 kpnp_result kpnp_cli_play_hello(kpnp_client *c, kpnp_span client_hello, kpnp_span server_hello, kpnp_time_us now,
 	uint64_t *max_message);
 
 /* 13, 6.5: one message of a record (place S0 for kind 3, D for kind 4, seq the player's) by the rules of 6.3 and
    6.5: a CLOSE ends play as a peer's close; any other through kpnp_endpump_give. kpnp_session_recv's result, or
-   KPNP_E_CLOSED once play has ended. KPNP_E_PROTOCOL ends play. */
+   KPNP_E_CLOSED once play has ended. KPNP_E_PROTOCOL ends play; so does KPNP_E_LIMIT, a refusal for a limit the
+   player holds lower (KPNP_DIAG_DEMO_LIMIT, cause DEMO). */
 kpnp_result kpnp_cli_play_msg(kpnp_client *c, const kpnp_delivery_msg *m, kpnp_time_us now);
+
+/* 13, 6.2: a message of a record of kind 3 longer than *max_message of kpnp_cli_play_hello ends play: with
+   KPNP_DIAG_DEMO_LIMIT (cause DEMO) and KPNP_E_LIMIT when the player holds "max_message" lower than the record of
+   kind 1, else with KPNP_DIAG_STREAM_MAX_MESSAGE (cause PROTOCOL) and KPNP_E_PROTOCOL. */
+kpnp_result kpnp_cli_play_too_long(kpnp_client *c, kpnp_time_us now);
 
 /* 13: play ended without a message to blame: the one KPNP_CEV_CLOSED. Cause KPNP_CAUSE_DEMO, reason 0 and by_peer 0
    for diag 0 (kind 5), KPNP_DIAG_DEMO_CUT, _BROKEN, _EXT or _LIMIT; cause KPNP_CAUSE_PROTOCOL, reason 1, for a diag
