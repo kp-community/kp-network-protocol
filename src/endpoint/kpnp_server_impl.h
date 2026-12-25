@@ -433,8 +433,8 @@ void kpnp_srv_set_state(kpnp_server *s, kpnp_srv_slot *x, kpnp_srv_state st);
 void kpnp_srv_slot_unmem(kpnp_server *s, kpnp_srv_slot *x);
 
 /* Queues an event of kind for slot x (conn is its id); the entry, zeroed but for kind, conn and slot. Ending
-   events take the entry held for the slot. */
-kpnp_srv_event *kpnp_srv_push(kpnp_server *s, const kpnp_srv_slot *x, uint32_t kind, bool ending);
+   events take the entry held for the slot. x's events_peak counts the ring after the push. */
+kpnp_srv_event *kpnp_srv_push(kpnp_server *s, kpnp_srv_slot *x, uint32_t kind, bool ending);
 
 /* 9.5, 10: an event of the session that carries a record (INPUT, CEVENT), for slot x: queued with the record's
    bytes in the store, or dropped and counted (events_dropped) when the level it belongs to has ended. The pump

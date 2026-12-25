@@ -20,6 +20,8 @@
 #define TEXT_SHOWN 40u
 #define MSG_SHOWN 64u   /* the most one message adds to a datagram's line */
 #define BREACHES_MAX 100u
+/* The most connections the server's due list may name (as esim_server.c's). */
+#define DUE_MAX (4u * ESIM_MAX_PEERS)
 
 /* 12.4: one base URL, as the "ext" parameter carries it after the name: the count, then the URL as a run. */
 static const uint8_t HASHFETCH_URLS[] = {1u, 23u, 'h', 't', 't', 'p', 's', ':', '/', '/', 'c', 'd', 'n', '.', 'e', 'x',
@@ -556,22 +558,72 @@ static kpnp_result probe_client_event(esim_world *w, esim_peer *p, kpnp_client_e
 	return er;
 }
 
+/* Whether c is one of the n identifiers of ids. */
+static bool listed(const kpnp_conn_id *ids, size_t n, kpnp_conn_id c)
+{
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		if (ids[i].v == c.v) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Whether a poll of p's connection gives a datagram; one it gives is dropped (the run has failed). */
+static bool server_sends(esim_world *w, const esim_peer *p)
+{
+	kpnp_outgoing out;
+	kpnp_addr to;
+	kpnp_result r;
+
+	memset(&out, 0, sizeof out);
+	out.size = (uint32_t)sizeof out;
+	out.buf = kpnp_mspan_of(w->dg, sizeof w->dg);
+	memset(&to, 0, sizeof to);
+	to.size = (uint32_t)sizeof to;
+	ESIM_TIMED(w, ESIM_PH_S_POLL, p->index, r = kpnp_server_poll(w->s, p->cid, kpnp_time_of(w->now), &out, &to));
+	return r == KPNP_OK;
+}
+
+/* 5.5: a poll of each live connection the server's due list leaves out at now: nothing to send, and no event when
+   the server's events were all taken. Nothing is due before the server's wake time, so every live connection is
+   probed then. */
+static void probe_left_out(esim_world *w)
+{
+	kpnp_conn_id ids[DUE_MAX];
+	size_t n = 0u;
+	kpnp_server_event sev;
+	uint32_t i;
+	kpnp_result r = kpnp_server_due(w->s, kpnp_time_of(w->now), ids, DUE_MAX, &n);
+
+	if (r != KPNP_OK) {
+		esim_breach(w, "the server's due list gave %d", (int)r);
+		return;
+	}
+	for (i = 0u; i < w->sc->npeers; i++) {
+		const esim_peer *p = &w->peer[i];
+
+		if (p->srv_live && !listed(ids, n, p->cid) && server_sends(w, p)) {
+			esim_breach(w, "%s: the server had a datagram its due list left out", p->cfg->name);
+		}
+	}
+	if (probe_server_event(w, &sev) == KPNP_OK) {
+		esim_breach(w, "the server queued an event at a poll its due list left out");
+		esim_server_event(w, &sev);
+	}
+}
+
 /* A poll before an endpoint's wake time: nothing to send, and no event when its events were all taken. With frames
    (a bit a client, see frames_alone) only those clients are probed: theirs is the only turn. */
 static void probe(esim_world *w, uint64_t frames)
 {
 	uint32_t i;
-	kpnp_server_event sev;
 	kpnp_client_event cev;
 
 	if (frames == 0u && kpnp_server_wake(w->s).v > w->now) {
-		if (esim_server_polls(w)) {
-			esim_breach(w, "the server had a datagram before its wake time");
-		}
-		if (probe_server_event(w, &sev) == KPNP_OK) {
-			esim_breach(w, "the server queued an event before its wake time");
-			esim_server_event(w, &sev);
-		}
+		probe_left_out(w);
 	}
 	for (i = 0u; i < w->sc->npeers; i++) {
 		esim_peer *p = &w->peer[i];
@@ -665,12 +717,13 @@ static void pull_clients(esim_world *w, uint64_t frames)
 	}
 }
 
-static void turn(esim_world *w)
+/* The rounds of a whole turn: the server's polls and events, then each client's, until none has anything (at most
+   eight). */
+static void turn_rounds(esim_world *w)
 {
 	uint32_t round;
 	uint32_t i;
 
-	retries(w);
 	for (round = 0u; round < 8u; round++) {
 		bool any = esim_server_polls(w);
 
@@ -686,6 +739,15 @@ static void turn(esim_world *w)
 		if (!any) {
 			break;
 		}
+	}
+}
+
+static void turn(esim_world *w)
+{
+	retries(w);
+	turn_rounds(w);
+	if (!esim_lab_pulls_idle(w)) {
+		probe_left_out(w); /* the connections the turn did not poll; a timed repeat runs no oracle */
 	}
 	esim_server_pulls(w);
 	pull_clients(w, ~UINT64_C(0));

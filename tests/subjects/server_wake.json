@@ -1,0 +1,13 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.server_wake", "case": "held_event_wakes", "level": "L2", "covers": ["api:kpnp_server_wake", "api:kpnp_server_send_event", "msg:EVENT"], "presets": "all", "reference": null},
+  {"test": "unit.server_wake", "case": "held_unit_wakes", "level": "L2", "covers": ["api:kpnp_server_wake", "api:kpnp_server_game_bytes", "msg:LEGACY"], "presets": "all", "reference": null},
+  {"test": "unit.server_wake", "case": "dead_session_not_due", "level": "L2", "covers": ["api:kpnp_server_wake"], "presets": "all", "reference": null},
+  {"test": "unit.server_wake", "case": "due_arguments", "level": "L2", "covers": ["api:kpnp_server_due"], "presets": "all", "reference": null},
+  {"test": "unit.server_wake", "case": "pending_due_at_its_deadline", "level": "L2", "covers": ["api:kpnp_server_due", "REQ-XLOSS-002"], "presets": "all", "reference": null},
+  {"test": "unit.server_wake", "case": "due_partial_fill_and_bound", "level": "L2", "covers": ["api:kpnp_server_due", "type:kpnp_server_config"], "presets": "all", "reference": null},
+  {"test": "unit.server_wake", "case": "due_for_the_pair", "level": "L2", "covers": ["api:kpnp_server_due", "api:kpnp_server_snapshot", "api:kpnp_server_close"], "presets": "all", "reference": null},
+  {"test": "unit.server_wake", "case": "due_for_hand_connections", "level": "L2", "covers": ["api:kpnp_server_due", "api:kpnp_server_poll", "api:kpnp_server_file_bytes", "msg:FILEREQ"], "presets": "all", "reference": null},
+  {"test": "unit.server_wake", "case": "events_peak_server", "level": "L2", "covers": ["api:kpnp_server_conn_stats", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
+  {"test": "unit.server_wake", "case": "events_peak_client", "level": "L2", "covers": ["api:kpnp_client_conn_stats", "type:kpnp_conn_stats"], "presets": "all", "reference": null}
+ ]}

@@ -10,6 +10,9 @@
 #include "esim_world.h"
 #include "sim_dg.h"
 
+/* The most connections the server's due list may name: more than a scenario's peers can hold live. */
+#define ESIM_DUE_MAX (4u * ESIM_MAX_PEERS)
+
 void esim_server_level(esim_world *w, esim_peer *p)
 {
 	kpnp_result r;
@@ -160,18 +163,60 @@ static bool server_poll_one(esim_world *w, esim_peer *p)
 	return true;
 }
 
+/* Whether c is one of the n identifiers of ids. */
+static bool listed(const kpnp_conn_id *ids, size_t n, kpnp_conn_id c)
+{
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		if (ids[i].v == c.v) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* The server's datagrams of p's connection when it is live and among the n of ids, polled until it gives none;
+   false when it gave none. */
+static bool poll_due(esim_world *w, esim_peer *p, const kpnp_conn_id *ids, size_t n)
+{
+	bool any = false;
+	uint32_t k;
+
+	if (!p->srv_live || !listed(ids, n, p->cid)) {
+		return false;
+	}
+	for (k = 0u; k < ESIM_POLLS_MAX && server_poll_one(w, p); k++) {
+		any = true;
+	}
+	return any;
+}
+
+/* The connections the server's due list names at now, into ids (ESIM_DUE_MAX entries); how many. A list the call
+   refuses is a breach, and then none is named. */
+static size_t due_list(esim_world *w, kpnp_conn_id *ids)
+{
+	size_t n = 0u;
+	kpnp_result r = kpnp_server_due(w->s, kpnp_time_of(w->now), ids, ESIM_DUE_MAX, &n);
+
+	if (r != KPNP_OK) {
+		esim_breach(w, "the server's due list gave %d", (int)r);
+		return 0u;
+	}
+	return n;
+}
+
+/* 5.5: only the connections the server's due list names at now are polled, peer by peer; the others have nothing
+   for a poll, which the probe of esim_world.c checks. */
 bool esim_server_polls(esim_world *w)
 {
+	kpnp_conn_id ids[ESIM_DUE_MAX];
+	size_t n = due_list(w, ids);
 	bool any = false;
 	uint32_t i;
 
 	for (i = 0u; i < w->sc->npeers; i++) {
-		esim_peer *p = &w->peer[i];
-		uint32_t k;
-
-		for (k = 0u; p->srv_live && k < ESIM_POLLS_MAX && server_poll_one(w, p); k++) {
-			any = true;
-		}
+		any = poll_due(w, &w->peer[i], ids, n) || any;
 	}
 	return any;
 }

@@ -24,6 +24,7 @@ static void live(const kpnp_endconn *c, kpnp_time_us opened, kpnp_conn_stats *sr
 	(void)kpnp_delivery_stats(c->d, src); /* the library's own size: never refused */
 	kpnp_session_fill_stats(c->sess, src);
 	src->events_dropped = c->events_dropped;
+	src->events_peak = c->events_peak;
 	src->opened = opened;
 	src->age = kpnp_time_since(kpnp_delivery_now(c->d), opened);
 }
