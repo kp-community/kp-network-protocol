@@ -42,6 +42,16 @@ typedef enum peer_role { PEER_SERVE = 1, PEER_CONNECT = 2, PEER_PAIR = 3 } peer_
 #define PEER_SLOTS 8u
 #define PEER_FILES_MAX 16u
 
+/* The class profiles a run can use (--classes): the classic level's, and the classes Community Kingpin's server
+   declares (tests/support/kpnp_test_kpclasses.h). */
+typedef enum peer_classes_kind { PEER_CLASSES_CLASSIC = 0, PEER_CLASSES_KINGPIN = 1 } peer_classes_kind;
+
+/* The limits a client states when its command line names none (4.5). */
+#define PEER_MAX_ENTITIES 2048u
+#define PEER_MAX_CLASSES 256u
+#define PEER_HISTORY 32u
+#define PEER_MAX_PARTS 32u
+
 typedef struct peer_opts {
 	peer_role role;
 	uint16_t port;      /* serve: the port; connect: the server's port on 127.0.0.1 */
@@ -62,7 +72,14 @@ typedef struct peer_opts {
 	                       (a run that must fail: the judge finds it left out past its turn) */
 	bool restart;       /* serve: close with reason 6 halfway; connect: connect again */
 	bool connection_only; /* connect (--judge connection): the connection is judged (sign-on, levels entered,
-	                         files done, a clean end), not the rows, so the server may be any KPNP server */
+	                         files done or moving, a clean end), not the rows, so the server may be any KPNP server */
+	peer_classes_kind classes; /* the class profile the server declares and the clients bind (--classes) */
+	uint32_t max_entities; /* connect, pair: the limits the clients state (--max-entities, --max-classes, --history,
+	                          --max-parts), each in the range 4.5 gives it; a server cuts each client's view to
+	                          the entities below its max_entities, and the judge expects that cut */
+	uint32_t max_classes;
+	uint32_t history;
+	uint32_t max_parts;
 } peer_opts;
 
 /* peer_main.c: the options of a command line; false with the reason in *why. */
@@ -80,7 +97,9 @@ void peer_log_close(peer_log *l, bool ok, const char *why);
 /* peer_judge.c: a client's run judged against the seeded world: the world is stepped to each snapshot's tick and the
    rows the client reads must equal it. */
 typedef struct peer_judge peer_judge;
-peer_judge *peer_judge_create(uint64_t seed, uint32_t shift);
+/* A judge of the world of o->judge_seed in the shapes of o->classes, reading every base o->judge_shift snapshots too
+   old, that expects only the entities below o->max_entities. */
+peer_judge *peer_judge_create(const peer_opts *o);
 /* The client holds snapshot n, built on snapshot base (0 for none), of tick: compares every row it reads with the
    world's at that tick. */
 void peer_judge_snapshot(peer_judge *j, const kpnp_client *c, kpnp_snap_num n, kpnp_snap_num base,

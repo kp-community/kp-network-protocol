@@ -14,7 +14,10 @@
    takes). That bound is this judge's own liveness check for the library's server, not 8.4's: 8.4 gives no number,
    and the library does not promise that a snapshot sends an entity at all. A snapshot with no base does not count
    towards a wait (the same entities are left out each time). An entity that has just come into view may wait for
-   its turn too. The player record is never held back and must be the tick's. */
+   its turn too. The player record is never held back and must be the tick's.
+   The world's rows are held in the shapes of the run's class profile (peer_classes), and a client that states
+   fewer entities than the world numbers is shown only those below its max_entities: the server cuts its view, so
+   the judge expects nothing at or above that number. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,24 +27,27 @@
 
 #define STEPS_MAX UINT64_C(1000000)
 #define NO_SLOT PEER_SLOTS
-/* A row is held to the stride the library is given: the greatest row of the classes, the player's. */
-#define ROW_STRIDE (sizeof(gs_player) > sizeof(gs_entity) ? sizeof(gs_player) : sizeof(gs_entity))
+/* A row is held to the stride the library is given: the greatest row of the classes of either profile. */
+#define ROW_STRIDE sizeof(peer_row)
 #define SNAP_RING 256u /* the snapshots whose view of each entity the judge keeps, for the base's */
 #define RING_TICKS 128u /* the ticks of the world's rows the judge keeps, for the older rows a held entity shows */
 #define NO_TICK UINT64_MAX
 
 struct peer_judge {
 	uint64_t seed;
+	const peer_classes *pc;
 	kc_world *world;
 	kpnp_entity *ents;
 	kpnp_class_id *cls;
 	uint8_t *rows;
-	gs_player player;
+	peer_row player;
+	peer_row want;                  /* a slot's player row in the profile's shape, for slot_of */
 	uint32_t slot;
 	uint32_t edicts;
+	uint32_t max_entities;          /* the client's stated limit: the world shows it only the entities below */
 	uint64_t judged;
 	uint64_t past_tick[RING_TICKS]; /* the tick each place of the ring holds, NO_TICK for none */
-	gs_entity *past;                /* RING_TICKS x edicts: the world's entity rows at those ticks */
+	uint8_t *past;                  /* RING_TICKS x edicts rows of pc->entity_size: the world's at those ticks */
 	kpnp_class_id *past_cls;        /* the same: their classes */
 	uint8_t *past_vis;              /* RING_TICKS x PEER_SLOTS x edicts: 1 when the world showed the slot's client */
 	uint64_t snap_no[SNAP_RING];    /* the snapshot number each place of the snapshot ring holds, 0 for none */
@@ -119,11 +125,11 @@ static bool field_equal(const kc_field *f, const uint8_t *a, const uint8_t *b)
 }
 
 /* The first field of class k (KC_ENTITY ...) in which the rows differ, or NULL. */
-static const kc_field *row_differs(size_t k, const void *a, const void *b)
+static const kc_field *row_differs(const peer_judge *j, size_t k, const void *a, const void *b)
 {
 	size_t n;
 	size_t i;
-	const kc_field *f = kc_fields(k, &n);
+	const kc_field *f = j->pc->fields(k, &n);
 
 	for (i = 0u; i < n; i++) {
 		if (strcmp(f[i].name, "event") != 0 && !field_equal(&f[i], a, b)) {
@@ -148,6 +154,12 @@ static void past_clear(peer_judge *j)
 	memset(j->was_visible, 0, j->edicts * sizeof j->was_visible[0]);
 }
 
+/* The world's row of entity e in the ring's place k (k = tick % RING_TICKS). */
+static uint8_t *past_row(const peer_judge *j, size_t k, uint32_t e)
+{
+	return j->past + (k * j->edicts + e) * j->pc->entity_size;
+}
+
 /* The place in past_vis of tick's view of the slot, at entity e. */
 static size_t vis_at(const peer_judge *j, uint64_t tick, uint32_t slot, uint32_t e)
 {
@@ -165,15 +177,15 @@ static void past_record(peer_judge *j)
 
 	j->past_tick[k] = w->tick;
 	for (e = 0u; e < j->edicts; e++) {
-		j->past[k * j->edicts + e] = w->stage[e].s;
-		j->past_cls[k * j->edicts + e] = w->class_of[e];
+		j->pc->entity_row(&w->stage[e].s, past_row(j, k, e));
+		j->past_cls[k * j->edicts + e] = w->class_of[e].v != 0u ? j->pc->entity_class : kpnp_class_id_of(0u);
 	}
 	memset(j->past_vis + vis_at(j, w->tick, 0u, 0u), 0, (size_t)PEER_SLOTS * j->edicts);
 	for (s = 0u; s < PEER_SLOTS && s < w->cfg.clients; s++) {
 		for (i = 0u; i < w->visible_count[s]; i++) {
 			uint32_t v = w->visible[s][i].v;
 
-			if (v < j->edicts) {
+			if (v < j->edicts && v < j->max_entities) {
 				j->past_vis[vis_at(j, w->tick, s, v)] = 1u;
 			}
 		}
@@ -207,16 +219,23 @@ static bool world_to(peer_judge *j, uint64_t tick)
 	return true;
 }
 
+/* Whether the row read is the world's player row of slot i. */
+static bool player_is(peer_judge *j, uint32_t i)
+{
+	j->pc->player_row(&j->world->player[i], &j->want);
+	return row_differs(j, KC_PLAYER, &j->player, &j->want) == NULL;
+}
+
 /* The slot whose player the row is: the one kept if it still is, else the first that matches. */
-static uint32_t slot_of(const peer_judge *j)
+static uint32_t slot_of(peer_judge *j)
 {
 	uint32_t i;
 
-	if (j->slot != NO_SLOT && row_differs(KC_PLAYER, &j->player, &j->world->player[j->slot]) == NULL) {
+	if (j->slot != NO_SLOT && player_is(j, j->slot)) {
 		return j->slot;
 	}
 	for (i = 0u; i < PEER_SLOTS; i++) {
-		if (row_differs(KC_PLAYER, &j->player, &j->world->player[i]) == NULL) {
+		if (player_is(j, i)) {
 			return i;
 		}
 	}
@@ -226,10 +245,10 @@ static uint32_t slot_of(const peer_judge *j)
 /* Whether the world showed the slot's client entity e at tick t, with class cls and this row. */
 static bool shown_at(const peer_judge *j, uint32_t e, uint64_t t, kpnp_class_id cls, const void *row)
 {
-	size_t at = (size_t)(t % RING_TICKS) * j->edicts + e;
+	size_t k = (size_t)(t % RING_TICKS);
 
-	return j->past_tick[t % RING_TICKS] == t && j->past_vis[vis_at(j, t, j->slot, e)] != 0u &&
-	       j->past_cls[at].v == cls.v && row_differs(KC_ENTITY, row, &j->past[at]) == NULL;
+	return j->past_tick[k] == t && j->past_vis[vis_at(j, t, j->slot, e)] != 0u &&
+	       j->past_cls[k * j->edicts + e].v == cls.v && row_differs(j, KC_ENTITY, row, past_row(j, k, e)) == NULL;
 }
 
 /* How many ticks before tick the world showed the client entity e with this row: 0 for the tick's own row, or
@@ -313,13 +332,14 @@ static void held_wait(peer_judge *j, uint32_t e, uint32_t waiting, const char *w
 static void row_wrong(peer_judge *j, uint32_t e, kpnp_class_id cls, const void *row)
 {
 	const kc_world *w = j->world;
+	size_t k = (size_t)(w->tick % RING_TICKS);
 	const kc_field *f;
 
-	if (e == 0u || e >= j->edicts || w->class_of[e].v != cls.v) {
+	if (e == 0u || e >= j->edicts || j->past_cls[k * j->edicts + e].v != cls.v) {
 		fail(j, "an entity the world does not hold", e, cls.v);
 		return;
 	}
-	f = row_differs(KC_ENTITY, row, &w->stage[e].s);
+	f = row_differs(j, KC_ENTITY, row, past_row(j, k, e));
 	if (f == NULL || j->past_vis[vis_at(j, w->tick, j->slot, e)] == 0u) {
 		fail(j, "an entity the world does not show this client", e, j->slot);
 		return;
@@ -417,22 +437,24 @@ static uint32_t judge_edicts(uint64_t seed)
 	return cfg.edicts;
 }
 
-peer_judge *peer_judge_create(uint64_t seed, uint32_t shift)
+peer_judge *peer_judge_create(const peer_opts *o)
 {
 	peer_judge *j = calloc(1u, sizeof *j);
 
 	if (j == NULL) {
 		return NULL;
 	}
-	j->seed = seed;
-	j->shift = shift;
+	j->seed = o->judge_seed;
+	j->shift = o->judge_shift;
+	j->pc = peer_classes_of(o->classes);
+	j->max_entities = o->max_entities;
 	j->ok = true;
 	j->slot = NO_SLOT;
-	j->edicts = judge_edicts(seed);
+	j->edicts = judge_edicts(j->seed);
 	j->ents = calloc(KC_MAX_EDICTS, sizeof *j->ents);
 	j->cls = calloc(KC_MAX_EDICTS, sizeof *j->cls);
 	j->rows = calloc(KC_MAX_EDICTS, ROW_STRIDE);
-	j->past = calloc((size_t)RING_TICKS * j->edicts, sizeof *j->past);
+	j->past = calloc((size_t)RING_TICKS * j->edicts, j->pc->entity_size);
 	j->past_cls = calloc((size_t)RING_TICKS * j->edicts, sizeof *j->past_cls);
 	j->past_vis = calloc((size_t)RING_TICKS * PEER_SLOTS, j->edicts);
 	j->shown = calloc((size_t)SNAP_RING * j->edicts, sizeof *j->shown);
