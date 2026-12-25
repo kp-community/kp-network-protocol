@@ -771,7 +771,7 @@ static void files_note(peer_cli *c)
 
 void peer_cli_close(peer_cli *c)
 {
-	char detail[64];
+	char detail[160];
 
 	if (c == NULL) {
 		return;
@@ -792,6 +792,16 @@ void peer_cli_close(peer_cli *c)
 		(void)snprintf(detail, sizeof detail, "held %llu rows, longest wait %llu snapshots", (unsigned long long)held,
 			(unsigned long long)wait);
 		note(c, "judge", detail);
+		if (peer_classes_of(c->o->classes)->fresh_old_origin) {
+			uint64_t f[4];
+
+			peer_judge_fresh_stats(c->judge, f);
+			(void)snprintf(detail, sizeof detail,
+				"fresh old origins: the base's %llu, the world's %llu (a class change %llu); beam rows %llu",
+				(unsigned long long)f[0], (unsigned long long)f[1], (unsigned long long)f[2],
+				(unsigned long long)f[3]);
+			note(c, "fresh", detail);
+		}
 	}
 	if (c->demo != NULL) {
 		(void)fclose(c->demo);

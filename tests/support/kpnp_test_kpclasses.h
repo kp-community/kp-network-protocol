@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* A level declared as Community Kingpin's server declares it, as test data: the five classes with the field names,
-   forms, encodings and parameters that server gives them, its eleven tables, and rows of the classic world
-   (kpnp_test_classic.h) in the shapes those declarations hold, so that a peer can serve a client of that engine and
-   bind the same classes itself.
+/* A level declared as Community Kingpin's server is to declare it once it adopts fresh fields and "kp.beam" (KP-RFC
+   0003, 8.2 and 16), as test data: the five classes with the field names, forms, encodings and parameters that
+   server gives them, its eleven tables, and rows of the classic world (kpnp_test_classic.h) in the shapes those
+   declarations hold, so that a peer can serve a client of that engine and bind the same classes itself.
 
    The declarations. They equal the classic profile's but for what a client of that engine binds:
      - old_origin.x, .y and .z of "kp.entity" are fresh fields (KPNP_FIELD_FRESH, 8.2): a record from the base leaves

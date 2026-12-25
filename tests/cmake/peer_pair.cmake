@@ -10,7 +10,8 @@
 #   peer.pair.wrong_seed, peer.pair.wrong_files  the judge given another seed than the server's must fail, for the
 #                      reason the summary names (not merely fail: a socket error would not pass).
 #   peer.pair.kingpin  the classes Community Kingpin's server declares (--classes kingpin) on both sides, with files
-#                      and a recording played back.
+#                      and a recording played back; fresh old origins held to the base and to the world (after a
+#                      class change too) and beam rows must each have been judged.
 #   peer.pair.cut      clients stating 64 entities against a world numbered to 127: the server cuts each view (it
 #                      must have left some out) and the judge expects the cut, with no protocol error.
 #   peer.pair.slow_files  files at a rate the snapshots nearly fill, judged by progress (peer_client.c): every file
@@ -53,6 +54,8 @@ set_tests_properties(peer.pair.starved PROPERTIES PASS_REGULAR_EXPRESSION "past 
 
 kpnp_add_peer_pair(kingpin --clients 2 --seconds 3 --seed 14 --classes kingpin --files 2 --link lan
 	--demo "${PROJECT_BINARY_DIR}/peer-pair-kingpin.kpd")
+set_tests_properties(peer.pair.kingpin PROPERTIES PASS_REGULAR_EXPRESSION
+	"the base's [1-9][0-9]*, the world's [1-9][0-9]* \\(a class change [1-9][0-9]*\\); beam rows [1-9][0-9]*.*\"ok\":true")
 kpnp_add_peer_pair(cut --clients 2 --seconds 3 --seed 15 --max-entities 64)
 set_tests_properties(peer.pair.cut PROPERTIES PASS_REGULAR_EXPRESSION "[1-9][0-9]* entities at or above.*\"ok\":true")
 kpnp_add_peer_pair(slow_files --clients 1 --seconds 10 --seed 3 --files 3 --link lan --rate 4000)

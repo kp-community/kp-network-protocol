@@ -57,8 +57,8 @@ typedef struct peer_classes {
 const peer_classes *peer_classes_of(peer_classes_kind kind);
 
 /* The class of entity e of the world under the profile: none for an entity not in use; the beam class for one in eight
-   of the world's movers (entities that are not players), chosen by the world's seed, when the profile has one; else
-   the entity class. */
+   of the world's movers (entities that are not players), chosen by the world's seed again every 8 ticks, when the
+   profile has one; else the entity class. */
 kpnp_class_id peer_entity_class(const peer_classes *pc, const kc_world *w, uint32_t e);
 
 /* The rows of one tick as a server hands them to the library: the classic profile's are the world's own rows; the

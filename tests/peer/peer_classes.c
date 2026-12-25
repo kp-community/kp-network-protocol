@@ -94,10 +94,12 @@ static bool is_mover(const kc_world *w, uint32_t e)
 	return w->cfg.scene.kind != KC_SCENE_PLAY || w->mover[e] != 0u;
 }
 
-/* Whether the seed picks entity e to be drawn as a beam: one in eight. */
-static bool beam_picked(uint64_t seed, uint32_t e)
+/* Whether the seed picks entity e to be drawn as a beam at tick t: one in eight, picked again every BEAM_SPAN ticks,
+   so that an entity in view becomes a beam and stops being one. */
+#define BEAM_SPAN 8u
+static bool beam_picked(uint64_t seed, uint64_t t, uint32_t e)
 {
-	uint64_t h = seed ^ ((uint64_t)e * UINT64_C(0x9E3779B97F4A7C15));
+	uint64_t h = (seed + t / BEAM_SPAN * UINT64_C(0xC2B2AE3D27D4EB4F)) ^ ((uint64_t)e * UINT64_C(0x9E3779B97F4A7C15));
 
 	h ^= h >> 31;
 	h *= UINT64_C(0xD6E8FEB86659FD93);
@@ -110,7 +112,7 @@ kpnp_class_id peer_entity_class(const peer_classes *pc, const kc_world *w, uint3
 	if (w->class_of[e].v == 0u) {
 		return kpnp_class_id_of(0u);
 	}
-	if (pc->beam_class.v != 0u && is_mover(w, e) && beam_picked(w->cfg.seed, e)) {
+	if (pc->beam_class.v != 0u && is_mover(w, e) && beam_picked(w->cfg.seed, w->tick, e)) {
 		return pc->beam_class;
 	}
 	return pc->entity_class;

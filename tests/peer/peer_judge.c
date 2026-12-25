@@ -65,6 +65,10 @@ struct peer_judge {
 	uint32_t shift;                 /* snapshots each base is read too old: a run that must fail (peer.h) */
 	uint64_t base;                  /* the base of the snapshot judged: 0 for none */
 	uint64_t held;                  /* the entities held to a base, over the snapshots judged */
+	uint64_t fresh_base;            /* fresh old origins held to the base's value */
+	uint64_t fresh_world;           /* fresh old origins held to the world's, an entity new to the client */
+	uint64_t fresh_class;           /* of those, an entity the base holds in another class */
+	uint64_t beam_rows;             /* rows read in the beam class */
 	uint64_t wait_most;             /* the longest wait of a visible entity, in snapshots */
 	uint64_t dist_most;             /* the greatest distance seen */
 	uint64_t *since;                /* edicts: the snapshot (by judged) from which an entity waits to be fresh */
@@ -394,14 +398,19 @@ static void fresh_judge(peer_judge *j, uint32_t e, kpnp_class_id cls, const void
 	if (!j->pc->fresh_old_origin) {
 		return;
 	}
-	if (cls.v != j->pc->beam_class.v) {
+	if (cls.v == j->pc->beam_class.v) {
+		j->beam_rows++;
+	} else {
 		if (kept) {
 			want = j->fresh_val + from * 3u;
+			j->fresh_base++;
 		} else if (known || j->base == 0u) {
 			want = old_origin_of(past_row(j, (size_t)((j->world->tick - age) % RING_TICKS), e));
+			j->fresh_world++;
+			j->fresh_class += known && j->shown_cls[from].v != 0u ? 1u : 0u;
 		}
 		if (want != NULL && !triple_equal(old_origin_of(row), want)) {
-			fail(j, kept ? "a fresh field changed for an entity the client holds"
+			fail(j, kept ? "a fresh field changed for an entity the base holds"
 			             : "a fresh field that is not the world's for an entity new to the client",
 				e, j->base);
 		}
@@ -587,6 +596,14 @@ void peer_judge_stats(const peer_judge *j, uint64_t *held, uint64_t *wait_most)
 {
 	*held = j != NULL ? j->held : 0u;
 	*wait_most = j != NULL ? j->wait_most : 0u;
+}
+
+void peer_judge_fresh_stats(const peer_judge *j, uint64_t out[4])
+{
+	out[0] = j != NULL ? j->fresh_base : 0u;
+	out[1] = j != NULL ? j->fresh_world : 0u;
+	out[2] = j != NULL ? j->fresh_class : 0u;
+	out[3] = j != NULL ? j->beam_rows : 0u;
 }
 
 void peer_judge_destroy(peer_judge *j)
