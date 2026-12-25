@@ -225,6 +225,17 @@
   },
   {
    "test": "unit.classic",
+   "case": "fresh_old_origin_option",
+   "level": "L2",
+   "covers": [
+    "type:kpnp_field_desc",
+    "type:kpnp_fielddef"
+   ],
+   "presets": "all",
+   "reference": null
+  },
+  {
+   "test": "unit.classic",
    "case": "classic_steps",
    "level": "L2",
    "covers": [

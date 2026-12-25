@@ -330,12 +330,18 @@ static kpnp_server *real_level(const fixture *v)
    32-bit and 64-bit targets. A test checks that the file is what the script writes from today's headers. */
 
 /* A new event kind may grow the union of an event struct (kpnp/kpnp.h, "API v1"), but as a visible act: the sizes
-   of API v1's event structs on each pointer width, changed only with the revision that adds such a kind. */
+   of API v1's event structs on each pointer width, changed only with the revision that adds such a kind. The
+   members kpnp_server_event gained after u (KPNP_API_REVISION 2) leave its first size, and u, as they were: u may
+   no longer grow, since members follow it. */
 #if UINTPTR_MAX == UINT64_MAX
-_Static_assert(sizeof(kpnp_server_event) == 64u, "kpnp_server_event: the size of API v1 on a 64-bit target");
+_Static_assert(offsetof(kpnp_server_event, acked) == 64u, "kpnp_server_event: the size of API v1 on a 64-bit target");
+_Static_assert(sizeof(kpnp_server_event) == 88u, "kpnp_server_event: the size of KPNP_API_REVISION 2, 64-bit");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_server_event, u) == 48u, "kpnp_server_event: u on a 64-bit target");
 _Static_assert(sizeof(kpnp_client_event) == 224u, "kpnp_client_event: the size of API v1 on a 64-bit target");
 #else
-_Static_assert(sizeof(kpnp_server_event) == 48u, "kpnp_server_event: the size of API v1 on a 32-bit target");
+_Static_assert(offsetof(kpnp_server_event, acked) == 48u, "kpnp_server_event: the size of API v1 on a 32-bit target");
+_Static_assert(sizeof(kpnp_server_event) == 72u, "kpnp_server_event: the size of KPNP_API_REVISION 2, 32-bit");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_server_event, u) == 32u, "kpnp_server_event: u on a 32-bit target");
 _Static_assert(sizeof(kpnp_client_event) == 208u, "kpnp_client_event: the size of API v1 on a 32-bit target");
 #endif
 
@@ -1201,6 +1207,237 @@ static void demo_peek_on_new_player(void)
 	kpnp_demo_player_destroy(p);
 }
 
+/* ---- the server's event at each size, and a fresh field, on a real pair ---- */
+
+#define PAIR_T kpnp_time_of(1000000u)
+
+/* The first size of kpnp_server_event, every library's since API v1: up to u. */
+#define SEV_FIRST ((uint32_t)offsetof(kpnp_server_event, acked))
+
+/* A real server and a real client joined through the public calls alone, the client at 127.0.0.1. */
+typedef struct api_pair {
+	kpnp_server *s;
+	kpnp_client *c;
+	kpnp_addr from;
+	kpnp_conn_id cid;
+} api_pair;
+
+/* The server's classes: "Thing" (1, kind 1), "Hero" (2, kind 2) and "Pad" (3, kind 4), the classes a level needs
+   before it is sent; each has one field, "Count" (a U32 at offset 0), which Thing declares with flags. */
+static kpnp_result pair_classes(kpnp_server *s, uint64_t flags)
+{
+	static const char *const names[3] = {"Thing", "Hero", "Pad"};
+	static const uint64_t kinds[3] = {KPNP_KIND_ENTITY, KPNP_KIND_PLAYER, KPNP_KIND_INPUT};
+	static kpnp_field_bind f;
+	static kpnp_field_desc d[3];
+	kpnp_class_desc c[3];
+	size_t i;
+
+	memset(&f, 0, sizeof f);
+	f.size = SZ(f);
+	f.ctype = KPNP_CT_U32;
+	f.name = "Count";
+	f.count = 1u;
+	memset(d, 0, sizeof d);
+	memset(c, 0, sizeof c);
+	for (i = 0u; i < 3u; i++) {
+		d[i].size = SZ(d[i]);
+		d[i].bind = &f;
+		c[i].size = SZ(c[i]);
+		c[i].id = kpnp_class_id_of((uint32_t)i + 1u);
+		c[i].kind = kinds[i];
+		c[i].name = names[i];
+		c[i].row_size = 4u;
+		c[i].fields = &d[i];
+		c[i].field_count = 1u;
+	}
+	d[0].flags = flags;
+	return kpnp_server_classes(s, c, 3u);
+}
+
+/* Every datagram each side has, given to the other, rounds times. */
+static void pair_pump(api_pair *p, size_t rounds)
+{
+	uint8_t buf[1400];
+	kpnp_outgoing o;
+	kpnp_addr to;
+	size_t k;
+
+	for (k = 0u; k < rounds; k++) {
+		memset(&o, 0, sizeof o);
+		o.size = SZ(o);
+		o.buf = kpnp_mspan_of(buf, sizeof buf);
+		while (kpnp_client_poll(p->c, PAIR_T, &o) == KPNP_OK) {
+			(void)kpnp_server_datagram(p->s, &p->from, kpnp_span_of(buf, o.len), PAIR_T);
+		}
+		memset(&to, 0, sizeof to);
+		to.size = SZ(to);
+		while (kpnp_server_poll(p->s, p->cid, PAIR_T, &o, &to) == KPNP_OK) {
+			(void)kpnp_client_datagram(p->c, kpnp_span_of(buf, o.len), PAIR_T);
+		}
+	}
+}
+
+/* An open level begun with the class of pair_classes, a connection accepted and its client's first datagrams
+   given: the server holds the connection's KPNP_SEV_CONNECTED event, not taken. false when any step fails. */
+static bool pair_connected(api_pair *p, uint64_t flags)
+{
+	kpnp_level_desc lv;
+	kpnp_connect_req req;
+	kpnp_connect_ans ans;
+	kpnp_answer_in in;
+	kpnp_answer_out out;
+	char line[KPNP_ANSWER_TEXT_MAX + 16u];
+
+	memset(p, 0, sizeof *p);
+	p->s = api_real_server();
+	p->c = api_real_client();
+	memset(&lv, 0, sizeof lv);
+	lv.size = SZ(lv);
+	lv.flags = KPNP_LEVEL_OPEN;
+	lv.tick_len = kpnp_dur_of(100000u);
+	lv.game = "main";
+	lv.map = "test";
+	lv.title = "Test";
+	lv.movement = "kp.pmove";
+	p->from.size = SZ(p->from);
+	p->from.family = KPNP_AF_IPV4;
+	p->from.ip[0] = 127u;
+	p->from.ip[3] = 1u;
+	p->from.port = 27910u;
+	memset(&req, 0, sizeof req);
+	req.size = SZ(req);
+	req.request = kpnp_span_of(connect_request, sizeof connect_request - 1u);
+	req.from = &p->from;
+	memset(&ans, 0, sizeof ans);
+	ans.size = SZ(ans);
+	if (p->s == NULL || p->c == NULL || kpnp_server_level_begin(p->s, &lv) != KPNP_OK ||
+	    pair_classes(p->s, flags) != KPNP_OK || kpnp_server_connect(p->s, &req, PAIR_T, &ans) != KPNP_OK ||
+	    ans.kind != KPNP_ANS_ACCEPT) {
+		return false;
+	}
+	p->cid = ans.conn;
+	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): the next copy adds the tokens and the zero */
+	memcpy(line, "client_connect", 14u);
+	memcpy(line + 14u, ans.text, (size_t)ans.len + 1u);
+	memset(&in, 0, sizeof in);
+	in.size = SZ(in);
+	in.kind = KPNP_AIN_CLIENT_CONNECT;
+	in.line = line;
+	memset(&out, 0, sizeof out);
+	out.size = SZ(out);
+	if (kpnp_client_answer(p->c, &in, PAIR_T, &out) != KPNP_OK || out.kind != KPNP_AOUT_KPNP) {
+		return false;
+	}
+	pair_pump(p, 1u);
+	return true;
+}
+
+static void pair_end(void)
+{
+	api_real_client_end();
+	api_real_server_end();
+}
+
+/* The connection's CONNECTED event taken with the size given, into a buffer of 0xA5 longer than the struct: the
+   library writes exactly that many bytes and keeps the size, and the members after u that the size holds are
+   zero. */
+static void connected_at_size(uint32_t size)
+{
+	union {
+		kpnp_server_event ev;
+		unsigned char b[sizeof(kpnp_server_event) + 8u];
+	} buf;
+	api_pair p;
+	size_t i;
+	bool guard = true;
+
+	TEST_ASSERT(pair_connected(&p, 0u));
+	memset(&buf, 0xA5, sizeof buf);
+	buf.ev.size = size;
+	EXPECT(kpnp_server_next_event(p.s, &buf.ev), KPNP_OK);
+	TEST_CHECK_(buf.ev.size == size, "size %u kept", (unsigned)size);
+	TEST_CHECK(buf.ev.kind == KPNP_SEV_CONNECTED && kpnp_conn_id_eq(buf.ev.conn, p.cid));
+	for (i = size; i < sizeof buf.b; i++) {
+		guard = guard && buf.b[i] == 0xA5u;
+	}
+	TEST_CHECK_(guard, "size %u: nothing written past it", (unsigned)size);
+	if (size >= SEV_FIRST + 8u) {
+		TEST_CHECK(buf.ev.acked.v == 0u);
+	}
+	if (size >= SEV_FIRST + 16u) {
+		TEST_CHECK(buf.ev.acked_tick.v == 0u);
+	}
+	if (size >= SEV_FIRST + 24u) {
+		TEST_CHECK(buf.ev.acked_known == 0u && buf.ev.pad_end == 0u);
+	}
+	pair_end();
+}
+
+/* tb:TB7: kpnp_server_next_event takes every size from API v1's (up to u) to the struct's own in steps of 8, and
+   writes exactly the size set: the first, the first with acked, the first with acked and acked_tick, and the
+   whole struct, whose members after u are zero for an event other than an INPUT. */
+static void server_event_sizes_accepted(void)
+{
+	TEST_CHECK(SEV_FIRST + 24u == sizeof(kpnp_server_event));
+	connected_at_size(SEV_FIRST);
+	connected_at_size(SEV_FIRST + 8u);
+	connected_at_size(SEV_FIRST + 16u);
+	connected_at_size((uint32_t)sizeof(kpnp_server_event));
+}
+
+/* tb:TB7: a size that is not a multiple of 8, below the first or above the struct's is KPNP_E_STRUCT_SIZE, the
+   struct is left as it was, and the event stays for a call with a size the library takes. */
+static void server_event_sizes_refused(void)
+{
+	const uint32_t now = (uint32_t)sizeof(kpnp_server_event);
+	const uint32_t bad[] = {0u, 8u, SEV_FIRST - 8u, SEV_FIRST + 4u, SEV_FIRST + 12u, now - 4u, now + 8u, now + 1u,
+	                        0xFFFFFFF8u};
+	kpnp_server_event ev;
+	api_pair p;
+	size_t i;
+
+	TEST_ASSERT(pair_connected(&p, 0u));
+	for (i = 0u; i < COUNT_OF(bad); i++) {
+		unsigned char before[sizeof ev];
+
+		memset(&ev, 0xA5, sizeof ev);
+		ev.size = bad[i];
+		memcpy(before, &ev, sizeof ev);
+		EXPECT(kpnp_server_next_event(p.s, &ev), KPNP_E_STRUCT_SIZE);
+		TEST_CHECK_(memcmp(before, &ev, sizeof ev) == 0, "size %u: untouched", (unsigned)bad[i]);
+	}
+	memset(&ev, 0, sizeof ev);
+	ev.size = now;
+	EXPECT(kpnp_server_next_event(p.s, &ev), KPNP_OK);
+	TEST_CHECK(ev.kind == KPNP_SEV_CONNECTED);
+	pair_end();
+}
+
+/* 7.2, 8.2: KPNP_FIELD_FRESH is bit 1. A class whose field carries it is declared as any other, and the client that
+   reads its CLASSDEF gives the field's flags as the server declared them. */
+static void fresh_field_declared(void)
+{
+	const uint64_t flags = KPNP_FIELD_FRESH;
+	kpnp_server_event ev;
+	kpnp_field_info info;
+	api_pair p;
+
+	TEST_CHECK(KPNP_FIELD_FRESH == 2u && KPNP_FIELD_EXACT == 1u);
+	TEST_ASSERT(pair_connected(&p, flags));
+	memset(&ev, 0, sizeof ev);
+	ev.size = SZ(ev);
+	EXPECT(kpnp_server_next_event(p.s, &ev), KPNP_OK);
+	TEST_CHECK(ev.kind == KPNP_SEV_CONNECTED);
+	EXPECT(kpnp_server_level(p.s, p.cid, kpnp_entity_of(1u)), KPNP_OK);
+	pair_pump(&p, 4u);
+	memset(&info, 0, sizeof info);
+	info.size = SZ(info);
+	EXPECT(kpnp_client_class_field(p.c, kpnp_class_id_of(1u), 0u, &info), KPNP_OK);
+	TEST_CHECK_(info.flags == flags, "flags %llu", (unsigned long long)info.flags);
+	pair_end();
+}
+
 /* ---- event_kinds_distinct ---- */
 
 /* The kinds as the generated list has them (every KPNP_SEV_* and KPNP_CEV_* of kpnp.h): 1, 2, ... in order, with no
@@ -1246,5 +1483,8 @@ TEST_LIST = {
 	{"client_demo_stats_before_start", client_demo_stats_before_start},
 	{"demo_peek_on_new_player", demo_peek_on_new_player},
 	{"event_kinds_distinct", event_kinds_distinct},
+	{"server_event_sizes_accepted", server_event_sizes_accepted},
+	{"server_event_sizes_refused", server_event_sizes_refused},
+	{"fresh_field_declared", fresh_field_declared},
 	{NULL, NULL}
 };

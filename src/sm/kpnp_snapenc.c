@@ -447,19 +447,18 @@ static bool class_acked(const kpnp_snapenc_in *in, kpnp_class_id id)
 	return d != 0u && d <= in->decl_acked;
 }
 
-/* 16: the "event" entity e carries: its newest, when given after the tick of the client's snapshot before (the
-   first snapshot of the level: at the newest tick); 0 for none. */
+/* 16: the "event" entity e carries in the client's snapshot, as the tick store gives it (kpnp_tickstore_event_due);
+   0 for none, and for a class without "event". */
 static uint64_t due_event(se_walk *w, kpnp_entity e, const kpnp_class *cls)
 {
 	uint64_t v = 0u;
-	kpnp_tick t;
-	bool due;
+	const kpnp_tick *last = w->in->has_last ? &w->in->last_tick : NULL;
 
-	if (event_index(w->enc, cls) == KPNP_ROWPACK_NONE || kpnp_tickstore_event(w->ts, e, &v, &t) != KPNP_OK) {
+	if (event_index(w->enc, cls) == KPNP_ROWPACK_NONE ||
+	    kpnp_tickstore_event_due(w->ts, w->in->client, e, last, &v) != KPNP_OK) {
 		return 0u;
 	}
-	due = w->in->has_last ? t.v > w->in->last_tick.v : t.v == w->newest.v;
-	return due ? v : 0u;
+	return v;
 }
 
 /* The base's entry k of the walk (entries[0] is the player), or none past the end. */

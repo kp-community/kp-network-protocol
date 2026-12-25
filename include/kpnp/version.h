@@ -45,9 +45,11 @@ extern "C" {
    KPNP_API_VERSION 1 and KPNP_API_REVISION 0, and the numbers count from that commit: kpnp/kpnp.h ("API v1") says
    which headers the promise covers and which parts are provisional, and tests/api/api_v1.lock.txt records what each
    revision holds. The library's version (KPNP_VERSION_MAJOR, _MINOR and _PATCH above) is separate and says nothing
-   about the interface. */
+   about the interface. KPNP_API_REVISION 2 adds the field flag KPNP_FIELD_FRESH (kpnp/types.h) and, at the end of
+   kpnp_server_event, the snapshot the client held when it sent an INPUT (acked, acked_tick, acked_known); a level
+   that states entity_capacity takes any count up to it. */
 #define KPNP_API_VERSION 1u
-#define KPNP_API_REVISION 1u
+#define KPNP_API_REVISION 2u
 
 /* The library's version: major << 16 | minor << 8 | patch. */
 KPNP_API uint32_t kpnp_version(void);
