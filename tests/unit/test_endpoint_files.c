@@ -76,6 +76,8 @@ typedef struct fpair {
 	size_t want_n;
 	size_t bad_answers;             /* calls the case made that did not give KPNP_OK */
 	size_t serve_bad;               /* kpnp_server_file_bytes calls of serve_need that did not */
+	size_t polls_skipped;           /* pump_due: the server's polls left out because its due list did not name it */
+	size_t probe_bad;               /* ... of them, those whose probe gave a datagram or queued an event */
 	kpnp_result first;              /* the first result a pump saw that a working pair does not give */
 } fpair;
 
@@ -1165,6 +1167,105 @@ static void window_bounds_pieces_in_flight(void)
 	fp_close();
 }
 
+/* Whether the server's due list names the connection at the harness time. */
+static bool conn_due(void)
+{
+	kpnp_conn_id id;
+	size_t n = 0u;
+
+	return kpnp_server_due(p.s.s, p.s.now, &id, 1u, &n) == KPNP_OK && n == 1u && kpnp_conn_id_eq(id, p.cid);
+}
+
+/* pump with the server's connection polled only when its due list names it, as an engine that polls the list does.
+   probe: a poll left out is made anyway, and must give no datagram and queue no event. */
+static void pump_due(bool probe)
+{
+	sh_out o;
+	kpnp_result r;
+	size_t events;
+
+	while ((r = ch_poll(&p.c, &o)) == KPNP_OK) {
+		note(sh_dgram(&p.s, &p.from, kpnp_span_of(o.b, o.n)));
+	}
+	note(r);
+	if (conn_due()) {
+		while ((r = sh_poll(&p.s, p.cid, &o)) == KPNP_OK) {
+			note(ch_dgram(&p.c, kpnp_span_of(o.b, o.n)));
+		}
+		note(r);
+	} else {
+		p.polls_skipped++;
+		events = p.sev[KPNP_SEV_FILE_NEED];
+		if (probe) {
+			p.probe_bad += sh_poll(&p.s, p.cid, &o) == KPNP_EMPTY ? 0u : 1u;
+			server_events();
+			p.probe_bad += p.sev[KPNP_SEV_FILE_NEED] == events ? 0u : 1u;
+		}
+	}
+	server_events();
+	ch_at(&p.c, STEP_US);
+	sh_at(&p.s, STEP_US);
+}
+
+/* The rest of the fetch begun, the server polled only when due (pump_due), each need served with at most give
+   bytes (fewer than SIZE_MAX: and only every fourth round, as a slow game answers), to the client's FILE_DONE; the
+   rounds. */
+static size_t fetch_finish_due(uint64_t size, bool probe, size_t give)
+{
+	size_t k = 0u;
+
+	while (k < 6000u) {
+		(void)take_all();
+		if (p.has_need && (give == SIZE_MAX || k % 4u == 0u)) {
+			(void)serve_need(give);
+		}
+		if (p.cev[KPNP_CEV_FILE_DONE] != 0u) {
+			break;
+		}
+		pump_due(probe);
+		k++;
+	}
+	TEST_CHECK(p.cev[KPNP_CEV_FILE_DONE] == 1u && !g_bad && g_next == size);
+	TEST_CHECK(p.serve_bad == 0u && p.first == KPNP_OK);
+	return k;
+}
+
+/* 5.5, 12.3: a fetch of a file of many pieces with the server's connection polled only when its due list names it:
+   each time stream 1 has room again (the client's acknowledgements, or an answer of fewer bytes than asked) and the
+   game may be asked for more, the connection is due, and a poll it was not due for gives no datagram and asks for
+   nothing; the fetch takes the rounds and needs that a server polled every round takes. */
+static void fetch_polled_when_due(void)
+{
+	fp_opts o = {0};
+	size_t every;
+	size_t needs;
+	size_t due;
+
+	fp_open(&o);
+	fetch_begin(FETCH_BYTES);
+	every = fetch_finish(FETCH_BYTES);
+	needs = p.needs[0];
+	fp_close();
+	fp_open(&o);
+	fetch_begin(FETCH_BYTES);
+	due = fetch_finish_due(FETCH_BYTES, true, SIZE_MAX);
+	TEST_CHECK_(p.probe_bad == 0u, "%u of %u polls left out had work",
+		(unsigned)p.probe_bad, (unsigned)p.polls_skipped);
+	fp_close();
+	fp_open(&o);
+	fetch_begin(FETCH_BYTES);
+	(void)fetch_finish_due(FETCH_BYTES, true, 1000u);
+	TEST_CHECK_(p.probe_bad == 0u && p.polls_skipped != 0u, "answers of 1000 bytes: %u of %u polls left out had work",
+		(unsigned)p.probe_bad, (unsigned)p.polls_skipped);
+	fp_close();
+	fp_open(&o);
+	fetch_begin(FETCH_BYTES);
+	due = fetch_finish_due(FETCH_BYTES, false, SIZE_MAX);
+	TEST_CHECK_(due == every && p.needs[0] == needs, "%u rounds and %u needs polled when due, %u and %u polled "
+		"every round", (unsigned)due, (unsigned)p.needs[0], (unsigned)every, (unsigned)needs);
+	fp_close();
+}
+
 /* The rounds a fetch of FETCH_BYTES takes from the game's first need, with a server budget of budget (0: the
    default). */
 static size_t fetch_rounds(size_t budget)
@@ -1811,6 +1912,7 @@ TEST_LIST = {
 	{"explicit_budget_one_piece", explicit_budget_one_piece},
 	{"window_bounds_pieces_in_flight", window_bounds_pieces_in_flight},
 	{"fetch_time_halves", fetch_time_halves},
+	{"fetch_polled_when_due", fetch_polled_when_due},
 	{"need_exact_max_bytes", need_exact_max_bytes},
 	{"need_one_byte_more", need_one_byte_more},
 	{"file_calls_before_hello", file_calls_before_hello},
