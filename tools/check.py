@@ -55,7 +55,7 @@ longest first (by the history's medians), and the table shows their steps in thi
             logs, the fuzz logs and what libFuzzer saved) are fetched into build/check-logs/<step>/
   metrics   the function metrics script on the compile_commands.json of the clang preset's build, in the clang lane
             when the clang preset passed
-  fuzz      each fuzz_<name> binary of the clang-fuzz tree's bin folder for --fuzz-seconds (default 30), at once,
+  fuzz      each fuzz_<name> binary of the clang-fuzz tree's bin folder for --fuzz-seconds (default 30), 8 at a time,
             in the clang-fuzz lane when the clang-fuzz preset passed: its smoke driver t_fuzz_<name>_smoke first
             writes the seeds of fuzz/corpus/<name>/seeds.txt as a corpus to <tree>/fuzz-corpus/<name>, which
             libFuzzer then starts from (and adds to), with -max_len=4096 and the dictionary fuzz/dict/<name>.txt
@@ -587,7 +587,14 @@ def remote_stop(run, env, opts, host=None):
     return None
 
 
-def send_and_run(run, env, lines, tracked=False):
+def remote_limit(run, opts, extra=0):
+    """The wall-clock limit in seconds of a remote script: from the step's expected time, EXTRA seconds more (the
+    fuzz binaries' time, which the default does not count)."""
+    expected = opts.expected.get(run.step) or DEFAULT_SECONDS.get(run.step, 0)
+    return check_remote.time_limit(expected + extra)
+
+
+def send_and_run(run, env, lines, tracked=False, limit=check_remote.LIMIT_MIN):
     """Send the checkout and run LINES as the remote step RUN. Returns (result, None), or (None, the failed step)
     when the checkout could not be packed, the command could not start or the host could not be reached. The tree's
     test records are fetched once the files had arrived."""
@@ -596,7 +603,8 @@ def send_and_run(run, env, lines, tracked=False):
         files, tracked_paths = check_remote.checkout_files(ROOT)
     except check_remote.RemoteError as err:
         return None, Step(run.step, "FAILED", f"the checkout could not be packed: {err}")
-    result = check_remote.run_step(env, ROOT, run.step, lines, log, files, tracked_paths if tracked else None)
+    tracked_arg = tracked_paths if tracked else None
+    result = check_remote.run_step(env, ROOT, run.step, lines, log, files, tracked_arg, limit)
     if result.returncode is None:
         return None, Step(run.step, "FAILED", result.text, result.seconds)
     if "@@SENT" in result.text:
@@ -623,7 +631,7 @@ def run_remote_tools(run, env, opts):
     if stop:
         return stop
     lines = check_remote.tools_lines(env, ROOT, run.step, tools_unittest_argv("python3"), data_test_commands("python3"))
-    result, failed = send_and_run(run, env, lines, tracked=True)
+    result, failed = send_and_run(run, env, lines, tracked=True, limit=remote_limit(run, opts))
     if failed:
         return failed
     phases = check_remote.lane_markers(result.text)[0]
@@ -726,15 +734,17 @@ def run_remote_lane(run, env=None, opts=None):
     stop = remote_stop(run, env, opts)
     if stop:
         return [stop], None
+    fuzz = remote_fuzz(run, opts)
     lines = check_remote.lane_lines(
         env,
         ROOT,
         run.step,
         remote_commands(run.preset.name, opts.ctest_jobs, opts.skip_slow),
         ONLY_SLOW if opts.skip_slow else None,
-        remote_fuzz(run, opts),
+        fuzz,
     )
-    result, failed = send_and_run(run, env, lines)
+    batches = -(-len(fuzz) // check_remote.FUZZ_AT_ONCE)
+    result, failed = send_and_run(run, env, lines, limit=remote_limit(run, opts, batches * opts.fuzz_seconds))
     if failed:
         return [failed], None
     return remote_lane_steps(run, result, reproduce(run)), result.text
