@@ -88,9 +88,9 @@ static int play_ok(const esim_world_cfg *wc, char *err, size_t errsize)
 static int world_key(esim_world_cfg *wc, const char *k, const char *v, char *err, size_t errsize)
 {
 	static const char *const NAMES[] = {"present", "visible", "edicts", "baselines", "events", "read", "dump", "sounds",
-		"units"};
+		"units", "unreliable"};
 	uint32_t *const counts[] = {&wc->present, &wc->visible, &wc->edicts, &wc->baselines, &wc->events, &wc->read,
-		&wc->dump, &wc->events, &wc->units};
+		&wc->dump, &wc->events, &wc->units, &wc->unreliable};
 	size_t i;
 
 	if (wc->scene.kind == KC_SCENE_PLAY) {

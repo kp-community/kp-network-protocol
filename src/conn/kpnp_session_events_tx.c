@@ -350,8 +350,10 @@ kpnp_result kpnp_session_events_unit(kpnp_session *s, const kpnp_session_unit *u
 	kpnp_events_body *b = body_of(ev, way, KPNP_SESSION_KIND_UNITS);
 	kpnp_events_place p;
 
-	if (kpnp_session_decl_block(s) != NULL) {
-		(void)take_pair(s, KPNP_SESSION_KIND_UNITS); /* without them the unit goes alone */
+	/* The records' pair first: a unit never takes the memory the records need, so a record fails for memory only
+	   where one pair for both would. Without the units' pair the unit goes alone. */
+	if (kpnp_session_decl_block(s) != NULL && take_pair(s, KPNP_SESSION_KIND_RECORDS) == KPNP_OK) {
+		(void)take_pair(s, KPNP_SESSION_KIND_UNITS);
 	}
 	p = unit_place(s, way, u, len);
 	if (!unit_room(s, way, u, p, len)) {

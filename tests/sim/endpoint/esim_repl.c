@@ -443,7 +443,7 @@ bool esim_repl_reliable(const esim_repl *r, uint64_t t, uint32_t e)
 {
 	uint64_t h = (t * UINT64_C(0x9E3779B97F4A7C15)) ^ ((uint64_t)e * UINT64_C(0xC2B2AE3D27D4EB4F)) ^ r->cfg->seed;
 
-	return ((h >> 29) & 1u) != 0u;
+	return r->cfg->unreliable == 0u && ((h >> 29) & 1u) != 0u;
 }
 
 /* The class array the server's engine gives: the world's, with the late class where it is declared. */

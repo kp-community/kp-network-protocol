@@ -363,14 +363,15 @@ comments only:
 ## Scenario lines the lab adds
 
 - `world: play present <n> seed <n> [movers <pm>] [animated <pm>] [events <pm>] [churn <pm>] [moving <pm>] [speed <u>]
-  [turn <deg>] [radius <u>] [crowd 1] [entries <n>] [entry_len <n>] [sounds <n>] [units <n>]`: a world of standing and
+  [turn <deg>] [radius <u>] [crowd 1] [entries <n>] [entry_len <n>] [sounds <n>] [units <n>] [unreliable 1]`: a world of
+  standing and
   smoothly moving entities (per-mille keys) that each client sees within a radius of its player. A value out of range
   is refused where the line is read, naming the key. Each tick the server's engine takes, in view order, the entities
   in a client's view that fired an "event": each one's sound EVENT while the tick's `sounds` last (default 4; the
   classic world's `events`), then its temporary-entity unit while the tick's `units` last (default 0, none): protocol
   32's message 4 with an explosion at the entity's origin, 8 bytes, sent unreliably in LEGACY
   (`kpnp_server_game_bytes`), so that sounds and units alternate. A unit refused for want of room is dropped, as a
-  sound is.
+  sound is. A sound EVENT is reliable or not by the seed, or unreliable always with `unreliable 1`.
 - client key `fps <n>`: the client's engine runs frames at n a second (arrived datagrams, poll, one command, a full
   read of the newest snapshot, poll); 0, the default, keeps one command a tick and no read; otherwise 4 to 1000. It
   needs a `world:` line.

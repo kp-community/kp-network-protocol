@@ -137,7 +137,7 @@ static size_t text_put(uint8_t *b, size_t at, size_t cap, const char *t)
    <stdio.h>. */
 static size_t text_num(uint8_t *b, size_t at, size_t cap, uint64_t v)
 {
-	char d[21];
+	char d[21] = {0};
 	size_t k = sizeof d - 1u;
 
 	d[k] = '\0';

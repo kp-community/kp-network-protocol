@@ -612,9 +612,10 @@ static void direct_undo(se_walk *w)
 
 /* The direct path: candidate t just noted (cls NULL for a removal, ev its "event" due or 0) gets its record, judged
    (record_faults), and while every candidate so far fits the budget as the selection's rising pass judges them
-   (kpnp_snapenc_fits), goes into its part at once, taken; one its part has no room for after all stays a candidate
-   and is held back. The first that does not fit the budget ends the direct path (direct_undo): the selection
-   ranks. */
+   (kpnp_snapenc_fits), goes into its part at once, taken. The first that does not fit the budget ends the direct
+   path (direct_undo): the selection ranks. A record within the budget always fits its part, so a put that fails
+   cannot happen; were it to, it ends the direct path the same way, and the selection judges every candidate
+   again. */
 static kpnp_result take_direct(se_walk *w, kpnp_snapenc_note *t, const kpnp_class *cls, uint64_t ev)
 {
 	se_tally *n = &w->put.tally;
@@ -637,14 +638,16 @@ static kpnp_result take_direct(se_walk *w, kpnp_snapenc_note *t, const kpnp_clas
 	}
 	w->sum += bound;
 	w->most = bound > w->most ? bound : w->most;
-	if (kpnp_snapenc_parts_put(&w->put.parts, t->e, rec.bytes, &copied)) {
-		t->what = KPNP_SNAPENC_NOTE_TAKEN;
-		n->records++;
-		n->direct++;
-		n->events += ev != 0u ? 1u : 0u;
-		n->bytes_copied += copied;
-		n->from_baseline += t->start == KPNP_START_BASELINE ? 1u : 0u;
+	if (!kpnp_snapenc_parts_put(&w->put.parts, t->e, rec.bytes, &copied)) {
+		direct_undo(w);
+		return KPNP_OK;
 	}
+	t->what = KPNP_SNAPENC_NOTE_TAKEN;
+	n->records++;
+	n->direct++;
+	n->events += ev != 0u ? 1u : 0u;
+	n->bytes_copied += copied;
+	n->from_baseline += t->start == KPNP_START_BASELINE ? 1u : 0u;
 	return KPNP_OK;
 }
 

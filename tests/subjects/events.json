@@ -22,6 +22,7 @@
   {"test": "unit.session_events", "case": "a_full_body_goes_the_other_stays", "level": "L2", "covers": ["REQ-EVENT-002", "REQ-LEGACY-002", "msg:EVENT", "msg:LEGACY"], "presets": "all", "reference": null},
   {"test": "unit.session_events", "case": "units_go_first_records_stay", "level": "L2", "covers": ["REQ-LEGACY-003", "msg:LEGACY", "msg:GAMEDATA", "msg:EVENT"], "presets": "all", "reference": null},
   {"test": "unit.session_events", "case": "each_kind_takes_its_pair", "level": "L2", "covers": ["REQ-LEGACY-002", "msg:EVENT", "msg:LEGACY"], "presets": "all", "reference": null},
+  {"test": "unit.session_events", "case": "unit_first_leaves_the_records_their_pair", "level": "L2", "covers": ["REQ-LEGACY-002", "msg:EVENT", "msg:LEGACY"], "presets": "all", "reference": null},
   {"test": "unit.session_events", "case": "room_for_what_each_adds", "level": "L2", "covers": ["REQ-LEGACY-002", "msg:EVENT", "msg:LEGACY", "msg:GAMEDATA"], "presets": "all", "reference": null},
   {"test": "unit.session_events", "case": "each_body_expires_with_its_items", "level": "L2", "covers": ["REQ-EVENT-002", "REQ-LEGACY-002", "msg:EVENT", "msg:LEGACY"], "presets": "all", "reference": null},
   {"test": "unit.session_events", "case": "client_reads_and_steps_over", "level": "L2", "covers": ["REQ-EVENT-008", "msg:EVENT"], "presets": "all", "reference": null},

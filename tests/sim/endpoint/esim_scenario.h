@@ -84,11 +84,14 @@
 
      world: play present <n> seed <n> [movers <pm>] [animated <pm>] [events <pm>] [churn <pm>] [moving <pm>]
                                       [speed <u>] [turn <deg>] [radius <u>] [crowd 1] [entries <n>] [entry_len <n>]
+                                      [sounds <n>] [units <n>] [unreliable 1]
                                           a world whose entities mostly stand: movers, animated, events, churn and
                                           moving are per mille, speed units a second, turn the most degrees a moving
                                           player turns in a tick, radius what a client sees around its player (0: all),
                                           crowd 1 starts everything in one area, entries and entry_len the table
-                                          entries set at each level's begin; the keys of "world: classic" that apply
+                                          entries set at each level's begin, unreliable 1 sends every sound EVENT
+                                          unreliably (0, the default: each reliable or not by the seed); the keys of
+                                          "world: classic" that apply
                                           (edicts, baselines, next_tick, read, dump, settle, store) are read too
      link: rate <bytes/s> queue <bytes>   a bottleneck and the bytes it holds (client lines, too, by their own link)
      link: loss <pm> bad_loss <pm> to_bad <pm> to_good <pm>
@@ -236,6 +239,7 @@ typedef struct esim_world_cfg {
 	uint32_t baselines;
 	uint32_t events;            /* the most sound EVENTs a client a tick ("sounds"; "events" in a classic world) */
 	uint32_t units;             /* the most temporary-entity units a client a tick, one an entity that fired; 0: none */
+	uint32_t unreliable;        /* 1: every sound EVENT unreliable; 0, the default: reliable or not by the seed */
 	uint32_t read;
 	uint32_t dump;
 	uint32_t bound;

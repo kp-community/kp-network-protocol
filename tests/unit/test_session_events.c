@@ -803,6 +803,31 @@ static void each_kind_takes_its_pair(void)
 	TEST_CHECK(flush() == KPNP_OK && g_sent_n == 2u && sent_is(1u, KPNP_SACT_SEND_S0, event_body(5u, g_n1, NULL, 1u)));
 }
 
+/* On a block with room for one pair and not two, a unit before any record takes the records' pair: the unit goes
+   alone at its call, and the record after it is held in a body and sent by the flush, as with one pair for both. */
+static void unit_first_leaves_the_records_their_pair(void)
+{
+	kpnp_arena_mark m;
+	void *p = NULL;
+
+	entered();
+	g_sent_n = 0u;
+	for (;;) { /* fill to less than one and a half pairs: at least one pair is left, since each step is 256 bytes */
+		m = kpnp_arena_mark_now(&g_block);
+		if (kpnp_arena_alloc(&g_block, 3u * KPNP_MTU_MAX, 1u, &p) != KPNP_OK) {
+			break;
+		}
+		TEST_ASSERT(kpnp_arena_rewind(&g_block, m) == KPNP_OK);
+		TEST_ASSERT(kpnp_arena_alloc(&g_block, 256u, 1u, &p) == KPNP_OK);
+	}
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, true) == KPNP_OK);
+	take(srv());
+	TEST_CHECK(g_sent_n == 1u && sent_units(0u, KPNP_SACT_SEND_S0, KPNP_MSG_LEGACY, g_ua, sizeof g_ua));
+	TEST_CHECK(boom(1u, 5u, true) == KPNP_OK);
+	TEST_CHECK(held().s0 == framed(KPNP_MSG_EVENT, 5u));
+	TEST_CHECK(flush() == KPNP_OK && g_sent_n == 2u && sent_is(1u, KPNP_SACT_SEND_S0, event_body(5u, g_n1, NULL, 1u)));
+}
+
 /* KPNP_E_BUFFER when the room given (the endpoint's, net of every body held) has no place for what a record or a
    unit adds while both bodies are held, and nothing changes: a record joining, a unit joining, a unit of the other
    type beginning a body. */
@@ -1257,6 +1282,7 @@ TEST_LIST = {
 	{"a_full_body_goes_the_other_stays", a_full_body_goes_the_other_stays},
 	{"units_go_first_records_stay", units_go_first_records_stay},
 	{"each_kind_takes_its_pair", each_kind_takes_its_pair},
+	{"unit_first_leaves_the_records_their_pair", unit_first_leaves_the_records_their_pair},
 	{"room_for_what_each_adds", room_for_what_each_adds},
 	{"each_body_expires_with_its_items", each_body_expires_with_its_items},
 	{"client_reads_and_steps_over", client_reads_and_steps_over},

@@ -197,8 +197,10 @@ static bool poll_due(esim_world *w, esim_peer *p, const kpnp_conn_id *ids, size_
 static size_t due_list(esim_world *w, kpnp_conn_id *ids)
 {
 	size_t n = 0u;
-	kpnp_result r = kpnp_server_due(w->s, kpnp_time_of(w->now), ids, ESIM_DUE_MAX, &n);
+	kpnp_result r;
 
+	ESIM_TIMED(w, ESIM_PH_S_DUE_LIST, ESIM_LAB_SERVER,
+		r = kpnp_server_due(w->s, kpnp_time_of(w->now), ids, ESIM_DUE_MAX, &n));
 	if (r != KPNP_OK) {
 		esim_breach(w, "the server's due list gave %d", (int)r);
 		return 0u;

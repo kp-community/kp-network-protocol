@@ -422,8 +422,8 @@ static void check_demo_end(const run *r, uint32_t diag)
 	TEST_CHECK(last(r)->by_peer == 0u && last(r)->reason == 0u);
 }
 
-/* Exactly one KPNP_CEV_CLOSED, the last event, cause PROTOCOL with close_diag KPNP_DIAG_DEMO_ORDER, and the
-   diagnostic event for it just before. */
+/* Exactly one KPNP_CEV_CLOSED, the last event, cause PROTOCOL with close_diag KPNP_DIAG_DEMO_ORDER counted once in
+   its summary, and the diagnostic event for it just before. */
 static void check_order_end(const run *r)
 {
 	TEST_CHECK(r->closed == 1u && r->n >= 2u);
@@ -432,6 +432,8 @@ static void check_order_end(const run *r)
 	}
 	TEST_CHECK(last(r)->kind == KPNP_CEV_CLOSED && last(r)->cause == KPNP_CAUSE_PROTOCOL);
 	TEST_CHECK_(last(r)->close_diag == KPNP_DIAG_DEMO_ORDER, "close_diag %u", (unsigned)last(r)->close_diag);
+	TEST_CHECK_(last(r)->close_diag_count == 1u && last(r)->diagnostics >= 1u, "diag_counts[74] %u, diagnostics %u",
+		(unsigned)last(r)->close_diag_count, (unsigned)last(r)->diagnostics);
 	TEST_CHECK(r->ev[r->n - 2u].kind == KPNP_CEV_DIAGNOSTIC && r->ev[r->n - 2u].diag == KPNP_DIAG_DEMO_ORDER);
 	TEST_CHECK(r->ev[r->n - 2u].code == KPNP_E_PROTOCOL && !r->stuck);
 }

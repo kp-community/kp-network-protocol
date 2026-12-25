@@ -1113,13 +1113,14 @@ static void path_check_is_public(void)
 /* ---- server_due ---- */
 
 /* 5.5: kpnp_server_due refuses its arguments without writing *n; a server with no connection has none due; a
-   pending connection is listed, and with no room KPNP_E_BUFFER gives the count; a later now is only compared; the
-   count is never above max_connections + max_pending (1 and its default 1 on the real server). */
+   pending connection is listed at its five seconds and not before, and with no room KPNP_E_BUFFER gives the count;
+   a later now is only compared; the count is never above max_connections + max_pending (1 and its default 1 on
+   the real server). */
 static void server_due_lists(void)
 {
 	fixture *v = fresh();
 	const kpnp_time_us t1 = kpnp_time_of(1000000u);
-	const kpnp_time_us t2 = kpnp_time_of(2000000u);
+	const kpnp_time_us t2 = kpnp_time_of(6000000u); /* t1 + 5 s: the pending connection's five seconds */
 	kpnp_conn_id ids[4];
 	size_t n = 99u;
 	kpnp_server *s;
@@ -1142,14 +1143,14 @@ static void server_due_lists(void)
 	TEST_CHECK(n == 99u);
 	memset(ids, 0, sizeof ids);
 	EXPECT(kpnp_server_due(s, t1, ids, 4u, &n), KPNP_OK);
+	TEST_CHECK(n == 0u);
+	EXPECT(kpnp_server_due(s, t2, ids, 4u, &n), KPNP_OK);
 	TEST_CHECK(n == 1u && kpnp_conn_id_eq(ids[0], v->ans.conn));
 	n = 99u;
-	EXPECT(kpnp_server_due(s, t1, NULL, 0u, &n), KPNP_E_BUFFER);
-	TEST_CHECK(n == 1u);
-	EXPECT(kpnp_server_due(s, t2, ids, 4u, &n), KPNP_OK);
+	EXPECT(kpnp_server_due(s, t2, NULL, 0u, &n), KPNP_E_BUFFER);
 	TEST_CHECK(n == 1u);
 	EXPECT(kpnp_server_due(s, t1, ids, 4u, &n), KPNP_OK); /* t2 was only compared */
-	TEST_CHECK(n == 1u);
+	TEST_CHECK(n == 0u);
 	api_real_server_end();
 }
 

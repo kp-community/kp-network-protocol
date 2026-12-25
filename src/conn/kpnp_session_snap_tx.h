@@ -80,7 +80,8 @@ size_t kpnp_session_snap_tx_need(const kpnp_params_config *cfg);
 kpnp_result kpnp_session_snap_tx_create(kpnp_session *s);
 void kpnp_session_snap_tx_on_level(kpnp_session *s, kpnp_level_serial serial, kpnp_arena *level);
 
-/* Server: the area's counters into st (snaps_sent, snaps_dropped); the other members are left as they are. */
+/* Server: the area's counters into st (snaps_sent, snaps_dropped, entities_held); the other members are left as
+   they are. */
 void kpnp_session_snap_tx_stats(const kpnp_session *s, kpnp_conn_stats *st);
 
 /* ---- the calls ---- */

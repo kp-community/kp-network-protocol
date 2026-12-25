@@ -67,6 +67,7 @@ static bool endpoint_found(uint32_t diag)
 	case KPNP_DIAG_DEMO_BROKEN:
 	case KPNP_DIAG_DEMO_REFUSED:
 	case KPNP_DIAG_DEMO_EXT:
+	case KPNP_DIAG_DEMO_ORDER:
 	case KPNP_DIAG_DEMO_LIMIT:
 		return true;
 	default:
