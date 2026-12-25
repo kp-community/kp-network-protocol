@@ -362,28 +362,59 @@ static void count_fixed_by_first_tick(void)
 	finish();
 }
 
-/* 8.1: a level that states entity_capacity takes ticks of that count only: another count is KPNP_E_INVALID, before
-   anything is stored, from the level's first tick on; a level that states 0 goes by its first tick as before. */
+/* 8.1: a level that states entity_capacity takes ticks of at most that count: a greater count is KPNP_E_INVALID,
+   before anything is stored, from the level's first tick on, and a level that states 0 goes by its first tick as
+   before. (Before KPNP_API_REVISION 2 a stated capacity took that count only, so a smaller count was refused too;
+   count_below_capacity has the new rule.) */
 static void count_stated_by_level(void)
 {
 	sh_config(&g, 1u);
 	g.level.entity_capacity = 6u;
 	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
 	TEST_ASSERT(classes(g.s) == KPNP_OK);
-	world(5u);
+	world(7u);
 	put(1u, 1u);
 	TEST_CHECK(tick(1u) == KPNP_E_INVALID && store() == NULL);
 	world(6u);
 	put(1u, 1u);
 	TEST_CHECK(tick(1u) == KPNP_OK && newest() == 1u && holds(1u, 1u));
+	TEST_CHECK(g.s->ts_count == 6u);
 	world(8u);
 	put(2u, 2u);
 	TEST_CHECK(tick(2u) == KPNP_E_INVALID && newest() == 1u && absent(2u));
+	world(6u);
+	put(1u, 11u);
+	TEST_CHECK(tick(2u) == KPNP_OK && newest() == 2u && holds(1u, 11u)); /* the refusal fixed nothing */
 	g.level.entity_capacity = 0u;
 	next_level();
 	world(8u);
 	put(7u, 7u);
 	TEST_CHECK(tick(1u) == KPNP_OK && newest() == 1u && holds(7u, 7u));
+	finish();
+}
+
+/* A capacity above the store's least makes the store for the capacity, whatever the first count: a present row
+   near it in a later tick is stored. A capacity at or below the least leaves the store at its least. */
+static void capacity_sizes_the_store(void)
+{
+	sh_config(&g, 1u);
+	g.level.entity_capacity = 3000u;
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(classes(g.s) == KPNP_OK);
+	world(10u);
+	put(9u, 9u);
+	TEST_CHECK(tick(1u) == KPNP_OK && g.s->ts_entities == 3000u && g.s->ts_count == 3000u && holds(9u, 9u));
+	world(3000u);
+	put(2999u, 2u);
+	TEST_CHECK(tick(2u) == KPNP_OK && holds(2999u, 2u) && absent(9u));
+	world(3001u);
+	put(3000u, 3u);
+	TEST_CHECK(tick(3u) == KPNP_E_INVALID && newest() == 2u);
+	g.level.entity_capacity = 100u;
+	next_level();
+	world(10u);
+	put(9u, 9u);
+	TEST_CHECK(tick(1u) == KPNP_OK && g.s->ts_entities == 3000u && g.s->ts_count == 100u);
 	finish();
 }
 
@@ -1514,6 +1545,136 @@ static void shadow_is_outside_the_stores_share(void)
 	TEST_CHECK(a.rows_packed + a.rows_copied == b.rows_packed);
 }
 
+/* With a stated capacity a count below it is a tick whose rows from the count on are absent, as rows of class 0 are
+   (in the newest tick and in a snapshot against a base that held them), and a count of 0 is a tick with no
+   entities. */
+static void count_below_capacity(void)
+{
+	kpnp_snapenc_out out;
+
+	sh_config(&g, 1u);
+	g.level.entity_capacity = 6u;
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(classes(g.s) == KPNP_OK);
+	world(6u);
+	put(1u, 1u);
+	put(2u, 2u);
+	put(3u, 3u);
+	put(5u, 5u);
+	TEST_CHECK(tick(1u) == KPNP_OK && holds(3u, 3u) && holds(5u, 5u));
+	TEST_CHECK(kpnp_srv_tick_client(g.s, &g.s->slot[0], 8u) == KPNP_OK);
+	TEST_CHECK(snapshot(1u, 0u, &out) == KPNP_OK && out.records == 3u);
+	world(3u); /* entities 3 and 5 are past the count */
+	put(1u, 1u);
+	put(2u, 2u);
+	TEST_CHECK(tick(2u) == KPNP_OK && newest() == 2u && holds(1u, 1u) && holds(2u, 2u));
+	TEST_CHECK(absent(3u) && absent(5u));
+	TEST_CHECK(snapshot(2u, 1u, &out) == KPNP_OK && out.base.v == 1u && out.records == 1u); /* entity 3 removed */
+	world(0u);
+	TEST_CHECK(tick(3u) == KPNP_OK && newest() == 3u && absent(1u) && absent(2u));
+	TEST_CHECK(snapshot(3u, 2u, &out) == KPNP_OK && out.records == 2u); /* entities 1 and 2 removed */
+	world(1u);
+	TEST_CHECK(tick(4u) == KPNP_OK && absent(1u));
+	finish();
+}
+
+/* The world of a tight-count run: entities 1 to 5 present with values that move at each of 3 ticks, an entity that
+   leaves, and one that returns; the array has cap rows and count of them are given. What each tick's newest holds,
+   and client 0's snapshot of it against the one before (kept for the compare). */
+#define TIGHT_TICKS 3u
+static uint64_t g_tight_digest[TIGHT_TICKS];
+static uint8_t g_tight_bytes[TIGHT_TICKS][2048];
+static size_t g_tight_len[TIGHT_TICKS];
+
+static void tight_run(size_t cap, size_t count)
+{
+	kpnp_snapenc_out out;
+	uint32_t t;
+	uint32_t e;
+
+	sh_config(&g, 1u);
+	g.level.entity_capacity = cap;
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(classes(g.s) == KPNP_OK);
+	for (t = 1u; t <= TIGHT_TICKS; t++) {
+		world(count);
+		for (e = 1u; e <= 5u; e++) {
+			if (!(t == 2u && e == 4u)) { /* entity 4 is absent at tick 2 and returns at tick 3 */
+				put(e, e + (e % 2u == 0u ? 10u * t : 0u));
+			}
+		}
+		TEST_CHECK(tick(t) == KPNP_OK);
+		if (t == 1u) {
+			TEST_CHECK(kpnp_srv_tick_client(g.s, &g.s->slot[0], 8u) == KPNP_OK);
+		}
+		g_tight_digest[t - 1u] = newest_digest(cap);
+		TEST_CHECK(snapshot(t, t - 1u, &out) == KPNP_OK && out.parts >= 1u);
+		g_tight_len[t - 1u] = out.part_end[out.parts - 1u];
+		TEST_ASSERT(g_tight_len[t - 1u] <= sizeof g_tight_bytes[0]);
+		memcpy(g_tight_bytes[t - 1u], g_parts, g_tight_len[t - 1u]);
+	}
+	finish();
+}
+
+/* The same world given with a tight count and with the full one, in a level that states its capacity, is stored as
+   the same rows and gives the same snapshot bytes: rows from the count on are absent, as rows of class 0 are. */
+static void tight_count_equals_full_count(void)
+{
+	uint64_t digest[TIGHT_TICKS];
+	static uint8_t bytes[TIGHT_TICKS][2048];
+	size_t len[TIGHT_TICKS];
+	uint32_t t;
+
+	tight_run(64u, 6u);
+	memcpy(digest, g_tight_digest, sizeof digest);
+	memcpy(bytes, g_tight_bytes, sizeof bytes);
+	memcpy(len, g_tight_len, sizeof len);
+	tight_run(64u, 64u);
+	for (t = 0u; t < TIGHT_TICKS; t++) {
+		TEST_CHECK(digest[t] == g_tight_digest[t]);
+		TEST_CHECK(len[t] == g_tight_len[t] && len[t] > 0u && memcmp(bytes[t], g_tight_bytes[t], len[t]) == 0);
+	}
+}
+
+/* An entity past this tick's count is forgotten by the shadow as a row of class 0 is: when its row comes back with
+   the bytes it had, it is judged and packed, never copied (its neighbours, which stayed, are copied). */
+static void row_past_the_count_is_forgotten(void)
+{
+	kpnp_tickstore_stats before;
+	uint32_t e;
+
+	sh_config(&g, 1u);
+	g.level.entity_capacity = 8u;
+	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(classes(g.s) == KPNP_OK);
+	world(8u);
+	for (e = 1u; e <= 7u; e++) {
+		put(e, e);
+	}
+	TEST_CHECK(tick(1u) == KPNP_OK);
+	TEST_CHECK(g.s->shadow != NULL && g.s->ts_walked == 8u);
+	world(4u);
+	for (e = 1u; e <= 3u; e++) {
+		put(e, e);
+	}
+	before = counts();
+	TEST_CHECK(tick(2u) == KPNP_OK && g.s->ts_walked == 4u);
+	TEST_CHECK(counts().rows_copied == before.rows_copied + 3u && absent(4u) && absent(7u));
+	world(8u); /* entities 4 to 7 come back with the bytes they had */
+	for (e = 1u; e <= 7u; e++) {
+		put(e, e);
+	}
+	before = counts();
+	TEST_CHECK(tick(3u) == KPNP_OK);
+	TEST_CHECK(counts().rows_copied == before.rows_copied + 3u && counts().rows_packed == before.rows_packed + 4u);
+	for (e = 1u; e <= 7u; e++) {
+		TEST_CHECK(holds(e, e));
+	}
+	before = counts();
+	TEST_CHECK(tick(4u) == KPNP_OK && counts().rows_copied == before.rows_copied + 7u); /* all copied again */
+	finish();
+}
+
 /* One snapshot of the newest tick for the client in slot 0 (its player row is class 1 with no fields). */
 static kpnp_result snapshot_of_newest(uint64_t n, uint32_t count)
 {
@@ -1673,6 +1834,10 @@ TEST_LIST = {
 	{"no_level_is_state", no_level_is_state},
 	{"count_fixed_by_first_tick", count_fixed_by_first_tick},
 	{"count_stated_by_level", count_stated_by_level},
+	{"count_below_capacity", count_below_capacity},
+	{"capacity_sizes_the_store", capacity_sizes_the_store},
+	{"tight_count_equals_full_count", tight_count_equals_full_count},
+	{"row_past_the_count_is_forgotten", row_past_the_count_is_forgotten},
 	{"entities_from_the_world", entities_from_the_world},
 	{"page_from_the_classes", page_from_the_classes},
 	{"budget_shared_with_level_blocks", budget_shared_with_level_blocks},
