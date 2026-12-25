@@ -3,10 +3,11 @@
    (conn/kpnp_session_hold.h), white-box, through a pair of sessions joined in memory (kpnp_test_session_pair.h)
    whose level declares event and client event classes of a mod: a server's records joined per tick and way and
    flushed (9.1), the room they hold, "cmd" judged against the commands given, a class not yet acknowledged on
-   stream 0 (REQ-CLASS-015), before ENTER (11.1); the client's EVENT read and stepped over; the server's CEVENT
-   measured by its allowance, held behind its "after" and released record by record, given at once when large (10);
-   the client's CEVENT within its rate. Bodies the library did not write are built here byte by byte, and the
-   bodies it writes are dumped for the second codec (KPNP_EVENTS_DUMP_DIR). */
+   stream 0 (REQ-CLASS-015), before ENTER (11.1); records and the game's units sent in turn, each kind joined in a
+   body of its own on each way and flushed in the order begun (9.1, 9.2, 9.3); the client's EVENT read and stepped
+   over; the server's CEVENT measured by its allowance, held behind its "after" and released record by record,
+   given at once when large (10); the client's CEVENT within its rate. Bodies the library did not write are built
+   here byte by byte, and the bodies it writes are dumped for the second codec (KPNP_EVENTS_DUMP_DIR). */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -18,6 +19,7 @@
 #include "base/kpnp_bytes.h"
 #include "base/kpnp_names.h"
 #include "conn/kpnp_session_events.h"
+#include "conn/kpnp_session_gamebytes.h"
 #include "conn/kpnp_session_hold.h"
 #include "conn/kpnp_session_input.h"
 #include "kpnp/codec/decl.h"
@@ -272,6 +274,65 @@ static bool sent_is(size_t i, kpnp_session_action_kind kind, kpnp_span want)
 {
 	return i < g_sent_n && g_sent[i].kind == kind && g_sent[i].type.v == KPNP_MSG_EVENT && g_sent[i].n == want.n &&
 	       memcmp(g_sent[i].b, want.p, want.n) == 0;
+}
+
+/* A unit of type t (KPNP_MSG_LEGACY or KPNP_MSG_GAMEDATA), the n bytes at p, sent the way reliable asks with every
+   room there is, an unreliable one dropped at T0 + 1 s. */
+static kpnp_session_unit unit_out(uint64_t t, const uint8_t *p, size_t n, bool reliable)
+{
+	kpnp_session_unit u;
+
+	memset(&u, 0, sizeof u);
+	u.type = kpnp_msg_type_of(t);
+	u.bytes = kpnp_span_of(p, n);
+	u.reliable = reliable;
+	u.s0 = UINT64_MAX;
+	u.direct = UINT64_MAX;
+	u.direct_max = 1200u;
+	u.entry = 32u;
+	u.expires = kpnp_time_of(T0 + SEC);
+	return u;
+}
+
+static kpnp_result send_unit(const kpnp_session_unit *u)
+{
+	return kpnp_session_gamebytes_send(srv()->s, u, g_pair.now, NULL);
+}
+
+/* The unit of unit_out sent. */
+static kpnp_result unit(uint64_t t, const uint8_t *p, size_t n, bool reliable)
+{
+	kpnp_session_unit u = unit_out(t, p, n, reliable);
+
+	return send_unit(&u);
+}
+
+/* Whether send i is a message of kind and type t whose body is the serial (1) and then the n bytes at want. */
+static bool sent_units(size_t i, kpnp_session_action_kind kind, uint64_t t, const uint8_t *want, size_t n)
+{
+	return i < g_sent_n && g_sent[i].kind == kind && g_sent[i].type.v == t && g_sent[i].n == n + 1u &&
+	       g_sent[i].b[0] == 1u && memcmp(g_sent[i].b + 1u, want, n) == 0;
+}
+
+/* What sends from on take once queued: framed on stream 0, with their entry (32 bytes) direct. */
+static kpnp_session_held queued(size_t from)
+{
+	kpnp_session_held q = {0u, 0u};
+	size_t i;
+
+	for (i = from; i < g_sent_n; i++) {
+		if (g_sent[i].kind == KPNP_SACT_SEND_S0) {
+			q.s0 += kpnp_framed_size(g_sent[i].type, g_sent[i].n);
+		} else {
+			q.direct += 32u + g_sent[i].n;
+		}
+	}
+	return q;
+}
+
+static size_t framed(uint64_t t, size_t len)
+{
+	return kpnp_framed_size(kpnp_msg_type_of(t), len);
 }
 
 /* An EVENT body: serial 1, tick, then n MYMOD_boom records of MYMOD_n ns[i] (cmds[i] its "cmd" when not 0). */
@@ -568,6 +629,232 @@ static void refusals_change_nothing(void)
 	TEST_CHECK(held().s0 == kpnp_framed_size(kpnp_msg_type_of(KPNP_MSG_EVENT), 5u) && held().direct == 0u);
 	TEST_CHECK(kpnp_session_flush(srv()->s, kpnp_time_of(T0 - 1u)) == KPNP_E_INVALID);
 	TEST_CHECK(kpnp_session_flush(NULL, g_pair.now) == KPNP_E_INVALID);
+}
+
+/* ---- a server's records and units in turn ---- */
+
+static const uint8_t g_ua[] = {12u, 'a', 0u};
+static const uint8_t g_ub[] = {17u, 'b', 0u};
+static const uint8_t g_uab[] = {12u, 'a', 0u, 17u, 'b', 0u};
+static const uint8_t g_uaa[] = {12u, 'a', 0u, 12u, 'a', 0u};
+static const uint8_t g_gd[] = {1u, 10u}; /* GAMEDATA: an item of kind 1, 5 */
+static const uint64_t g_n1[] = {1u};
+static const uint64_t g_n12[] = {1u, 2u};
+static const uint64_t g_n34[] = {3u, 4u};
+
+/* 9.1, 9.2, REQ-EVENT-002, REQ-LEGACY-002: records and units sent in turn on one way make one EVENT and one LEGACY,
+   flushed in the order their bodies were begun; on two ways, two of each, the four in one flush. What is held is
+   what the flush queues. */
+static void records_and_units_in_turn(void)
+{
+	kpnp_session_held h;
+
+	entered();
+	TEST_CHECK(boom(1u, 5u, true) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, true) == KPNP_OK);
+	TEST_CHECK(boom(2u, 5u, true) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ub, sizeof g_ub, true) == KPNP_OK);
+	take(srv());
+	TEST_CHECK(g_sent_n == 0u);
+	h = held();
+	TEST_CHECK(h.s0 == framed(KPNP_MSG_EVENT, 8u) + framed(KPNP_MSG_LEGACY, 1u + sizeof g_uab) && h.direct == 0u);
+	TEST_CHECK(flush() == KPNP_OK && g_sent_n == 2u);
+	TEST_CHECK(sent_is(0u, KPNP_SACT_SEND_S0, event_body(5u, g_n12, NULL, 2u)));
+	TEST_CHECK(sent_units(1u, KPNP_SACT_SEND_S0, KPNP_MSG_LEGACY, g_uab, sizeof g_uab));
+	TEST_CHECK(queued(0u).s0 == h.s0);
+	/* the units body begun first leaves first */
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, true) == KPNP_OK);
+	TEST_CHECK(boom(3u, 5u, true) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ub, sizeof g_ub, true) == KPNP_OK);
+	TEST_CHECK(boom(4u, 5u, true) == KPNP_OK);
+	TEST_CHECK(flush() == KPNP_OK && g_sent_n == 4u);
+	TEST_CHECK(sent_units(2u, KPNP_SACT_SEND_S0, KPNP_MSG_LEGACY, g_uab, sizeof g_uab));
+	TEST_CHECK(sent_is(3u, KPNP_SACT_SEND_S0, event_body(5u, g_n34, NULL, 2u)));
+	/* both ways: four bodies held, queued by one flush */
+	g_sent_n = 0u;
+	TEST_CHECK(boom(1u, 5u, true) == KPNP_OK);
+	TEST_CHECK(boom(3u, 5u, false) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, false) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, true) == KPNP_OK);
+	TEST_CHECK(boom(4u, 5u, false) == KPNP_OK);
+	TEST_CHECK(boom(2u, 5u, true) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ub, sizeof g_ub, true) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ub, sizeof g_ub, false) == KPNP_OK);
+	take(srv());
+	TEST_CHECK(g_sent_n == 0u);
+	h = held();
+	TEST_CHECK(flush() == KPNP_OK && g_sent_n == 4u);
+	TEST_CHECK(sent_is(0u, KPNP_SACT_SEND_S0, event_body(5u, g_n12, NULL, 2u)));
+	TEST_CHECK(sent_units(1u, KPNP_SACT_SEND_S0, KPNP_MSG_LEGACY, g_uab, sizeof g_uab));
+	TEST_CHECK(sent_is(2u, KPNP_SACT_SEND_DIRECT, event_body(5u, g_n34, NULL, 2u)));
+	TEST_CHECK(sent_units(3u, KPNP_SACT_SEND_DIRECT, KPNP_MSG_LEGACY, g_uab, sizeof g_uab));
+	TEST_CHECK(queued(0u).s0 == h.s0 && queued(0u).direct == h.direct);
+	TEST_CHECK(held().s0 == 0u && held().direct == 0u);
+}
+
+/* REQ-LEGACY-003, 9.1: a LEGACY unit after a GAMEDATA unit (and the reverse) makes the units body go first at its
+   call, and a record of another tick the records body, the other kind's body staying held each time. */
+static void a_new_type_or_tick_begins_a_body(void)
+{
+	static const uint8_t b[] = {12u, 'b', 0u};
+	static const uint64_t two[] = {2u};
+
+	entered();
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, true) == KPNP_OK);
+	TEST_CHECK(boom(1u, 5u, true) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_GAMEDATA, g_gd, sizeof g_gd, true) == KPNP_OK);
+	take(srv());
+	TEST_CHECK(g_sent_n == 1u && sent_units(0u, KPNP_SACT_SEND_S0, KPNP_MSG_LEGACY, g_ua, sizeof g_ua));
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, b, sizeof b, true) == KPNP_OK);
+	take(srv());
+	TEST_CHECK(g_sent_n == 2u && sent_units(1u, KPNP_SACT_SEND_S0, KPNP_MSG_GAMEDATA, g_gd, sizeof g_gd));
+	TEST_CHECK(boom(2u, 6u, true) == KPNP_OK);
+	take(srv());
+	TEST_CHECK(g_sent_n == 3u && sent_is(2u, KPNP_SACT_SEND_S0, event_body(5u, g_n1, NULL, 1u)));
+	TEST_CHECK(flush() == KPNP_OK && g_sent_n == 5u);
+	TEST_CHECK(sent_units(3u, KPNP_SACT_SEND_S0, KPNP_MSG_LEGACY, b, sizeof b));
+	TEST_CHECK(sent_is(4u, KPNP_SACT_SEND_S0, event_body(6u, two, NULL, 1u)));
+}
+
+/* A full body goes first at the call it cannot take, the other kind's body staying held: the records body at the
+   largest direct body, then the units body. */
+static void a_full_body_goes_the_other_stays(void)
+{
+	static const uint64_t three[] = {3u};
+	kpnp_session_unit u = unit_out(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, false);
+	kpnp_session_event_out e;
+	uint64_t n;
+
+	entered();
+	TEST_CHECK(send_unit(&u) == KPNP_OK);
+	e = ev(BOOM, 5u, false);
+	e.direct_max = 8u; /* the head (2 bytes) and two records of 3 */
+	for (n = 1u; n <= 3u; n++) {
+		g_row[0].v = n;
+		TEST_CHECK(kpnp_session_events_send(srv()->s, &e, g_pair.now) == KPNP_OK);
+	}
+	take(srv());
+	TEST_CHECK(g_sent_n == 1u && sent_is(0u, KPNP_SACT_SEND_DIRECT, event_body(5u, g_n12, NULL, 2u)));
+	u.direct_max = 1u + sizeof g_uaa; /* the serial and two units */
+	TEST_CHECK(send_unit(&u) == KPNP_OK && send_unit(&u) == KPNP_OK);
+	take(srv());
+	TEST_CHECK(g_sent_n == 2u && sent_units(1u, KPNP_SACT_SEND_DIRECT, KPNP_MSG_LEGACY, g_uaa, sizeof g_uaa));
+	TEST_CHECK(flush() == KPNP_OK && g_sent_n == 4u);
+	TEST_CHECK(sent_is(2u, KPNP_SACT_SEND_DIRECT, event_body(5u, three, NULL, 1u)));
+	TEST_CHECK(sent_units(3u, KPNP_SACT_SEND_DIRECT, KPNP_MSG_LEGACY, g_ua, sizeof g_ua));
+}
+
+/* REQ-LEGACY-003: a unit that goes alone on a way holding both bodies leaves after the units body and does not
+   flush the records body; a GAMEDATA unit after a held LEGACY body queues that body and leaves the records body
+   held. */
+static void units_go_first_records_stay(void)
+{
+	static const uint8_t big[] = {12u, 'b', 'b', 'b', 'b', 0u};
+	kpnp_session_unit u = unit_out(KPNP_MSG_LEGACY, big, sizeof big, true);
+
+	entered();
+	TEST_CHECK(boom(1u, 5u, true) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, true) == KPNP_OK);
+	u.direct_max = sizeof big; /* below its body, the serial and the unit: it goes alone */
+	TEST_CHECK(send_unit(&u) == KPNP_OK);
+	take(srv());
+	TEST_CHECK(g_sent_n == 2u && sent_units(0u, KPNP_SACT_SEND_S0, KPNP_MSG_LEGACY, g_ua, sizeof g_ua));
+	TEST_CHECK(sent_units(1u, KPNP_SACT_SEND_S0, KPNP_MSG_LEGACY, big, sizeof big));
+	TEST_CHECK(held().s0 == framed(KPNP_MSG_EVENT, 5u));
+	TEST_CHECK(boom(2u, 5u, true) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, true) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_GAMEDATA, g_gd, sizeof g_gd, true) == KPNP_OK);
+	take(srv());
+	TEST_CHECK(g_sent_n == 3u && sent_units(2u, KPNP_SACT_SEND_S0, KPNP_MSG_LEGACY, g_ua, sizeof g_ua));
+	TEST_CHECK(held().s0 == framed(KPNP_MSG_EVENT, 8u) + framed(KPNP_MSG_GAMEDATA, 1u + sizeof g_gd));
+	TEST_CHECK(flush() == KPNP_OK && g_sent_n == 5u);
+	TEST_CHECK(sent_is(3u, KPNP_SACT_SEND_S0, event_body(5u, g_n12, NULL, 2u)));
+	TEST_CHECK(sent_units(4u, KPNP_SACT_SEND_S0, KPNP_MSG_GAMEDATA, g_gd, sizeof g_gd));
+}
+
+/* Each kind's buffers (a body a way) are taken at the level's first need of them: records only take one pair, the
+   units' pair comes with the first unit; a unit whose pair the block cannot hold goes alone at its call, the
+   records body staying held. */
+static void each_kind_takes_its_pair(void)
+{
+	size_t before;
+	size_t pair;
+	void *p = NULL;
+
+	entered();
+	before = kpnp_arena_used(&g_block);
+	TEST_CHECK(boom(1u, 5u, true) == KPNP_OK && boom(2u, 5u, false) == KPNP_OK);
+	pair = kpnp_arena_used(&g_block) - before;
+	TEST_CHECK(pair >= 2u * KPNP_MTU_MAX && pair < 3u * KPNP_MTU_MAX);
+	TEST_CHECK(flush() == KPNP_OK && boom(3u, 6u, true) == KPNP_OK);
+	TEST_CHECK(kpnp_arena_used(&g_block) == before + pair);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, true) == KPNP_OK);
+	TEST_CHECK(kpnp_arena_used(&g_block) == before + 2u * pair);
+	entered();
+	g_sent_n = 0u;
+	TEST_CHECK(boom(1u, 5u, true) == KPNP_OK);
+	while (kpnp_arena_alloc(&g_block, 256u, 1u, &p) == KPNP_OK) {
+		/* the block filled: less than 256 bytes are left */
+	}
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, true) == KPNP_OK);
+	take(srv());
+	TEST_CHECK(g_sent_n == 1u && sent_units(0u, KPNP_SACT_SEND_S0, KPNP_MSG_LEGACY, g_ua, sizeof g_ua));
+	TEST_CHECK(held().s0 == framed(KPNP_MSG_EVENT, 5u));
+	TEST_CHECK(flush() == KPNP_OK && g_sent_n == 2u && sent_is(1u, KPNP_SACT_SEND_S0, event_body(5u, g_n1, NULL, 1u)));
+}
+
+/* KPNP_E_BUFFER when the room given (the endpoint's, net of every body held) has no place for what a record or a
+   unit adds while both bodies are held, and nothing changes: a record joining, a unit joining, a unit of the other
+   type beginning a body. */
+static void room_for_what_each_adds(void)
+{
+	kpnp_session_event_out e = ev(BOOM, 5u, true);
+	kpnp_session_unit u = unit_out(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, true);
+	kpnp_session_unit g = unit_out(KPNP_MSG_GAMEDATA, g_gd, sizeof g_gd, true);
+	kpnp_session_held h;
+
+	entered();
+	TEST_CHECK(boom(1u, 5u, true) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, true) == KPNP_OK);
+	h = held();
+	g_row[0].v = 2u;
+	e.s0 = framed(KPNP_MSG_EVENT, 8u) - framed(KPNP_MSG_EVENT, 5u) - 1u;
+	TEST_CHECK(kpnp_session_events_send(srv()->s, &e, g_pair.now) == KPNP_E_BUFFER);
+	u.s0 = framed(KPNP_MSG_LEGACY, 7u) - framed(KPNP_MSG_LEGACY, 4u) - 1u;
+	TEST_CHECK(send_unit(&u) == KPNP_E_BUFFER);
+	g.s0 = framed(KPNP_MSG_GAMEDATA, 1u + sizeof g_gd) - 1u;
+	TEST_CHECK(send_unit(&g) == KPNP_E_BUFFER);
+	take(srv());
+	TEST_CHECK(g_sent_n == 0u && held().s0 == h.s0 && held().direct == 0u);
+	e.s0 += 1u;
+	TEST_CHECK(kpnp_session_events_send(srv()->s, &e, g_pair.now) == KPNP_OK);
+	u.s0 += 1u;
+	TEST_CHECK(send_unit(&u) == KPNP_OK);
+	g.s0 += 1u;
+	TEST_CHECK(send_unit(&g) == KPNP_OK);
+	take(srv());
+	TEST_CHECK(g_sent_n == 1u && sent_units(0u, KPNP_SACT_SEND_S0, KPNP_MSG_LEGACY, g_uaa, sizeof g_uaa));
+	TEST_CHECK(held().s0 == framed(KPNP_MSG_EVENT, 8u) + framed(KPNP_MSG_GAMEDATA, 1u + sizeof g_gd));
+}
+
+/* An unreliable body is dropped unsent at the earliest expiry of its items, each kind's body by its own. */
+static void each_body_expires_with_its_items(void)
+{
+	kpnp_session_event_out e = ev(BOOM, 5u, false);
+	kpnp_session_unit u = unit_out(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, false);
+
+	entered();
+	e.expires = kpnp_time_of(T0 + 700u);
+	TEST_CHECK(kpnp_session_events_send(srv()->s, &e, g_pair.now) == KPNP_OK);
+	u.expires = kpnp_time_of(T0 + 900u);
+	TEST_CHECK(send_unit(&u) == KPNP_OK);
+	e.expires = kpnp_time_of(T0 + 600u);
+	TEST_CHECK(kpnp_session_events_send(srv()->s, &e, g_pair.now) == KPNP_OK);
+	u.expires = kpnp_time_of(T0 + 950u);
+	TEST_CHECK(send_unit(&u) == KPNP_OK);
+	TEST_CHECK(flush() == KPNP_OK && g_sent_n == 2u);
+	TEST_CHECK(g_sent[0].type.v == KPNP_MSG_EVENT && g_sent[0].expires.v == T0 + 600u);
+	TEST_CHECK(g_sent[1].type.v == KPNP_MSG_LEGACY && g_sent[1].expires.v == T0 + 900u);
 }
 
 /* ---- a client's EVENT ---- */
@@ -965,6 +1252,13 @@ TEST_LIST = {
 	{"unacknowledged_class_on_stream_0", unacknowledged_class_on_stream_0},
 	{"before_enter", before_enter},
 	{"refusals_change_nothing", refusals_change_nothing},
+	{"records_and_units_in_turn", records_and_units_in_turn},
+	{"a_new_type_or_tick_begins_a_body", a_new_type_or_tick_begins_a_body},
+	{"a_full_body_goes_the_other_stays", a_full_body_goes_the_other_stays},
+	{"units_go_first_records_stay", units_go_first_records_stay},
+	{"each_kind_takes_its_pair", each_kind_takes_its_pair},
+	{"room_for_what_each_adds", room_for_what_each_adds},
+	{"each_body_expires_with_its_items", each_body_expires_with_its_items},
 	{"client_reads_and_steps_over", client_reads_and_steps_over},
 	{"client_event_faults", client_event_faults},
 	{"cevent_held_behind_its_after", cevent_held_behind_its_after},
