@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# kpnp-peer's roles (tests/peer): the server, the client, the pair and the judge, which need the classic world of
-# tests/support. Added to the targets of peer.cmake (this file is read after it).
+# kpnp-peer's roles (tests/peer): the server, the client, the pair and the judge, which need the classic world and
+# the class profiles of tests/support. Added to the targets of peer.cmake (this file is read after it).
 #   peer.pair.<name>   a server and its clients in one process over UDP on 127.0.0.1, the clients judged against the
 #                      seeded world; one process, so none is left behind. Each runs alone (RUN_SERIAL), labelled
 #                      peer;slow, so that a quick tier never runs it beside a build.
@@ -9,9 +9,16 @@
 #                                         a shifted base and a server that starves entities must be found
 #   peer.pair.wrong_seed, peer.pair.wrong_files  the judge given another seed than the server's must fail, for the
 #                      reason the summary names (not merely fail: a socket error would not pass).
+#   peer.pair.kingpin  the classes Community Kingpin's server declares (--classes kingpin) on both sides, with files
+#                      and a recording played back.
+#   peer.pair.cut      clients stating 64 entities against a world numbered to 127: the server cuts each view (it
+#                      must have left some out) and the judge expects the cut, with no protocol error.
+#   peer.pair.slow_files  files at a rate the snapshots nearly fill, judged by progress (peer_client.c): every file
+#                      done or still moving at the end, at least one done and file bytes on the last level.
 #   peer.connect       a server and a client as two processes (check_connect.py): the client judges the world, then
 #                      the connection alone with two files (--judge connection).
-target_sources(kpnp_peer_obj PRIVATE support/kpnp_test_classic.c support/kpnp_test_refmodel.c)
+target_sources(kpnp_peer_obj PRIVATE support/kpnp_test_classic.c support/kpnp_test_kpclasses.c
+	support/kpnp_test_refmodel.c)
 target_include_directories(kpnp_peer_obj PRIVATE "${PROJECT_SOURCE_DIR}/tests/api")
 if(NOT WIN32)
 	target_link_libraries(kpnp-peer PRIVATE m)
@@ -43,6 +50,14 @@ set_tests_properties(peer.pair.wrong_base PROPERTIES PASS_REGULAR_EXPRESSION "no
 # a server that never sends one entity of each client's view: only the turn bound finds it
 kpnp_add_peer_pair(starved --clients 2 --seconds 6 --seed 2 --link lan --starve)
 set_tests_properties(peer.pair.starved PROPERTIES PASS_REGULAR_EXPRESSION "past its turn")
+
+kpnp_add_peer_pair(kingpin --clients 2 --seconds 3 --seed 14 --classes kingpin --files 2 --link lan
+	--demo "${PROJECT_BINARY_DIR}/peer-pair-kingpin.kpd")
+kpnp_add_peer_pair(cut --clients 2 --seconds 3 --seed 15 --max-entities 64)
+set_tests_properties(peer.pair.cut PROPERTIES PASS_REGULAR_EXPRESSION "[1-9][0-9]* entities at or above.*\"ok\":true")
+kpnp_add_peer_pair(slow_files --clients 1 --seconds 10 --seed 3 --files 3 --link lan --rate 4000)
+set_tests_properties(peer.pair.slow_files PROPERTIES PASS_REGULAR_EXPRESSION
+	"[1-9][0-9]* done, [0-9]+ of the last level's [0-9]+ done, [1-9][0-9]* bytes on it.*\"ok\":true")
 
 kpnp_add_py_test(NAME peer.connect SCRIPT peer/check_connect.py ARGS "$<TARGET_FILE:kpnp-peer>" LABELS "peer;slow")
 set_tests_properties(peer.connect PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)

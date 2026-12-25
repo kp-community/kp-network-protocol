@@ -156,7 +156,17 @@ static bool ack_waits(kpnp_client *c, kpnp_time_us now)
 
 kpnp_time_us kpnp_cli_snap_wake(const kpnp_client *c)
 {
-	return c->ack_held && kpnp_time_lt(c->now, c->ack_end) ? c->ack_end : kpnp_time_never();
+	kpnp_snap_num newest = kpnp_snap_num_of(0u);
+
+	if (c->ack_held) {
+		return kpnp_time_lt(c->now, c->ack_end) ? c->ack_end : kpnp_time_never();
+	}
+	/* a snapshot became complete since the latest poll judged the acknowledgement: a poll judges it now */
+	if (c->state == KPNP_CLI_KPNP && c->connected && !kpnp_endpump_closing(&c->conn) && ack_due(c->conn.sess) &&
+	    kpnp_session_snap_rx_newest(c->conn.sess, &newest) && newest.v != c->ack_polled.v) {
+		return c->now;
+	}
+	return kpnp_time_never();
 }
 
 void kpnp_cli_snap_poll(kpnp_client *c, kpnp_time_us now)
@@ -168,6 +178,7 @@ void kpnp_cli_snap_poll(kpnp_client *c, kpnp_time_us now)
 		c->ack_open = false;
 		return; /* no INPUT queued names a newer snapshot than it, or none is held */
 	}
+	(void)kpnp_session_snap_rx_newest(c->conn.sess, &c->ack_polled);
 	if (ack_waits(c, now)) {
 		return; /* 8.3: the next command INPUT names it */
 	}

@@ -126,10 +126,11 @@ kpnp_result kpnp_srv_enter(kpnp_server *s, kpnp_time_us now)
 
 /* ---- the ring ---- */
 
-kpnp_srv_event *kpnp_srv_push(kpnp_server *s, const kpnp_srv_slot *x, uint32_t kind, bool ending)
+kpnp_srv_event *kpnp_srv_push(kpnp_server *s, kpnp_srv_slot *x, uint32_t kind, bool ending)
 {
 	kpnp_srv_event *e = &s->ev[kpnp_endring_push(&s->ring, ending)];
 
+	kpnp_endpump_peak(&x->conn, s->ring.n);
 	memset(e, 0, sizeof *e);
 	e->ev.size = (uint32_t)sizeof e->ev;
 	e->ev.kind = kind;
@@ -273,6 +274,7 @@ void kpnp_srv_push_closed(kpnp_server *s, kpnp_srv_slot *x, const kpnp_endclose 
 {
 	kpnp_srv_event *e;
 
+	kpnp_endpump_peak(&x->conn, s->ring.n + 1u); /* the ending event counted in the summary it carries */
 	kpnp_srv_freeze(x, end);
 	e = kpnp_srv_push(s, x, KPNP_SEV_CLOSED, true);
 	e->ev.u.closed.reason = end->reason;
@@ -355,24 +357,48 @@ kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *ev)
 
 /* ---- wake ---- */
 
+/* 5.5: the earliest time a poll of x has work: a pending connection's five seconds (4.4); an active one's pump, or
+   the latest time the server was given while its session holds records or units to join (9.1) or a file step is
+   due (12.3: a request read, or the gate opened, as the caller took events); never for any other. */
+static kpnp_time_us slot_wake(const kpnp_server *s, const kpnp_srv_slot *x)
+{
+	if (x->state == KPNP_SLOT_PENDING) {
+		return x->deadline;
+	}
+	if (x->state != KPNP_SLOT_ACTIVE) {
+		return kpnp_time_never();
+	}
+	return kpnp_session_flush_due(x->conn.sess) || kpnp_srv_files_due(x) ? s->now : kpnp_endpump_wake(&x->conn);
+}
+
+/* Whether x is pending or active: a slot whose wake can be other than never. live counts down the ones left. */
+static bool live_slot(const kpnp_srv_slot *x, size_t *live)
+{
+	if (x->state != KPNP_SLOT_PENDING && x->state != KPNP_SLOT_ACTIVE) {
+		return false;
+	}
+	(*live)--;
+	return true;
+}
+
 /* 5.5 */
 kpnp_time_us kpnp_server_wake(const kpnp_server *s)
 {
 	kpnp_time_us wake = kpnp_time_never();
+	size_t live;
 	size_t i;
 
 	if (s == NULL) {
 		return wake;
 	}
-	for (i = 0u; i < s->n_slots; i++) {
-		const kpnp_srv_slot *x = &s->slot[i];
-		kpnp_time_us t = wake;
+	live = s->n_pending + s->n_active; /* the slots after the last live one are never due: not looked at */
+	for (i = 0u; i < s->n_slots && live > 0u; i++) {
+		kpnp_time_us t;
 
-		if (x->state == KPNP_SLOT_PENDING) {
-			t = x->deadline; /* 4.4: its five seconds */
-		} else if (x->state == KPNP_SLOT_ACTIVE) {
-			t = kpnp_endpump_wake(&x->conn);
+		if (!live_slot(&s->slot[i], &live)) {
+			continue;
 		}
+		t = slot_wake(s, &s->slot[i]);
 		if (kpnp_time_lt(t, wake)) {
 			wake = t;
 		}
@@ -380,24 +406,29 @@ kpnp_time_us kpnp_server_wake(const kpnp_server *s)
 	return wake;
 }
 
-/* 5.5: for now every pending and every active connection is listed, in slot order: a superset of the due ones,
-   which a caller that polls what is listed can always take. A connection that has ended is not listed. */
+/* 5.5 */
 kpnp_result kpnp_server_due(const kpnp_server *s, kpnp_time_us now, kpnp_conn_id *ids, size_t cap, size_t *n)
 {
 	size_t k = 0u;
+	size_t live;
 	size_t i;
 
 	if (s == NULL || n == NULL || (ids == NULL && cap > 0u) || kpnp_time_lt(now, s->now)) {
 		return KPNP_E_INVALID;
 	}
-	for (i = 0u; i < s->n_slots; i++) {
-		const kpnp_srv_slot *x = &s->slot[i];
+	live = s->n_pending + s->n_active; /* as kpnp_server_wake */
+	for (i = 0u; i < s->n_slots && live > 0u; i++) {
+		kpnp_time_us t;
 
-		if (x->state != KPNP_SLOT_PENDING && x->state != KPNP_SLOT_ACTIVE) {
+		if (!live_slot(&s->slot[i], &live)) {
 			continue;
 		}
+		t = slot_wake(s, &s->slot[i]);
+		if (t.v == KPNP_TIME_NEVER || kpnp_time_lt(now, t)) {
+			continue; /* never is not due, even at a now of KPNP_TIME_NEVER */
+		}
 		if (ids != NULL && k < cap) {
-			ids[k] = x->cid;
+			ids[k] = s->slot[i].cid;
 		}
 		k++;
 	}

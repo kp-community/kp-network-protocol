@@ -1,10 +1,22 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* kpnp-peer's client role (peer.h, peer_roles.h): the engine of a classic client over the library's public
-   interface. It asks the server for a challenge, sends the connect request with the connect word (4.1), gives the
-   server's answer to the library (4.3), enters each level it is sent, fetches the files of the manifest in-band,
-   hands every snapshot it completes to the judge, and connects again after a close with reason 6 (11.3). It can
-   record the run as a demo. With connection_only it judges the connection alone and binds no class, so that any
-   KPNP server can be its peer. Time is the caller's: peer_cli_step is given a clock. */
+/* kpnp-peer's client role (peer.h, peer_roles.h): the engine of a client over the library's public interface,
+   bound to the classes of its profile (--classes) and stating the limits of its command line. It asks the server
+   for a challenge, sends the connect request with the connect word (4.1), gives the server's answer to the library
+   (4.3), enters each level it is sent, fetches the files of the manifest in-band, hands every snapshot it completes
+   to the judge, and connects again after a close with reason 6 (11.3). It can record the run as a demo. With
+   connection_only it judges the connection alone and binds no class, so that any KPNP server can be its peer. Time
+   is the caller's: peer_cli_step is given a clock.
+
+   Files are judged by progress: a file asked for passes when it is done, or when, at the end of the connection, its
+   transfer is still moving. Moving is both of: stream 1, which carries the files, never went without delivering
+   bytes for longer than the stall limit since the level's first file was asked for, the end included (a transfer
+   that stops for longer fails, also when it resumed), and its bytes since then are at least 1/FILE_PACE_SHARE of
+   what the stated rate allows over that time less the other bytes received meanwhile (the snapshots, events and
+   every head). The stall limit is FILE_STALL_US, or the time FILE_STALL_DGRAMS datagrams of the stated mtu take at
+   the stated rate when that is longer. When other traffic fills the rate, the pace test asks for nothing and only
+   the stall limit judges; the pace test also takes the server to send at the stated rate, so a client of a server
+   that sends slower states a rate no higher. Over the run, files done and files moving at the end must reach
+   --files. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +37,9 @@
 #define DATAGRAMS_MAX 64u
 #define RESEND_US UINT64_C(250000)
 #define CONNECT_TRIES 4u /* connect requests sent with one challenge before asking for a new one (4.4) */
+#define FILE_STALL_US UINT64_C(3000000)
+#define FILE_STALL_DGRAMS 8u
+#define FILE_PACE_SHARE 4u
 
 typedef enum cli_state { CS_CHALLENGE = 0, CS_CONNECT, CS_LIVE, CS_OVER } cli_state;
 
@@ -59,6 +74,13 @@ struct peer_cli {
 	uint32_t files_done;
 	uint32_t files_wanted_lv; /* files asked for on the current level */
 	uint32_t files_done_lv;   /* and done */
+	uint64_t file_since;      /* when the level's first file was asked for */
+	uint64_t file_recv_since; /* the connection's bytes received then */
+	uint64_t file_s1_since;   /* and its stream 1 bytes delivered */
+	uint64_t file_s1_seen;    /* the most stream 1 bytes delivered seen since */
+	uint64_t file_moved;      /* when a transfer last moved: a file asked for, stream 1 bytes, or a file done */
+	uint64_t file_gap;        /* the longest time the transfer did not move, since the level's first file */
+	char file_why[160];       /* why the files failed at the end of the last connection, empty when they did not */
 	uint32_t reconnects;
 	uint32_t bad;
 	char why[160];
@@ -166,6 +188,21 @@ static void demo_finish(peer_cli *c)
 
 /* ---- events ---- */
 
+/* The level's first file asked for: where its progress is measured from. */
+static void files_begin(peer_cli *c)
+{
+	kpnp_conn_stats st;
+
+	memset(&st, 0, sizeof st);
+	st.size = (uint32_t)sizeof st;
+	(void)kpnp_client_conn_stats(c->c, &st); /* left zero when it fails */
+	c->file_since = c->now;
+	c->file_recv_since = st.bytes_received;
+	c->file_s1_since = st.stream1_delivered;
+	c->file_s1_seen = st.stream1_delivered;
+	c->file_gap = 0u;
+}
+
 static void file_want(peer_cli *c, const kpnp_client_event *ev)
 {
 	kpnp_file_answer a;
@@ -181,7 +218,36 @@ static void file_want(peer_cli *c, const kpnp_client_event *ev)
 		fault(c, "kpnp_client_file_answer", (int64_t)r);
 		return;
 	}
-	c->files_wanted_lv++;
+	if (c->files_wanted_lv++ == 0u) {
+		files_begin(c);
+	}
+	c->file_moved = c->now;
+}
+
+/* Stream 1 delivered s1 bytes in all, more than seen: the transfer moved now, and the time since it last moved is a
+   gap. */
+static void files_moved(peer_cli *c, uint64_t s1)
+{
+	uint64_t gap = c->now > c->file_moved ? c->now - c->file_moved : 0u;
+
+	c->file_gap = gap > c->file_gap ? gap : c->file_gap;
+	c->file_s1_seen = s1;
+	c->file_moved = c->now;
+}
+
+/* While a file of the level is not done: when stream 1 delivered more, the transfer moved. */
+static void files_watch(peer_cli *c)
+{
+	kpnp_conn_stats st;
+
+	if (c->c == NULL || c->closed || c->files_done_lv >= c->files_wanted_lv) {
+		return;
+	}
+	memset(&st, 0, sizeof st);
+	st.size = (uint32_t)sizeof st;
+	if (kpnp_client_conn_stats(c->c, &st) == KPNP_OK && st.stream1_delivered > c->file_s1_seen) {
+		files_moved(c, st.stream1_delivered);
+	}
 }
 
 /* 12.3: the bytes of a file of the peer's own server are those its seed gives. */
@@ -246,6 +312,48 @@ static void snapshot(peer_cli *c, const kpnp_client_event *ev)
 
 static void reconnect(peer_cli *c);
 
+/* a - b, or 0 when b is larger. */
+static uint64_t less(uint64_t a, uint64_t b)
+{
+	return a > b ? a - b : 0u;
+}
+
+/* At the end of a connection: the level's files not done must still be moving (see the head of this file), else
+   file_why says why. end is the connection's statistics at its end, NULL when there are none. */
+static void files_judge(peer_cli *c, const kpnp_conn_stats *end)
+{
+	uint64_t received = end != NULL ? end->bytes_received : 0u;
+	uint64_t bytes;
+	uint64_t still;
+	uint64_t ms = less(c->now, c->file_since) / 1000u;
+	uint64_t left;
+	/* FILE_STALL_DGRAMS datagrams of the mtu at the rate (a rate of at least 1, an mtu of 16 bits): it fits */
+	uint64_t limit = (uint64_t)FILE_STALL_DGRAMS * c->lim.mtu * 1000000u / (c->lim.rate.v != 0u ? c->lim.rate.v : 1u);
+
+	memset(c->file_why, 0, sizeof c->file_why);
+	if (c->files_done_lv >= c->files_wanted_lv) {
+		return;
+	}
+	if (end != NULL && end->stream1_delivered > c->file_s1_seen) {
+		files_moved(c, end->stream1_delivered);
+	}
+	bytes = less(c->file_s1_seen, c->file_s1_since);
+	still = less(c->now, c->file_moved);
+	still = still > c->file_gap ? still : c->file_gap;
+	limit = limit > FILE_STALL_US ? limit : FILE_STALL_US;
+	/* what the rate allowed less the other bytes: the rate (32 bits) times ms (at most 37 bits) fits */
+	left = less(c->lim.rate.v * ms / 1000u, less(less(received, c->file_recv_since), bytes));
+	if (still > limit) {
+		(void)snprintf(c->file_why, sizeof c->file_why,
+			"a file stopped making progress: no bytes for %llu ms, the limit is %llu ms",
+			(unsigned long long)(still / 1000u), (unsigned long long)(limit / 1000u));
+	} else if (bytes * FILE_PACE_SHARE < left) {
+		(void)snprintf(c->file_why, sizeof c->file_why,
+			"a file fell behind the rate: %llu bytes in %llu ms, where the rate left %llu and 1/%u is needed",
+			(unsigned long long)bytes, (unsigned long long)ms, (unsigned long long)left, FILE_PACE_SHARE);
+	}
+}
+
 /* How the connection ended: ours, or the peer's with reason 0 (the server going down) or 6 (it restarts), is clean. */
 static void client_closed(peer_cli *c, const kpnp_ev_closed *e)
 {
@@ -255,6 +363,7 @@ static void client_closed(peer_cli *c, const kpnp_ev_closed *e)
 	(void)snprintf(detail, sizeof detail, "cause %u reason %llu by_peer %u", e->cause,
 		(unsigned long long)e->reason.v, e->by_peer);
 	note(c, "closed", detail);
+	files_judge(c, e->summary != NULL ? e->summary->stats : NULL);
 	c->clean = e->cause == KPNP_CAUSE_CALLER || (e->cause == KPNP_CAUSE_PEER && (e->reason.v == 0u || restart));
 	c->closed = true;
 	demo_finish(c);
@@ -288,6 +397,7 @@ static void client_event(peer_cli *c, const kpnp_client_event *ev)
 	case KPNP_CEV_FILE_DONE:
 		c->files_done++;
 		c->files_done_lv++;
+		c->file_moved = c->now;
 		break;
 	case KPNP_CEV_FILE_FAILED:
 		fault(c, "a file failed", (int64_t)ev->u.file_failed.entry.v);
@@ -420,29 +530,30 @@ static void resend(peer_cli *c)
 
 /* ---- the object ---- */
 
-static void limits_init(kpnp_limits *l, uint32_t rate)
+static void limits_init(kpnp_limits *l, const peer_opts *o)
 {
 	memset(l, 0, sizeof *l);
 	l->size = (uint32_t)sizeof *l;
 	l->mtu = 1200u;
-	l->rate = kpnp_rate_of(rate != 0u ? rate : 1000000u);
+	l->rate = kpnp_rate_of(o->rate != 0u ? o->rate : 1000000u);
 	l->window = 65536u;
 	l->max_message = 65536u;
 	l->max_table_bytes = 65536u;
 	l->max_manifest = 4096u;
-	l->max_entities = 2048u;
-	l->max_classes = 256u;
+	l->max_entities = o->max_entities;
+	l->max_classes = o->max_classes;
 	l->max_tables = 64u;
 	l->max_table_entries = 65536u;
 	l->ack_delay = kpnp_dur_of_ms(25u);
-	l->history = 32u;
-	l->max_parts = 32u;
+	l->history = o->history;
+	l->max_parts = o->max_parts;
 }
 
 /* A new library client, bound to the profile's classes unless only the connection is judged, that starts from the
    challenge. */
 static bool client_new(peer_cli *c)
 {
+	const peer_classes *pc = peer_classes_of(c->o->classes);
 	kpnp_client_config cfg;
 
 	memset(&cfg, 0, sizeof cfg);
@@ -456,7 +567,7 @@ static bool client_new(peer_cli *c)
 	/* the recording starts at CONNECTED, when the server's level may already be current (13) */
 	cfg.keep_table_values = c->o->demo != NULL && c->index == 0u ? 1u : 0u;
 	if (kpnp_client_create(&cfg, &c->c) != KPNP_OK ||
-		(!c->o->connection_only && kc_client_bind(peer_profile(), c->c) != KPNP_OK)) {
+		(!c->o->connection_only && kpnp_client_bind(c->c, pc->cbind, pc->class_count) != KPNP_OK)) {
 		return false;
 	}
 	c->state = CS_CHALLENGE;
@@ -502,9 +613,9 @@ peer_cli *peer_cli_open(const peer_opts *o, peer_log *l, uint32_t index, uint16_
 	c->server.port = port;
 	kpnp_malloc_alloc_init(&c->alloc);
 	kpnp_os_random_init(&c->rnd);
-	limits_init(&c->lim, o->rate);
+	limits_init(&c->lim, o);
 	c->ver = kpnp_proto_ver_of(1u);
-	c->judge = peer_judge_create(o->judge_seed, o->judge_shift);
+	c->judge = peer_judge_create(o);
 	if (c->judge == NULL || !peer_udp_open(&c->udp, 0u) || !client_new(c)) {
 		peer_cli_close(c);
 		return NULL;
@@ -573,6 +684,7 @@ void peer_cli_step(peer_cli *c, uint64_t now_us, uint64_t wait_us)
 	poll_all(c);
 	demo_take(c);
 	events(c);
+	files_watch(c);
 	if (c->closed && c->state != CS_CHALLENGE && c->state != CS_CONNECT) {
 		c->state = CS_OVER;
 	}
@@ -613,7 +725,10 @@ static const char *connection_why(const peer_cli *c)
 	if (c->o->level_change && !c->o->restart && c->levels_conn < 2u) {
 		return "the second level was not entered";
 	}
-	if (c->files_done < c->o->files || c->files_done_lv < c->files_wanted_lv) {
+	if (c->file_why[0] != '\0') {
+		return c->file_why;
+	}
+	if (c->files_done + less(c->files_wanted_lv, c->files_done_lv) < c->o->files) {
 		return "files were not all done";
 	}
 	if (c->o->restart && c->reconnects == 0u) {
@@ -644,6 +759,16 @@ bool peer_cli_ok(const peer_cli *c, const char **why)
 	return true;
 }
 
+/* The files' figures, in the log. */
+static void files_note(peer_cli *c)
+{
+	char detail[96];
+
+	(void)snprintf(detail, sizeof detail, "%u done, %u of the last level's %u done, %llu bytes on it", c->files_done,
+		c->files_done_lv, c->files_wanted_lv, (unsigned long long)less(c->file_s1_seen, c->file_s1_since));
+	note(c, "files", detail);
+}
+
 void peer_cli_close(peer_cli *c)
 {
 	char detail[64];
@@ -655,6 +780,9 @@ void peer_cli_close(peer_cli *c)
 		(void)snprintf(detail, sizeof detail, "%llu datagrams longer than the buffer dropped",
 			(unsigned long long)peer_udp_cut(c->udp));
 		note(c, "cut", detail);
+	}
+	if (c->files_wanted_lv != 0u) {
+		files_note(c);
 	}
 	if (!c->o->connection_only) {
 		uint64_t held = 0u;
@@ -764,8 +892,9 @@ static bool replay_play(kpnp_demo_player *p, peer_judge *j, replay_in *in, const
 }
 
 /* A player over the file with the client's limits and the profile's classes; false with the reason in *why. */
-static bool replay_file(peer_judge *j, FILE *f, const char **why)
+static bool replay_file(const peer_opts *o, peer_judge *j, FILE *f, const char **why)
 {
+	const peer_classes *pc = peer_classes_of(o->classes);
 	kpnp_limits lim;
 	kpnp_allocator alloc;
 	kpnp_demo_player_config cfg;
@@ -774,7 +903,7 @@ static bool replay_file(peer_judge *j, FILE *f, const char **why)
 	bool ok = false;
 
 	kpnp_malloc_alloc_init(&alloc);
-	limits_init(&lim, 0u);
+	limits_init(&lim, o);
 	/* a player sends nothing: the members both sides send stay zero */
 	lim.mtu = 0u;
 	lim.rate = kpnp_rate_of(0u);
@@ -786,7 +915,7 @@ static bool replay_file(peer_judge *j, FILE *f, const char **why)
 	cfg.limits = &lim;
 	cfg.alloc = &alloc;
 	if (in == NULL || kpnp_demo_player_create(&cfg, &p) != KPNP_OK ||
-		kpnp_demo_player_bind(p, peer_profile()->cbind, KC_CLASSES) != KPNP_OK) {
+		kpnp_demo_player_bind(p, pc->cbind, pc->class_count) != KPNP_OK) {
 		*why = "the demo player cannot start";
 	} else {
 		in->f = f;
@@ -802,7 +931,7 @@ static bool replay_file(peer_judge *j, FILE *f, const char **why)
 
 bool peer_cli_replay(const peer_opts *o, const char **why)
 {
-	peer_judge *j = peer_judge_create(o->judge_seed, o->judge_shift);
+	peer_judge *j = peer_judge_create(o);
 	FILE *f = fopen(o->demo, "rb");
 	bool ok = false;
 
@@ -810,7 +939,7 @@ bool peer_cli_replay(const peer_opts *o, const char **why)
 	if (j == NULL || f == NULL) {
 		*why = "the demo cannot be read";
 	} else {
-		ok = replay_file(j, f, why) && peer_judge_ok(j, why);
+		ok = replay_file(o, j, f, why) && peer_judge_ok(j, why);
 	}
 	if (f != NULL) {
 		(void)fclose(f);

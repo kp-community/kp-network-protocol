@@ -35,11 +35,11 @@ def fixture(name):
 
 
 def ticks_text(snap_by_tick, interrupted=(), frames=2):
-    """A side file: three server phases of interest, the rest fixed."""
+    """A side file: three server phases of interest, the rest fixed (s.due_list, the last, with no calls)."""
     lines = [TICK_HEAD]
     for n, snap in enumerate(snap_by_tick):
         flag = 1 if n in interrupted else 0
-        lines.append(f"T {n} 1000 900 {flag} 10 1 {snap} 0 0 3 2 1")
+        lines.append(f"T {n} 1000 900 {flag} 10 1 {snap} 0 0 3 2 1 0")
         lines += [f"F {p} {n} 5 {20 + p} 3 1 1" for p in range(frames)]
     return "\n".join(lines) + "\n"
 
@@ -1529,6 +1529,136 @@ class Builds(Temp):
 
     def test_the_sibling_is_the_other_thread_of_the_core(self):
         self.assertEqual((kl.sibling_of(2), kl.sibling_of(3)), (3, 2))
+
+
+def due_list_ticks(due_list):
+    """A side file with the phase s.due_list: each tick's s.poll is 2 and its s.due_list the value given."""
+    lines = [TICK_HEAD]
+    for n, value in enumerate(due_list):
+        lines.append(f"T {n} 1000 900 0 10 1 100 0 0 2 2 1 {value}")
+        lines.append(f"F 0 {n} 5 20 3 1 1")
+    return "\n".join(lines) + "\n"
+
+
+def twin_case():
+    """A case with the events and units figures and the s.due_list phase with no calls."""
+    case = merged_case(clients=16, scene="twin")
+    case["scene_stats"]["events_per_snapshot"] = summary(4, 4, 5, 3)
+    case["scene_stats"]["units_per_snapshot"] = summary(3, 4, 3, 3)
+    case["bytes"]["s2c"]["steady"]["messages_per_snapshot"] = {"EVENT": summary(3, 3), "LEGACY": summary(2, 3)}
+    case["work"] = {
+        "tick_store": {k: summary(3) for k in kl.WORK_MEMBERS["tick_store"]},
+        "encoder": {k: summary(4) for k in kl.WORK_MEMBERS["encoder"]},
+        "snapshots": {"made": 10, "completed": 10, "parts": summary(1), "held_per_snapshot": summary(0)},
+        "level_change": {"starts": 0, "time_us": summary(0), "to_based_us": summary(0)},
+        "client": {"reads": 10, "rows_per_read": summary(60), "class_runs_per_read": summary(3)},
+    }
+    case["work"]["snapshots"]["held_snapshots"] = 0
+    case["work"]["encoder"]["records_staged"] = summary(0, 0)
+    case["work"]["encoder"]["records_direct"] = summary(40, 41)
+    case["cpu"]["server"]["s.due_list"] = {"per_tick_ns": summary(0, 0, 0), "calls": 0}
+    return case
+
+
+class Twin(Temp):
+    def test_the_twin_suite_and_its_limits(self):
+        self.assertIn("twin", kl.SUITES)
+        self.assertEqual(kl.LIMITS["twin"], "rate 40000 mtu 1200 max_parts 32")
+        twin = kl.suite_cases("twin")
+        self.assertEqual(
+            [(c["scene"], c["clients"], c["link"]) for c in twin], [("twin", 16, "clean"), ("twin", 32, "clean")]
+        )
+        self.assertEqual({(c["template"], c["limits"], c["timed"]) for c in twin}, {("twin", "twin", True)})
+        self.assertEqual([c["name"] for c in twin], ["twin-16-clean", "twin-32-clean"])
+        self.assertEqual(kl.make_case("crowd", 8, limits="twin")["scene"], "crowd-twin")  # named after another scene
+
+    def test_numbers_made_from_the_client_count(self):
+        template = "# {clients*3+201} stays in a comment\npresent {clients*3+201} r {clients*75/4+1060} u {clients/4}\n"
+        self.assertEqual(
+            kl.fill_template(template, 16, "clean"), "# {clients*3+201} stays in a comment\npresent 249 r 1360 u 4\n"
+        )
+        self.assertIn("present 297 r 1660 u 8", kl.fill_template(template, 32, "clean"))
+        self.assertEqual(kl.fill_template("n {clients*2} m {clients+1}\n", 5, "clean"), "n 10 m 6\n")
+        for bad in ("{clients/0}\n", "{clients*x}\n", "{clients-1}\n", "{clients*1234567}\n"):
+            with self.assertRaises(kl.LabError, msg=bad):
+                kl.fill_template(bad, 4, "clean")
+
+    def test_the_twin_template_fills_at_16_and_32(self):
+        with open(os.path.join(kl.SCENES_DIR, "twin.txt"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(kl.template_source(text, "twin"), "provisional")
+        for clients, present, radius, sounds, units in ((16, 249, 1300, 4, 4), (32, 297, 1540, 6, 8)):
+            filled = kl.fill_template(text, clients, "clean", "twin")
+            self.assertNotIn("{", re.sub(r"(?m)^#.*$", "", filled))
+            world = re.search(r"(?m)^world: play .*$", filled).group(0)
+            self.assertIn(f" present {present} ", world)
+            self.assertIn(f" radius {radius} ", world)
+            self.assertTrue(world.endswith(f" sounds {sounds} units {units} unreliable 1"), world)
+            self.assertIn(f"clients c {clients}: host 1 retry 3s fps 60 {kl.LIMITS['twin']}\n", filled)
+            self.assertEqual(len(re.findall(r"(?m)^at \d+ms connect c\d+$", filled)), clients)
+
+    def test_fill_writes_the_twin_scene_at_its_limits(self):
+        target = self.path("twin-16.txt")
+        args = kl.make_parser().parse_args(
+            ["fill", "--scene", "twin", "--clients", "16", "--limits", "twin", "--out", target]
+        )
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(args.func(args), 0)
+        self.assertIn("twin limits", out.getvalue())
+        with open(target, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("rate 40000 mtu 1200 max_parts 32", text)
+        self.assertIn("present 249 ", text)
+
+    def test_the_events_and_units_figures_validate_and_are_counted(self):
+        data = results_of([twin_case()])
+        self.assertEqual(kl.validate_results(data), [])
+        figures = kl.counted_figures(data["cases"][0])
+        self.assertIn("work.encoder.records_direct.sum", figures)
+        self.assertIn("work.encoder.records_staged.sum", figures)
+        self.assertIn("bytes.s2c.steady.messages_per_snapshot.LEGACY.sum", figures)
+        bad = results_of([twin_case()])
+        case = bad["cases"][0]
+        del case["bytes"]["s2c"]["steady"]["messages_per_snapshot"]["LEGACY"]
+        case["encoder_direct"] = {"records": summary(1)}
+        case["work"]["encoder"]["records_staged"] = "x"
+        case["scene_stats"]["units_per_snapshot"] = 3
+        text = "\n".join(kl.validate_results(bad))
+        for expected in (
+            "messages_per_snapshot",
+            "encoder_direct.records_direct",
+            "records_staged",
+            "units_per_snapshot",
+        ):
+            self.assertIn(expected, text)
+        older = results_of([make_case()])  # a file from before these figures: none of them, and it validates
+        self.assertEqual(kl.validate_results(older), [])
+
+    def test_the_due_list_phase_with_no_calls_is_taken_and_tabled(self):
+        self.assertIn("s.due_list", kl.SERVER_PHASES)
+        data = results_of([twin_case()])
+        self.assertEqual(kl.validate_results(data), [])
+        text = kl.make_tables(data)
+        self.assertIn("s.due_list median us", text)
+        self.assertIn("s.due_list calls", text)
+        server = text[text.index("## Server processor time") :]
+        self.assertRegex(server, r"\| twin \| 16 \| clean \| [^|]+ \| [^|]+ \| [^|]+ \| [^|]+ \| [^|]+ \| 0\.0 \| 0 \|")
+        mix = text[text.index("## Events and units") :]
+        # the means: sounds 16/4, units 13/4, EVENT 6/2, LEGACY 5/2, the direct records 0
+        self.assertIn("| twin | 16 | clean | 4.00 | 3.25 | 3.00 | 2.50 | 40.50 |", mix)
+        self.assertNotIn("## Events and units", kl.make_tables(results_of([merged_case()])))
+
+    def test_the_total_less_poll_leaves_out_the_due_list(self):
+        ticks = [kl.parse_ticks(due_list_ticks([7, 0, 9])) for _ in range(3)]
+        server, _ = kl.cross_repeat(ticks, ["a", "b", "c"])
+        whole = kl.totals(server)
+        less = kl.total_phase("server", server, ticks, skip=kl.TURN_PHASES)
+        self.assertEqual(kl.totals(server, kl.TURN_PHASES), [w - 2 - d for w, d in zip(whole, [7, 0, 9], strict=True)])
+        self.assertEqual(less["per_tick_ns"]["median"], 114)  # 123, 116 and 125 less s.poll's 2 and s.due_list's
+        self.assertEqual(less["repeat_medians"], [114, 114, 114])
+        no_calls = [kl.parse_ticks(due_list_ticks([0, 0, 0]))]
+        series, _ = kl.cross_repeat(no_calls, ["a"])
+        self.assertEqual(series["s.due_list"], [0, 0, 0])
 
 
 if __name__ == "__main__":

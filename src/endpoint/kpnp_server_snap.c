@@ -120,10 +120,9 @@ static kpnp_result snap_param(kpnp_server *s, kpnp_srv_slot *x)
 	return r;
 }
 
-/* t's bytes at at in b (cap bytes); the end. */
-static size_t text_put(uint8_t *b, size_t at, size_t cap, const char *t)
+/* The n bytes of t at at in b (cap bytes), as many as fit; the end. */
+static size_t text_copy(uint8_t *b, size_t at, size_t cap, const char *t, size_t n)
 {
-	size_t n = strlen(t);
 	size_t k;
 
 	n = n < cap - at ? n : cap - at;
@@ -133,19 +132,24 @@ static size_t text_put(uint8_t *b, size_t at, size_t cap, const char *t)
 	return at + n;
 }
 
-/* v in decimal at at in b (cap bytes); the end. The digits are written here: the library takes nothing from
-   <stdio.h>. */
+/* t's bytes at at in b (cap bytes); the end. */
+static size_t text_put(uint8_t *b, size_t at, size_t cap, const char *t)
+{
+	return text_copy(b, at, cap, t, strlen(t));
+}
+
+/* v in decimal at at in b (cap bytes); the end. The digits are written here, the last first (the library takes
+   nothing from <stdio.h>), and copied by their count. */
 static size_t text_num(uint8_t *b, size_t at, size_t cap, uint64_t v)
 {
-	char d[21];
-	size_t k = sizeof d - 1u;
+	char d[20];
+	size_t k = sizeof d;
 
-	d[k] = '\0';
 	do {
 		d[--k] = (char)('0' + (int)(v % 10u));
 		v /= 10u;
 	} while (v != 0u && k > 0u);
-	return text_put(b, at, cap, d + k);
+	return text_copy(b, at, cap, d + k, sizeof d - k);
 }
 
 /* 5.6, 7.6: the CLOSE text of a fault of the encoder, into b; its length. */

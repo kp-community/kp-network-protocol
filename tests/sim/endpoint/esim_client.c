@@ -85,6 +85,8 @@ static void client_event_kind(esim_world *w, esim_peer *p, const kpnp_client_eve
 			p->sent.last = w->now;
 		}
 		return;
+	case KPNP_CEV_GAME_BYTES:
+		return; /* the world's units: counted by the lab, with no line for each */
 	default:
 		p->res.c_param += ev->kind == KPNP_CEV_PARAM ? 1u : 0u;
 		p->res.c_diag += ev->kind == KPNP_CEV_DIAGNOSTIC ? 1u : 0u;
@@ -167,13 +169,20 @@ static bool client_poll_one(esim_world *w, esim_peer *p)
 	return true;
 }
 
-bool esim_client_polls(esim_world *w, esim_peer *p)
+bool esim_client_polls(esim_world *w, esim_peer *p, bool count)
 {
 	bool any = false;
 	uint32_t k;
 
-	for (k = 0u; p->c != NULL && p->asked && !p->over && !p->crashed && k < ESIM_POLLS_MAX && client_poll_one(w, p); k++) {
+	if (p->c == NULL || !p->asked || p->over || p->crashed) {
+		return false;
+	}
+	for (k = 0u; k < ESIM_POLLS_MAX && client_poll_one(w, p); k++) {
 		any = true;
+	}
+	if (count) {
+		w->c_polled++;
+		w->c_polled_empty += any ? 0u : 1u;
 	}
 	return any;
 }

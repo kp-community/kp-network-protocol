@@ -150,21 +150,33 @@ void kpnp_delivery_route_report(kpnp_delivery *d, const kpnp_ack_report *rep)
 }
 
 /* 5.3: the peer's acknowledgement fields, called again while the window has more to report; an "ack" field the
-   window refused, and one that named a datagram for the first time without a sample, are diagnostics. */
+   window refused, and one that named a datagram for the first time without a sample, are diagnostics. Bytes of a
+   stream acknowledged or lost while a stream has bytes to send or resend may let a poll send now (lost bytes go
+   again, the window or the history has room): the latest quiet poll then no longer stands. */
 static void take_acks(kpnp_delivery *d, const kpnp_header *h, kpnp_time_us now)
 {
 	kpnp_ack_report rep;
 	bool ignored = false;
 	bool no_sample = false;
+	bool moved = false;
+	bool refused = false;
 
 	do {
 		if (kpnp_ackwin_on_ack(d->ack, h, now, &rep) != KPNP_OK) {
-			return;
+			refused = true;
+			break;
 		}
 		ignored = ignored || rep.ack_ignored;
 		no_sample = no_sample || rep.rtt_no_sample;
+		moved = moved || rep.acked_n > 0u || rep.lost_n > 0u;
 		kpnp_delivery_route_report(d, &rep);
 	} while (rep.more);
+	if (moved && kpnp_delivery_streams_pending(d)) {
+		d->tx_quiet = 0u;
+	}
+	if (refused) {
+		return;
+	}
 	if (ignored) {
 		kpnp_delivery_note_diag(d, KPNP_DIAG_ACK_IGNORED, KPNP_OK, NULL);
 	} else if (no_sample) {
@@ -182,6 +194,9 @@ static void receive(kpnp_delivery *d, const kpnp_header *h, bool asks_ack, kpnp_
 	kpnp_ackwin_record(d->ack, h->seq, asks_ack, now);
 	kpnp_pacing_received(d->pacing, now);
 	take_acks(d, h, now);
+	if (!kpnp_time_lt(now, kpnp_ackwin_ack_due(d->ack))) {
+		d->tx_quiet = 0u; /* an acknowledgement due now (with no delay, or one the rate held): a poll sends it */
+	}
 }
 
 /* A protocol error in a message read from the datagram (type NULL when its type could not be read), REQ-TERM-001,

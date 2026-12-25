@@ -3,8 +3,9 @@
    once a virtual second, the live bytes 60 s after each level start and their slope, the allocation calls in the
    steady window (those of a level begun inside it apart), and the server's memory split (tick store, connections,
    levels). This file and esim_lab_work.c alone read the server's internals: here the split, and for esim_lab.c the
-   no-base count of a connection and the server's diagnostic counts. Memory is the same on every repeat of one build
-   and differs between builds with the pointer width, so the figures are only ever compared at an equal width.
+   no-base count of a connection, the server's diagnostic counts and the encoder's direct records. Memory is the same
+   on every repeat of one build and differs between builds with the pointer width, so the figures are only ever
+   compared at an equal width.
 
    Allocation calls are read at each server tick, so a call is placed in the steady or the level count, and its
    time in allocs_last_us, to the tick after it. Live bytes are read at a server tick too: a level begun in the last

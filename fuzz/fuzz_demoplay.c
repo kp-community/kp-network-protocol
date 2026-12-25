@@ -8,11 +8,12 @@
        play has ended; so a caller that takes events always gets the whole file fed;
      - play ends with exactly one KPNP_CEV_CLOSED, the last event, by_peer 1 for a peer's close and 0 for every other
        cause, a KPNP_CEV_DIAGNOSTIC for its code just before it, and demo_time never falls; nothing comes after it;
-     - the end is the one kpnp_demo_begin and kpnp_demo_next find over the same bytes: a file they refuse is refused;
-       one they walk to a record of kind 5, to its end or to a malformed header is played to the same end, unless
-       play ended earlier for a reason the walk cannot see (a protocol error of a message, a limit above the player's,
-       an extension the library lacks, a CLOSE, the allocator); play never ends as a cut file, a broken one or in
-       order where the walk does not;
+     - the end is the one kpnp_demo_begin and kpnp_demo_next find over the same bytes: a file they refuse is refused
+       (KPNP_DIAG_DEMO_REFUSED, or KPNP_DIAG_DEMO_ORDER for a first two records not of kinds 1 and 2); one they walk
+       to a record of kind 5, to its end or to a malformed header is played to the same end, unless play ended
+       earlier for a reason the walk cannot see (a protocol error of a message, a record beyond a limit the player
+       holds lower, a limit the player cannot play under, an extension the library lacks, a CLOSE, the allocator);
+       play never ends as a cut file or a broken one where the walk does not;
      - KPNP_CAUSE_FAULT only when the allocator refused a request (found by a feed, which returns KPNP_E_NOMEM, or
        while kpnp_demo_player_next_event plays on, which no feed returns), and then every allocation is given back;
      - the allocator is asked for no more than the player took at create and the level arena's budget.
@@ -171,8 +172,9 @@ static void check_shape(const ending *e, bool nomem)
 static void check_end(const ending *e, walk_end w, bool nomem)
 {
 	check_shape(e, nomem);
-	if (w == WALK_REFUSED) {
-		CHECK(e->cause == KPNP_CAUSE_PROTOCOL && e->close_diag == KPNP_DIAG_DEMO_REFUSED);
+	if (w == WALK_REFUSED) { /* no signature, or kpnp_demo_next's KPNP_E_RANGE: the first two records' kinds */
+		CHECK(e->cause == KPNP_CAUSE_PROTOCOL &&
+		      (e->close_diag == KPNP_DIAG_DEMO_REFUSED || e->close_diag == KPNP_DIAG_DEMO_ORDER));
 	} else if (e->cause == KPNP_CAUSE_DEMO && e->close_diag == 0u) {
 		CHECK(w == WALK_EOF);
 	} else if (e->cause == KPNP_CAUSE_DEMO && e->close_diag == KPNP_DIAG_DEMO_CUT) {

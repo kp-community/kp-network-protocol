@@ -125,6 +125,10 @@ void kpnp_session_files_drop(kpnp_session *s);
    nothing was due or room held nothing; KPNP_E_INVALID from a client. */
 kpnp_result kpnp_session_files_send_step(kpnp_session *s, uint64_t room, kpnp_time_us now);
 
+/* 12.3: whether kpnp_session_files_send_step with room, at the session's latest time, would do something: a server's
+   session past the gate with a refusal or an ask due. False for NULL. */
+bool kpnp_session_files_step_due(const kpnp_session *s, uint64_t room);
+
 /* 12.3: the game's bytes for the transfer, as one FILEDATA on stream 1 (one SEND_S1 action). The send gate's
    results; KPNP_E_INVALID for a NULL p or a client; then kpnp_files_send_bytes's (KPNP_E_STATE: not the transfer's
    next piece; KPNP_E_INVALID; KPNP_E_BUFFER: more than the ask allowed). */

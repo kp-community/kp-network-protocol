@@ -13,6 +13,9 @@
 #define S0_DEFAULT ((size_t)262144u)
 /* The least stream 0 queue: the largest CLASSDEF (255 fields, 26622 bytes), a LEVEL and READY. */
 #define S0_MIN ((size_t)34816u)
+/* A budget of 0: stream 1's send queue holds this many FILEDATA framed, so that as many pieces of a file are in
+   flight at once (fewer when the client's window holds fewer, 6.4). */
+#define S1_PIECES 4u
 
 /* ---- the configuration as the levels below take it ---- */
 
@@ -48,16 +51,30 @@ typedef struct sizes {
 	size_t quarantine;
 	size_t conn_budget;
 	size_t s0;
+	size_t s1;
 	size_t n_slots;
 	size_t ring;
 	size_t largest;    /* the largest event's bytes (kpnp_endevents.h) */
 	size_t block;      /* a connection's level block */
 } sizes;
 
+/* Stream 1's send queue, in *s1: S1_PIECES FILEDATA framed with a budget of 0, which grows the default budget by
+   the pieces beyond the one kpnp_endpump_conn_fixed counts; with a budget the caller set, that one piece, so that
+   stream 0 keeps the budget less the fixed part and a budget that held a level still does. Returns the bytes beyond
+   the one piece. */
+static size_t s1_queue_of(const kpnp_server_config *cfg, const kpnp_delivery_limits *own, size_t *s1)
+{
+	kpnp_delivery_config one = kpnp_endpump_delivery_config(KPNP_FROM_SERVER, kpnp_conn_id_of(0u), own, 0u, false);
+
+	*s1 = cfg->conn_arena_budget != 0u ? one.send_queue[1] : kpnp_size_mul(S1_PIECES, one.send_queue[1]);
+	return *s1 - one.send_queue[1];
+}
+
 static kpnp_result sizes_of(const kpnp_server_config *cfg, const kpnp_delivery_limits *own,
 	const kpnp_params_config *probe, sizes *z)
 {
-	size_t fixed = kpnp_endpump_conn_fixed(KPNP_FROM_SERVER, own, probe);
+	size_t more = s1_queue_of(cfg, own, &z->s1);
+	size_t fixed = kpnp_size_add(kpnp_endpump_conn_fixed(KPNP_FROM_SERVER, own, probe), more);
 
 	z->max_pending = cfg->max_pending != 0u ? cfg->max_pending : cfg->max_connections;
 	z->n_slots = kpnp_size_add(cfg->max_connections, z->max_pending);
@@ -118,6 +135,7 @@ static void server_init(kpnp_server *s, const kpnp_server_config *cfg, const siz
 	s->max_pending = z->max_pending;
 	s->conn_budget = z->conn_budget;
 	s->s0_queue = z->s0;
+	s->s1_queue = z->s1;
 	s->slot = kpnp_endmem_at(s, p->slot);
 	s->n_slots = z->n_slots;
 	s->quar = kpnp_endmem_at(s, p->quar);

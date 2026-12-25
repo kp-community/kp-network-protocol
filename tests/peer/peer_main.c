@@ -1,12 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* kpnp-peer's command line (peer.h):
-     kpnp-peer serve   [--port N] [--seconds N] [--files N] [--seed N] [--log FILE] [--level-change] [--restart]
+     kpnp-peer serve   [--port N] [--seconds N] [--files N] [--seed N] [--classes classic|kingpin] [--log FILE]
+                       [--level-change] [--restart] [--starve]
+     kpnp-peer connect [--port N] [--seconds N] [--files N] [--seed N] [--classes classic|kingpin]
+                       [--judge world|connection] [--judge-seed N] [--judge-shift N] [--rate N] [--max-entities N]
+                       [--max-classes N] [--history N] [--max-parts N] [--log FILE] [--demo FILE] [--level-change]
+                       [--restart]
+     kpnp-peer pair    [--clients N] [--seconds N] [--files N] [--seed N] [--classes classic|kingpin] [--judge-seed N]
+                       [--judge-shift N] [--rate N] [--max-entities N] [--max-classes N] [--history N]
+                       [--max-parts N] [--link NAME] [--log FILE] [--demo FILE] [--level-change] [--restart]
                        [--starve]
-     kpnp-peer connect [--port N] [--seconds N] [--files N] [--seed N] [--judge world|connection] [--judge-seed N]
-                       [--judge-shift N] [--rate N] [--log FILE]
-                       [--demo FILE] [--level-change] [--restart]
-     kpnp-peer pair    [--clients N] [--seconds N] [--files N] [--seed N] [--judge-seed N] [--judge-shift N] [--rate N]
-                       [--link NAME] [--log FILE] [--demo FILE] [--level-change] [--restart] [--starve]
+   The limits a client states are refused outside the range 4.5 gives them: --max-entities and --max-classes 1 to
+   4294967295, --history 16 to 1024, --max-parts 1 to 255.
    Exit status: 0 pass, 1 fail, 2 a command line refused, 3 a run that could not start (a socket, the log
    file or memory). The log is JSON lines, on standard
    output unless --log names a file. */
@@ -38,8 +43,16 @@ enum {
 	OPT_JUDGE_SEED = 1u << 11,
 	OPT_JUDGE_SHIFT = 1u << 12,
 	OPT_RATE = 1u << 13,
-	OPT_STARVE = 1u << 14
+	OPT_STARVE = 1u << 14,
+	OPT_CLASSES = 1u << 15,
+	OPT_MAX_ENTITIES = 1u << 16,
+	OPT_MAX_CLASSES = 1u << 17,
+	OPT_HISTORY = 1u << 18,
+	OPT_MAX_PARTS = 1u << 19
 };
+
+/* The options of a client's stated limits (4.5). */
+#define OPT_LIMITS (OPT_MAX_ENTITIES | OPT_MAX_CLASSES | OPT_HISTORY | OPT_MAX_PARTS)
 
 static const struct opt_def {
 	const char *name;
@@ -60,7 +73,12 @@ static const struct opt_def {
 	{ "--judge-seed", OPT_JUDGE_SEED, true },
 	{ "--judge-shift", OPT_JUDGE_SHIFT, true },
 	{ "--rate", OPT_RATE, true },
-	{ "--starve", OPT_STARVE, false }
+	{ "--starve", OPT_STARVE, false },
+	{ "--classes", OPT_CLASSES, true },
+	{ "--max-entities", OPT_MAX_ENTITIES, true },
+	{ "--max-classes", OPT_MAX_CLASSES, true },
+	{ "--history", OPT_HISTORY, true },
+	{ "--max-parts", OPT_MAX_PARTS, true }
 };
 
 static const struct role_def {
@@ -69,13 +87,14 @@ static const struct role_def {
 	uint32_t allowed;
 } role_defs[] = {
 	{ "serve", PEER_SERVE,
-		OPT_PORT | OPT_SECONDS | OPT_FILES | OPT_SEED | OPT_LOG | OPT_LEVEL_CHANGE | OPT_RESTART | OPT_STARVE },
+		OPT_PORT | OPT_SECONDS | OPT_FILES | OPT_SEED | OPT_LOG | OPT_LEVEL_CHANGE | OPT_RESTART | OPT_STARVE |
+			OPT_CLASSES },
 	{ "connect", PEER_CONNECT,
 		OPT_PORT | OPT_SECONDS | OPT_FILES | OPT_SEED | OPT_LOG | OPT_DEMO | OPT_LEVEL_CHANGE | OPT_RESTART |
-			OPT_JUDGE | OPT_JUDGE_SEED | OPT_JUDGE_SHIFT | OPT_RATE },
+			OPT_JUDGE | OPT_JUDGE_SEED | OPT_JUDGE_SHIFT | OPT_RATE | OPT_CLASSES | OPT_LIMITS },
 	{ "pair", PEER_PAIR,
 		OPT_CLIENTS | OPT_SECONDS | OPT_FILES | OPT_SEED | OPT_LINK | OPT_LOG | OPT_DEMO | OPT_LEVEL_CHANGE |
-			OPT_RESTART | OPT_JUDGE_SEED | OPT_JUDGE_SHIFT | OPT_RATE | OPT_STARVE }
+			OPT_RESTART | OPT_JUDGE_SEED | OPT_JUDGE_SHIFT | OPT_RATE | OPT_STARVE | OPT_CLASSES | OPT_LIMITS }
 };
 
 /* text as a whole decimal number in [lo, hi]. */
@@ -94,6 +113,34 @@ static bool number(const char *text, uint64_t lo, uint64_t hi, uint64_t *out)
 	}
 	*out = (uint64_t)v;
 	return true;
+}
+
+/* Whether bit is one of the limits a client states; if so its value into o, *ok false when it is not a number in
+   the range 4.5 gives that limit. */
+static bool apply_limit(peer_opts *o, uint32_t bit, const char *value, bool *ok)
+{
+	static const struct limit_def {
+		uint32_t bit;
+		uint64_t lo;
+		uint64_t hi;
+	} defs[] = {
+		{ OPT_MAX_ENTITIES, 1u, KPNP_CLIENT_LIMIT_MAX },
+		{ OPT_MAX_CLASSES, 1u, KPNP_CLIENT_LIMIT_MAX },
+		{ OPT_HISTORY, KPNP_HISTORY_MIN, KPNP_HISTORY_MAX },
+		{ OPT_MAX_PARTS, 1u, KPNP_MAX_PARTS_MAX }
+	};
+	uint32_t *const to[] = { &o->max_entities, &o->max_classes, &o->history, &o->max_parts };
+	uint64_t v = 0u;
+	size_t k;
+
+	for (k = 0u; k < sizeof defs / sizeof defs[0]; k++) {
+		if (defs[k].bit == bit) {
+			*ok = number(value, defs[k].lo, defs[k].hi, &v);
+			*to[k] = (uint32_t)v; /* at most KPNP_CLIENT_LIMIT_MAX, which a uint32_t holds */
+			return true;
+		}
+	}
+	return false;
 }
 
 /* Whether bit is a numeric option; if so its value into o, *ok false when it is not a number in range (the parse
@@ -136,6 +183,31 @@ static bool apply_number(peer_opts *o, uint32_t bit, const char *value, bool *ok
 		o->judge_shift = (uint32_t)v;
 		return true;
 	default:
+		return apply_limit(o, bit, value, ok);
+	}
+}
+
+/* Whether bit is an option whose value is a word; if so its value into o, *ok false with the reason in *why when it
+   is not one the option takes. */
+static bool apply_word(peer_opts *o, uint32_t bit, const char *value, bool *ok, const char **why)
+{
+	switch (bit) {
+	case OPT_JUDGE:
+		*why = "--judge takes world or connection";
+		o->connection_only = value != NULL && strcmp(value, "connection") == 0;
+		*ok = o->connection_only || (value != NULL && strcmp(value, "world") == 0);
+		return true;
+	case OPT_CLASSES:
+		*why = "--classes takes classic or kingpin";
+		o->classes = value != NULL && strcmp(value, "kingpin") == 0 ? PEER_CLASSES_KINGPIN : PEER_CLASSES_CLASSIC;
+		*ok = o->classes == PEER_CLASSES_KINGPIN || (value != NULL && strcmp(value, "classic") == 0);
+		return true;
+	case OPT_LINK:
+		*why = "not a link profile";
+		o->link = value;
+		*ok = peer_link(value) != NULL;
+		return true;
+	default:
 		return false;
 	}
 }
@@ -146,21 +218,10 @@ static bool apply(peer_opts *o, const struct opt_def *d, const char *value, cons
 	bool ok = false;
 
 	*why = "a value is not a number in range";
-	if (apply_number(o, d->bit, value, &ok)) {
+	if (apply_number(o, d->bit, value, &ok) || apply_word(o, d->bit, value, &ok, why)) {
 		return ok;
 	}
 	switch (d->bit) {
-	case OPT_JUDGE:
-		*why = "--judge takes world or connection";
-		o->connection_only = strcmp(value, "connection") == 0;
-		return o->connection_only || strcmp(value, "world") == 0;
-	case OPT_LINK:
-		if (peer_link(value) == NULL) {
-			*why = "not a link profile";
-			return false;
-		}
-		o->link = value;
-		return true;
 	case OPT_DEMO:
 		o->demo = value;
 		return true;
@@ -205,6 +266,21 @@ static const struct role_def *find_role(const char *name)
 	return NULL;
 }
 
+/* The options of a role before its command line: the defaults. */
+static void opts_default(peer_opts *o, peer_role role)
+{
+	memset(o, 0, sizeof *o);
+	o->role = role;
+	o->port = role == PEER_PAIR ? 0u : (uint16_t)DEFAULT_PORT;
+	o->clients = 1u;
+	o->seconds = DEFAULT_SECONDS;
+	o->seed = 1u;
+	o->max_entities = PEER_MAX_ENTITIES;
+	o->max_classes = PEER_MAX_CLASSES;
+	o->history = PEER_HISTORY;
+	o->max_parts = PEER_MAX_PARTS;
+}
+
 bool peer_opts_parse(int argc, char **argv, peer_opts *o, const char **why)
 {
 	const struct role_def *role;
@@ -221,11 +297,7 @@ bool peer_opts_parse(int argc, char **argv, peer_opts *o, const char **why)
 		*why = "not a command: serve, connect or pair";
 		return false;
 	}
-	o->role = role->role;
-	o->port = o->role == PEER_PAIR ? 0u : (uint16_t)DEFAULT_PORT;
-	o->clients = 1u;
-	o->seconds = DEFAULT_SECONDS;
-	o->seed = 1u;
+	opts_default(o, role->role);
 	for (i = 2; i < argc; i++) {
 		const struct opt_def *d = find_opt(argv[i]);
 		const char *value = NULL;

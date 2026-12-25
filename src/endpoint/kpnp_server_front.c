@@ -206,6 +206,7 @@ static void end_replaced(kpnp_server *s, kpnp_srv_slot *x, kpnp_conn_id by)
 		return;
 	}
 	kpnp_srv_quarantine(s, x, false, kpnp_endpump_hold_end(s->now));
+	kpnp_endpump_peak(&x->conn, s->ring.n + 1u); /* the ending event counted in the summary it carries */
 	kpnp_srv_freeze(x, &end);
 	e = kpnp_srv_push(s, x, KPNP_SEV_REPLACED, true);
 	e->ev.conn = by;

@@ -129,7 +129,7 @@ static demo_step took_hello(kpnp_demo_player *p)
 	kpnp_span body = kpnp_span_of(p->buf + p->off, n);
 
 	if (p->head.kind != p->count) {
-		return end_with(p, KPNP_DIAG_DEMO_REFUSED, KPNP_E_PROTOCOL);
+		return end_with(p, KPNP_DIAG_DEMO_ORDER, KPNP_E_PROTOCOL);
 	}
 	p->off += n;
 	p->remain = 0u;
@@ -164,9 +164,10 @@ static demo_step step_hold(kpnp_demo_player *p)
 	return STEP_MORE;
 }
 
-/* 13, REQ-DEMO-001, REQ-DEMO-005, 5.5: a body that is not held is passed as its bytes arrive, and judged when it is
-   whole: a HELLO record past its maximum is refused, a record of kind 4 past a datagram is refused, a record of
-   kind 5 ends play whatever its body, and any other kind is skipped. */
+/* 13, REQ-DEMO-001, REQ-DEMO-005, REQ-DEMO-011, 5.5: a body that is not held is passed as its bytes arrive, and
+   judged when it is whole: one of the first two records is refused, out of order when it is not of kind 1 or 2 in
+   turn and else as a HELLO record past its maximum; a record of kind 4 past a datagram is refused, a record of kind
+   5 ends play whatever its body, and any other kind is skipped. */
 static demo_step step_skip(kpnp_demo_player *p)
 {
 	size_t avail = p->len - p->off;
@@ -178,7 +179,7 @@ static demo_step step_skip(kpnp_demo_player *p)
 		return n != 0u ? STEP_MORE : cut_or_wait(p);
 	}
 	if (p->count <= 2u) {
-		return end_with(p, KPNP_DIAG_DEMO_REFUSED, KPNP_E_PROTOCOL);
+		return end_with(p, p->head.kind != p->count ? KPNP_DIAG_DEMO_ORDER : KPNP_DIAG_DEMO_REFUSED, KPNP_E_PROTOCOL);
 	}
 	if (p->head.kind == 4u) {
 		return end_with(p, KPNP_DIAG_DEMO_DGRAM, KPNP_E_PROTOCOL);
@@ -192,7 +193,8 @@ static demo_step step_skip(kpnp_demo_player *p)
 
 /* 13: one message of the record to the client: stream 0 for a record of kind 3, direct for one of kind 4, the
    datagram number the record's. KPNP_OK goes on; any other result ended play in the client: KPNP_E_PROTOCOL for
-   the file's fault, KPNP_E_CLOSED for a CLOSE, any other for one of this side's own (KPNP_E_NOMEM to the caller). */
+   the file's fault, KPNP_E_LIMIT for a record beyond a limit the player holds lower, KPNP_E_CLOSED for a CLOSE, any
+   other for one of this side's own (KPNP_E_NOMEM to the caller). */
 static demo_step play_one(kpnp_demo_player *p, const kpnp_msg_view *m, size_t used)
 {
 	kpnp_delivery_msg dm;
@@ -211,12 +213,13 @@ static demo_step play_one(kpnp_demo_player *p, const kpnp_msg_view *m, size_t us
 		return STEP_MORE;
 	}
 	/* kpnp/kpnp.h, kpnp_demo_player_feed: the file's fault, or one of this side's own, whatever step failed */
-	return stop(p, r == KPNP_E_CLOSED ? KPNP_OK : (r == KPNP_E_PROTOCOL ? r : KPNP_E_NOMEM));
+	return stop(p, r == KPNP_E_CLOSED ? KPNP_OK : (r == KPNP_E_PROTOCOL || r == KPNP_E_LIMIT ? r : KPNP_E_NOMEM));
 }
 
 /* 13, 6.2, 6.4: the next whole message of a record of kind 3 or 4: a record of kind 3 is bounded by the
-   "max_message" its record of kind 1 states, one of kind 4 by the datagram. A body that ends inside a message is
-   malformed; one whose bytes have not all come waits for them, and a file that ends there is a cut file. */
+   "max_message" its record of kind 1 states, or the player's when that is lower (kpnp_cli_play_too_long), one of
+   kind 4 by the datagram. A body that ends inside a message is malformed; one whose bytes have not all come waits
+   for them, and a file that ends there is a cut file. */
 static demo_step step_run(kpnp_demo_player *p)
 {
 	size_t avail = p->len - p->off;
@@ -238,11 +241,10 @@ static demo_step step_run(kpnp_demo_player *p)
 	if (r == KPNP_OK) {
 		return play_one(p, &m, used);
 	}
-	if (r != KPNP_E_SHORT) {
-		return end_with(p, r == KPNP_E_LIMIT ? KPNP_DIAG_STREAM_MAX_MESSAGE : KPNP_DIAG_STREAM_MALFORMED,
-		                KPNP_E_PROTOCOL);
+	if (r == KPNP_E_LIMIT) { /* of kind 3: the messages of a record of kind 4 were checked whole (step_hold) */
+		return stop(p, kpnp_cli_play_too_long(p->client, p->now));
 	}
-	if ((uint64_t)avail == p->remain) {
+	if (r != KPNP_E_SHORT || (uint64_t)avail == p->remain) { /* or the body ends inside the message */
 		return end_with(p, KPNP_DIAG_STREAM_MALFORMED, KPNP_E_PROTOCOL);
 	}
 	return cut_or_wait(p);
@@ -270,7 +272,7 @@ bool kpnp_demo_play(kpnp_demo_player *p)
 {
 	bool moved = false;
 
-	while (!p->ended && kpnp_cli_play_room(p->client)) {
+	while (!p->ended && kpnp_demo_room(p)) {
 		demo_step s = step_of(p);
 
 		if (s == STEP_WAIT) {

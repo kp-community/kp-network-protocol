@@ -10,6 +10,8 @@
 #include "esim_world.h"
 #include "sim_dg.h"
 
+/* The most connections the server's due list may name: more than a scenario's peers can hold live. */
+
 void esim_server_level(esim_world *w, esim_peer *p)
 {
 	kpnp_result r;
@@ -160,18 +162,66 @@ static bool server_poll_one(esim_world *w, esim_peer *p)
 	return true;
 }
 
+bool esim_listed(const kpnp_conn_id *ids, size_t n, kpnp_conn_id c)
+{
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		if (ids[i].v == c.v) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* The server's datagrams of p's connection when it is live and among the n of ids, polled until it gives none;
+   false when it gave none. */
+static bool poll_due(esim_world *w, esim_peer *p, const kpnp_conn_id *ids, size_t n)
+{
+	bool any = false;
+	uint32_t k;
+
+	if (!p->srv_live || !esim_listed(ids, n, p->cid)) {
+		return false;
+	}
+	for (k = 0u; k < ESIM_POLLS_MAX && server_poll_one(w, p); k++) {
+		any = true;
+	}
+	w->s_polled++;
+	w->s_polled_empty += any ? 0u : 1u;
+	esim_lab_poll(w, any);
+	return any;
+}
+
+size_t esim_server_due(esim_world *w, kpnp_conn_id *ids, bool timed)
+{
+	size_t n = 0u;
+	kpnp_result r;
+
+	if (timed) {
+		ESIM_TIMED(w, ESIM_PH_S_DUE_LIST, ESIM_LAB_SERVER,
+			r = kpnp_server_due(w->s, kpnp_time_of(w->now), ids, ESIM_DUE_MAX, &n));
+	} else {
+		r = kpnp_server_due(w->s, kpnp_time_of(w->now), ids, ESIM_DUE_MAX, &n);
+	}
+	if (r != KPNP_OK) {
+		esim_breach(w, "the server's due list gave %d", (int)r);
+		return 0u;
+	}
+	return n;
+}
+
+/* 5.5: only the connections the server's due list names at now are polled, peer by peer; the others have nothing
+   for a poll, which the probe of esim_world.c checks. */
 bool esim_server_polls(esim_world *w)
 {
+	kpnp_conn_id ids[ESIM_DUE_MAX];
+	size_t n = esim_server_due(w, ids, true);
 	bool any = false;
 	uint32_t i;
 
 	for (i = 0u; i < w->sc->npeers; i++) {
-		esim_peer *p = &w->peer[i];
-		uint32_t k;
-
-		for (k = 0u; p->srv_live && k < ESIM_POLLS_MAX && server_poll_one(w, p); k++) {
-			any = true;
-		}
+		any = poll_due(w, &w->peer[i], ids, n) || any;
 	}
 	return any;
 }

@@ -190,6 +190,12 @@ kpnp_result kpnp_session_tick(kpnp_session *s, kpnp_time_us now);
 /* The time the wait of the first held message ends, or kpnp_time_never() when none is held. */
 kpnp_time_us kpnp_session_wake(const kpnp_session *s);
 
+/* 9.1: whether a poll would flush now (kpnp_session_flush): a server's session, not dead, holding records or units
+   to join; false for NULL. A dead session's held bytes never go out, so they are no reason to poll. The flush's
+   third condition, room in the action ring, is not asked: the endpoint takes every action after each session call,
+   so at a poll the ring is empty. */
+bool kpnp_session_flush_due(const kpnp_session *s);
+
 /* Takes the next action; KPNP_E_STATE (not an error) when none is waiting. A batch body that can no longer be
    written (its set changed) ends the batch with KPNP_E_CLOSED, and the session is dead: the level is READY on this
    side, and the peer can no longer have all of it. */

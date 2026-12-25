@@ -151,6 +151,7 @@ struct kpnp_server {
 	size_t max_pending;
 	size_t conn_budget;
 	size_t s0_queue;                 /* stream 0's send queue: what the budget leaves */
+	size_t s1_queue;                 /* stream 1's send queue: the FILEDATA pieces in flight (kpnp_server.c) */
 	kpnp_srv_slot *slot;             /* max_conn + max_pending */
 	size_t n_slots;
 	size_t n_pending;
@@ -326,6 +327,9 @@ void kpnp_srv_files_event(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_e
    1 has room. */
 void kpnp_srv_files_poll(kpnp_server *s, kpnp_srv_slot *x);
 
+/* 12.3: whether kpnp_srv_files_poll of x would do something now (5.5: the connection is then due). */
+bool kpnp_srv_files_due(const kpnp_srv_slot *x);
+
 /* ---- kpnp_server_tick.c ---- */
 
 /* A connection's level block for a tick_store_budget (0: the default) and max_connections: two a connection are
@@ -433,8 +437,8 @@ void kpnp_srv_set_state(kpnp_server *s, kpnp_srv_slot *x, kpnp_srv_state st);
 void kpnp_srv_slot_unmem(kpnp_server *s, kpnp_srv_slot *x);
 
 /* Queues an event of kind for slot x (conn is its id); the entry, zeroed but for kind, conn and slot. Ending
-   events take the entry held for the slot. */
-kpnp_srv_event *kpnp_srv_push(kpnp_server *s, const kpnp_srv_slot *x, uint32_t kind, bool ending);
+   events take the entry held for the slot. x's events_peak counts the ring after the push. */
+kpnp_srv_event *kpnp_srv_push(kpnp_server *s, kpnp_srv_slot *x, uint32_t kind, bool ending);
 
 /* 9.5, 10: an event of the session that carries a record (INPUT, CEVENT), for slot x: queued with the record's
    bytes in the store, or dropped and counted (events_dropped) when the level it belongs to has ended. The pump

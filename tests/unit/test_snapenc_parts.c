@@ -15,7 +15,10 @@
    paths: all fit (no rank, the bytes of the rule without a base), the states (reset, kept on a fault, runs kept
    across an eviction), the fallback cases counted in unranked, 8192 entity numbers, a record no part holds closing
    the connection only when its rank reaches it, and a class not yet acknowledged held as its base has it. The
-   selection itself is tested on notes of its own. The bodies are dumped for the second codec (xcodec.repl). */
+   direct path: its records counted, and its two endings after records were written into the parts (the budget, an
+   entity past the work array), each giving the bytes of a snapshot built to need no ending. The selection itself
+   is tested on notes of its own, the per-part limit against what a part affords for every length, and the head of a
+   later part against the codec's. The bodies are dumped for the second codec (xcodec.repl). */
 
 #include <stdio.h>
 #include <string.h>
@@ -844,8 +847,8 @@ static void six_snapshots(uint8_t out[6][2048], size_t len[6])
 	}
 }
 
-/* When every candidate fits there is no rank: the bytes are those of the rule without a base, each record staged
-   once; a snapshot with no base is the same with the work array or without. */
+/* When every candidate fits there is no rank: the bytes are those of the rule without a base, each record written
+   straight into its part, none staged; a snapshot with no base is the same with the work array or without. */
 static void all_fit_bytes_as_without(void)
 {
 	static uint8_t with[6][2048];
@@ -868,9 +871,11 @@ static void all_fit_bytes_as_without(void)
 	}
 	six_snapshots(with, lw);
 	st = stats();
-	TEST_CHECK_(st.unranked == 0u && st.records_staged == 5u * 30u && st.records_encoded == 6u * 30u,
-	            "unranked %llu, staged %llu, encoded %llu", (unsigned long long)st.unranked,
-	            (unsigned long long)st.records_staged, (unsigned long long)st.records_encoded);
+	TEST_CHECK_(st.unranked == 0u && st.records_staged == 0u && st.records_direct == 5u * 30u &&
+	                st.records_encoded == 6u * 30u,
+	            "unranked %llu, staged %llu, direct %llu, encoded %llu", (unsigned long long)st.unranked,
+	            (unsigned long long)st.records_staged, (unsigned long long)st.records_direct,
+	            (unsigned long long)st.records_encoded);
 	for (i = 0u; i < 6u; i++) {
 		TEST_CHECK_(lw[i] == lo[i] && memcmp(with[i], without[i], lw[i]) == 0, "snapshot %u", (unsigned)(i + 1u));
 	}
@@ -1345,6 +1350,404 @@ static void budget_of_parts(void)
 	TEST_CHECK(kpnp_snapenc_parts_budget(&p) == 0u);
 }
 
+/* ---- the direct path ---- */
+
+#define UNDO_ENTITIES 40u
+
+static bool g_undo_event; /* tick_some gives entity 1 "event" 5 at tick 2 */
+
+/* Tick t of entities 1 to UNDO_ENTITIES of kp.entity: 1 to changed at frame t x 1000 + e, the rest as at tick 1;
+   entity big (0: none) changed too, carrying every BYTES field at its most (a record of over a hundred bytes). */
+static void tick_some(uint64_t t, uint32_t changed, uint32_t big)
+{
+	static uint8_t bytes[GS_BYTES_CAP];
+	const kpnp_class *c = g->cls[KC_ENTITY + 1u];
+	size_t f;
+	uint32_t e;
+
+	memset(bytes, 0x5Au, sizeof bytes);
+	CHECK_R(kpnp_tickstore_tick_begin(g->ts, kpnp_tick_of(t)), KPNP_OK);
+	for (e = 1u; e <= UNDO_ENTITIES; e++) {
+		memset(g->row, 0, sizeof g->row);
+		g->row[0].v = (e <= changed || e == big ? t : 1u) * 1000u + e;
+		g->row[kpnp_rowpack_kept_out(c)].v = g_undo_event && t == 2u && e == 1u ? 5u : 0u;
+		for (f = 0u; f < c->field_count && e == big; f++) {
+			g->row[f].bytes = c->fields[f].form == 2u ? kpnp_span_of(bytes, sizeof bytes) : g->row[f].bytes;
+		}
+		CHECK_R(kpnp_tickstore_tick_row(g->ts, kpnp_entity_of(e), c, g->row), KPNP_OK);
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g->ts, true), KPNP_OK);
+}
+
+/* What one snapshot of an undo case gave: its body (one part), its out struct and the encoder's counts it added. */
+typedef struct undo_seen {
+	uint8_t body[2048];
+	size_t len;
+	kpnp_snapenc_out out;
+	kpnp_snapenc_stats d;
+} undo_seen;
+
+static kpnp_snapenc_stats stats_less(const kpnp_snapenc_stats *b, const kpnp_snapenc_stats *a)
+{
+	kpnp_snapenc_stats d;
+
+	memset(&d, 0, sizeof d);
+	d.records_encoded = b->records_encoded - a->records_encoded;
+	d.records_remembered = b->records_remembered - a->records_remembered;
+	d.records_written = b->records_written - a->records_written;
+	d.bytes_copied = b->bytes_copied - a->bytes_copied;
+	d.held = b->held - a->held;
+	d.events = b->events - a->events;
+	d.events_lost = b->events_lost - a->events_lost;
+	d.from_baseline = b->from_baseline - a->from_baseline;
+	d.unranked = b->unranked - a->unranked;
+	d.records_staged = b->records_staged - a->records_staged;
+	d.records_direct = b->records_direct - a->records_direct;
+	return d;
+}
+
+/* The body of the snapshot just made and what it added to the counts since a. */
+static void seen_of(undo_seen *u, const kpnp_snapenc_stats *a)
+{
+	kpnp_snapenc_stats b = stats();
+
+	u->out = g_out;
+	u->len = g_out.parts != 0u ? g_out.part_end[g_out.parts - 1u] : 0u;
+	TEST_CHECK(u->len <= sizeof u->body);
+	memcpy(u->body, g->out, u->len <= sizeof u->body ? u->len : 0u);
+	u->d = stats_less(&b, a);
+}
+
+/* Snapshot 2 on snapshot 1 (every entity at tick 1) with 1 to 3 changed and, when big, entity 4 changed with a record
+   that does not fit part 0 of 60 body bytes (max_parts 1). */
+static bool undo_budget_run(bool big, undo_seen *u)
+{
+	kpnp_snapenc_stats a;
+
+	g_room = 60u;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		return false;
+	}
+	tick_some(1u, 0u, 0u);
+	CHECK_R(make_one(1u, 0u, UNDO_ENTITIES), KPNP_OK);
+	tick_some(2u, 3u, big ? 4u : 0u);
+	a = stats();
+	CHECK_R(make_one(2u, 1u, UNDO_ENTITIES), KPNP_OK);
+	seen_of(u, &a);
+	return true;
+}
+
+/* The counts of direct_undo_at_budget's snapshot that ranks, against the one where every candidate fits. */
+static void undo_budget_counts(const undo_seen *undo, const undo_seen *fit)
+{
+	TEST_CHECK_(undo->d.records_written == 3u && undo->d.held == 1u && undo->d.bytes_copied == fit->d.bytes_copied &&
+	                undo->d.records_direct == 0u && undo->d.records_staged == 4u && undo->d.events_lost == 0u &&
+	                undo->d.from_baseline == 0u && undo->d.unranked == 0u,
+	            "written %llu, held %llu, copied %llu against %llu, direct %llu, staged %llu",
+	            (unsigned long long)undo->d.records_written, (unsigned long long)undo->d.held,
+	            (unsigned long long)undo->d.bytes_copied, (unsigned long long)fit->d.bytes_copied,
+	            (unsigned long long)undo->d.records_direct, (unsigned long long)undo->d.records_staged);
+	TEST_CHECK_(undo->d.records_encoded == 4u && undo->d.records_remembered == 4u, "encoded %llu, remembered %llu",
+	            (unsigned long long)undo->d.records_encoded, (unsigned long long)undo->d.records_remembered);
+}
+
+/* The direct path ends at the first candidate that does not fit the budget, after it wrote 1 to 3 into part 0: the
+   parts and the tally go back to part 0 alone and the selection ranks, taking 1 to 3 (ties to the lower number) and
+   holding 4. The bytes are by construction those of the snapshot where 1 to 3 are the only candidates, all of
+   which fit; the out struct and the counts are those of three records placed and one held, none written straight
+   into a part; the rising pass found in the memo the four records the direct path had computed. */
+static void direct_undo_at_budget(void)
+{
+	static undo_seen fit;
+	static undo_seen undo;
+
+	TEST_CHECK(undo_budget_run(false, &fit) && close_work());
+	TEST_CHECK(fit.out.records == 3u && fit.out.held == 0u && fit.d.records_direct == 3u &&
+	           fit.d.records_staged == 0u && fit.d.records_encoded == 3u);
+	TEST_CHECK(undo_budget_run(true, &undo) && close_work());
+	TEST_CHECK_(undo.len == fit.len && memcmp(undo.body, fit.body, fit.len) == 0, "bytes: %llu against %llu",
+	            (unsigned long long)undo.len, (unsigned long long)fit.len);
+	TEST_CHECK(undo.out.parts == 1u && undo.out.part_end[0] == fit.len && undo.out.part_end[1] == 0u);
+	TEST_CHECK(undo.out.records == 3u && undo.out.held == 1u && undo.out.events == 0u && undo.out.base.v == 1u);
+	undo_budget_counts(&undo, &fit);
+}
+
+/* The same with entity 1's "event" due at tick 2: the direct path counts it before the undo, which takes the count
+   back, and the rank counts it once again; the bytes are those of the snapshot where 1 to 3 are the only
+   candidates. */
+static void direct_undo_with_an_event(void)
+{
+	static undo_seen fit;
+	static undo_seen undo;
+
+	g_undo_event = true;
+	TEST_CHECK(undo_budget_run(false, &fit) && close_work());
+	TEST_CHECK(fit.out.events == 1u && fit.d.events == 1u && fit.d.records_direct == 3u);
+	TEST_CHECK(undo_budget_run(true, &undo) && close_work());
+	g_undo_event = false;
+	TEST_CHECK_(undo.len == fit.len && memcmp(undo.body, fit.body, fit.len) == 0, "bytes: %llu against %llu",
+	            (unsigned long long)undo.len, (unsigned long long)fit.len);
+	TEST_CHECK_(undo.out.events == 1u && undo.d.events == 1u && undo.d.events_lost == 0u, "events %llu, %llu",
+	            (unsigned long long)undo.out.events, (unsigned long long)undo.d.events);
+	TEST_CHECK(undo.out.records == 3u && undo.out.held == 1u && undo.d.records_direct == 0u);
+}
+
+#define PAST_STORE 128u
+#define PAST_WORK 64u
+#define PAST_HIGH 100u
+
+/* Ticks 1 and 2 of entities 1 to 10 and PAST_HIGH; tick 2 changes 1 to 10. */
+static void past_tick(uint64_t t)
+{
+	uint32_t e;
+
+	CHECK_R(kpnp_tickstore_tick_begin(g->ts, kpnp_tick_of(t)), KPNP_OK);
+	for (e = 1u; e <= PAST_HIGH; e += e < 10u ? 1u : PAST_HIGH - 10u) {
+		memset(g->row, 0, sizeof g->row);
+		g->row[0].v = (e <= 10u ? t : 1u) * 1000u + e;
+		CHECK_R(kpnp_tickstore_tick_row(g->ts, kpnp_entity_of(e), g->cls[KC_ENTITY + 1u], g->row), KPNP_OK);
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g->ts, true), KPNP_OK);
+}
+
+/* Snapshot 2 on snapshot 1 of entities 1 to 10, with 1 to 10 changed and entity PAST_HIGH seen from snapshot 2, by
+   an encoder of work entries for work entity numbers (0: none). */
+static bool undo_past_run(size_t work, undo_seen *u)
+{
+	kts_config c = {BUDGET, 1u, PAST_STORE, MAX_ENTITIES, 8192u, POOL};
+	bool ok = kts_open_work(&g, &c, work);
+	kpnp_snapenc_stats a;
+	kpnp_snapenc_in in;
+	uint64_t t;
+
+	TEST_CHECK_(ok, "the fixture opens");
+	memset(&a, 0, sizeof a);
+	for (t = 1u; ok && t <= 2u; t++) {
+		past_tick(t);
+		in = kts_in(g, 0u, t, t - 1u);
+		in.visible = g_vis;
+		in.visible_count = visible_to(10u) + (t == 2u ? 1u : 0u);
+		g_vis[10] = kpnp_entity_of(PAST_HIGH);
+		a = stats();
+		CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+	}
+	if (ok) {
+		seen_of(u, &a);
+	}
+	return ok;
+}
+
+/* Whether two out structs hold the same members, member by member (their padding is not compared). */
+static bool same_out(const kpnp_snapenc_out *a, const kpnp_snapenc_out *b)
+{
+	size_t i;
+
+	for (i = 0u; i < KPNP_MAX_PARTS_MAX; i++) {
+		if (a->part_end[i] != b->part_end[i]) {
+			return false;
+		}
+	}
+	return a->parts == b->parts && a->base.v == b->base.v && a->tick.v == b->tick.v && a->records == b->records &&
+	       a->held == b->held && a->events == b->events && a->fault.what == b->fault.what &&
+	       a->fault.entity.v == b->fault.entity.v && a->fault.cls.v == b->fault.cls.v &&
+	       a->fault.value == b->fault.value && a->fault.bytes == b->fault.bytes && a->fault.limit == b->fault.limit;
+}
+
+/* The walk meets an entity number past the work array after the direct path wrote entities 1 to 10: the parts and
+   the tally go back to part 0 alone and the snapshot is made by the rule with no base. The bytes and the out struct
+   are by construction those of the encoder with no work array, which takes that rule from the start; the counts
+   are of eleven records placed, none written straight into a part or staged, one snapshot unranked; the walk of the
+   rule with no base found in the memo the ten records the direct path had computed. */
+static void direct_undo_past_work_array(void)
+{
+	static undo_seen none;
+	static undo_seen past;
+
+	TEST_CHECK(undo_past_run(0u, &none) && kts_close());
+	TEST_CHECK(undo_past_run(PAST_WORK, &past) && kts_close());
+	TEST_CHECK_(past.len == none.len && memcmp(past.body, none.body, none.len) == 0, "bytes: %llu against %llu",
+	            (unsigned long long)past.len, (unsigned long long)none.len);
+	TEST_CHECK(same_out(&past.out, &none.out));
+	TEST_CHECK(past.out.records == 11u && past.out.held == 0u && past.out.base.v == 1u);
+	TEST_CHECK_(past.d.records_written == 11u && past.d.bytes_copied == none.d.bytes_copied &&
+	                past.d.records_direct == 0u && past.d.records_staged == 0u && past.d.unranked == 1u &&
+	                none.d.unranked == 1u,
+	            "written %llu, copied %llu against %llu, direct %llu, staged %llu, unranked %llu",
+	            (unsigned long long)past.d.records_written, (unsigned long long)past.d.bytes_copied,
+	            (unsigned long long)none.d.bytes_copied, (unsigned long long)past.d.records_direct,
+	            (unsigned long long)past.d.records_staged, (unsigned long long)past.d.unranked);
+	TEST_CHECK_(past.d.records_remembered == 10u && none.d.records_remembered == 0u &&
+	                past.d.records_encoded == none.d.records_encoded,
+	            "remembered %llu and %llu, encoded %llu and %llu", (unsigned long long)past.d.records_remembered,
+	            (unsigned long long)none.d.records_remembered, (unsigned long long)past.d.records_encoded,
+	            (unsigned long long)none.d.records_encoded);
+}
+
+/* records_direct: every record of a snapshot where every candidate fits, and none of one that ranks. */
+static void records_direct_counted(void)
+{
+	kpnp_snapenc_stats a;
+
+	g_room = 4000u;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return;
+	}
+	first_two_ticks(20u);
+	a = stats();
+	CHECK_R(make_one(2u, 1u, 20u), KPNP_OK);
+	TEST_CHECK_(g_out.records == 20u && g_out.held == 0u && stats().records_direct - a.records_direct == 20u &&
+	                stats().records_staged == a.records_staged,
+	            "records %llu, direct %llu", (unsigned long long)g_out.records,
+	            (unsigned long long)(stats().records_direct - a.records_direct));
+	tick(3u, 20u);
+	g_room = 40u;
+	a = stats();
+	CHECK_R(make_one(3u, 2u, 20u), KPNP_OK);
+	TEST_CHECK_(g_out.records != 0u && g_out.held != 0u && stats().records_direct == a.records_direct &&
+	                stats().records_staged > a.records_staged,
+	            "records %llu, held %llu", (unsigned long long)g_out.records, (unsigned long long)g_out.held);
+	TEST_CHECK(close_work());
+}
+
+/* A parts struct for the limit's grid: the send figures, out, the current part at at with used credit and room
+   behind it. */
+static void limit_parts(kpnp_snapenc_parts *p, const kpnp_snapenc_room *send, kpnp_mspan out, size_t at,
+                        uint64_t used)
+{
+	memset(p, 0, sizeof *p);
+	p->send = *send;
+	p->out = out;
+	p->at = at;
+	p->credit_used = used;
+	p->room_used = used;
+}
+
+/* The lengths below kpnp_snapenc_parts_limit against those kpnp_snapenc_parts_affordable accepts, 0 to
+   direct_max + 2: the count of lengths where they differ. */
+static size_t limit_misses(const kpnp_snapenc_parts *p)
+{
+	size_t lim = kpnp_snapenc_parts_limit(p);
+	size_t miss = 0u;
+	size_t len;
+
+	for (len = 0u; len <= p->send.direct_max + 2u; len++) {
+		miss += (len < lim) != kpnp_snapenc_parts_affordable(p, len) ? 1u : 0u;
+	}
+	return miss;
+}
+
+/* The grid of limit_misses: every credit and room, out at each of outs, the part at 0 or 10, 0 or 150 used before
+   it, direct_max 1, 130 and 1200. */
+static size_t limit_grid(void)
+{
+	static const uint64_t credits[] = {0u, 13u, 14u, 15u, 16u, 17u, 100u, 142u, 143u, 144u, 145u, 146u, 1000u,
+	                                   UINT64_C(1) << 40};
+	static const uint64_t rooms[] = {0u, 31u, 32u, 33u, 100u, 160u, 161u, 2000u, UINT64_MAX};
+	static const size_t outs[] = {0u, 1u, 50u, 127u, 128u, 129u, 300u, 20000u};
+	static const size_t maxes[] = {1u, 130u, 1200u};
+	static uint8_t out[20000];
+	kpnp_snapenc_room send = {0u, 0u, 0u, HEADER, ENTRY};
+	kpnp_snapenc_parts p;
+	size_t miss = 0u;
+	size_t c;
+	size_t r;
+	size_t k;
+
+	for (c = 0u; c < sizeof credits / sizeof credits[0]; c++) {
+		for (r = 0u; r < sizeof rooms / sizeof rooms[0]; r++) {
+			for (k = 0u; k < sizeof outs / sizeof outs[0] * 4u * 3u; k++) {
+				size_t o = outs[k / 12u];
+
+				send.credit = credits[c];
+				send.room = rooms[r];
+				send.direct_max = maxes[k % 3u];
+				limit_parts(&p, &send, kpnp_mspan_of(out, o), (k / 3u) % 2u != 0u && o >= 10u ? 10u : 0u,
+				            (k / 6u) % 2u != 0u ? 150u : 0u);
+				miss += limit_misses(&p);
+			}
+		}
+	}
+	return miss;
+}
+
+/* The per-part limit against kpnp_snapenc_parts_affordable, for every length: the grid of credit, room and out
+   (each at the edges of the header, the entry and the framed length's varint), direct_max, where the part begins
+   and what the parts before it used; the framed length's third varint byte; and the limit part 0 is given. */
+static void part_limit_as_affordable(void)
+{
+	static uint8_t out[20000];
+	kpnp_snapenc_room send = {0u, UINT64_MAX, 16390u, HEADER, ENTRY};
+	kpnp_snapenc_parts p;
+	size_t miss = limit_grid();
+	size_t end[1];
+	size_t need = 0u;
+	uint64_t k;
+
+	TEST_CHECK_(miss == 0u, "%llu lengths where the limit and affordable differ", (unsigned long long)miss);
+	for (k = 0u; k <= 12u; k++) {
+		send.credit = HEADER + 1u + 16378u + k; /* a length of 16383 or 16384 takes 2 or 3 varint bytes */
+		limit_parts(&p, &send, kpnp_mspan_of(out, sizeof out), 0u, 0u);
+		miss += limit_misses(&p);
+	}
+	TEST_CHECK_(miss == 0u, "%llu lengths at the third varint byte", (unsigned long long)miss);
+	send.credit = 300u;
+	send.direct_max = 1200u;
+	limit_parts(&p, &send, kpnp_mspan_of(out, sizeof out), 0u, 0u);
+	p.head.size = (uint32_t)sizeof p.head;
+	p.head.level = kpnp_level_serial_of(3u);
+	p.head.number = kpnp_snap_num_of(2u);
+	p.head.base_back = kpnp_snap_num_of(1u);
+	p.head.tick = kpnp_tick_of(2u);
+	p.cap = 1u;
+	p.part_end = end;
+	CHECK_R(kpnp_snapenc_parts_open(&p, kpnp_span_of(NULL, 0u), kpnp_span_of(NULL, 0u), &need), KPNP_OK);
+	TEST_CHECK_(p.lim == kpnp_snapenc_parts_limit(&p) && p.lim == 300u - HEADER - 3u + 1u, "part 0's limit %llu",
+	            (unsigned long long)p.lim);
+}
+
+/* The head of a later part, kept once a snapshot when part 0 opens, is the head the codec writes for part 1 (pf 2,
+   no "input"), over heads whose numbers take one to five varint bytes; kpnp_snapenc_parts_alone adds the entity's
+   varint and the record to it. */
+static void alone_head_of_a_later_part(void)
+{
+	static const uint64_t v[] = {1u, 127u, 128u, 16384u, UINT64_C(1) << 28};
+	uint8_t out[512];
+	uint8_t head[64];
+	size_t end[4];
+	size_t i;
+
+	for (i = 0u; i < sizeof v / sizeof v[0]; i++) {
+		kpnp_snapenc_parts p;
+		kpnp_body_writer w;
+		size_t need = 0u;
+
+		memset(&p, 0, sizeof p);
+		p.head.size = (uint32_t)sizeof p.head;
+		p.head.level = kpnp_level_serial_of(v[i]);
+		p.head.number = kpnp_snap_num_of(v[i] + 1u);
+		p.head.base_back = kpnp_snap_num_of(v[sizeof v / sizeof v[0] - 1u - i]);
+		p.head.tick = kpnp_tick_of(v[i] * 3u);
+		p.head.input = kpnp_cmd_num_of(v[i]);
+		p.send.credit = UINT64_MAX;
+		p.send.room = UINT64_MAX;
+		p.send.direct_max = sizeof out;
+		p.out = kpnp_mspan_of(out, sizeof out);
+		p.cap = 4u;
+		p.part_end = end;
+		CHECK_R(kpnp_snapenc_parts_open(&p, kpnp_span_of(NULL, 0u), kpnp_span_of(NULL, 0u), &need), KPNP_OK);
+		memset(&w, 0, sizeof w);
+		w.size = (uint32_t)sizeof w;
+		CHECK_R(kpnp_body_writer_init(&w, kpnp_mspan_of(head, sizeof head)), KPNP_OK);
+		p.head.pf = 2u;
+		p.head.input = kpnp_cmd_num_of(0u);
+		CHECK_R(kpnp_snap_write_head(&w, &p.head), KPNP_OK);
+		TEST_CHECK_(p.alone_head == w.len, "head %llu: kept %llu, written %llu", (unsigned long long)v[i],
+		            (unsigned long long)p.alone_head, (unsigned long long)w.len);
+		TEST_CHECK(kpnp_snapenc_parts_alone(&p, kpnp_entity_of(200u), 7u) == w.len + 2u + 7u);
+	}
+}
+
 /* Bodies of a ranked chain for the second codec. */
 static void dump_ranked_chain(void)
 {
@@ -1398,6 +1801,12 @@ TEST_LIST = {
 	{"selection", selection},
 	{"ages_written", ages_written},
 	{"budget_of_parts", budget_of_parts},
+	{"direct_undo_at_budget", direct_undo_at_budget},
+	{"direct_undo_with_an_event", direct_undo_with_an_event},
+	{"direct_undo_past_work_array", direct_undo_past_work_array},
+	{"records_direct_counted", records_direct_counted},
+	{"part_limit_as_affordable", part_limit_as_affordable},
+	{"alone_head_of_a_later_part", alone_head_of_a_later_part},
 	{"dump_ranked_chain", dump_ranked_chain},
 	{NULL, NULL}
 };

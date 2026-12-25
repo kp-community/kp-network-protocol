@@ -376,6 +376,17 @@ static size_t data_head(const kpnp_files_send *s)
 	return kpnp_varint_size(s->serial.v) + kpnp_varint_size(s->entry.v) + kpnp_varint_size(s->next.v) + 1u;
 }
 
+bool kpnp_files_send_due(const kpnp_files_send *s, size_t room)
+{
+	if (s == NULL) {
+		return false;
+	}
+	if (s->phase == (uint32_t)KPNP_FILES_SEND_REFUSE) {
+		return room >= data_head(s); /* status 1 and no data */
+	}
+	return s->phase == (uint32_t)KPNP_FILES_SEND_ACTIVE && room > data_head(s);
+}
+
 kpnp_result kpnp_files_send_ask(kpnp_files_send *s, size_t room, size_t *max)
 {
 	uint64_t left;

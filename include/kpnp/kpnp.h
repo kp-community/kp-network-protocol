@@ -810,11 +810,12 @@ typedef struct kpnp_client_config {
    at create: about three times max_message (the buffer a record is read in, and the store its events wait in, which
    holds two of the longest), and its client's connection. A demo whose record of kind 1 states higher limits than
    the player's is played while what it carries fits the player's: at the first record beyond a limit the player
-   holds lower, play ends with KPNP_DIAG_DEMO_LIMIT (KPNP_E_LIMIT from kpnp_demo_player_feed). A limit the player
-   cannot play under (a higher history) is refused at the record of kind 1. The connection's members of limits (mtu,
-   rate, window, limits->max_message, ack_delay) are accepted within their ranges and not used. A caller can read
-   the record of kind 1 first with kpnp/codec/demofmt.h and kpnp_hello_read. Provisional (kpnp/kpnp.h, "API v1"):
-   the struct, with the demo calls. */
+   holds lower (max_message, max_classes, max_tables, max_table_entries, max_table_bytes), play ends with
+   KPNP_DIAG_DEMO_LIMIT (KPNP_E_LIMIT from kpnp_demo_player_feed). A limit the player cannot play under (a higher
+   max_entities, max_manifest, max_parts or history) is refused at the record of kind 1. The connection's members of
+   limits (mtu, rate, window, limits->max_message, ack_delay) are accepted within their ranges, or all 0, and not
+   used. A caller sizes its limits from the record of kind 1, read first with kpnp/codec/demofmt.h and
+   kpnp_hello_read. Provisional (kpnp/kpnp.h, "API v1"): the struct, with the demo calls. */
 typedef struct kpnp_demo_player_config {
 	uint32_t size;
 	uint32_t pad;
@@ -1587,7 +1588,9 @@ typedef struct kpnp_demo_rec_stats {
 	uint64_t snapshots;  /* snapshots written, each once however many records its parts took */
 	uint64_t records;    /* records written, the file's signature not counted */
 	uint64_t bytes;      /* bytes written into the recording's buffer, the signature included */
-	uint64_t held_peak;  /* the most bytes that waited for kpnp_client_demo_take at once */
+	uint64_t held_peak;  /* the most bytes of whole records that waited for kpnp_client_demo_take at once (the
+	                        record being built is not counted: a peak below budget does not show that the budget
+	                        was never reached; KPNP_E_NOMEM from the take does) */
 	uint64_t budget;     /* the recording's buffer in bytes (the default worked out, when the start gave 0) */
 } kpnp_demo_rec_stats;
 /* 13: the figures of the recording started last, by the size rule of every struct filled (kpnp_conn_stats). They
@@ -1619,7 +1622,8 @@ KPNP_API kpnp_result kpnp_demo_player_bind(kpnp_demo_player *p, const kpnp_class
    waits and play has not ended. KPNP_E_PROTOCOL: the file is refused, or a record breaks a rule a client applies to
    the same messages (13); play ends there, after the events before it, with a KPNP_CEV_DIAGNOSTIC and
    KPNP_CEV_CLOSED. KPNP_E_LIMIT: the record of kind 1 states a limit the player cannot play under (a higher
-   history), or a record goes beyond a limit the player holds lower; play ends. KPNP_E_NOMEM: the player could not
+   max_entities, max_manifest, max_parts or history), or a record goes beyond a limit the player holds lower; play
+   ends. KPNP_E_NOMEM: the player could not
    go on for a failure of its own (memory within its limits, or a step it could not complete); play ends with cause
    KPNP_CAUSE_FAULT, as a client's connection does. An extension the library lacks ends play too: KPNP_OK, then
    KPNP_E_CLOSED. A refusal found while kpnp_demo_player_next_event plays on is not a result of feed: it ends play

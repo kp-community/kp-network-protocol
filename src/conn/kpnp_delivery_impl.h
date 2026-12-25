@@ -118,10 +118,14 @@ struct kpnp_delivery {
 	uint64_t tx_queued[2];         /* bytes queued on each stream this side sends, from offset 0 */
 	kpnp_time_us tx_close_first;   /* when the first CLOSE copy left */
 	size_t direct_used;            /* bytes of direct_buf taken by waiting direct messages */
-	uint32_t tx_quiet;             /* the latest poll found nothing to send; wake is then worked out from the timers */
-	uint64_t tx_quiet_received;    /* datagrams received when it did: a later one may have made something ready */
+	uint32_t tx_quiet;             /* the latest poll found nothing to send; wake is then worked out from the timers
+	                                  until something is queued, or a datagram received acknowledges or loses stream
+	                                  bytes while a stream has bytes to send or resend (a datagram that does neither
+	                                  makes nothing ready: an acknowledgement it asks for waits for its timer) */
 	kpnp_time_us tx_quiet_at;      /* the time of that poll: the timers it already dealt with are not wakes */
 	uint32_t tx_blocked;           /* the latest poll was held by the rate; tx_rate_at is when it may go on */
+	uint32_t tx_s1_idle;           /* datagrams with messages since stream 1's last turn, whether or not stream 1
+	                                  had bytes to send (at most the turn's count, kpnp_delivery_policy.c) */
 	kpnp_time_us tx_rate_at;
 	uint32_t tx_direct_first;      /* the oldest direct message did not fit beside stream 0: it goes first next */
 	uint32_t tx_stalled;           /* stream bytes wait for room in the history or the send window */
@@ -170,6 +174,9 @@ size_t kpnp_delivery_direct_bytes(const kpnp_delivery *d);
 
 /* 5.3, 5.4: hands what an acknowledgement report found to the streams that sent the bytes (the receive path). */
 void kpnp_delivery_route_report(kpnp_delivery *d, const kpnp_ack_report *rep);
+
+/* Whether a stream may have bytes to send: some never sent, or some sent and not acknowledged (which may be lost). */
+bool kpnp_delivery_streams_pending(const kpnp_delivery *d);
 
 /* 5.6, REQ-CLOSE-006: the connection starts closing at d->now: the CLOSE copies go next, and the end reads cause,
    reason r, diag (0 for none) and text, which the caller has kept to KPNP_CLOSE_TEXT_MAX bytes. For this side's

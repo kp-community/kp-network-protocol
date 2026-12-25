@@ -78,8 +78,8 @@ static inline kpnp_result kpnp_args_limits(const kpnp_limits *l, kpnp_args_side 
 		ok = kpnp_args_both_ok(l) && kpnp_args_server_caps_ok(l);
 	} else if (side == KPNP_ARGS_CLIENT) {
 		ok = kpnp_args_both_ok(l) && kpnp_args_client_ok(l);
-	} else {
-		ok = kpnp_args_both_zero(l) && kpnp_args_client_ok(l);
+	} else { /* a player: the members both sides send all 0, or each in its range; the player does not use them */
+		ok = (kpnp_args_both_zero(l) || kpnp_args_both_ok(l)) && kpnp_args_client_ok(l);
 	}
 	return ok ? KPNP_OK : KPNP_E_INVALID;
 }

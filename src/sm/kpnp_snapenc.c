@@ -60,13 +60,31 @@ typedef struct se_ent {
 	kpnp_tickstore_row rn;
 } se_ent;
 
+/* The counts a snapshot changes as it places records: into out when the snapshot ends, and into the statistics
+   when it is kept. */
+typedef struct se_tally {
+	size_t records;
+	size_t held;
+	size_t events;
+	uint64_t bytes_copied;
+	uint64_t from_baseline;
+	uint64_t events_lost;
+	uint64_t direct; /* records written straight into parts by the direct path */
+} se_tally;
+
+/* What placing records changes: the parts and the tally, saved and restored whole by the direct path. */
+typedef struct se_put {
+	kpnp_snapenc_parts parts;
+	se_tally tally;
+} se_put;
+
 /* The state of one kpnp_snapenc_make. */
 typedef struct se_walk {
 	kpnp_snapenc *enc;
 	kpnp_tickstore *ts;
 	const kpnp_snapenc_in *in;
 	kpnp_snapenc_out *out;
-	kpnp_snapenc_parts parts;
+	se_put put;
 	kpnp_tickstore_snap base; /* valid until kpnp_tickstore_snap_end */
 	bool has_base;
 	kpnp_tick newest;
@@ -75,10 +93,12 @@ typedef struct se_walk {
 	size_t noted;
 	uint16_t *ages;             /* the client's states (runs and waits), in its block */
 	bool unranked;              /* with a base, made by the rule with no base */
-	uint64_t bytes_copied;
-	uint64_t from_baseline;
-	uint64_t events_lost;
 	uint64_t staged;
+	bool direct;                /* the direct path is on: each candidate noted is placed at once */
+	uint64_t budget;            /* the parts' budget for the records of a snapshot with a base */
+	uint64_t sum;               /* the direct path's in-part bounds so far, and the largest */
+	size_t most;
+	se_put mark;                /* put after part 0, before the walk: what direct_undo restores */
 } se_walk;
 
 static size_t round_up(size_t n)
@@ -455,7 +475,7 @@ static bool base_entry(const se_walk *w, size_t k, kpnp_tickstore_entry *out)
 /* A record left out (8.4): the client keeps what the base holds. */
 static kpnp_result hold(se_walk *w, kpnp_entity e, kpnp_tickstore_ref b)
 {
-	w->out->held++;
+	w->put.tally.held++;
 	return b.h != 0u ? kpnp_tickstore_snap_add(w->ts, e, b) : KPNP_OK;
 }
 
@@ -465,19 +485,19 @@ static kpnp_result place(se_walk *w, kpnp_entity e, const se_rec *rec, kpnp_tick
 {
 	size_t copied = 0u;
 
-	if (!kpnp_snapenc_parts_put(&w->parts, e, rec->bytes, &copied)) {
+	if (!kpnp_snapenc_parts_put(&w->put.parts, e, rec->bytes, &copied)) {
 		return hold(w, e, b);
 	}
-	w->out->records++;
-	w->bytes_copied += copied;
-	w->from_baseline += rec->baseline ? 1u : 0u;
+	w->put.tally.records++;
+	w->put.tally.bytes_copied += copied;
+	w->put.tally.from_baseline += rec->baseline ? 1u : 0u;
 	return n.h == 0u ? KPNP_OK : kpnp_tickstore_snap_add(w->ts, e, n);
 }
 
 /* The faults of a record before it is placed (7.6, 8.4). */
 static kpnp_result record_faults(se_walk *w, kpnp_entity e, const kpnp_class *cls, const se_rec *rec)
 {
-	size_t alone = kpnp_snapenc_parts_alone(&w->parts, e, rec->bytes.n);
+	size_t alone = kpnp_snapenc_parts_alone(&w->put.parts, e, rec->bytes.n);
 
 	if (rec->ent_max >= w->in->ctx->max_entities) {
 		fault(w, KPNP_SNAPENC_FAULT_FIELD, e, cls->id);
@@ -512,7 +532,7 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 	} else {
 		k.start = kpnp_snapenc_fresh_start(w->in, e);
 	}
-	if (w->parts.full) {
+	if (w->put.parts.full) {
 		/* nothing more is sent: no record is computed or judged (a fault closes only for what would be sent) */
 		bool same = k.start == KPNP_START_BASE && k.ev == 0u && kpnp_tickstore_same_rows(w->ts, &rb, &x->rn);
 
@@ -527,11 +547,11 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 	}
 	r = record_faults(w, e, cls, &rec);
 	if (r == KPNP_OK) {
-		size_t before = w->out->records;
+		size_t before = w->put.tally.records;
 
 		r = place(w, e, &rec, x->b, x->n);
-		if (k.ev != 0u && w->out->records != before) {
-			w->out->events++;
+		if (k.ev != 0u && w->put.tally.records != before) {
+			w->put.tally.events++;
 		}
 	}
 	return r;
@@ -547,9 +567,93 @@ static kpnp_result removed(se_walk *w, kpnp_entity e, kpnp_tickstore_ref b)
 	return place(w, e, &rec, b, (kpnp_tickstore_ref){0u});
 }
 
+/* Whether candidate t is known to differ from its base: note_entity found its rows different when it started from
+   the base with no "event". */
+static bool note_differs(const kpnp_snapenc_note *t)
+{
+	return t->start == KPNP_START_BASE && (t->key & KPNP_SNAPENC_KEY_EVENT) == 0u;
+}
+
+/* Candidate t's record, "event" ev (0: none): fresh_record's from the start noted for it, or with cls NULL a
+   removal's; judged as every record is (record_faults). t->start becomes the start used, and nothing to send after
+   all makes t KPNP_SNAPENC_NOTE_SAME (rec->none). */
+static kpnp_result note_record(se_walk *w, kpnp_snapenc_note *t, const kpnp_class *cls, uint64_t ev, se_rec *rec)
+{
+	kpnp_snapenc_memo_key k = {t->e.v, t->start == KPNP_START_BASE ? t->b.h : 0u, t->n.h, t->start, ev};
+	kpnp_result r = KPNP_OK;
+
+	memset(rec, 0, sizeof *rec);
+	rec->bytes = kpnp_span_of(REMOVAL, sizeof REMOVAL);
+	if (cls != NULL) {
+		r = fresh_record(w, &k, cls, rec, note_differs(t));
+		r = r == KPNP_OK && !rec->none ? record_faults(w, t->e, cls, rec) : r;
+		t->start = (uint8_t)k.start;
+		t->what = rec->none ? (uint8_t)KPNP_SNAPENC_NOTE_SAME : t->what;
+	}
+	return r;
+}
+
+/* The direct path ends: the parts and the tally as the mark holds them (part 0 alone, and no part's end written), and
+   every candidate taken a candidate again, with no record staged, as the selection's rising pass finds them. */
+static void direct_undo(se_walk *w)
+{
+	size_t i;
+
+	w->put = w->mark;
+	memset(w->out->part_end, 0, w->put.parts.cap * sizeof w->out->part_end[0]);
+	for (i = 0u; i < w->noted; i++) {
+		if (w->notes[i].what == KPNP_SNAPENC_NOTE_TAKEN) {
+			w->notes[i].what = KPNP_SNAPENC_NOTE_CAND;
+		}
+	}
+	w->direct = false;
+}
+
+/* The direct path: candidate t just noted (cls NULL for a removal, ev its "event" due or 0) gets its record, judged
+   (record_faults), and while every candidate so far fits the budget as the selection's rising pass judges them
+   (kpnp_snapenc_fits), goes into its part at once, taken. The first that does not fit the budget ends the direct
+   path (direct_undo): the selection ranks. A record within the budget always fits its part, so a put that fails
+   cannot happen; were it to, it ends the direct path the same way, and the selection judges every candidate
+   again. */
+static kpnp_result take_direct(se_walk *w, kpnp_snapenc_note *t, const kpnp_class *cls, uint64_t ev)
+{
+	se_tally *n = &w->put.tally;
+	size_t copied = 0u;
+	size_t bound;
+	se_rec rec;
+	kpnp_result r;
+
+	if (!w->direct || t->what != KPNP_SNAPENC_NOTE_CAND) {
+		return KPNP_OK;
+	}
+	r = note_record(w, t, cls, ev, &rec);
+	if (r != KPNP_OK || rec.none) {
+		return r;
+	}
+	bound = kpnp_varint_size(t->e.v) + rec.bytes.n;
+	if (!kpnp_snapenc_fits(w->budget, w->put.parts.cap, w->sum + bound, bound > w->most ? bound : w->most)) {
+		direct_undo(w);
+		return KPNP_OK;
+	}
+	w->sum += bound;
+	w->most = bound > w->most ? bound : w->most;
+	if (!kpnp_snapenc_parts_put(&w->put.parts, t->e, rec.bytes, &copied)) {
+		direct_undo(w);
+		return KPNP_OK;
+	}
+	t->what = KPNP_SNAPENC_NOTE_TAKEN;
+	n->records++;
+	n->direct++;
+	n->events += ev != 0u ? 1u : 0u;
+	n->bytes_copied += copied;
+	n->from_baseline += t->start == KPNP_START_BASELINE ? 1u : 0u;
+	return KPNP_OK;
+}
+
 /* Notes entity e for hold-back with a base: nothing to send (row n kept), held (cls NULL with a row n: its class
    not acknowledged), or a candidate with its rank key (a removal when n is none). No record is encoded: rows the
-   store holds as other bytes have one (canonical packing). An entity past the work array ends the notes. */
+   store holds as other bytes have one (canonical packing), unless the direct path takes it (take_direct). An entity
+   past the work array ends the notes. */
 static kpnp_result note_entity(se_walk *w, const se_ent *x, const kpnp_class *cls)
 {
 	kpnp_entity e = x->e;
@@ -577,7 +681,7 @@ static kpnp_result note_entity(se_walk *w, const se_ent *x, const kpnp_class *cl
 	}
 	t->key = kpnp_snapenc_key(ev != 0u, w->ages[e.v], w->in->number.v - w->base.num.v, e);
 	w->noted++;
-	return KPNP_OK;
+	return take_direct(w, t, cls, ev);
 }
 
 /* Entity e of the walk: in visible or not, held by the base as row b or not; noted instead with notes. */
@@ -628,37 +732,23 @@ static kpnp_result walk(se_walk *w)
 
 /* ---- hold-back with a base ---- */
 
-/* Whether candidate t is known to differ from its base: note_entity found its rows different when it started from
-   the base with no "event". */
-static bool note_differs(const kpnp_snapenc_note *t)
-{
-	return t->start == KPNP_START_BASE && (t->key & KPNP_SNAPENC_KEY_EVENT) == 0u;
-}
-
-/* kpnp_snapenc_stage_fn: candidate t's record, fresh_record's or a removal, judged as every record is
-   (record_faults), into room. */
+/* kpnp_snapenc_stage_fn: candidate t's record (note_record) into room. */
 static kpnp_result stage_record(void *user, kpnp_snapenc_note *t, kpnp_mspan room, size_t *len)
 {
 	se_walk *w = (se_walk *)user;
-	kpnp_snapenc_memo_key k = {t->e.v, t->start == KPNP_START_BASE ? t->b.h : 0u, t->n.h, t->start, 0u};
 	const kpnp_class *cls = NULL;
 	kpnp_tickstore_row rn;
 	se_rec rec;
 	kpnp_result r;
 
-	memset(&rec, 0, sizeof rec);
-	rec.bytes = kpnp_span_of(REMOVAL, sizeof REMOVAL);
 	if (t->n.h != 0u && kpnp_tickstore_row_get(w->ts, t->n, &rn) == KPNP_OK) {
 		cls = w->in->ctx->class_of(w->in->ctx->user, rn.cls);
 	}
-	r = cls != NULL || t->n.h == 0u ? KPNP_OK : KPNP_E_INVALID;
-	if (cls != NULL) {
-		k.ev = (t->key & KPNP_SNAPENC_KEY_EVENT) != 0u ? due_event(w, t->e, cls) : 0u;
-		r = fresh_record(w, &k, cls, &rec, note_differs(t));
-		r = r == KPNP_OK && !rec.none ? record_faults(w, t->e, cls, &rec) : r;
-		t->start = (uint8_t)k.start;
-		t->what = rec.none ? (uint8_t)KPNP_SNAPENC_NOTE_SAME : t->what;
+	if (cls == NULL && t->n.h != 0u) {
+		return KPNP_E_INVALID;
 	}
+	r = note_record(w, t, cls, cls != NULL && (t->key & KPNP_SNAPENC_KEY_EVENT) != 0u ? due_event(w, t->e, cls) : 0u,
+	                &rec);
 	if (r != KPNP_OK || rec.none) {
 		return r;
 	}
@@ -675,7 +765,7 @@ static kpnp_result stage_record(void *user, kpnp_snapenc_note *t, kpnp_mspan roo
 static kpnp_result place_note(se_walk *w, kpnp_snapenc_note *t)
 {
 	bool due = (t->key & KPNP_SNAPENC_KEY_EVENT) != 0u;
-	size_t before = w->out->records;
+	size_t before = w->put.tally.records;
 	se_rec rec;
 	kpnp_result r;
 
@@ -683,16 +773,16 @@ static kpnp_result place_note(se_walk *w, kpnp_snapenc_note *t)
 		return kpnp_tickstore_snap_add(w->ts, t->e, t->n);
 	}
 	if (t->what != KPNP_SNAPENC_NOTE_TAKEN) {
-		w->events_lost += due && t->what == KPNP_SNAPENC_NOTE_CAND ? 1u : 0u;
+		w->put.tally.events_lost += due && t->what == KPNP_SNAPENC_NOTE_CAND ? 1u : 0u;
 		return hold(w, t->e, t->b);
 	}
 	memset(&rec, 0, sizeof rec);
 	rec.bytes = kpnp_span_of(w->enc->mem.stage + t->at, t->len);
 	rec.baseline = t->start == KPNP_START_BASELINE;
 	r = place(w, t->e, &rec, t->b, t->n);
-	t->what = w->out->records != before ? t->what : (uint8_t)KPNP_SNAPENC_NOTE_CAND; /* held: it ages */
-	w->out->events += due && t->what == KPNP_SNAPENC_NOTE_TAKEN ? 1u : 0u;
-	w->events_lost += due && t->what == KPNP_SNAPENC_NOTE_CAND ? 1u : 0u;
+	t->what = w->put.tally.records != before ? t->what : (uint8_t)KPNP_SNAPENC_NOTE_CAND; /* held: it ages */
+	w->put.tally.events += due && t->what == KPNP_SNAPENC_NOTE_TAKEN ? 1u : 0u;
+	w->put.tally.events_lost += due && t->what == KPNP_SNAPENC_NOTE_CAND ? 1u : 0u;
 	return r;
 }
 
@@ -708,8 +798,8 @@ static kpnp_result ranked(se_walk *w)
 	s.notes = w->notes;
 	s.count = w->noted;
 	s.stage = kpnp_mspan_of(w->enc->mem.stage, KPNP_SNAPENC_STAGE_BYTES);
-	s.budget = kpnp_snapenc_parts_budget(&w->parts);
-	s.cap = w->parts.cap;
+	s.budget = w->budget;
+	s.cap = w->put.parts.cap;
 	s.stage_fn = stage_record;
 	s.user = w;
 	r = kpnp_snapenc_select(&s);
@@ -856,7 +946,7 @@ static kpnp_result player_record(se_walk *w, kpnp_span *bytes)
 static kpnp_result open_parts(se_walk *w)
 {
 	const kpnp_snapenc_in *in = w->in;
-	kpnp_snapenc_parts *p = &w->parts;
+	kpnp_snapenc_parts *p = &w->put.parts;
 	kpnp_span player;
 	size_t need = 0u;
 	kpnp_result r = player_record(w, &player);
@@ -884,8 +974,52 @@ static kpnp_result open_parts(se_walk *w)
 	return r;
 }
 
-/* Between snap_begin and snap_end: the base, part 0 and the walk. With a base the walk notes and ranked places,
-   unless the notes cannot be had (notes_ready, or an entity past them): then the rule with no base. */
+/* A direct snapshot's notes into the snapshot being built, in rising order: a record taken or nothing to send holds
+   the newest row (a removal none), any other is held as the base has it (a due "event" held back is lost, 16). */
+static kpnp_result commit_notes(se_walk *w)
+{
+	size_t i;
+	kpnp_result r = KPNP_OK;
+
+	for (i = 0u; i < w->noted && r == KPNP_OK; i++) {
+		const kpnp_snapenc_note *t = &w->notes[i];
+
+		if (t->what == KPNP_SNAPENC_NOTE_SAME || t->what == KPNP_SNAPENC_NOTE_TAKEN) {
+			r = t->n.h != 0u ? kpnp_tickstore_snap_add(w->ts, t->e, t->n) : KPNP_OK;
+		} else {
+			r = hold(w, t->e, t->b); /* HELD: while the direct path runs, every candidate is taken */
+		}
+	}
+	return r;
+}
+
+/* Hold-back with a base, the notes ready (notes_ready): the walk takes each candidate straight into its part while
+   all fit (take_direct), and the snapshot is those notes; else the walk notes, and ranked places. When the walk
+   meets an entity past the work array, the rule with no base. A walk that fails leaves the parts and the tally as
+   they were after part 0. */
+static kpnp_result build_with_base(se_walk *w)
+{
+	kpnp_result r;
+
+	w->budget = kpnp_snapenc_parts_budget(&w->put.parts);
+	w->mark = w->put;
+	w->direct = true;
+	r = walk(w);
+	if (w->direct && (r != KPNP_OK || w->unranked)) {
+		direct_undo(w);
+	}
+	if (w->unranked) {
+		w->notes = NULL;
+		return walk(w);
+	}
+	if (r != KPNP_OK) {
+		return r;
+	}
+	return w->direct ? commit_notes(w) : ranked(w);
+}
+
+/* Between snap_begin and snap_end: the base, part 0 and the walk (with a base and the notes ready,
+   build_with_base); the tally into out. */
 static kpnp_result build(se_walk *w)
 {
 	kpnp_result r;
@@ -893,14 +1027,26 @@ static kpnp_result build(se_walk *w)
 	w->has_base = base_of(w, &w->base);
 	r = open_parts(w);
 	if (r == KPNP_OK && w->has_base && notes_ready(w)) {
+		r = build_with_base(w);
+	} else if (r == KPNP_OK) {
 		r = walk(w);
-		if (!w->unranked) {
-			return r == KPNP_OK ? ranked(w) : r;
-		}
-		w->notes = NULL;
-		r = KPNP_OK;
 	}
-	return r == KPNP_OK ? walk(w) : r;
+	w->out->records = w->put.tally.records;
+	w->out->held = w->put.tally.held;
+	w->out->events = w->put.tally.events;
+	return r;
+}
+
+/* The tally of a snapshot kept into the statistics. */
+static void count_tally(kpnp_snapenc_stats *st, const se_tally *n)
+{
+	st->records_written += n->records;
+	st->held += n->held;
+	st->events += n->events;
+	st->bytes_copied += n->bytes_copied;
+	st->from_baseline += n->from_baseline;
+	st->events_lost += n->events_lost;
+	st->records_direct += n->direct;
 }
 
 /* The counts of a snapshot kept (kpnp_snapenc_stats), and when it was ranked, the client's ages. */
@@ -911,12 +1057,7 @@ static void count_kept(kpnp_snapenc *enc, const kpnp_snapenc_out *out, const se_
 	}
 	enc->st.snapshots++; /* counted for a snapshot kept, not for one that faults */
 	enc->st.parts += out->parts;
-	enc->st.records_written += out->records;
-	enc->st.held += out->held;
-	enc->st.events += out->events;
-	enc->st.bytes_copied += w->bytes_copied;
-	enc->st.from_baseline += w->from_baseline;
-	enc->st.events_lost += w->events_lost;
+	count_tally(&enc->st, &w->put.tally);
 	enc->st.unranked += w->unranked ? 1u : 0u;
 	enc->st.records_staged += w->staged;
 }
@@ -959,7 +1100,7 @@ kpnp_result kpnp_snapenc_make(kpnp_snapenc *enc, kpnp_tickstore *ts, const kpnp_
 	if (r != KPNP_OK) {
 		return r;
 	}
-	out->parts = kpnp_snapenc_parts_close(&w.parts);
+	out->parts = kpnp_snapenc_parts_close(&w.put.parts);
 	out->base = kpnp_snap_num_of(w.has_base ? in->acked.v : 0u);
 	out->tick = w.newest;
 	count_kept(enc, out, &w);

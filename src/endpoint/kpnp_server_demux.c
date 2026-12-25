@@ -23,6 +23,7 @@ static kpnp_result conn_objects(kpnp_server *s, kpnp_srv_slot *x)
 		x->addr.family == KPNP_AF_LOCAL);
 	kpnp_params_config pc;
 
+	dc.send_queue[1] = s->s1_queue;
 	kpnp_srv_session_config(s, x, &pc);
 	return kpnp_endpump_open(&x->conn, &x->conn_arena, &x->level_arena, &dc, &pc, s->now);
 }

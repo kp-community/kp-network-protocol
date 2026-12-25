@@ -16,6 +16,8 @@
 
 #define SOUND_CLASS 3u           /* the profile's kp.sound */
 #define LATE_EVERY 5u            /* every entity whose number is a multiple of this takes the late class */
+#define TE_MESSAGE 4u            /* protocol 32's temporary entity message */
+#define TE_EXPLOSION 5u          /* ... and its explosion effect */
 
 static kc_profile g_profile;
 static bool g_profile_set;
@@ -223,7 +225,7 @@ bool esim_repl_create(esim_world *w)
 	for (i = 0u; ok && i < w->sc->npeers; i++) {
 		ok = w->sc->peer[i].kind == ESIM_PEER_KPNP && peer_create(w, r, i);
 	}
-	if (ok && r->cfg->dump != 0u) {
+	if (ok && r->cfg->dump != 0u && !w->due_only) { /* the run that keeps every probe writes the chain */
 		esim_repl_dump_open(w);
 	}
 	return ok && sim_clock_push(&w->clock, r->tick_us, SIM_EV_APP, 0u, 0u) && frames_start(w);
@@ -441,7 +443,7 @@ bool esim_repl_reliable(const esim_repl *r, uint64_t t, uint32_t e)
 {
 	uint64_t h = (t * UINT64_C(0x9E3779B97F4A7C15)) ^ ((uint64_t)e * UINT64_C(0xC2B2AE3D27D4EB4F)) ^ r->cfg->seed;
 
-	return ((h >> 29) & 1u) != 0u;
+	return r->cfg->unreliable == 0u && ((h >> 29) & 1u) != 0u;
 }
 
 /* The class array the server's engine gives: the world's, with the late class where it is declared. */
@@ -532,7 +534,9 @@ static void make_snapshot(esim_world *w, esim_peer *p)
 	}
 }
 
-static void send_event(esim_world *w, esim_peer *p, uint32_t e)
+/* While the tick's "events" last (*sent counts the tries, refused ones too), the sound EVENT of entity e, reliable
+   or not by the seeded rule (every one unreliable with "unreliable 1"). */
+static void send_event(esim_world *w, esim_peer *p, uint32_t e, uint32_t *sent)
 {
 	esim_repl *r = w->repl;
 	esim_rcount *n = &r->peer[p->index].n;
@@ -541,6 +545,10 @@ static void send_event(esim_world *w, esim_peer *p, uint32_t e)
 	gs_sound row;
 	kpnp_result res;
 
+	if (*sent >= r->cfg->events) {
+		return;
+	}
+	(*sent)++;
 	memset(&row, 0, sizeof row);
 	row.index = (uint32_t)s->event;
 	row.entity = e;
@@ -566,21 +574,60 @@ static void send_event(esim_world *w, esim_peer *p, uint32_t e)
 	n->unrel_sent += 1u - eo.reliable;
 }
 
-/* The sound EVENTs of the entities in the client's view that fired an "event" this tick, at most "events". */
+/* While the tick's "units" last (*units counts them), a temporary-entity unit for entity e, unreliable: protocol
+   32's message 4 with an explosion at the entity's origin (the effect, then x, y and z as 16-bit eighths of a unit,
+   little-endian). One refused for want of room is dropped and counted as a refused event is. */
+static void send_unit(esim_world *w, esim_peer *p, uint32_t e, uint32_t *units)
+{
+	esim_repl *r = w->repl;
+	esim_rcount *n = &r->peer[p->index].n;
+	const gs_entity *s = &r->world->stage[e].s;
+	uint8_t unit[ESIM_REPL_UNIT_BYTES] = {TE_MESSAGE, TE_EXPLOSION};
+	kpnp_game_bytes g;
+	kpnp_result res;
+	unsigned k;
+
+	if (*units >= r->cfg->units) {
+		return;
+	}
+	(*units)++;
+	for (k = 0u; k < 3u; k++) {
+		float f = s->origin[k] * 8.0f;
+		int32_t v = !(f > -32768.0f) ? -32768 : (f >= 32767.0f ? 32767 : (int32_t)f); /* what 16 bits hold */
+		uint16_t eighths = (uint16_t)(v & 0xffff);
+
+		unit[2u + 2u * k] = (uint8_t)(eighths & 0xffu);
+		unit[3u + 2u * k] = (uint8_t)(eighths >> 8);
+	}
+	memset(&g, 0, sizeof g);
+	g.size = (uint32_t)sizeof g;
+	g.kind = KPNP_GB_LEGACY;
+	g.unit = kpnp_span_of(unit, sizeof unit);
+	ESIM_TIMED(w, ESIM_PH_S_EVENT_OUT, p->index, res = kpnp_server_game_bytes(w->s, p->cid, &g));
+	if (res == KPNP_E_BUFFER) {
+		n->ev_refused++;
+	} else if (res != KPNP_OK) {
+		esim_breach(w, "%s: kpnp_server_game_bytes gave %d", p->cfg->name, (int)res);
+	}
+}
+
+/* The entities in the client's view that fired an "event" this tick, in view order: each one's sound EVENT
+   (send_event), then its unit (send_unit), each while the tick's own last, so that sounds and units alternate. */
 static void send_events(esim_world *w, esim_peer *p)
 {
 	esim_repl *r = w->repl;
 	kpnp_view v;
 	uint32_t sent = 0u;
+	uint32_t units = 0u;
 	size_t k;
 
 	view_of(r, p, &v);
-	for (k = 0u; k < v.visible_count && sent < r->cfg->events; k++) {
+	for (k = 0u; k < v.visible_count && (sent < r->cfg->events || units < r->cfg->units); k++) {
 		uint32_t e = (uint32_t)v.visible[k].v;
 
 		if (e < r->edicts && r->world->stage[e].s.event != 0) {
-			send_event(w, p, e);
-			sent++;
+			send_event(w, p, e, &sent);
+			send_unit(w, p, e, &units);
 		}
 	}
 }

@@ -583,7 +583,8 @@ static void units_joined_until_the_flush(void)
 }
 
 /* 9.2, 9.3, REQ-LEGACY-003, REQ-GAMEDATA-003: L1, G1, L2 sent reliably reach the client as L1, G1, L2: a unit of
-   the other type makes the body held go first, and so does an event record (9.1), and a unit after a record. */
+   the other type makes the body held go first. A record, a unit and a record of the same tick are held in a body
+   of each kind; the flush queues the records' body, begun first, with both records, then the unit's (9.1). */
 static void order_kept_across_types(void)
 {
 	static const uint8_t l1[] = {12u, '1', 0u};
@@ -609,13 +610,13 @@ static void order_kept_across_types(void)
 	TEST_CHECK(kpnp_test_pair_events(cli(), KPNP_SESEV_GAME_BYTES) == 3u);
 	TEST_CHECK(event_with(1u, true, 1100u) == KPNP_OK && take_now().sends == 0u);
 	TEST_CHECK(send_unit(legacy(), kpnp_span_of(l3, sizeof l3), true, NULL) == KPNP_OK);
-	t = take_now();
-	TEST_CHECK(t.sends == 1u && t.send[0].kind == KPNP_SACT_SEND_S0 && t.send[0].msg_type.v == KPNP_MSG_EVENT);
+	TEST_CHECK(take_now().sends == 0u);
 	TEST_CHECK(event_with(1u, true, 1100u) == KPNP_OK);
-	t = take_now();
-	TEST_CHECK(t.sends == 1u && body_is(t.send[0].body, 1u, kpnp_span_of(l3, sizeof l3)));
+	TEST_CHECK(take_now().sends == 0u);
 	t = take();
-	TEST_CHECK(t.sends == 1u && t.send[0].msg_type.v == KPNP_MSG_EVENT);
+	TEST_CHECK(t.sends == 2u && t.send[0].kind == KPNP_SACT_SEND_S0 && t.send[0].msg_type.v == KPNP_MSG_EVENT);
+	TEST_CHECK(t.send[1].kind == KPNP_SACT_SEND_S0 && kpnp_msg_type_eq(t.send[1].msg_type, legacy()));
+	TEST_CHECK(body_is(t.send[1].body, 1u, kpnp_span_of(l3, sizeof l3)));
 }
 
 /* A body is at most the largest direct body: a unit the body held cannot take makes it go first and begins the
@@ -711,40 +712,44 @@ static size_t event_head(uint64_t tick)
 	return kpnp_varint_size(1u) + kpnp_varint_size(tick);
 }
 
-/* 9.1: a record that cannot join a body of units, because a body of its tick held before them leaves it with the
-   room to join but a new body has no room for its head, goes alone: EVENT (tick 200, a head of three bytes), a
-   unit of one byte, and an EVENT whose record would just fill the body the unit's would make are three messages,
-   in order, no body held above the largest direct body. */
+/* 9.1: with a body of units held on the way, a record against the records' body held keeps to the cap: one whose
+   head and bytes pass the cap goes alone after the held records body, one that just fits a new body (h + rec, the
+   boundary) sends the held body and begins its own, and the units body stays held and unchanged throughout, so no
+   body is held above the largest direct body. EVENT bodies of tick 200 have a head of three bytes. */
 static void record_after_units_alone_at_the_cap(void)
 {
 	static const uint8_t one[] = {12u};
 	const size_t h = event_head(200u);
+	const size_t units = kpnp_framed_size(legacy(), 2u); /* the serial and the unit */
 	size_t rec;
-	size_t cap;
 	taken t;
 
 	entered_pair();
 	TEST_CHECK(h == 3u);
 	TEST_CHECK(event_with(200u, true, 1100u) == KPNP_OK);
-	TEST_CHECK(send_unit(legacy(), kpnp_span_of(one, sizeof one), true, NULL) == KPNP_OK);
-	t = take_now();
+	t = take();
 	TEST_ASSERT(t.sends == 1u && t.send[0].msg_type.v == KPNP_MSG_EVENT && t.send[0].body.n > h);
 	rec = t.send[0].body.n - h;
-	cap = rec + 2u; /* the unit's body (the serial and the unit) and the record: the cap, with no room for a head */
-	TEST_CHECK(held().s0 == kpnp_framed_size(legacy(), 2u));
-	TEST_CHECK(event_with(200u, true, cap) == KPNP_OK);
+	TEST_CHECK(event_with(200u, true, 1100u) == KPNP_OK);
+	TEST_CHECK(send_unit(legacy(), kpnp_span_of(one, sizeof one), true, NULL) == KPNP_OK);
+	TEST_CHECK(take_now().sends == 0u);
+	TEST_CHECK(held().s0 == kpnp_framed_size(kpnp_msg_type_of(KPNP_MSG_EVENT), h + rec) + units);
+	TEST_CHECK(event_with(200u, true, rec + 2u) == KPNP_OK); /* no room for a head beside the record: alone */
 	t = take_now();
+	TEST_CHECK(t.sends == 2u && t.send[0].msg_type.v == KPNP_MSG_EVENT && t.send[0].body.n == h + rec);
+	TEST_CHECK(t.send[1].msg_type.v == KPNP_MSG_EVENT && t.send[1].body.n == h + rec);
+	TEST_CHECK(held().s0 == units);
+	TEST_CHECK(event_with(200u, true, h + rec) == KPNP_OK); /* nothing held of records: a new body takes it whole */
+	TEST_CHECK(take_now().sends == 0u);
+	TEST_CHECK(held().s0 == kpnp_framed_size(kpnp_msg_type_of(KPNP_MSG_EVENT), h + rec) + units);
+	TEST_CHECK(event_with(200u, true, h + rec) == KPNP_OK); /* the boundary: the held body goes, a new one begins */
+	t = take_now();
+	TEST_CHECK(t.sends == 1u && t.send[0].msg_type.v == KPNP_MSG_EVENT && t.send[0].body.n == h + rec);
+	TEST_CHECK(held().s0 == kpnp_framed_size(kpnp_msg_type_of(KPNP_MSG_EVENT), h + rec) + units);
+	t = take(); /* the units body, held since before the records body began, goes first */
 	TEST_CHECK(t.sends == 2u && kpnp_msg_type_eq(t.send[0].msg_type, legacy()) && t.send[0].body.n == 2u);
 	TEST_CHECK(t.send[1].msg_type.v == KPNP_MSG_EVENT && t.send[1].body.n == h + rec);
 	TEST_CHECK(held().s0 == 0u && take().sends == 0u);
-	TEST_CHECK(event_with(200u, true, h + rec) == KPNP_OK); /* the boundary: a new body takes it whole */
-	TEST_CHECK(send_unit(legacy(), kpnp_span_of(one, sizeof one), true, NULL) == KPNP_OK);
-	TEST_CHECK(take_now().sends == 1u);
-	TEST_CHECK(event_with(200u, true, h + rec) == KPNP_OK);
-	t = take_now();
-	TEST_CHECK(t.sends == 1u && kpnp_msg_type_eq(t.send[0].msg_type, legacy()));
-	TEST_CHECK(held().s0 == kpnp_framed_size(kpnp_msg_type_of(KPNP_MSG_EVENT), h + rec));
-	TEST_CHECK(take().sends == 1u);
 }
 
 /* A level block too small for the two bodies: the units are not held but each goes alone at its call. */
@@ -790,7 +795,8 @@ static void oversize_unreliable_after_a_direct_body(void)
 	TEST_CHECK(held().direct == 0u);
 }
 
-/* A unit after an EVENT body held on the direct way: the record's body goes first, then the unit's at the flush. */
+/* A unit after an EVENT body held on the direct way: both held; the flush queues the record's body, begun first,
+   then the unit's. */
 static void unit_after_a_direct_event_body(void)
 {
 	static const uint8_t a[] = {12u, 'a', 0u};
@@ -800,11 +806,10 @@ static void unit_after_a_direct_event_body(void)
 	TEST_CHECK(event_with(1u, false, 1100u) == KPNP_OK);
 	TEST_CHECK(take_now().sends == 0u && held().direct != 0u);
 	TEST_CHECK(send_unit(legacy(), kpnp_span_of(a, sizeof a), false, NULL) == KPNP_OK);
-	t = take_now();
-	TEST_CHECK(t.sends == 1u && t.send[0].kind == KPNP_SACT_SEND_DIRECT && t.send[0].msg_type.v == KPNP_MSG_EVENT);
+	TEST_CHECK(take_now().sends == 0u);
 	t = take();
-	TEST_CHECK(t.sends == 1u && t.send[0].kind == KPNP_SACT_SEND_DIRECT);
-	TEST_CHECK(kpnp_msg_type_eq(t.send[0].msg_type, legacy()));
+	TEST_CHECK(t.sends == 2u && t.send[0].kind == KPNP_SACT_SEND_DIRECT && t.send[0].msg_type.v == KPNP_MSG_EVENT);
+	TEST_CHECK(t.send[1].kind == KPNP_SACT_SEND_DIRECT && kpnp_msg_type_eq(t.send[1].msg_type, legacy()));
 }
 
 /* A level-prefixed body: serial, then the bytes of rest. */

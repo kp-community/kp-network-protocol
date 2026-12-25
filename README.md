@@ -38,6 +38,10 @@ interface headers in `include/kpnp/` are under the MIT licence, so that any engi
 is built with CMake presets (`CMakePresets.json`): for example `cmake --workflow --preset gcc` configures, builds
 and tests.
 
+A server's `conn_arena_budget` of 0 selects the default connection memory, which keeps up to four file pieces in
+flight on stream 1. An explicit budget, however large, keeps one: a file then fetches at about a quarter of the
+default's speed. It is never refused for that, so pass 0 unless a smaller ceiling is needed.
+
 ## Interface stability
 
 libkpnp's interface is API v1, frozen since the commit that added `tests/api/api_v1.lock.txt`. It is the headers engine
@@ -59,8 +63,8 @@ code includes: `kpnp/kpnp.h`, `kpnp/types.h`, `kpnp/ports.h`, `kpnp/diag.h`, `kp
   as they are.
 - **Not covered.** The tools headers (`kpnp/codec.h` and the rest of `kpnp/codec/`, `kpnp/registry.h`, `kpnp/arena.h`)
   are for tools, which build against the library they ship with.
-- **Pin a release or a commit.** A consumer pins a release tag (the first is `v0.1.0`, a pre-release while the
-  specification is a draft) or a commit of this repository.
+- **Pin a release or a commit.** A consumer pins a release tag (the current is `v0.2.0`, after the first, `v0.1.0`;
+  both are pre-releases while the specification is a draft) or a commit of this repository.
 
 The test `api.frozen` holds the headers to the lock (`tools/gen_api_lock.py`): every function (exported with
 `KPNP_API`, or `static inline` with its body), typedef, struct member, constant and preprocessor line, members and
@@ -68,7 +72,7 @@ enum constants in their order, with each addition recorded under the revision th
 end of its list" (a new constant only after an enum's locked ones, never with a number the enum uses) and "a struct
 that starts with `size`" (no other struct, and no value type, gains a member). The behaviour half of the promise (what
 a value means, which calls are accepted, a diagnostic's kind) is held by the unit tests and `api.stats`, not by the
-lock. The library's own version (0.1.0) is separate and says nothing about the interface.
+lock. The library's own version (0.2.0) is separate and says nothing about the interface.
 
 ## Status
 

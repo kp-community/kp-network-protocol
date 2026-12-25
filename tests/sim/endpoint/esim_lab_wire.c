@@ -40,6 +40,7 @@
 #define WIRE_LISTED 16u
 #define WIRE_UDP_BYTES 28u /* IPv4 and UDP headers */
 #define WIRE_SNAP_CAP_MAX 2000000u
+#define WIRE_MIX 2u /* the message types counted per snapshot interval in the steady window: EVENT and LEGACY */
 
 typedef struct wcount {
 	uint64_t dgs, bytes, header;
@@ -65,6 +66,7 @@ typedef struct wpeer {
 	uint64_t ring_no[WIRE_RING];
 	bool ring_based[WIRE_RING];
 	uint64_t acc; /* server to client bytes since the newest snapshot's first part */
+	uint64_t acc_msgs[WIRE_MIX]; /* ... and its messages of the types WIRE_MIX names */
 	bool have_snap;
 	bool kpnp;           /* a KPNP client: the only kind counted */
 	wtransit *transit[2];
@@ -87,6 +89,7 @@ struct esim_lab_wire {
 	uint32_t mask; /* the transit rings: size less one */
 	lab_series rates; /* room for one value a client, used again for each rate written */
 	lab_series snap[WIRE_WINDOWS];
+	lab_series mix[WIRE_MIX]; /* per snapshot interval of the steady window, the messages of each WIRE_MIX type */
 	lab_series level_time, level_based;
 	uint64_t refused, connless;
 	wrefused listed[WIRE_LISTED];
@@ -107,6 +110,7 @@ static const char *const TYPE_NAME[WIRE_TYPES] = {
 static const char *const CAUSE_S2C[WIRE_CAUSES] = {"close", "snap", "snap_part", "stream", "unit", "ack", "other"};
 static const char *const CAUSE_C2S[WIRE_CAUSES] = {"close", "input_cmd", "input_ack", "stream", "ack", "cevent", "other"};
 static const char *const WINDOW_NAME[WIRE_WINDOWS] = {"level", "steady", "run"};
+static const unsigned MIX_TYPE[WIRE_MIX] = {KPNP_MSG_EVENT, KPNP_MSG_LEGACY};
 static const char *const DIR_NAME[2] = {"c2s", "s2c"};
 
 /* ---- one datagram, dissected ---- */
@@ -341,12 +345,26 @@ static void note_refused(struct esim_lab_wire *wr, const esim_world *w, uint32_t
 	}
 }
 
+/* The EVENT and LEGACY messages of an interval that ends now, in the steady window, and the count of the next. */
+static void mix_interval(struct esim_lab_wire *wr, wpeer *p, const dgram *g, bool ends)
+{
+	unsigned k;
+
+	for (k = 0u; k < WIRE_MIX; k++) {
+		if (ends && p->have_snap && p->open[WIRE_STEADY]) {
+			lab_series_add(&wr->mix[k], p->acc_msgs[k]);
+		}
+		p->acc_msgs[k] = (ends ? 0u : p->acc_msgs[k]) + g->d.type_n[MIX_TYPE[k]];
+	}
+}
+
 /* A snapshot's first part ends the interval of the one before, in each window open; the bytes of an interval
    are all the server sent the client from one first part to the next. */
 static void snapshot_interval(struct esim_lab_wire *wr, wpeer *p, const dgram *g)
 {
 	unsigned win;
 
+	mix_interval(wr, p, g, g->snap0);
 	if (g->snap0) {
 		for (win = 0u; win < WIRE_WINDOWS && p->have_snap; win++) {
 			if (p->open[win]) {
@@ -484,8 +502,13 @@ static bool reserve_series(struct esim_lab_wire *wr, const esim_world *w, uint64
 	size_t levels = (size_t)w->sc->npeers * 64u + 256u;
 	uint64_t est = snap_est(w, tick_us);
 	size_t cap = est > WIRE_SNAP_CAP_MAX ? WIRE_SNAP_CAP_MAX : (size_t)est;
+	bool ok = true;
+	unsigned k;
 
-	return lab_series_reserve(&wr->snap[WIRE_LEVEL], levels * 8u) &&
+	for (k = 0u; k < WIRE_MIX; k++) {
+		ok = ok && lab_series_reserve_for(&wr->mix[k], cap, est);
+	}
+	return ok && lab_series_reserve(&wr->snap[WIRE_LEVEL], levels * 8u) &&
 	       lab_series_reserve_for(&wr->snap[WIRE_STEADY], cap, est) &&
 	       lab_series_reserve_for(&wr->snap[WIRE_RUN], cap, est) && lab_series_reserve(&wr->level_time, levels) &&
 	       lab_series_reserve(&wr->level_based, levels) &&
@@ -568,6 +591,9 @@ void esim_lab_wire_destroy(esim_world *w)
 	}
 	for (i = 0u; i < WIRE_WINDOWS; i++) {
 		lab_series_free(&wr->snap[i]);
+	}
+	for (i = 0u; i < WIRE_MIX; i++) {
+		lab_series_free(&wr->mix[i]);
 	}
 	lab_series_free(&wr->level_time);
 	lab_series_free(&wr->level_based);
@@ -806,6 +832,20 @@ static void sum_peers(const struct esim_lab_wire *wr, unsigned dir, unsigned win
 	}
 }
 
+/* The EVENT and LEGACY messages of each snapshot interval of the steady window, by type name. */
+static void put_mix(lab_json *j, struct esim_lab_wire *wr)
+{
+	lab_summary sum;
+	unsigned k;
+
+	lab_json_object(j, "messages_per_snapshot");
+	for (k = 0u; k < WIRE_MIX; k++) {
+		lab_series_summary(&wr->mix[k], &sum);
+		lab_json_summary(j, TYPE_NAME[MIX_TYPE[k]], &sum);
+	}
+	lab_json_end(j);
+}
+
 static void put_bytes(lab_json *j, struct esim_lab_wire *wr, unsigned dir, unsigned win)
 {
 	wcount tot;
@@ -819,6 +859,9 @@ static void put_bytes(lab_json *j, struct esim_lab_wire *wr, unsigned dir, unsig
 	if (dir == 1u) {
 		lab_series_summary(&wr->snap[win], &sum);
 		lab_json_summary(j, "per_snapshot", &sum);
+	}
+	if (dir == 1u && win == WIRE_STEADY) {
+		put_mix(j, wr);
 	}
 	lab_json_u64(j, "header", tot.header);
 	put_counts(j, &tot);

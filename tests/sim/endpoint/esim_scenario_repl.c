@@ -83,12 +83,14 @@ static int play_ok(const esim_world_cfg *wc, char *err, size_t errsize)
 	return what == NULL ? 1 : bad(err, errsize, "world: play", what);
 }
 
-/* One key of the world line. */
+/* One key of the world line. "sounds" is the classic world's "events" (the most sound EVENTs a client a tick), which
+   a play world's "events" (a per mille) hides. */
 static int world_key(esim_world_cfg *wc, const char *k, const char *v, char *err, size_t errsize)
 {
-	static const char *const NAMES[] = {"present", "visible", "edicts", "baselines", "events", "read", "dump"};
+	static const char *const NAMES[] = {"present", "visible", "edicts", "baselines", "events", "read", "dump", "sounds",
+		"units", "unreliable"};
 	uint32_t *const counts[] = {&wc->present, &wc->visible, &wc->edicts, &wc->baselines, &wc->events, &wc->read,
-		&wc->dump};
+		&wc->dump, &wc->events, &wc->units, &wc->unreliable};
 	size_t i;
 
 	if (wc->scene.kind == KC_SCENE_PLAY) {
