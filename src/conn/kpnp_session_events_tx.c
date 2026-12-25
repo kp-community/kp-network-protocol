@@ -45,9 +45,9 @@ static kpnp_msg_type type_of(const struct kpnp_session_events *ev, unsigned way,
 }
 
 /* The bytes the body of kind held on way takes once queued: framed on stream 0, its entry and body direct. */
-static uint64_t held_bytes(struct kpnp_session_events *ev, unsigned way, unsigned kind)
+static uint64_t held_bytes(const struct kpnp_session_events *ev, unsigned way, unsigned kind)
 {
-	size_t len = body_of(ev, way, kind)->len;
+	size_t len = ev->body[way][kind].len;
 
 	if (len == 0u) {
 		return 0u;
@@ -58,7 +58,7 @@ static uint64_t held_bytes(struct kpnp_session_events *ev, unsigned way, unsigne
 
 void kpnp_session_flush_held(const kpnp_session *s, kpnp_session_held *out)
 {
-	struct kpnp_session_events *ev = kpnp_session_events_of(s);
+	const struct kpnp_session_events *ev = kpnp_session_events_of(s);
 	unsigned kind;
 
 	memset(out, 0, sizeof *out);
@@ -351,7 +351,10 @@ kpnp_result kpnp_session_events_unit(kpnp_session *s, const kpnp_session_unit *u
 	kpnp_events_place p;
 
 	/* The records' pair first: a unit never takes the memory the records need, so a record fails for memory only
-	   where one pair for both would. Without the units' pair the unit goes alone. */
+	   where one pair for both would. Without the units' pair the unit goes alone. No reserve is kept for the
+	   block's later takers (the input area at the level's first command): what they need depends on the level's
+	   classes, and a block too small for a level's areas closes that connection only, whichever area finds it
+	   short (kpnp_srv_level_block); the default block holds both pairs beside them. */
 	if (kpnp_session_decl_block(s) != NULL && take_pair(s, KPNP_SESSION_KIND_RECORDS) == KPNP_OK) {
 		(void)take_pair(s, KPNP_SESSION_KIND_UNITS);
 	}

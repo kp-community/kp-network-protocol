@@ -2,11 +2,12 @@
 /* The events area of a session (kpnp_session_repl.h): EVENT (9.1) and CEVENT (9.5).
 
    Server. kpnp_session_events_send writes one event record and joins it into the EVENT of its way (sm/kpnp_events.h):
-   one body on stream 0 and one direct, each of the records of one tick, at most the largest direct body
+   a records body on stream 0 and one direct, each of the records of one tick, at most the largest direct body
    (direct_max) and the peer's max_message, held in the level's block until kpnp_session_flush queues them; a record
-   that no empty body takes goes alone. The game's units (kpnp_session_gamebytes.h) are joined into the same two
-   bodies, a body holding one type: a record or unit of another type than the body held makes it go first. Order
-   is kept within each way. A CEVENT of the current level is read whole
+   that no empty body takes goes alone. The game's units (kpnp_session_gamebytes.h) are joined into a units body of
+   their own on each way, a body holding one type: a unit of the other type makes the units body go first, and
+   neither kind's body makes the other's go first. Order is kept within each kind and way, and the flush queues a
+   way's bodies in the order they were begun (kpnp_session_events_tx.c). A CEVENT of the current level is read whole
    (REQ-CEVENT-005 to -007, -011); a fault is a protocol error (KPNP_DIAG_CEVENT_BAD). Its records are measured by
    their class's allowance (9.5), and those beyond it are discarded (KPNP_DIAG_CEVENT_RATE, once a message), never a
    close. The rest wait in the hold queue (kpnp_session_hold.h) behind its "after" as a COMMAND does (10), and are
@@ -31,7 +32,8 @@
 #include "conn/kpnp_session.h"
 #include "conn/kpnp_session_repl.h"
 
-/* The bytes create takes on either side, alignment included. */
+/* The bytes create takes on either side, alignment included. A 64-bit build's area takes 255 of them (the assert in
+   kpnp_session_events.c): a member added to struct kpnp_session_events raises this figure with it. */
 #define KPNP_SESSION_EVENTS_NEED 256u
 
 /* 9.5: a client's unreliable CEVENT still unsent this long after it was queued is dropped. */
@@ -69,7 +71,7 @@ typedef struct kpnp_session_event_info {
    such event is being given, and on a server. */
 bool kpnp_session_events_info(const kpnp_session *s, kpnp_session_event_info *out);
 
-/* Server: the bytes held for the next kpnp_session_flush (records, and units joined with them): on stream 0 as
+/* Server: the bytes held for the next kpnp_session_flush (the records bodies and the units bodies): on stream 0 as
    framed bytes (s0), and in the direct queue as each message's entry and body (direct). Every room figure the
    endpoint gives an area leaves them free. */
 typedef struct kpnp_session_held {

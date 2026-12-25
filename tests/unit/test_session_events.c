@@ -21,6 +21,7 @@
 #include "conn/kpnp_session_events.h"
 #include "conn/kpnp_session_gamebytes.h"
 #include "conn/kpnp_session_hold.h"
+#include "conn/kpnp_session_impl.h"
 #include "conn/kpnp_session_input.h"
 #include "kpnp/codec/decl.h"
 #include "kpnp/diag.h"
@@ -692,6 +693,30 @@ static void records_and_units_in_turn(void)
 	TEST_CHECK(held().s0 == 0u && held().direct == 0u);
 }
 
+/* 9.1: a flush that finds fewer than four actions free in the ring (one for each body it may queue) waits, the four
+   bodies held, and the flush after the actions are taken queues them. White-box: every call that queues an action
+   is refused while one waits, and the endpoint takes them all after each call, so no call of the interface finds
+   the ring short. */
+static void flush_waits_for_the_ring(void)
+{
+	kpnp_session_held h;
+
+	entered();
+	TEST_CHECK(boom(1u, 5u, true) == KPNP_OK && boom(3u, 5u, false) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, true) == KPNP_OK);
+	TEST_CHECK(unit(KPNP_MSG_LEGACY, g_ua, sizeof g_ua, false) == KPNP_OK);
+	take(srv());
+	TEST_CHECK(g_sent_n == 0u);
+	h = held();
+	srv()->s->act_n = KPNP_SESSION_ACTIONS - 3u;
+	TEST_CHECK(kpnp_session_flush(srv()->s, g_pair.now) == KPNP_OK);
+	TEST_CHECK(srv()->s->act_n == KPNP_SESSION_ACTIONS - 3u && held().s0 == h.s0 && held().direct == h.direct);
+	srv()->s->act_n = 0u;
+	TEST_CHECK(flush() == KPNP_OK && g_sent_n == 4u);
+	TEST_CHECK(queued(0u).s0 == h.s0 && queued(0u).direct == h.direct);
+	TEST_CHECK(held().s0 == 0u && held().direct == 0u);
+}
+
 /* REQ-LEGACY-003, 9.1: a LEGACY unit after a GAMEDATA unit (and the reverse) makes the units body go first at its
    call, and a record of another tick the records body, the other kind's body staying held each time. */
 static void a_new_type_or_tick_begins_a_body(void)
@@ -1278,6 +1303,7 @@ TEST_LIST = {
 	{"before_enter", before_enter},
 	{"refusals_change_nothing", refusals_change_nothing},
 	{"records_and_units_in_turn", records_and_units_in_turn},
+	{"flush_waits_for_the_ring", flush_waits_for_the_ring},
 	{"a_new_type_or_tick_begins_a_body", a_new_type_or_tick_begins_a_body},
 	{"a_full_body_goes_the_other_stays", a_full_body_goes_the_other_stays},
 	{"units_go_first_records_stay", units_go_first_records_stay},
