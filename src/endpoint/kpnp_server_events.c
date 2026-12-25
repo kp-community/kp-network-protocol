@@ -371,18 +371,34 @@ static kpnp_time_us slot_wake(const kpnp_server *s, const kpnp_srv_slot *x)
 	return kpnp_session_flush_due(x->conn.sess) || kpnp_srv_files_due(x) ? s->now : kpnp_endpump_wake(&x->conn);
 }
 
+/* Whether x is pending or active: a slot whose wake can be other than never. live counts down the ones left. */
+static bool live_slot(const kpnp_srv_slot *x, size_t *live)
+{
+	if (x->state != KPNP_SLOT_PENDING && x->state != KPNP_SLOT_ACTIVE) {
+		return false;
+	}
+	(*live)--;
+	return true;
+}
+
 /* 5.5 */
 kpnp_time_us kpnp_server_wake(const kpnp_server *s)
 {
 	kpnp_time_us wake = kpnp_time_never();
+	size_t live;
 	size_t i;
 
 	if (s == NULL) {
 		return wake;
 	}
-	for (i = 0u; i < s->n_slots; i++) {
-		kpnp_time_us t = slot_wake(s, &s->slot[i]);
+	live = s->n_pending + s->n_active; /* the slots after the last live one are never due: not looked at */
+	for (i = 0u; i < s->n_slots && live > 0u; i++) {
+		kpnp_time_us t;
 
+		if (!live_slot(&s->slot[i], &live)) {
+			continue;
+		}
+		t = slot_wake(s, &s->slot[i]);
 		if (kpnp_time_lt(t, wake)) {
 			wake = t;
 		}
@@ -394,14 +410,20 @@ kpnp_time_us kpnp_server_wake(const kpnp_server *s)
 kpnp_result kpnp_server_due(const kpnp_server *s, kpnp_time_us now, kpnp_conn_id *ids, size_t cap, size_t *n)
 {
 	size_t k = 0u;
+	size_t live;
 	size_t i;
 
 	if (s == NULL || n == NULL || (ids == NULL && cap > 0u) || kpnp_time_lt(now, s->now)) {
 		return KPNP_E_INVALID;
 	}
-	for (i = 0u; i < s->n_slots; i++) {
-		kpnp_time_us t = slot_wake(s, &s->slot[i]);
+	live = s->n_pending + s->n_active; /* as kpnp_server_wake */
+	for (i = 0u; i < s->n_slots && live > 0u; i++) {
+		kpnp_time_us t;
 
+		if (!live_slot(&s->slot[i], &live)) {
+			continue;
+		}
+		t = slot_wake(s, &s->slot[i]);
 		if (t.v == KPNP_TIME_NEVER || kpnp_time_lt(now, t)) {
 			continue; /* never is not due, even at a now of KPNP_TIME_NEVER */
 		}
