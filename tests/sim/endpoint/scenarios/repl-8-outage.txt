@@ -4,7 +4,9 @@
 # evicted, and none closes.
 # The store's budget of 2,000,000 bytes leaves no room for hold-back's work array (8 clients' states and the
 # encoder's share), so the encoder ranks nothing: every snapshot with a base is made by the rule with no base and
-# counted in unranked (688 here); nothing is held back, as no snapshot passes the client's room.
+# counted in unranked (648 here); nothing is held back, as no snapshot passes the client's room. The budget also
+# holds the 8 clients' kept events (16,648 bytes each), which leave the store fewer pages: given those bytes back,
+# the run is the same as without them.
 scenario: repl-8-outage
 seed: 7
 
@@ -34,4 +36,4 @@ expect world c_closed = 0
 expect world evicted_min >= 1
 expect world no_base > 0
 
-hash: f14e500a2b6d2a681fdf776a58a5adc35180c9f071414df5ceb21ab3f8fbec6e
+hash: 3c428370ba9ab17e27a32fef947035f2b420aa99d8cef072f2dffebe14d00db9

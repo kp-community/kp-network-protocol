@@ -475,6 +475,11 @@ static void page_from_the_classes(void)
 
 /* ---- memory ---- */
 
+/* What a store of the least entity numbers (2048) takes in its fixed part for the kept events of conns client
+   slots: E x 8 + KPNP_TICKSTORE_EVENT_HEAD bytes a slot, and a bit an entity number for whether its "event"
+   compares signed. A configured budget not raised by as much leaves the store fewer pages. */
+#define KEPT_EVENTS(conns) ((size_t)(conns) * (2048u * 8u + KPNP_TICKSTORE_EVENT_HEAD) + 2048u / 8u)
+
 /* tick_store_budget holds the level blocks, two a connection of at most a quarter of its share each, and the store
    the rest; 0 gives each block the default. */
 static void budget_shared_with_level_blocks(void)
@@ -485,7 +490,8 @@ static void budget_shared_with_level_blocks(void)
 	TEST_CHECK(kpnp_srv_level_block(7u, 2u) == 1u);
 	TEST_CHECK(kpnp_srv_level_block((size_t)524288u, 2u) == 65536u);
 	sh_config(&g, 2u);
-	g.cfg.tick_store_budget = 524288u; /* the store's share holds the snapshot encoder and part buffer too */
+	/* the store's share holds the snapshot encoder and part buffer too, and the kept events of two slots */
+	g.cfg.tick_store_budget = 524288u + KEPT_EVENTS(2u);
 	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
 	TEST_ASSERT(classes(g.s) == KPNP_OK);
 	TEST_CHECK(g.s->block_budget == 65536u);
@@ -493,7 +499,7 @@ static void budget_shared_with_level_blocks(void)
 	put(1u, 1u);
 	put(39u, 2u);
 	TEST_CHECK(tick(1u) == KPNP_OK);
-	TEST_CHECK(kpnp_arena_held(&g.s->tick_arena) <= 524288u - 4u * 65536u);
+	TEST_CHECK(kpnp_arena_held(&g.s->tick_arena) <= g.cfg.tick_store_budget - 4u * 65536u);
 	TEST_MSG("held %llu", (unsigned long long)kpnp_arena_held(&g.s->tick_arena));
 	finish();
 }
@@ -628,15 +634,16 @@ static void hold_back_memory_at_the_default(void)
 	}
 }
 
-/* A tick_store_budget whose store share cannot take the memory of hold-back (16 connections sharing 1,000,000
-   bytes: the store's share is about half, an eighth of which is less than the encoder with its work array): no
-   work entry and no block, and snapshots, with a base too, are still made. */
+/* A tick_store_budget whose store share cannot take the memory of hold-back (16 connections sharing 2,000,000
+   bytes: the store's share is about half, which holds the store with the kept events of 16 slots, and an eighth of
+   it is less than the encoder with its work array): no work entry and no block, and snapshots, with a base too, are
+   still made. */
 static void hold_back_memory_left_out(void)
 {
 	kpnp_snapenc_out out;
 
 	sh_config(&g, 16u);
-	g.cfg.tick_store_budget = 1000000u;
+	g.cfg.tick_store_budget = 2000000u;
 	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
 	TEST_ASSERT(classes(g.s) == KPNP_OK);
 	world(4u);

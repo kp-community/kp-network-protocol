@@ -5,6 +5,7 @@
   {"test": "unit.server_event_carry", "case": "held_back_loses_its_event", "level": "L2", "covers": ["REQ-REG-021"], "presets": "all", "reference": null},
   {"test": "unit.server_event_carry", "case": "two_clients_two_windows", "level": "L2", "covers": ["REQ-REG-025", "api:kpnp_server_snapshot"], "presets": "all", "reference": null},
   {"test": "unit.server_event_carry", "case": "new_connection_in_a_used_slot", "level": "L2", "covers": ["REQ-REG-025", "REQ-REG-026"], "presets": "all", "reference": null},
-  {"test": "unit.server_event_carry", "case": "level_change_clears", "level": "L2", "covers": ["REQ-REG-026"], "presets": "all", "reference": null},
-  {"test": "unit.server_event_carry", "case": "each_tick_at_one_tick", "level": "L2", "covers": ["REQ-REG-025"], "presets": "all", "reference": null}
+  {"test": "unit.server_event_carry", "case": "level_change_clears", "level": "L2", "covers": ["REQ-REG-025", "REQ-REG-026"], "presets": "all", "reference": null},
+  {"test": "unit.server_event_carry", "case": "each_tick_at_one_tick", "level": "L2", "covers": ["REQ-REG-025"], "presets": "all", "reference": null},
+  {"test": "unit.server_event_carry", "case": "below_zero_compared_signed", "level": "L2", "covers": ["REQ-REG-025"], "presets": "all", "reference": null}
  ]}

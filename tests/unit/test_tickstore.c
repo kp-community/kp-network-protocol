@@ -3,8 +3,8 @@
    kept or refused whole, the newest "event" of each entity and the greatest since each client's last snapshot (16),
    histories put, read and dropped below an acknowledgement (8.3), reference counts under random acknowledgements
    against a model, the order of eviction at the budget and the mark it leaves, the memory a level gives back, the
-   size of a client's level block, and an allocation sweep. The rows of a seeded world, stored and read back, are compared with the wire values the reference model gives
-   (written from the RFC alone). */
+   size of a client's level block, and an allocation sweep. The rows of a seeded world, stored and read back, are
+   compared with the wire values the reference model gives (written from the RFC alone). */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -690,6 +690,7 @@ static void event_list_full(void)
 	CHECK_R(kpnp_tickstore_client_reset(g_ts, 0u, 8u), KPNP_OK);
 	TEST_CHECK(stats().event_lists_full == 1u);
 	ev_snap(0u, 1u, 100u);
+	TEST_CHECK(stats().event_lists_full == 1u); /* the reset left no full list for the snapshot to count */
 	memset(ev, 0, sizeof ev);
 	ev_tick_all(++t, 100u, ev);
 	TEST_CHECK_(ev_wrong(100u, 0u, 0u, 0u) == 0u, "after the reset");

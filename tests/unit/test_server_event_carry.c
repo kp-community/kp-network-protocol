@@ -4,7 +4,8 @@
    greatest of the events since the client's last snapshot, not the newest; none again in the snapshot after; the
    event of a record held back lost and not carried later (the server's encoder read white-box for the count); two
    clients at different intervals given the same rows in one tick, each its own; a connection that takes a slot in
-   which a connection left events kept; a level change; and each tick's event at an interval of one tick. */
+   which a connection left events kept; a level change; each tick's event at an interval of one tick; and events
+   below zero compared signed. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -431,8 +432,9 @@ static void two_clients_two_windows(void)
 	close_pair();
 }
 
-/* A connection that leaves with events kept, and a new one in the same slot in the same level: neither its first
-   snapshot nor its second carries them. */
+/* REQ-REG-025, REQ-REG-026: a connection that leaves with events kept, and a new one in the same slot in the same
+   level: its first snapshot carries the event of its tick (none); its second the greatest since the first (4, not
+   the newest, 2, nor the left connection's 9); its third none. */
 static void new_connection_in_a_used_slot(void)
 {
 	size_t closed;
@@ -454,13 +456,18 @@ static void new_connection_in_a_used_slot(void)
 	tick(0);
 	snapshot(0u);
 	EVENT_IS(0u, 0);
+	tick(4);
+	tick(2);
+	snapshot(0u);
+	EVENT_IS(0u, 4);
 	tick(0);
 	snapshot(0u);
 	EVENT_IS(0u, 0);
 	close_pair();
 }
 
-/* 7 at a skipped tick, then the level changes: the first snapshot of the new level carries none. */
+/* REQ-REG-026: 7 at a skipped tick, then the level changes: the first snapshot of the new level carries none; the
+   next, after 3 and then 1, the greatest (3); the one after, with no event since, none. */
 static void level_change_clears(void)
 {
 	kpnp_level_desc d;
@@ -484,6 +491,31 @@ static void level_change_clears(void)
 	tick(0);
 	snapshot(0u);
 	EVENT_IS(0u, 0);
+	tick(3);
+	tick(1);
+	snapshot(0u);
+	EVENT_IS(0u, 3);
+	tick(0);
+	snapshot(0u);
+	EVENT_IS(0u, 0);
+	close_pair();
+}
+
+/* REQ-REG-025: "event" of the classic entity class compares signed through kpnp_server_tick: -3 at a skipped tick
+   and none at the snapshot's gives -3; 2 then -3 gives 2 (read unsigned, -3 would be the greater). */
+static void below_zero_compared_signed(void)
+{
+	open_pair(CLIENTS, 1u, 0u, 0u);
+	tick(0);
+	snapshot(0u);
+	tick(-3);
+	tick(0);
+	snapshot(0u);
+	EVENT_IS(0u, -3);
+	tick(2);
+	tick(-3);
+	snapshot(0u);
+	EVENT_IS(0u, 2);
 	close_pair();
 }
 
@@ -512,5 +544,6 @@ TEST_LIST = {
 	{"new_connection_in_a_used_slot", new_connection_in_a_used_slot},
 	{"level_change_clears", level_change_clears},
 	{"each_tick_at_one_tick", each_tick_at_one_tick},
+	{"below_zero_compared_signed", below_zero_compared_signed},
 	{NULL, NULL}
 };
