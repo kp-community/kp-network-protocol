@@ -14,7 +14,10 @@
    and a record larger than direct_max, each followed by good snapshots, and the field faults with an entity past
    the work array too; a credit below what part 0 costs. Five configurations declare the old origin of both entity
    classes fresh (8.2), each row's the origin of the tick before: bases 1 to 3 back, none, and changing, budgets that
-   rank, class changes, baselines and field faults; the others carry no old origin and keep their hashes. */
+   rank, class changes, baselines and field faults; the others carry no old origin and keep their hashes. In those
+   five every snapshot is applied by the reference model over the client's map of its base: an entity the base holds
+   in the same class shows the base's old origin, any other the world's, and both cases occur (the first in the runs
+   with bases), the first also where the world's value has changed. */
 
 #include <stdio.h>
 #include <string.h>
@@ -40,6 +43,7 @@
 #define FAULT_HIGH 107u   /* the entity of the late field fault */
 #define FAULT_BIG 4u      /* the entity of the record larger than direct_max */
 #define OLD_ORIGIN_Y 8u   /* old_origin.y of kp.entity and of the second class, beside origin.y at field 2 */
+#define RING 4u           /* the maps a client of a fresh run keeps: its base is at most three snapshots back */
 
 enum { SW_FAULT_NONE = 0, SW_FAULT_FIELD = 1, SW_FAULT_SIZE = 2 };
 
@@ -96,6 +100,14 @@ typedef struct sw_seen {
 	size_t late_survived; /* the late fault's entity present, its snapshot ranked and kept */
 } sw_seen;
 
+/* What the reference model showed of the fresh old origin in a fresh run's snapshots (fresh_entity). */
+typedef struct sw_fresh {
+	size_t kept;         /* entities the base held in the same class */
+	size_t kept_changed; /* of those, the world's old origin no longer the base's */
+	size_t afresh;       /* entities the base did not hold, or held in another class */
+	size_t wrong;        /* entities whose old origin was not what 8.2 gives */
+} sw_fresh;
+
 static kts *g;
 static sw_ent g_world[ENTITIES];
 static sw_client g_cli[CLIENTS];
@@ -106,6 +118,8 @@ static kpnp_wval g_row[KC_MAX_FIELDS];
 static uint32_t g_decl[KTS_CLASSES] = {0u, 1u, 2u, 3u, 4u, 5u, DECL_LATE, 7u};
 static kpnp_snapenc_out g_out;
 static bool g_fresh; /* the run's rows carry the old origin (KC_OPT_FRESH_OLD_ORIGIN) */
+static kref_map *g_maps[CLIENTS][RING]; /* a fresh run's maps of each client, by snapshot number modulo RING */
+static sw_fresh g_fc;
 
 static const size_t WANTS[6] = {40u, 90u, 160u, 260u, 420u, 700u};
 
@@ -444,6 +458,46 @@ static void note_seen(sw_seen *s, kpnp_result r, const kpnp_snapenc_in *in, bool
 	s->late_survived += in->client == 0u && g_world[FAULT_HIGH].owner >= ENTITIES && o->held != 0u ? 1u : 0u;
 }
 
+/* 8.2: entity e of map m, applied over base (NULL: none). */
+static void fresh_entity(const kref_map *base, const kref_map *m, uint32_t e)
+{
+	const kref_class *c = m->held[e] ? kref_class_of(g->model, m->cls[e]) : NULL;
+	size_t at = (size_t)e * m->max_fields + OLD_ORIGIN_Y;
+	uint64_t v;
+
+	if (c == NULL || c->field_count <= OLD_ORIGIN_Y || (c->field[OLD_ORIGIN_Y].flags & KPNP_FIELD_FRESH) == 0u) {
+		return;
+	}
+	v = m->val[at].v;
+	if (base != NULL && base->held[e] && base->cls[e] == m->cls[e]) {
+		g_fc.kept++;
+		g_fc.kept_changed += v != g_world[e].old_origin ? 1u : 0u;
+		g_fc.wrong += v != base->val[(size_t)e * base->max_fields + OLD_ORIGIN_Y].v ? 1u : 0u;
+	} else {
+		g_fc.afresh++;
+		g_fc.wrong += v != g_world[e].old_origin ? 1u : 0u;
+	}
+}
+
+/* Client i's snapshot of a fresh run, just made into g_out as number n, applied over the client's map of its
+   base, and each entity judged by 8.2. */
+static void fresh_check(const sw_config *c, size_t i, uint64_t n)
+{
+	kref_map *base = g_out.base.v != 0u ? g_maps[i][g_out.base.v % RING] : NULL;
+	kref_map *m = g_maps[i][n % RING];
+	kref_result r;
+	uint32_t e;
+
+	TEST_CHECK_(base == NULL || base->number == g_out.base.v, "%s: client %llu holds base %llu", c->name,
+	            (unsigned long long)i, (unsigned long long)g_out.base.v);
+	r = kts_apply(g, &g_out, base, m);
+	TEST_CHECK_(r == KREF_OK, "%s: snapshot %llu of client %llu applied: %d (%s)", c->name, (unsigned long long)n,
+	            (unsigned long long)i, (int)r, g->model->why != NULL ? g->model->why : "-");
+	for (e = 1u; r == KREF_OK && e < ENTITIES; e++) {
+		fresh_entity(base, m, e);
+	}
+}
+
 static void one_snapshot(kpnp_sha256_ctx *h, const sw_config *c, size_t i, uint64_t t, sw_seen *s)
 {
 	sw_client *k = &g_cli[i];
@@ -459,6 +513,9 @@ static void one_snapshot(kpnp_sha256_ctx *h, const sw_config *c, size_t i, uint6
 	hash_out(h, r, &g_out);
 	if (r == KPNP_OK) {
 		hash_kept(h, i, in.number.v);
+		if (g_fresh) {
+			fresh_check(c, i, in.number.v);
+		}
 		k->has_last = true;
 		k->last_tick = t;
 	}
@@ -558,6 +615,59 @@ static void check_counts(const sw_config *c)
 	            c->name);
 }
 
+/* A fresh run's maps made (else none), and the counts cleared. */
+static bool fresh_open(void)
+{
+	size_t i;
+	size_t k;
+	bool ok = true;
+
+	memset(&g_fc, 0, sizeof g_fc);
+	for (i = 0u; i < CLIENTS; i++) {
+		for (k = 0u; k < RING; k++) {
+			g_maps[i][k] = g_fresh ? kref_map_create(ENTITIES, KC_MAX_FIELDS, (size_t)ENTITIES * 2u * GS_BYTES_CAP)
+			                       : NULL;
+			ok = ok && (!g_fresh || g_maps[i][k] != NULL);
+		}
+	}
+	return ok;
+}
+
+/* Whether a client of the configuration takes bases. */
+static bool has_bases(const sw_config *c)
+{
+	size_t i;
+
+	for (i = 0u; i < c->clients; i++) {
+		if (c->lag[i] != 0u) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* 8.2 held in every snapshot of a fresh run, each case seen (an entity kept from the base only in a run with
+   bases); the maps released. */
+static void fresh_close(const sw_config *c)
+{
+	size_t i;
+	size_t k;
+
+	if (g_fresh) {
+		printf("%s: fresh old origins kept %llu (changed in the world %llu), afresh %llu, wrong %llu\n", c->name,
+		       (unsigned long long)g_fc.kept, (unsigned long long)g_fc.kept_changed,
+		       (unsigned long long)g_fc.afresh, (unsigned long long)g_fc.wrong);
+		TEST_CHECK_(g_fc.wrong == 0u && (g_fc.kept_changed != 0u) == has_bases(c) && g_fc.afresh != 0u,
+		            "%s: 8.2 held, each case seen", c->name);
+	}
+	for (i = 0u; i < CLIENTS; i++) {
+		for (k = 0u; k < RING; k++) {
+			kref_map_destroy(g_maps[i][k]);
+			g_maps[i][k] = NULL;
+		}
+	}
+}
+
 static void run(const sw_config *c)
 {
 	kts_config kc = {BUDGET, CLIENTS, ENTITIES, ENTITIES, c->slots, c->pool};
@@ -571,6 +681,8 @@ static void run(const sw_config *c)
 
 	TEST_CHECK_(ok, "%s: the fixture opens", c->name);
 	g_fresh = (c->opts & KC_OPT_FRESH_OLD_ORIGIN) != 0u;
+	ok = fresh_open() && ok;
+	TEST_CHECK_(ok, "%s: the maps are made", c->name);
 	memset(&seen, 0, sizeof seen);
 	kpnp_sha256_init(&h);
 	world_start(c);
@@ -590,6 +702,7 @@ static void run(const sw_config *c)
 	TEST_CHECK_(ok && strcmp(hex, c->want) == 0, "%s: hash %s, pinned %s", c->name, hex, c->want);
 	check_seen(c, &seen);
 	check_counts(c);
+	fresh_close(c);
 	TEST_CHECK(kts_close());
 }
 

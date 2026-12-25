@@ -1,4 +1,4 @@
 {"schema": 1,
  "subjects": [
-  {"test": "unit.snapenc_sweep", "case": "sweep", "level": "L2", "covers": ["msg:SNAP", "record:entity", "REQ-BASE-001", "REQ-PART-002", "REQ-PART-006", "REQ-PART-007", "REQ-PART-008", "REQ-PART-009", "REQ-LIMIT-001", "REQ-REG-016", "REQ-CLASS-015"], "presets": "all", "reference": null}
+  {"test": "unit.snapenc_sweep", "case": "sweep", "level": "L2", "covers": ["msg:SNAP", "record:entity", "REQ-BASE-001", "REQ-PART-002", "REQ-PART-006", "REQ-PART-007", "REQ-PART-008", "REQ-PART-009", "REQ-LIMIT-001", "REQ-REG-016", "REQ-CLASS-015", "REQ-RECORD-011"], "presets": "all", "reference": null}
  ]}

@@ -11,9 +11,10 @@
    hold-back with a base: the ages' bytes, the work array and the staging buffer counted and taken. The fixture's
    baselines answered through start_of and dumped. Fresh fields (8.2): left out of a record from the base, with the
    bytes of one, carried from zero, from a baseline and after a class change, the two starts of one row pair
-   remembered apart, a player class's, one whose change alone is held after a ranked snapshot's cut, and the world's
-   chain with old_origin fresh. The counts of baselines and lost events are 0 in every case here but the fresh
-   field's baseline. The bodies of the world's snapshots are dumped for the second codec (xcodec.repl). */
+   remembered apart, a player class's, one whose change alone is held after a ranked snapshot's cut, one back in
+   view before its removal is acknowledged, and the world's chain with old_origin fresh. The counts of baselines and
+   lost events are 0 in every case here but the fresh field's baseline. The bodies of the world's snapshots are
+   dumped for the second codec (xcodec.repl). */
 
 #include <stdio.h>
 #include <string.h>
@@ -1601,6 +1602,40 @@ static void fresh_change_alone_after_the_cut(void)
 	TEST_CHECK(close_fixture());
 }
 
+/* 8.2, Appendix B: an entity that leaves the client's view and comes back while the acknowledgement of the
+   snapshot that removed it is on its way. Snapshot 1 (no base) gives it with old origin 97; snapshot 2 removes it;
+   snapshot 3, on base 1, which holds it in the same class, starts its record from the base: no head bit 1, so no
+   old origin. The client shows the new origin from the old origin its base holds (97, not 103), as protocol 32
+   does. */
+static void fresh_back_before_the_removal_is_acknowledged(void)
+{
+	static const fr_ent t[2] = {{1u, KC_ENTITY + 1u, 10u, 100u, 200u, 97u, 198u},
+	                            {1u, KC_ENTITY + 1u, 10u, 110u, 210u, 103u, 205u}};
+	kref_map *m[3] = {map_new(), map_new(), map_new()};
+
+	TEST_ASSERT(m[0] != NULL && m[1] != NULL && m[2] != NULL);
+	if (!open_fresh(1u, 0u, KC_OPT_FRESH_OLD_ORIGIN)) {
+		maps_free(m, 3u);
+		TEST_CHECK(close_fixture());
+		return;
+	}
+	fr_tick(1u, &t[0], 1u);
+	fr_snap(1u, 0u, 1u, NULL, m[0]);
+	TEST_CHECK(fr_value(m[0], 1u, "old_origin.x") == 97u);
+	fr_tick(2u, &t[0], 1u);
+	fr_snap(2u, 1u, 0u, m[0], m[1]);
+	TEST_CHECK(!m[1]->held[1]);
+	fr_tick(3u, &t[1], 1u);
+	fr_snap(3u, 1u, 1u, m[0], m[2]);
+	TEST_CHECK_(g_out.records == 1u, "records %llu", (unsigned long long)g_out.records);
+	TEST_CHECK(fr_value(m[2], 1u, "origin.x") == 110u && fr_value(m[2], 1u, "origin.y") == 210u);
+	TEST_CHECK_(fr_value(m[2], 1u, "old_origin.x") == 97u && fr_value(m[2], 1u, "old_origin.y") == 198u,
+	            "old origin %llu, %llu", (unsigned long long)fr_value(m[2], 1u, "old_origin.x"),
+	            (unsigned long long)fr_value(m[2], 1u, "old_origin.y"));
+	maps_free(m, 3u);
+	TEST_CHECK(close_fixture());
+}
+
 /* The world's chain with old_origin fresh, each snapshot compared with what the client is to be shown: the world's
    values, but the fresh ones of an entity whose record starts from the base as the base held them
    (kts_fresh_want). */
@@ -1637,6 +1672,7 @@ TEST_LIST = {
 	{"fresh_two_starts_one_tick", fresh_two_starts_one_tick},
 	{"fresh_player_field", fresh_player_field},
 	{"fresh_change_alone_after_the_cut", fresh_change_alone_after_the_cut},
+	{"fresh_back_before_the_removal_is_acknowledged", fresh_back_before_the_removal_is_acknowledged},
 	{"world_chain_fresh", world_chain_fresh},
 	{NULL, NULL}
 };

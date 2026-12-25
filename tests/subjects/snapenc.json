@@ -29,6 +29,7 @@
   {"test": "unit.snapenc", "case": "fresh_two_starts_one_tick", "level": "L2x", "covers": ["REQ-RECORD-011", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.snapenc", "case": "fresh_player_field", "level": "L2x", "covers": ["REQ-RECORD-011", "record:player"], "presets": "all", "reference": null},
   {"test": "unit.snapenc", "case": "fresh_change_alone_after_the_cut", "level": "L2", "covers": ["REQ-RECORD-011", "REQ-PART-007"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc", "case": "fresh_back_before_the_removal_is_acknowledged", "level": "L2", "covers": ["REQ-RECORD-011"], "presets": "all", "reference": null},
   {"test": "unit.snapenc", "case": "world_chain_fresh", "level": "L2x", "covers": ["REQ-RECORD-011", "record:entity", "record:player"], "presets": "all", "reference": null},
   {"test": "perf.snap_cost", "case": "ranked_encodes_each_record_once", "level": "L2", "covers": ["record:entity", "REQ-PART-007"], "presets": "all", "reference": null},
   {"test": "xcodec.repl", "case": null, "level": "L2x", "covers": ["msg:SNAP", "msg:EVENT", "msg:CEVENT", "msg:INPUT", "record:entity", "record:player", "record:event", "record:client_event", "record:input"], "presets": "all", "reference": null}

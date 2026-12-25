@@ -186,8 +186,10 @@ static bool field_exact(const kpnp_class *c, const kpnp_lfield *f)
 	return c->kind == KPNP_KIND_PLAYER && (f->flags & KPNP_FIELD_EXACT) != 0u;
 }
 
-/* 8.2: a field of an entity or player class declared with flags bit 1 is fresh, but for "event", which every record
-   starts from its start value (bind_registry gives it as stateless). The bit has no effect in any other kind. */
+/* 8.2: a field of an entity or player class declared with flags bit 1 is fresh, but for an entity class's "event",
+   which every record starts from its start value (bind_registry gives it as stateless). The bit has no effect in any
+   other kind. An entity class's "event" in an encoding the registry does not define is not bound, so not stateless,
+   and is fresh like any other field when declared so. */
 static bool field_fresh(const kpnp_class *c, const kpnp_lfield *f)
 {
 	if (c->kind != KPNP_KIND_ENTITY && c->kind != KPNP_KIND_PLAYER) {
