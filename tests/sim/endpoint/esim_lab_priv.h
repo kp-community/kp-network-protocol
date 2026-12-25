@@ -15,7 +15,7 @@
 #include "esim_lab.h"
 #include "lab_stats.h"
 
-#define LAB_SPH ((unsigned)ESIM_PH_S_EVENTS + 1u)                   /* the server's phases */
+#define LAB_SPH ((unsigned)ESIM_PH_S_DUE_LIST + 1u)                 /* the server's phases */
 #define LAB_CPH ((unsigned)ESIM_PH_COUNT - (unsigned)ESIM_PH_C_RECV) /* the client's */
 #define LAB_SERIES_MAX ((size_t)1u << 20) /* values one series keeps; above its estimate it keeps every k-th */
 #define LAB_STEADY_DELAY_US UINT64_C(2000000) /* the steady window begins this long after the last first snapshot */
@@ -63,6 +63,7 @@ typedef struct lab_peer {
 	uint64_t last_snap_at;   /* the newest snapshot read */
 	uint64_t gap_max, gaps_over;
 	uint64_t events;         /* KPNP_CEV_EVENT events since the last snapshot */
+	uint64_t units;          /* units of KPNP_CEV_GAME_BYTES events since the last snapshot */
 	uint64_t state_done;     /* the newest command whose time to a state was taken */
 	uint64_t last_cmd;       /* the newest command given */
 	uint64_t cmd_open;       /* ... when the steady window opened: older ones are not the window's */
@@ -152,7 +153,9 @@ struct esim_lab {
 	lab_timed sph[LAB_SPH];
 	lab_timed cph[LAB_CPH];
 	uint64_t interrupted, worst_ns;
-	lab_series visible, changes, events;
+	lab_series visible, changes, events, units;
+	lab_series direct;    /* the encoder's records written straight into parts, in each tick of the window */
+	uint64_t direct_seen; /* ... its count as of the last tick */
 	lab_latency lat;
 	lab_peer peer[ESIM_MAX_PEERS];
 	lab_stamp *cmds;      /* [clients][cmd_cap] */
@@ -165,8 +168,8 @@ struct esim_lab {
 	lab_work work;
 };
 
-_Static_assert(ESIM_PH_S_EVENTS + 1 == ESIM_PH_C_RECV, "the server's phases come first, then the client's");
-_Static_assert(LAB_SPH == 8u && LAB_CPH == 5u, "the side file's T and F lines name eight and five phases");
+_Static_assert(ESIM_PH_S_DUE_LIST + 1 == ESIM_PH_C_RECV, "the server's phases come first, then the client's");
+_Static_assert(LAB_SPH == 9u && LAB_CPH == 5u, "the side file's T and F lines name nine and five phases");
 
 /* esim_lab_mem.c: called by esim_lab.c. */
 bool esim_lab_mem_reserve(struct esim_lab *l, uint64_t seconds);
@@ -187,6 +190,9 @@ void esim_lab_work_tick(esim_world *w, struct esim_lab *l);
 /* The server connection of peer: its count of snapshots made with no base, and the bytes the server's encoder has
    copied so far (white-box); false when the peer has no live connection on the server. */
 bool esim_lab_mem_nobase(const esim_world *w, uint32_t peer, uint64_t *no_base, uint64_t *enc_bytes);
+/* The server's encoder: its count of records written straight into parts, with no staging (white-box; 0 without an
+   encoder, and until the encoder counts them). */
+uint64_t esim_lab_mem_direct(const esim_world *w);
 /* The server's diagnostic counts by code, added to sum[1 .. codes - 1], from its connections that hold memory
    (white-box; a connection that has ended is no longer counted). */
 void esim_lab_mem_server_diag(const esim_world *w, uint64_t *sum, size_t codes);

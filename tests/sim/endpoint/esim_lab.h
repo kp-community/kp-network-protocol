@@ -50,10 +50,13 @@
 #include "lab_json.h"
 #include "sim_link.h"
 
+/* The timed phases, the server's first. S_EVENT_OUT times kpnp_server_send_event and kpnp_server_game_bytes;
+   S_DUE_LIST times kpnp_server_due (the connections that have work), whose calls follow the simulator's turns, as
+   S_POLL's do. */
 typedef enum esim_phase {
 	ESIM_PH_S_TICK, ESIM_PH_S_DUE, ESIM_PH_S_SNAP, ESIM_PH_S_EVENT_OUT, ESIM_PH_S_LEVEL, ESIM_PH_S_POLL,
-	ESIM_PH_S_RECV, ESIM_PH_S_EVENTS, ESIM_PH_C_RECV, ESIM_PH_C_READ, ESIM_PH_C_CMD, ESIM_PH_C_POLL,
-	ESIM_PH_C_EVENTS, ESIM_PH_COUNT
+	ESIM_PH_S_RECV, ESIM_PH_S_EVENTS, ESIM_PH_S_DUE_LIST, ESIM_PH_C_RECV, ESIM_PH_C_READ, ESIM_PH_C_CMD,
+	ESIM_PH_C_POLL, ESIM_PH_C_EVENTS, ESIM_PH_COUNT
 } esim_phase;
 
 /* LEVEL: a client's level window begins; STEADY: the steady window begins; SETTLE: it ends (the engines stopped);

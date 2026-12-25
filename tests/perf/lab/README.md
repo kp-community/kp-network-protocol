@@ -16,6 +16,14 @@ cmake --preset perf-msvc-x64 && cmake --build --preset perf-msvc-x64
 cmake --preset perf-wsl-clang && cmake --build --preset perf-wsl-clang  # in WSL, for profiles only
 ```
 
+On a Linux host (a quiet machine for timed runs) the presets are Release at the optimisation an engine's Linux build
+uses (`-O2 -DNDEBUG`), with gcc or clang:
+
+```
+cmake --preset perf-linux-gcc && cmake --build --preset perf-linux-gcc
+cmake --preset perf-linux-clang && cmake --build --preset perf-linux-clang
+```
+
 A preset's tools are in `build/<preset>-<host>/bin`: `kpnp-esim`, `lab_load` (the load of a processor, its sibling and
 the machine), and the micro benches `snap_clock` (the tick store and the encoder at 64 clients) and `client_clock` (a
 client's SNAP decode and full read at 80, 200 and 600 visible, `--world stress|play`). Each bench runs a case once
@@ -49,15 +57,19 @@ counts (`idle`, `normal` 1 to 64, `fight` 8 to 64, `stress` 64, `level` 1, 8 and
 for the noise floor; `crowd` is the crowded fight: `crowd` 8 and 16, `fight` 8 and 16, `normal` 8 and `idle` 1 at the
 lab's limits, and `crowd` 8 and 16 and `fight` 16 again at the engine's (the scenes `crowd-engine` and `fight-engine`:
 the template's clients state `rate 25000 mtu 1200 max_parts 32`, where the lab's state `mtu 1200 max_parts 4` and a rate
-of 1,000,000 B/s); `cliff` runs `crowd-level-engine` untimed at 30 clients on the links `loss1`, `loss5` and `loss10`
+of 1,000,000 B/s); `twin` is the scene shaped like an engine's scripted fight, `twin` at 16 and 32 clients, its clients
+stating the limits named `twin` (`rate 40000 mtu 1200 max_parts 32`): about 65 and 100 entities a client, sounds and
+temporary-entity units alternating (the table's "Events and units"); `cliff` runs `crowd-level-engine` untimed at 30
+clients on the links `loss1`, `loss5` and `loss10`
 (a level change at 30 s in a 70 s run; the case fails if no level start falls inside the steady window) for the
 snapshot loss figures: made and completed in the window against what the link's loss alone leaves ((1-p)^parts), the
 parts, the records held back (and those made after a level start), the step-backs, and the time from a level start in
 the window to the client's first snapshot and first based snapshot; `wire` runs every scene at 1, 8 and 64 clients once, writes a capture of clients 0 and 1 and runs the wire accountant
 on it (`kpnp_lab_wire.py --source lib`, its result kept beside the capture as `capture.wire.json`); `link` runs the link
 scenes untimed; `soak` runs the two-hour scene untimed with the trace off. The scenes are the templates in
-`tests/perf/lab/scenes/` (`{clients}`, `{connect}`, `{link}` and, in the scenes whose clients can state the engine's
-limits, `{limits}`, filled by the runner outside comment lines); the links
+`tests/perf/lab/scenes/` (`{clients}`, `{connect}`, `{link}`, in the scenes whose clients can state the engine's
+limits `{limits}`, and numbers made from the client count, `{clients*M/D+B}`, filled by the runner outside comment
+lines); the links
 are named in `kpnp_lab.py` (`clean`, `loss1`, `loss5`, `loss10`, `loss20`, `burst`, `jitter`, `narrow`). Each template states its
 values' source in one line, `# scene_source: provisional` (first estimates, to be replaced by measured play) or
 `# scene_source: synthetic` (the classic stress world); the runner copies it into the case and refuses a template

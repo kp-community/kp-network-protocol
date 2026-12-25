@@ -85,6 +85,8 @@ static void client_event_kind(esim_world *w, esim_peer *p, const kpnp_client_eve
 			p->sent.last = w->now;
 		}
 		return;
+	case KPNP_CEV_GAME_BYTES:
+		return; /* the world's units: counted by its engine (esim_repl.c), with no line for each */
 	default:
 		p->res.c_param += ev->kind == KPNP_CEV_PARAM ? 1u : 0u;
 		p->res.c_diag += ev->kind == KPNP_CEV_DIAGNOSTIC ? 1u : 0u;

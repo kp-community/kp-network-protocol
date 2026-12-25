@@ -10,9 +10,10 @@
    kpnp_server_tick (ticks counted from 1 at each level), makes the snapshot of each entered connection that
    kpnp_server_snapshot_due names (the client's view cut to its max_entities, with the newest command the engine
    applied), and sends sound EVENTs of the entities that fired an "event" in that client's view, reliable or not
-   by a seeded rule; it takes KPNP_SEV_INPUT. Each client's engine gives one command a tick once it has a level,
-   reads each KPNP_CEV_SNAPSHOT and takes each KPNP_CEV_EVENT. The engines stop "settle" before the end, so that
-   what they sent can arrive.
+   by a seeded rule, each entity's sound followed by its temporary-entity unit (LEGACY, unreliable) while the
+   tick's "units" last; it takes KPNP_SEV_INPUT. Each client's engine gives one command a tick once it has a
+   level, reads each KPNP_CEV_SNAPSHOT and takes each KPNP_CEV_EVENT and KPNP_CEV_GAME_BYTES. The engines stop
+   "settle" before the end, so that what they sent can arrive.
 
    The property, written from the RFC (8.1 to 8.5, 9.1, 10, 16) and kpnp/kpnp.h, never from the code under test.
      digests   once a tick every present entity's wire values (the reference model's, kc_world_wire) are reduced
@@ -96,6 +97,7 @@
 #define ESIM_REPL_LATE_TABLE 40u /* the table number of the table declared after READY */
 #define ESIM_REPL_LATE_ENTRIES 64u
 #define ESIM_REPL_PARTS 64u  /* the parts of a snapshot the dump keeps */
+#define ESIM_REPL_UNIT_BYTES 8u /* a unit the server's engine sends: protocol 32's temporary entity, an explosion */
 
 /* One tick of the world as the oracle keeps it. tick 0: unused. */
 typedef struct esim_tickrec {
@@ -130,7 +132,9 @@ typedef struct esim_vslot {
 /* What the property counts for one client. */
 typedef struct esim_rcount {
 	uint64_t judged, fresh, held, stepbacks, deep, protected_, streak_max, unsettled, g_max;
-	uint64_t ev_arrived, ev_lost, rel_sent, rel_taken, unrel_sent, unrel_taken, ev_refused;
+	uint64_t ev_arrived, ev_lost, rel_sent, rel_taken, unrel_sent, unrel_taken;
+	uint64_t ev_refused;      /* events, and units, the server's engine dropped for want of room (KPNP_E_BUFFER) */
+	uint64_t units_sent, units_taken; /* temporary-entity units the server's engine sent and the client's took */
 	uint64_t cmds_sent, cmds_taken, nobase_after, read, kept_max, above_max, first_based, nover;
 	uint64_t parts_max, cap4, cap4_held, late_after, first_bytes;
 	uint64_t read_gone; /* frame reads that found their snapshot given up (8.3: KPNP_E_STATE), and events that found
