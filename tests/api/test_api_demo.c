@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.api_demo: the demo player's calls (13) through the public interface alone: kpnp_demo_player_create, _destroy,
-   _bind, _feed, _finish, _next_event and _client. The arguments each refuses before it looks at its object (NULL, a
-   value out of range, a size member, a pad) are checked on objects that are no objects, and on a configuration for
-   create; the results a call that passes those checks gives are checked on a player, one scenario at a time, each
-   with its want below. What a player plays is unit.demo_play's. */
+   _bind, _feed, _finish, _next_event, _peek_time and _client, and kpnp_client_demo_stats on the client inside. The
+   arguments each refuses before it looks at its object (NULL, a value out of range, a size member, a pad) are checked
+   on objects that are no objects, and on a configuration for create; the results a call that passes those checks
+   gives are checked on a player, one scenario at a time, each with its want below. What a player plays is
+   unit.demo_play's. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -23,6 +24,8 @@
 #define WANT_FEED_FIRST KPNP_OK           /* the first bytes of a file: *taken set */
 #define WANT_FINISH KPNP_OK               /* the end of the file */
 #define WANT_NEXT_EVENT_NONE KPNP_EMPTY   /* a player that has been given nothing */
+#define WANT_PEEK_NONE KPNP_EMPTY         /* the same */
+#define WANT_STATS_NONE KPNP_E_STATE      /* a client that started no recording */
 
 /* One valid value of everything the calls are given, each with its size member set. */
 typedef struct values {
@@ -32,6 +35,7 @@ typedef struct values {
 	kpnp_field_bind fbind[2];
 	kpnp_class_bind cbind[2];
 	kpnp_client_event cev;
+	kpnp_demo_rec_stats st;
 	uint8_t bytes[8];
 } values;
 
@@ -68,6 +72,7 @@ static void init_values(values *v)
 		v->cbind[i].field_count = 2u;
 	}
 	v->cev.size = SZ(v->cev);
+	v->st.size = SZ(v->st);
 }
 
 /* kpnp/kpnp.h, Failure: an argument a call refuses is KPNP_E_INVALID or KPNP_E_STRUCT_SIZE before the object is read,
@@ -77,6 +82,7 @@ static void arguments_refused_first(void)
 	values v;
 	kpnp_demo_player *p = api_demo();
 	kpnp_demo_player *out = p;
+	kpnp_time_us t = kpnp_time_of(0u);
 	size_t taken = 1u;
 
 	init_values(&v);
@@ -91,6 +97,9 @@ static void arguments_refused_first(void)
 	INVALID(kpnp_demo_player_finish(NULL));
 	INVALID(kpnp_demo_player_next_event(NULL, &v.cev));
 	INVALID(kpnp_demo_player_next_event(p, NULL));
+	INVALID(kpnp_demo_player_peek_time(NULL, &t));
+	INVALID(kpnp_demo_player_peek_time(p, NULL));
+	INVALID(kpnp_client_demo_stats(NULL, &v.st));
 	TEST_CHECK(kpnp_demo_player_client(NULL) == NULL);
 	kpnp_demo_player_destroy(NULL);
 }
@@ -115,8 +124,9 @@ static kpnp_demo_player *new_player(values *v)
 	return p;
 }
 
-/* 13, 4.5: a player states only what it can hold: the members a client sends and a server sends are zero, the
-   others within their ranges; an allocator is required and no random port is. */
+/* 13, 4.5: a player states what it can hold: the members only a client sends within their ranges; the members both
+   sides send all zero, or each within its range (they are not used); an allocator is required and no random port
+   is. */
 static void create_arguments(void)
 {
 	values v;
@@ -128,6 +138,17 @@ static void create_arguments(void)
 	BAD_VALUE_CHECK(v.cfg, limits, NULL, create_once(&v.cfg), WANT_CREATE);
 	BAD_VALUE_CHECK(v.lim, mtu, 1200u, create_once(&v.cfg), WANT_CREATE);
 	BAD_VALUE_CHECK(v.lim, ack_delay, kpnp_dur_of_ms(25u), create_once(&v.cfg), WANT_CREATE);
+	v.lim.mtu = 1200u;
+	v.lim.window = 65536u;
+	v.lim.max_message = 65536u;
+	v.lim.ack_delay = kpnp_dur_of_ms(25u);
+	EXPECT(create_once(&v.cfg), WANT_CREATE);
+	BAD_VALUE_CHECK(v.lim, window, 1u, create_once(&v.cfg), WANT_CREATE);
+	BAD_VALUE_CHECK(v.lim, mtu, 0u, create_once(&v.cfg), WANT_CREATE);
+	v.lim.mtu = 0u;
+	v.lim.window = 0u;
+	v.lim.max_message = 0u;
+	v.lim.ack_delay = kpnp_dur_of(0u);
 	BAD_VALUE_CHECK(v.lim, max_entities, 0u, create_once(&v.cfg), WANT_CREATE);
 	BAD_VALUE_CHECK(v.cfg, level_arena_budget, 1u, create_once(&v.cfg), WANT_CREATE);
 	BAD_VALUE_CHECK(v.cfg, pad, 1u, create_once(&v.cfg), WANT_CREATE);
@@ -171,17 +192,33 @@ static void next_event_arguments(void)
 	kpnp_demo_player_destroy(p);
 }
 
+/* 13: the size member of the figures kpnp_client_demo_stats fills, on the client inside a player. */
+static void demo_stats_arguments(void)
+{
+	values v;
+	kpnp_demo_player *p;
+
+	init_values(&v);
+	p = new_player(&v);
+	SIZE_CHECK(v.st, kpnp_client_demo_stats(kpnp_demo_player_client(p), &v.st), WANT_STATS_NONE);
+	kpnp_demo_player_destroy(p);
+}
+
 /* 13: on a player that has been given nothing, each call gives its want, and the client inside it is there. */
 static void calls_on_a_new_player(void)
 {
 	values v;
 	kpnp_demo_player *p;
+	kpnp_time_us t = kpnp_time_of(7u);
 	size_t taken = 0u;
 
 	init_values(&v);
 	p = new_player(&v);
 	EXPECT(kpnp_demo_player_bind(p, v.cbind, 2u), WANT_BIND_BEFORE_FEED);
 	EXPECT(kpnp_demo_player_next_event(p, &v.cev), WANT_NEXT_EVENT_NONE);
+	EXPECT(kpnp_demo_player_peek_time(p, &t), WANT_PEEK_NONE);
+	TEST_CHECK(t.v == 7u);
+	EXPECT(kpnp_client_demo_stats(kpnp_demo_player_client(p), &v.st), WANT_STATS_NONE);
 	TEST_CHECK(kpnp_demo_player_client(p) != NULL);
 	EXPECT(kpnp_demo_player_feed(p, kpnp_span_of(v.bytes, 4u), &taken), WANT_FEED_FIRST);
 	TEST_CHECK(taken == 4u);
@@ -194,6 +231,7 @@ TEST_LIST = {
 	{"create_arguments", create_arguments},
 	{"bind_arguments", bind_arguments},
 	{"next_event_arguments", next_event_arguments},
+	{"demo_stats_arguments", demo_stats_arguments},
 	{"calls_on_a_new_player", calls_on_a_new_player},
 	{NULL, NULL}
 };

@@ -67,6 +67,9 @@ struct kpnp_cli_demo {
 	bool sig;                /* the signature is still at the front of the file */
 	bool ended;              /* no more records: kind 5 written, or the room gone */
 	bool nomem_due;          /* the room is gone, and kpnp_client_demo_take has not said so yet */
+	uint32_t pre_records;    /* the records written ahead of the run */
+	uint32_t run_snaps;      /* the snapshots the run completes */
+	kpnp_demo_rec_stats st;  /* the figures of the records that joined the whole ones, size and pad 0 */
 };
 
 /* ---- room ---- */
@@ -91,13 +94,33 @@ static void held_drop(kpnp_cli_demo *d)
 	d->held_n = 0u;
 }
 
+/* n bytes, records of them, join the whole records waiting: the figures count them, and the most that waited. */
+static void joined(kpnp_cli_demo *d, size_t n, uint64_t records)
+{
+	d->len += n;
+	d->st.bytes += n;
+	d->st.records += records;
+	if (d->len > d->st.held_peak) {
+		d->st.held_peak = d->len;
+	}
+}
+
+/* No run, and nothing written ahead of one. */
+static void run_clear(kpnp_cli_demo *d)
+{
+	d->pre = 0u;
+	d->pre_records = 0u;
+	d->run_snaps = 0u;
+	d->run_n = 0u;
+	d->run_kind = 0u;
+	d->run_snap = false;
+}
+
 /* The room is gone: the recording ends where it is, without its record of kind 5, and says so once. false. */
 static bool fail(kpnp_cli_demo *d)
 {
 	held_drop(d);
-	d->run_kind = 0u;
-	d->pre = 0u;
-	d->run_n = 0u;
+	run_clear(d);
 	d->ended = true;
 	d->nomem_due = true;
 	return false;
@@ -132,7 +155,7 @@ static bool rec_put(kpnp_cli_demo *d, uint64_t kind, uint64_t time_us, kpnp_span
 	if (kpnp_demo_record_write(&r, kpnp_mspan_of(d->buf + d->len, room), &n) != KPNP_OK) {
 		return fail(d);
 	}
-	d->len += n;
+	joined(d, n, 1u);
 	return true;
 }
 
@@ -157,11 +180,9 @@ static void run_flush(kpnp_cli_demo *d)
 		memmove(at + used, at + HEAD_MAX, d->run_n);
 		memcpy(at, head, used);
 	}
-	d->len += d->pre + used + d->run_n;
-	d->pre = 0u;
-	d->run_n = 0u;
-	d->run_kind = 0u;
-	d->run_snap = false;
+	joined(d, d->pre + used + d->run_n, (uint64_t)d->pre_records + (d->run_n != 0u ? 1u : 0u));
+	d->st.snapshots += d->run_snaps;
+	run_clear(d);
 }
 
 /* The run of the datagram seq at `at`, of kind (3 or 4): the run going on when it is of that kind and datagram,
@@ -180,11 +201,9 @@ static bool run_begin(kpnp_cli_demo *d, uint32_t kind, kpnp_seq seq, kpnp_time_u
 	if (!kpnp_seq_eq(d->run_seq, seq)) {
 		d->run_at = at; /* a later run of the same datagram keeps its time, so that its record's is 0 (13) */
 	}
+	run_clear(d);
 	d->run_kind = kind;
 	d->run_seq = seq;
-	d->run_n = 0u;
-	d->pre = 0u;
-	d->run_snap = false;
 	return true;
 }
 
@@ -306,6 +325,7 @@ static bool held_insert(kpnp_cli_demo *d)
 		return fail(d);
 	}
 	d->pre += h;
+	d->pre_records += (uint32_t)d->held_n; /* the parts of one snapshot, at most max_parts */
 	held_drop(d);
 	return true;
 }
@@ -326,6 +346,7 @@ static bool snap_done(kpnp_cli_demo *d, const kpnp_delivery_msg *m, kpnp_time_us
 		return false;
 	}
 	d->run_snap = true;
+	d->run_snaps++; /* a run holds the messages of one datagram */
 	return true;
 }
 
@@ -465,7 +486,7 @@ kpnp_result kpnp_client_demo_stop(kpnp_client *c)
 /* The first size of kpnp_demo_rec_stats: its members up to budget. */
 #define REC_STATS_FIRST (offsetof(kpnp_demo_rec_stats, budget) + sizeof(uint64_t))
 
-/* 13: the figures of the recording started last. For now its budget is given and the counts read as zero. */
+/* 13: the figures of the recording started last, which its block keeps until the next start replaces it. */
 kpnp_result kpnp_client_demo_stats(const kpnp_client *c, kpnp_demo_rec_stats *out)
 {
 	kpnp_demo_rec_stats src;
@@ -483,7 +504,7 @@ kpnp_result kpnp_client_demo_stats(const kpnp_client *c, kpnp_demo_rec_stats *ou
 	if (c->demo == NULL) {
 		return KPNP_E_STATE;
 	}
-	memset(&src, 0, sizeof src);
+	src = c->demo->st;
 	src.size = size;
 	src.budget = (uint64_t)c->demo->cap;
 	memcpy(out, &src, size);
@@ -733,7 +754,7 @@ static bool demo_head(const kpnp_client *c, kpnp_cli_demo *d, kpnp_time_us now)
 	if (kpnp_demo_signature_write(kpnp_mspan_of(d->buf, d->cap), &n) != KPNP_OK) {
 		return fail(d);
 	}
-	d->len = n;
+	joined(d, n, 0u); /* the signature, on the block's first bytes */
 	d->sig = true;
 	d->last = now;
 	d->run_at = now; /* the start set's runs: their datagram number is the first a run has (START_SEQ) */

@@ -37,5 +37,7 @@
   {"test": "unit.demo_rec", "case": "long_message_in_the_default_budget", "level": "L2", "covers": ["msg:TABLESET", "REQ-DEMO-023", "api:kpnp_client_demo_start", "api:kpnp_client_demo_take"], "presets": "all", "reference": null},
   {"test": "unit.demo_rec", "case": "parts_directly_before_the_completing_snap", "level": "L2", "covers": ["msg:SNAP", "msg:TABLESET", "REQ-DEMO-018", "REQ-DEMO-021", "REQ-DEMO-022"], "presets": "all", "reference": null},
   {"test": "unit.demo_rec", "case": "based_snapshot_left_out_while_waiting", "level": "L2", "covers": ["msg:SNAP", "REQ-DEMO-016", "api:kpnp_client_demo_start"], "presets": "all", "reference": null},
-  {"test": "unit.demo_rec", "case": "own_messages_not_recorded", "level": "L2", "covers": ["msg:PARAM", "msg:COMMAND", "msg:USERINFO", "REQ-DEMO-028", "api:kpnp_client_param", "api:kpnp_client_console", "api:kpnp_client_userinfo"], "presets": "all", "reference": null}
+  {"test": "unit.demo_rec", "case": "own_messages_not_recorded", "level": "L2", "covers": ["msg:PARAM", "msg:COMMAND", "msg:USERINFO", "REQ-DEMO-028", "api:kpnp_client_param", "api:kpnp_client_console", "api:kpnp_client_userinfo"], "presets": "all", "reference": null},
+  {"test": "unit.demo_rec", "case": "figures_after_a_start", "level": "L2", "covers": ["api:kpnp_client_demo_stats", "type:kpnp_demo_rec_stats", "api:kpnp_client_demo_start", "api:kpnp_client_demo_stop", "api:kpnp_client_demo_take"], "presets": "all", "reference": null},
+  {"test": "unit.demo_rec", "case": "figures_count_snapshots_once", "level": "L2", "covers": ["api:kpnp_client_demo_stats", "msg:SNAP"], "presets": "all", "reference": null}
  ]}

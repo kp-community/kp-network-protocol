@@ -122,12 +122,12 @@ kpnp_result kpnp_demo_player_bind(kpnp_demo_player *p, const kpnp_class_bind *b,
 /* The bytes of the file that fit behind those not yet played, copied into the buffer; how many. The bytes played are
    dropped from the front first, but not while the client holds a backlog: an event still waiting in its session
    points into the message in the buffer it came from (a cursor over an EVENT's records, kpnp_session_events.h),
-   which must stay where it is until the event is taken. */
+   which must stay where it is until the event is taken; nor while a peek holds an event (kpnp_demo_room). */
 static size_t take(kpnp_demo_player *p, kpnp_span bytes)
 {
 	size_t n;
 
-	if (p->off != 0u && kpnp_cli_play_room(p->client)) {
+	if (p->off != 0u && kpnp_demo_room(p)) {
 		memmove(p->buf, p->buf + p->off, p->len - p->off);
 		p->len -= p->off;
 		p->off = 0u;
@@ -187,8 +187,20 @@ kpnp_result kpnp_demo_player_finish(kpnp_demo_player *p)
 	return KPNP_OK;
 }
 
-/* 13: the events carry the time of their record. The client's events come first; when it has none, the player plays
-   on as long as that gives it some. */
+/* 13: the next event the client gives into ev (its size set); when it has none, the player plays on as long as that
+   gives it some. kpnp_client_next_event's result. */
+static kpnp_result client_next(kpnp_demo_player *p, kpnp_client_event *ev)
+{
+	for (;;) {
+		kpnp_result r = kpnp_client_next_event(p->client, ev);
+
+		if (r != KPNP_EMPTY || !kpnp_demo_play(p)) {
+			return r;
+		}
+	}
+}
+
+/* 13: the events carry the time of their record. The event a peek took comes first. */
 kpnp_result kpnp_demo_player_next_event(kpnp_demo_player *p, kpnp_client_event *ev)
 {
 	kpnp_result r;
@@ -200,21 +212,34 @@ kpnp_result kpnp_demo_player_next_event(kpnp_demo_player *p, kpnp_client_event *
 	if (r != KPNP_OK) {
 		return r;
 	}
-	for (;;) {
-		r = kpnp_client_next_event(p->client, ev);
-		if (r != KPNP_EMPTY || !kpnp_demo_play(p)) {
-			return r;
-		}
+	if (p->peeked) {
+		*ev = p->next;
+		p->peeked = false;
+		return KPNP_OK;
 	}
+	return client_next(p, ev);
 }
 
-/* 13: for now no event is said to wait: KPNP_EMPTY for every player, and *demo_time is not written. */
+/* 13: the next event is taken from the client as kpnp_demo_player_next_event takes it, and held until that call
+   gives it; nothing plays on while it is held (kpnp_demo_room). The client drops an event it cannot give as it
+   takes it, so only a taken event's time is the time of the event given next. */
 kpnp_result kpnp_demo_player_peek_time(kpnp_demo_player *p, kpnp_time_us *demo_time)
 {
+	kpnp_result r = KPNP_OK;
+
 	if (p == NULL || demo_time == NULL) {
 		return KPNP_E_INVALID;
 	}
-	return KPNP_EMPTY;
+	if (!p->peeked) {
+		memset(&p->next, 0, sizeof p->next);
+		p->next.size = (uint32_t)sizeof p->next;
+		r = client_next(p, &p->next);
+		p->peeked = r == KPNP_OK;
+	}
+	if (r == KPNP_OK) {
+		*demo_time = kpnp_time_of(p->next.demo_time.v);
+	}
+	return r;
 }
 
 /* 13: the client inside the player. */

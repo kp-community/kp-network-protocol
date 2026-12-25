@@ -180,6 +180,8 @@ struct kpnp_client {
 	kpnp_cli_hellos hellos;          /* 13: the two HELLO bodies, kept for a recording */
 	kpnp_cli_demo *demo;             /* 13: NULL: never recorded */
 	kpnp_dur_us play_time;           /* a player's client: the demo time; 0 otherwise */
+	uint32_t play_lowered;           /* a player's client: the limits of the record of kind 1 it holds lower
+	                                    (kpnp_client_play.c) */
 	bool player;                     /* inside a demo player: no peer, nothing polled */
 	kpnp_endsum sum;                 /* ENDED: what the CLOSED event points to */
 	uint64_t counts_none[KPNP_DIAG_LAST + 1u]; /* ENDED before the answer: the summary's counts */
