@@ -870,9 +870,9 @@ typedef struct kpnp_demo_player_config {
                   allocator, level_arena_budget) or a step the library could not complete. Reason 1 (5.6), the
                   text the library sent, and close_diag KPNP_DIAG_OWN_FAULT; by_peer 0. The peer broke no rule.
      DEMO         from a demo player only: play ended without a fault of the file's: a record of kind 5, a file cut
-                  short or a malformed record header (13), an extension the library lacks, or a limit above the
-                  player's; close_diag says which (0 for kind 5); reason 0, by_peer 0. Its number is frozen; when
-                  it is given is provisional with the demo calls. */
+                  short or a malformed record header (13), an extension the library lacks that takes a block, or a
+                  limit above the player's; close_diag says which (0 for kind 5); reason 0, by_peer 0. Its number
+                  is frozen; when it is given is provisional with the demo calls. */
 enum {
 	KPNP_CAUSE_PEER = 1,
 	KPNP_CAUSE_CALLER = 2,
@@ -1646,12 +1646,11 @@ KPNP_API kpnp_result kpnp_demo_player_bind(kpnp_demo_player *p, const kpnp_class
    the same messages (13); play ends there, after the events before it, with a KPNP_CEV_DIAGNOSTIC and
    KPNP_CEV_CLOSED. KPNP_E_LIMIT: the record of kind 1 states a limit the player cannot play under (a higher
    max_entities, max_manifest, max_parts or history), or a record goes beyond a limit the player holds lower; play
-   ends. KPNP_E_NOMEM: the player could not
-   go on for a failure of its own (memory within its limits, or a step it could not complete); play ends with cause
-   KPNP_CAUSE_FAULT, as a client's connection does. An extension the library lacks ends play too: KPNP_OK, then
-   KPNP_E_CLOSED. A refusal found while kpnp_demo_player_next_event plays on is not a result of feed: it ends play
-   the same way, and the next feed gives KPNP_E_CLOSED. KPNP_E_STATE: after kpnp_demo_player_finish. KPNP_E_CLOSED:
-   play has ended. */
+   ends. KPNP_E_NOMEM: the player could not go on for a failure of its own (memory within its limits, or a step it
+   could not complete); play ends with cause KPNP_CAUSE_FAULT, as a client's connection does. An extension the
+   library lacks that takes a block ends play too: KPNP_OK, then KPNP_E_CLOSED. A refusal found while
+   kpnp_demo_player_next_event plays on is not a result of feed: it ends play the same way, and the next feed gives
+   KPNP_E_CLOSED. KPNP_E_STATE: after kpnp_demo_player_finish. KPNP_E_CLOSED: play has ended. */
 KPNP_API kpnp_result kpnp_demo_player_feed(kpnp_demo_player *p, kpnp_span bytes, size_t *taken);
 /* 13: the end of the file. What the player holds plays to its last whole record as events are taken; play then
    ends with KPNP_CEV_CLOSED. KPNP_E_STATE: a second call while play goes on. KPNP_E_CLOSED: play has ended. */
@@ -1659,9 +1658,9 @@ KPNP_API kpnp_result kpnp_demo_player_finish(kpnp_demo_player *p);
 /* The next event, with the time of its record in demo_time, or KPNP_EMPTY. Play ends with one KPNP_CEV_CLOSED
    event: cause KPNP_CAUSE_DEMO, reason 0 and by_peer 0, with close_diag 0 at a record of kind 5, KPNP_DIAG_DEMO_CUT
    at the end of a file cut short, KPNP_DIAG_DEMO_BROKEN at a malformed record header, KPNP_DIAG_DEMO_EXT for an
-   extension the library lacks, KPNP_DIAG_DEMO_LIMIT for a limit the player cannot play under or a record beyond a
-   limit it holds lower; cause KPNP_CAUSE_PEER at a CLOSE the recording holds, with its reason and text, as a peer's
-   close gives them; cause KPNP_CAUSE_PROTOCOL at a refused file or record. */
+   extension the library lacks that takes a block, KPNP_DIAG_DEMO_LIMIT for a limit the player cannot play under or
+   a record beyond a limit it holds lower; cause KPNP_CAUSE_PEER at a CLOSE the recording holds, with its reason and
+   text, as a peer's close gives them; cause KPNP_CAUSE_PROTOCOL at a refused file or record. */
 KPNP_API kpnp_result kpnp_demo_player_next_event(kpnp_demo_player *p, kpnp_client_event *ev);
 /* 13: the time of the next event without taking it. Not const: it reads on as kpnp_demo_player_next_event does
    until an event waits. KPNP_OK: *demo_time is the time of the event the next kpnp_demo_player_next_event gives,

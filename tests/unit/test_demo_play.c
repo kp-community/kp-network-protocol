@@ -252,6 +252,9 @@ typedef struct run {
 	kpnp_result first_error; /* the first result of feed that is not KPNP_OK */
 	bool stuck;    /* a feed took nothing while no event waited */
 	uint64_t dropped; /* events_dropped as the KPNP_CEV_CLOSED event's summary gives it */
+	size_t ext_n;     /* the last CONNECTED event's active extensions, and the base and name of its first */
+	uint64_t ext_base;
+	char ext_name[KPNP_EXT_NAME_MAX + 1u];
 } run;
 
 static void config(run *r)
@@ -327,6 +330,12 @@ static size_t drain_some(run *r, size_t most)
 			e->unit_hash = unit_hash(ev.u.game_bytes.unit);
 		} else if (ev.kind == KPNP_CEV_EVENT && ev.u.event.row.n == sizeof e->row_value) {
 			memcpy(&e->row_value, ev.u.event.row.p, sizeof e->row_value);
+		} else if (ev.kind == KPNP_CEV_CONNECTED && ev.u.connected.ext_count != 0u) {
+			const kpnp_ext_info *x = (const kpnp_ext_info *)kpnp_strided_at(ev.u.connected.ext, 0u);
+
+			r->ext_n = ev.u.connected.ext_count;
+			r->ext_base = x->base;
+			memcpy(r->ext_name, x->name.text, x->name.len);
 		}
 	}
 	return got;
@@ -982,6 +991,108 @@ static void extension_lacking(void)
 	check_demo_end(&r, KPNP_DIAG_DEMO_EXT);
 	TEST_CHECK(count_kind(&r, KPNP_CEV_CONNECTED) == 0u);
 	TEST_CHECK(kpnp_demo_player_feed(r.p, kpnp_span_of(g_file, 1u), &taken) == KPNP_E_CLOSED);
+	end_run(&r);
+}
+
+/* An "ext" parameter of a HELLO: name at base, the name the syntax of 4.7 accepts. */
+static kpnp_ext_view ext_of(const char *name, uint64_t base)
+{
+	kpnp_ext_view v;
+
+	memset(&v, 0, sizeof v);
+	v.size = (uint32_t)sizeof v;
+	v.name_ok = 1u;
+	v.base = base;
+	v.name = kpnp_span_of((const uint8_t *)name, strlen(name));
+	return v;
+}
+
+/* The HELLO lists the n extensions of v; with none it has no "ext" parameter. */
+static void hello_exts(kpnp_hello *h, const kpnp_ext_view *v, size_t n)
+{
+	h->ext = v;
+	h->ext_count = n;
+	if (n != 0u) {
+		h->present |= UINT64_C(1) << 10;
+	}
+}
+
+/* A file whose two HELLO records list the extensions given, with one level and a record of kind 5, played whole. */
+static void play_with_exts(run *r, const kpnp_ext_view *cv, size_t cn, const kpnp_ext_view *sv, size_t sn)
+{
+	kpnp_hello c = client_hello();
+	kpnp_hello s = server_hello();
+	kpnp_test_demo d;
+
+	hello_exts(&c, cv, cn);
+	hello_exts(&s, sv, sn);
+	kpnp_test_demo_init(&d, g_file, sizeof g_file);
+	kpnp_test_demo_hellos(&d, &c, &s);
+	g_pool_n = 0u;
+	level_one(&d, 1u, 0u);
+	kpnp_test_demo_end(&d, 0u);
+	TEST_ASSERT(!d.failed);
+	begin(r);
+	play_all(r, &d);
+}
+
+/* What a file that activates one extension at base 0 plays: one CONNECTED that lists it, the level, a clean end. */
+static void check_plays_ext(const run *r, const char *name)
+{
+	TEST_CHECK_(r->first_error == KPNP_OK, "feed %d", (int)r->first_error);
+	TEST_CHECK(count_kind(r, KPNP_CEV_CONNECTED) == 1u && count_kind(r, KPNP_CEV_LEVEL) == 1u);
+	check_demo_end(r, 0u);
+	TEST_CHECK(r->ext_n == 1u && r->ext_base == 0u);
+	TEST_CHECK_(strcmp(r->ext_name, name) == 0, "active %s, want %s", r->ext_name, name);
+}
+
+/* 13, 4.7: an extension the library lacks that the server's HELLO lists with a base of 0 numbers nothing, so it has
+   no message the player could fail to skip: the file plays. */
+static void extension_lacking_base_zero(void)
+{
+	static const char name[] = "KP_DRAFT_LACKING_1";
+	const kpnp_ext_view v = ext_of(name, 0u);
+	run r;
+
+	play_with_exts(&r, &v, 1u, &v, 1u);
+	check_plays_ext(&r, name);
+	end_run(&r);
+}
+
+/* 13, 4.7, REQ-EXT-006: a server's HELLO that lists a name, at base 0, the recorded client did not list breaks a
+   rule a client applies: the file is refused. */
+static void extension_not_offered_refused(void)
+{
+	const kpnp_ext_view v = ext_of("KP_DRAFT_LACKING_1", 0u);
+	run r;
+
+	play_with_exts(&r, NULL, 0u, &v, 1u);
+	TEST_CHECK_(r.first_error == KPNP_E_PROTOCOL, "feed %d", (int)r.first_error);
+	check_closed(&r, KPNP_CAUSE_PROTOCOL, KPNP_DIAG_EXT_BAD);
+	TEST_CHECK(count_kind(&r, KPNP_CEV_LEVEL) == 0u);
+	end_run(&r);
+}
+
+/* 13, 4.7: a recorded client that listed more extensions than a connection tracks: the one the server activated, at
+   base 0, is the last the client listed, and the file still plays. */
+static void extension_offer_past_room(void)
+{
+	enum { NAMES = 40 };
+	static char names[NAMES][16];
+	kpnp_ext_view cv[NAMES];
+	kpnp_ext_view sv;
+	size_t i;
+	run r;
+
+	for (i = 0u; i < (size_t)NAMES; i++) {
+		memcpy(names[i], "KP_DRAFT_X00_1", 15u);
+		names[i][10] = (char)('0' + i / 10u);
+		names[i][11] = (char)('0' + i % 10u);
+		cv[i] = ext_of(names[i], 0u);
+	}
+	sv = ext_of(names[NAMES - 1], 0u);
+	play_with_exts(&r, cv, (size_t)NAMES, &sv, 1u);
+	check_plays_ext(&r, names[NAMES - 1]);
 	end_run(&r);
 }
 
@@ -1954,6 +2065,9 @@ TEST_LIST = {
 	{"record_beyond_lowered_limit", record_beyond_lowered_limit},
 	{"connection_members_unused", connection_members_unused},
 	{"extension_lacking", extension_lacking},
+	{"extension_lacking_base_zero", extension_lacking_base_zero},
+	{"extension_not_offered_refused", extension_not_offered_refused},
+	{"extension_offer_past_room", extension_offer_past_room},
 	{"feed_takes_what_fits", feed_takes_what_fits},
 	{"kind3_longer_than_buffer", kind3_longer_than_buffer},
 	{"kind4_over_65535", kind4_over_65535},

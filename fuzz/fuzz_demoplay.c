@@ -12,8 +12,8 @@
        (KPNP_DIAG_DEMO_REFUSED, or KPNP_DIAG_DEMO_ORDER for a first two records not of kinds 1 and 2); one they walk
        to a record of kind 5, to its end or to a malformed header is played to the same end, unless play ended
        earlier for a reason the walk cannot see (a protocol error of a message, a record beyond a limit the player
-       holds lower, a limit the player cannot play under, an extension the library lacks, a CLOSE, the allocator);
-       play never ends as a cut file or a broken one where the walk does not;
+       holds lower, a limit the player cannot play under, an extension the library lacks that takes a block, a CLOSE,
+       the allocator); play never ends as a cut file or a broken one where the walk does not;
      - KPNP_CAUSE_FAULT only when the allocator refused a request (found by a feed, which returns KPNP_E_NOMEM, or
        while kpnp_demo_player_next_event plays on, which no feed returns), and then every allocation is given back;
      - the allocator is asked for no more than the player took at create and the level arena's budget.
