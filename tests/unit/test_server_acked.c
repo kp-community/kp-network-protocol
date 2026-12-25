@@ -30,7 +30,8 @@ static sh g;
 static sh_client g_a;
 static size_t g_tick_budget; /* the server's tick_store_budget (0: the default) */
 static uint32_t g_history;   /* the "history" the client's HELLO states (0: the default) */
-static bool g_backlog;       /* the server holds datagrams back while a command waits: an acknowledgement may be discarded */
+static bool g_backlog;       /* the server holds datagrams back while a command waits: an acknowledgement may be
+                                discarded */
 
 #define PLY_CLASS 1u
 #define IN_CLASS 2u

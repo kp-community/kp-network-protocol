@@ -155,7 +155,7 @@ kpnp_srv_event *kpnp_srv_push(kpnp_server *s, kpnp_srv_slot *x, uint32_t kind, b
 
 /* The snapshot an INPUT's client held (10): its number, and its tick when the store still keeps it. Unknown (the
    tick and known left 0) for none named, no store for the level, or a snapshot dropped or never made. */
-static void acked_of(kpnp_server *s, const kpnp_srv_slot *x, kpnp_snap_num snap, kpnp_server_event *ev)
+static void input_acked(kpnp_server *s, const kpnp_srv_slot *x, kpnp_snap_num snap, kpnp_server_event *ev)
 {
 	kpnp_tickstore *ts = kpnp_srv_ticks(s);
 	kpnp_tickstore_snap k;
@@ -174,7 +174,7 @@ static void acked_of(kpnp_server *s, const kpnp_srv_slot *x, kpnp_snap_num snap,
 static void input_fill(kpnp_server *s, const kpnp_srv_slot *x, const kpnp_session_event *v, kpnp_server_event *ev)
 {
 	ev->u.input.cmd = v->cmd;
-	acked_of(s, x, v->snap, ev);
+	input_acked(s, x, v->snap, ev);
 }
 
 void kpnp_srv_record_in(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_event *v)
