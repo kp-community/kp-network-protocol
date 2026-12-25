@@ -14,6 +14,7 @@
 #define REPL_EVENTS_DEFAULT 4u
 #define REPL_SETTLE_DEFAULT UINT64_C(1000000)
 #define PREFIX_MAX 20u
+#define SNAP_TICKS_MAX 10u /* a client's snap_usec is at most one second (4.5), and the first level's tick is 100 ms */
 
 static int bad(char *err, size_t errsize, const char *what, const char *word)
 {
@@ -83,6 +84,23 @@ static int play_ok(const esim_world_cfg *wc, char *err, size_t errsize)
 	return what == NULL ? 1 : bad(err, errsize, "world: play", what);
 }
 
+/* One of the keys that choose how the profile and the rows are given: "fresh 1" (the entity class's old origin is
+   fresh) and "count tight|full" (see esim_scenario.h). 1 when read, 0 with err set, -1 when it is neither. */
+static int mode_key(esim_world_cfg *wc, const char *k, const char *v, char *err, size_t errsize)
+{
+	if (strcmp(k, "fresh") == 0) {
+		return num32(v, &wc->fresh, err, errsize) && (wc->fresh <= 1u || bad(err, errsize, "fresh: 0 or 1", v));
+	}
+	if (strcmp(k, "count") != 0) {
+		return -1;
+	}
+	if (strcmp(v, "tight") != 0 && strcmp(v, "full") != 0) {
+		return bad(err, errsize, "count: tight or full", v);
+	}
+	wc->tight = v[0] == 't' ? 1u : 0u;
+	return 1;
+}
+
 /* One key of the world line. "sounds" is the classic world's "events" (the most sound EVENTs a client a tick), which
    a play world's "events" (a per mille) hides. */
 static int world_key(esim_world_cfg *wc, const char *k, const char *v, char *err, size_t errsize)
@@ -92,13 +110,11 @@ static int world_key(esim_world_cfg *wc, const char *k, const char *v, char *err
 	uint32_t *const counts[] = {&wc->present, &wc->visible, &wc->edicts, &wc->baselines, &wc->events, &wc->read,
 		&wc->dump, &wc->events, &wc->units, &wc->unreliable};
 	size_t i;
+	int keyed = mode_key(wc, k, v, err, errsize);
 
-	if (wc->scene.kind == KC_SCENE_PLAY) {
-		int played = play_key(&wc->scene, k, v, err, errsize);
-
-		if (played >= 0) {
-			return played;
-		}
+	keyed = keyed < 0 && wc->scene.kind == KC_SCENE_PLAY ? play_key(&wc->scene, k, v, err, errsize) : keyed;
+	if (keyed >= 0) {
+		return keyed;
 	}
 	for (i = 0u; i < sizeof NAMES / sizeof NAMES[0]; i++) {
 		if (strcmp(NAMES[i], k) == 0) {
@@ -146,6 +162,16 @@ static int parse_world(esim_scenario *sc, char **w, int n, char *err, size_t err
 	return play ? play_ok(wc, err, errsize) : 1;
 }
 
+/* One key of a clients line: "snap" (esim_scenario.h), else a key of a client line. */
+static int client_key(esim_peer_cfg *p, const char *k, const char *v, char *err, size_t errsize)
+{
+	if (strcmp(k, "snap") != 0) {
+		return esim_peer_key(p, k, v, err, errsize);
+	}
+	return num32(v, &p->snap_ticks, err, errsize) &&
+		(p->snap_ticks <= SNAP_TICKS_MAX || bad(err, errsize, "snap: 0 to 10", v));
+}
+
 /* clients <prefix> <n>: <key> <value> ... */
 static int parse_clients(esim_scenario *sc, char **w, int n, char *err, size_t errsize)
 {
@@ -175,7 +201,7 @@ static int parse_clients(esim_scenario *sc, char **w, int n, char *err, size_t e
 			return 0;
 		}
 		for (i = 3; i + 1 < n; i += 2) {
-			if (!esim_peer_key(p, w[i], w[i + 1], err, errsize)) {
+			if (!client_key(p, w[i], w[i + 1], err, errsize)) {
 				return 0;
 			}
 		}

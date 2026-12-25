@@ -1179,18 +1179,24 @@ static void json_case_head(lab_json *j, esim_world *w, const struct esim_lab *l)
 }
 
 /* The judge's step-backs (an entity shown at an older version than a snapshot before showed) and the deep ones,
-   over the clients; written only when the judge ran. */
+   the snapshots it judged in the steady window and the entities of them that were new to their client (a record
+   with head bit 1 by this library's rule), over the clients; written only when the judge ran. */
 static void json_stepbacks(lab_json *j, const esim_world *w)
 {
 	uint64_t back = 0u;
 	uint64_t deep = 0u;
+	uint64_t judged = 0u;
+	uint64_t entries = 0u;
 
 	if (w->judge_off || w->repl == NULL || !esim_repl_fact(w, "stepbacks", &back) ||
-		!esim_repl_fact(w, "deep", &deep)) {
+		!esim_repl_fact(w, "deep", &deep) || !esim_repl_fact(w, "steady_judged", &judged) ||
+		!esim_repl_fact(w, "steady_new", &entries)) {
 		return;
 	}
 	lab_json_u64(j, "stepbacks", back);
 	lab_json_u64(j, "deep_stepbacks", deep);
+	lab_json_u64(j, "judged", judged);
+	lab_json_u64(j, "new_entries", entries);
 }
 
 static void json_case(lab_json *j, esim_world *w, struct esim_lab *l)
@@ -1232,6 +1238,11 @@ bool esim_lab_pulls_idle(const esim_world *w)
 bool esim_lab_records(const esim_world *w)
 {
 	return w != NULL && w->lab != NULL && w->lab->cfg.json_path != NULL;
+}
+
+bool esim_lab_steady(const esim_world *w)
+{
+	return w != NULL && w->lab != NULL && w->lab->steady;
 }
 
 static void warn_dropped(const char *name, const char *part, const lab_series *s)
