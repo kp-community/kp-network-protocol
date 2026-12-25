@@ -39,6 +39,12 @@ the seeded world's bytes in the form that engine's client reads. A client of tha
 `kpnp-peer serve --classes kingpin` lets it play the level and fetch its files. `connect --classes kingpin` binds the
 same profile, so the peer runs against itself.
 
+The `kingpin` profile declares `old_origin.x`, `.y` and `.z` of `kp.entity` as fresh fields (KP-RFC 0003, 8.2: a record
+from the base leaves them out) and declares the class `kp.beam` beside it: the same fields, the old origin not fresh,
+as the other end of a beam changes while the entity stays. The server gives `kp.beam` to one entity in eight of the
+world's movers (entities that are not players), chosen by the seed, and `kp.entity` to the rest; the world draws a
+moving far end for every such entity, as the old origin it keeps. `classic` declares neither, and is unchanged.
+
 ## Link profiles
 
 `wan`, `loss`, `lossy` and `loss20` are the links of the endpoint simulator's scenarios (delay, jitter, loss,
@@ -59,6 +65,11 @@ number; a snapshot with no base does not count towards it. `--rate N` makes the 
 second), which is what makes a server hold entities back; `--judge-shift N` makes the judge read every base N
 snapshots too old, and `--starve` makes the server leave one entity that is not a player out of each client's views:
 runs that must fail.
+With `--classes kingpin` the judge holds the fresh old origin of `kp.entity` to this library's rule: the value changes
+only when the entity is new to the client (not in the snapshot's base, or of another class there), and then equals the
+world's; for an entity the base holds it is the base's. That is the rule of this library's server, which 8.2 allows
+a server to exceed (to send the value again with head bit 1), so a failure here against another server is no breach
+of the protocol. A beam's far end, its old origin, is judged in every snapshot like any other field.
 Both modes also require: no protocol error or fault of either side, a level entered on every connection and a
 snapshot after each level entered, the files (below; their bytes those its seed gives, when the world is judged),
 and an end that is clean (its own close, or the peer's with reason 0 or 6). No hash is pinned: the run is judged by

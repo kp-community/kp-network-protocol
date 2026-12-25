@@ -182,18 +182,21 @@ typedef struct class_src {
 	size_t row_size;
 	const kc_field *fields;
 	size_t count;
+	bool fresh_old_origin; /* old_origin.x, .y and .z are declared fresh fields (8.2) */
 } class_src;
 
-/* By the classic profile's index (KC_ENTITY ...). */
-static const class_src classes[KC_CLASSES] = {
-	{KK_CLASS_ENTITY, "kp.entity", KPNP_KIND_ENTITY, sizeof(kk_entity), entity_fields, COUNT_OF(entity_fields)},
-	{KK_CLASS_PLAYER, "kp.player", KPNP_KIND_PLAYER, sizeof(kk_player), player_fields, COUNT_OF(player_fields)},
-	{4u, "kp.sound", KPNP_KIND_EVENT, sizeof(gs_sound), sound_fields, COUNT_OF(sound_fields)},
-	{1u, "kp.usercmd", KPNP_KIND_INPUT, sizeof(gs_usercmd), usercmd_fields, COUNT_OF(usercmd_fields)},
+/* By index: the classic profile's (KC_ENTITY ...), then the beam, which has the entity's fields with its old origin,
+   the beam's other end, not fresh. */
+static const class_src classes[KK_CLASSES] = {
+	{KK_CLASS_ENTITY, "kp.entity", KPNP_KIND_ENTITY, sizeof(kk_entity), entity_fields, COUNT_OF(entity_fields), true},
+	{KK_CLASS_PLAYER, "kp.player", KPNP_KIND_PLAYER, sizeof(kk_player), player_fields, COUNT_OF(player_fields), false},
+	{4u, "kp.sound", KPNP_KIND_EVENT, sizeof(gs_sound), sound_fields, COUNT_OF(sound_fields), false},
+	{1u, "kp.usercmd", KPNP_KIND_INPUT, sizeof(gs_usercmd), usercmd_fields, COUNT_OF(usercmd_fields), false},
+	{KK_CLASS_BEAM, "kp.beam", KPNP_KIND_ENTITY, sizeof(kk_entity), entity_fields, COUNT_OF(entity_fields), false},
 };
 
-/* The order the classes are declared in, by the classic profile's index. */
-static const size_t declared[KC_CLASSES] = {KC_USERCMD, KC_PLAYER, KC_ENTITY, KC_SOUND};
+/* The order the classes are declared in, by index. */
+static const size_t declared[KK_CLASSES] = {KC_USERCMD, KC_PLAYER, KC_ENTITY, KK_BEAM, KC_SOUND};
 
 typedef struct table_src {
 	uint32_t number;
@@ -219,12 +222,20 @@ static const table_src tables[KK_TABLES] = {
 
 const kc_field *kk_fields(size_t k, size_t *count)
 {
-	if (k >= KC_CLASSES) {
+	if (k >= KK_CLASSES) {
 		*count = 0u;
 		return NULL;
 	}
 	*count = classes[k].count;
 	return classes[k].fields;
+}
+
+/* The flags field f of class c is declared with: its own, and KPNP_FIELD_FRESH on a fresh old origin. */
+static uint64_t field_flags(const class_src *c, const kc_field *f)
+{
+	bool fresh = c->fresh_old_origin && strncmp(f->name, "old_origin.", 11u) == 0;
+
+	return f->flags | (fresh ? (uint64_t)KPNP_FIELD_FRESH : 0u);
 }
 
 static void field_init(kk_profile *p, size_t k, size_t i)
@@ -244,7 +255,7 @@ static void field_init(kk_profile *p, size_t k, size_t i)
 	d->form = f->form;
 	d->enc = f->enc;
 	d->param = f->param;
-	d->flags = f->flags;
+	d->flags = field_flags(&classes[k], f);
 	d->bind = b;
 }
 
@@ -278,7 +289,7 @@ void kk_profile_init(kk_profile *p)
 	size_t i;
 
 	memset(p, 0, sizeof *p);
-	for (at = 0u; at < KC_CLASSES; at++) {
+	for (at = 0u; at < KK_CLASSES; at++) {
 		class_init(p, declared[at], at);
 	}
 	for (i = 0u; i < KK_TABLES; i++) {

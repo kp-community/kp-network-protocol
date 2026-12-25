@@ -62,11 +62,13 @@ static const peer_classes *kingpin(void)
 		kk_profile_init(&profile);
 		pc.cls = profile.cls;
 		pc.cbind = profile.cbind;
-		pc.class_count = KC_CLASSES;
+		pc.class_count = KK_CLASSES;
 		pc.table = profile.table;
 		pc.table_count = KK_TABLES;
 		pc.level = &profile.level;
 		pc.entity_class = kpnp_class_id_of(KK_CLASS_ENTITY);
+		pc.beam_class = kpnp_class_id_of(KK_CLASS_BEAM);
+		pc.fresh_old_origin = true;
 		pc.player_class = kpnp_class_id_of(KK_CLASS_PLAYER);
 		pc.entity_size = sizeof(kk_entity);
 		pc.fields = kk_fields;
@@ -82,6 +84,38 @@ const peer_classes *peer_classes_of(peer_classes_kind kind)
 	return kind == PEER_CLASSES_KINGPIN ? kingpin() : classic();
 }
 
+/* Whether entity e is a mover: in a play world the one that walks, in a stress world, where every entity changes
+   at its ticks, any entity that is not a player. */
+static bool is_mover(const kc_world *w, uint32_t e)
+{
+	if (e <= w->cfg.clients) {
+		return false;
+	}
+	return w->cfg.scene.kind != KC_SCENE_PLAY || w->mover[e] != 0u;
+}
+
+/* Whether the seed picks entity e to be drawn as a beam: one in eight. */
+static bool beam_picked(uint64_t seed, uint32_t e)
+{
+	uint64_t h = seed ^ ((uint64_t)e * UINT64_C(0x9E3779B97F4A7C15));
+
+	h ^= h >> 31;
+	h *= UINT64_C(0xD6E8FEB86659FD93);
+	h ^= h >> 29;
+	return (h & 7u) == 0u;
+}
+
+kpnp_class_id peer_entity_class(const peer_classes *pc, const kc_world *w, uint32_t e)
+{
+	if (w->class_of[e].v == 0u) {
+		return kpnp_class_id_of(0u);
+	}
+	if (pc->beam_class.v != 0u && is_mover(w, e) && beam_picked(w->cfg.seed, e)) {
+		return pc->beam_class;
+	}
+	return pc->entity_class;
+}
+
 void peer_stage_rows(peer_stage *st, const peer_classes *pc, const kc_world *w, kpnp_rows *out)
 {
 	uint32_t e;
@@ -91,7 +125,7 @@ void peer_stage_rows(peer_stage *st, const peer_classes *pc, const kc_world *w, 
 		return;
 	}
 	for (e = 0u; e < w->cfg.edicts; e++) {
-		st->class_of[e] = w->class_of[e].v != 0u ? pc->entity_class : kpnp_class_id_of(0u);
+		st->class_of[e] = peer_entity_class(pc, w, e);
 		pc->entity_row(&w->stage[e].s, &st->entity[e]);
 	}
 	out->base = st->entity;

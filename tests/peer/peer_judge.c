@@ -17,7 +17,14 @@
    its turn too. The player record is never held back and must be the tick's.
    The world's rows are held in the shapes of the run's class profile (peer_classes), and a client that states
    fewer entities than the world numbers is shown only those below its max_entities: the server cuts its view, so
-   the judge expects nothing at or above that number. */
+   the judge expects nothing at or above that number.
+   Fresh fields (8.2). When the profile declares old_origin of its entity class fresh (not its beam class's, whose old
+   origin is the beam's other end and is judged in every snapshot like any field), the judge holds that field to the
+   rule this library's server follows: the value changes only when the entity is new to the client (not in the
+   snapshot's base, or of another class there), and then equals the world's; for an entity the base holds the value
+   is the base's. 8.2 allows a server to exceed that rule (to set head bit 1 and send the value again, so that it
+   equals the world's), and a run against such a server fails here: the check is this library's rule, no rule for
+   other servers. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,6 +56,8 @@ struct peer_judge {
 	uint64_t past_tick[RING_TICKS]; /* the tick each place of the ring holds, NO_TICK for none */
 	uint8_t *past;                  /* RING_TICKS x edicts rows of pc->entity_size: the world's at those ticks */
 	kpnp_class_id *past_cls;        /* the same: their classes */
+	float *fresh_val;               /* SNAP_RING x edicts x 3: the old origin each snapshot showed of each entity */
+	kpnp_class_id *shown_cls;       /* SNAP_RING x edicts: the class each snapshot showed it in, zero for none */
 	uint8_t *past_vis;              /* RING_TICKS x PEER_SLOTS x edicts: 1 when the world showed the slot's client */
 	uint64_t snap_no[SNAP_RING];    /* the snapshot number each place of the snapshot ring holds, 0 for none */
 	uint64_t *shown;                /* SNAP_RING x edicts: the tick of the row each snapshot showed, NO_TICK for none */
@@ -124,15 +133,23 @@ static bool field_equal(const kc_field *f, const uint8_t *a, const uint8_t *b)
 	return memcmp(a, b, ctype_size(f->ctype)) == 0;
 }
 
-/* The first field of class k (KC_ENTITY ...) in which the rows differ, or NULL. */
-static const kc_field *row_differs(const peer_judge *j, size_t k, const void *a, const void *b)
+/* Whether field f of an entity in class cls is fresh: the profile's old origin, but a beam's. */
+static bool is_fresh(const peer_judge *j, kpnp_class_id cls, const kc_field *f)
+{
+	return j->pc->fresh_old_origin && cls.v != j->pc->beam_class.v && strncmp(f->name, "old_origin.", 11u) == 0;
+}
+
+/* The first field of class k (KC_ENTITY ...) in which the rows differ, or NULL. The fresh fields of an entity in class
+   cls are left out (fresh_judge holds them). */
+static const kc_field *row_differs(const peer_judge *j, size_t k, kpnp_class_id cls, const void *a, const void *b)
 {
 	size_t n;
 	size_t i;
 	const kc_field *f = j->pc->fields(k, &n);
 
 	for (i = 0u; i < n; i++) {
-		if (strcmp(f[i].name, "event") != 0 && !field_equal(&f[i], a, b)) {
+		if (strcmp(f[i].name, "event") != 0 && !(k == KC_ENTITY && is_fresh(j, cls, &f[i])) &&
+		    !field_equal(&f[i], a, b)) {
 			return &f[i];
 		}
 	}
@@ -178,7 +195,7 @@ static void past_record(peer_judge *j)
 	j->past_tick[k] = w->tick;
 	for (e = 0u; e < j->edicts; e++) {
 		j->pc->entity_row(&w->stage[e].s, past_row(j, k, e));
-		j->past_cls[k * j->edicts + e] = w->class_of[e].v != 0u ? j->pc->entity_class : kpnp_class_id_of(0u);
+		j->past_cls[k * j->edicts + e] = peer_entity_class(j->pc, w, e);
 	}
 	memset(j->past_vis + vis_at(j, w->tick, 0u, 0u), 0, (size_t)PEER_SLOTS * j->edicts);
 	for (s = 0u; s < PEER_SLOTS && s < w->cfg.clients; s++) {
@@ -223,7 +240,7 @@ static bool world_to(peer_judge *j, uint64_t tick)
 static bool player_is(peer_judge *j, uint32_t i)
 {
 	j->pc->player_row(&j->world->player[i], &j->want);
-	return row_differs(j, KC_PLAYER, &j->player, &j->want) == NULL;
+	return row_differs(j, KC_PLAYER, kpnp_class_id_of(0u), &j->player, &j->want) == NULL;
 }
 
 /* The slot whose player the row is: the one kept if it still is, else the first that matches. */
@@ -248,7 +265,7 @@ static bool shown_at(const peer_judge *j, uint32_t e, uint64_t t, kpnp_class_id 
 	size_t k = (size_t)(t % RING_TICKS);
 
 	return j->past_tick[k] == t && j->past_vis[vis_at(j, t, j->slot, e)] != 0u &&
-	       j->past_cls[k * j->edicts + e].v == cls.v && row_differs(j, KC_ENTITY, row, past_row(j, k, e)) == NULL;
+	       j->past_cls[k * j->edicts + e].v == cls.v && row_differs(j, KC_ENTITY, cls, row, past_row(j, k, e)) == NULL;
 }
 
 /* How many ticks before tick the world showed the client entity e with this row: 0 for the tick's own row, or
@@ -339,7 +356,7 @@ static void row_wrong(peer_judge *j, uint32_t e, kpnp_class_id cls, const void *
 		fail(j, "an entity the world does not hold", e, cls.v);
 		return;
 	}
-	f = row_differs(j, KC_ENTITY, row, past_row(j, k, e));
+	f = row_differs(j, KC_ENTITY, cls, row, past_row(j, k, e));
 	if (f == NULL || j->past_vis[vis_at(j, w->tick, j->slot, e)] == 0u) {
 		fail(j, "an entity the world does not show this client", e, j->slot);
 		return;
@@ -347,6 +364,50 @@ static void row_wrong(peer_judge *j, uint32_t e, kpnp_class_id cls, const void *
 	(void)snprintf(j->why, sizeof j->why, "entity %u differs in %s at tick %llu", e, f->name,
 		(unsigned long long)w->tick);
 	j->ok = false;
+}
+
+/* The old origin of a row of the kingpin profile's entity classes. */
+static const float *old_origin_of(const void *row)
+{
+	return ((const kk_entity *)row)->s.old_origin;
+}
+
+/* Whether the three floats are equal as numbers. */
+static bool triple_equal(const float *a, const float *b)
+{
+	return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+}
+
+/* A fresh old origin (8.2): the client read `row` for entity e in class cls, from the world's tick - age. It must be
+   the base's when the base holds the entity in the same class, else (a new entity, or none held in the base) the
+   world's. Nothing is judged when the judge does not hold the base. What the snapshot shows is kept for the
+   snapshots that have it as their base. */
+static void fresh_judge(peer_judge *j, uint32_t e, kpnp_class_id cls, const void *row, uint64_t age)
+{
+	size_t at = j->ring * j->edicts + e;
+	size_t slot = (size_t)(j->base % SNAP_RING);
+	size_t from = slot * j->edicts + e;
+	bool known = j->base != 0u && slot != j->ring && j->snap_no[slot] == j->base;
+	bool kept = known && j->shown_cls[from].v == cls.v;
+	const float *want = NULL;
+
+	if (!j->pc->fresh_old_origin) {
+		return;
+	}
+	if (cls.v != j->pc->beam_class.v) {
+		if (kept) {
+			want = j->fresh_val + from * 3u;
+		} else if (known || j->base == 0u) {
+			want = old_origin_of(past_row(j, (size_t)((j->world->tick - age) % RING_TICKS), e));
+		}
+		if (want != NULL && !triple_equal(old_origin_of(row), want)) {
+			fail(j, kept ? "a fresh field changed for an entity the client holds"
+			             : "a fresh field that is not the world's for an entity new to the client",
+				e, j->base);
+		}
+	}
+	memcpy(j->fresh_val + at * 3u, old_origin_of(row), 3u * sizeof(float));
+	j->shown_cls[at] = cls;
 }
 
 /* Each entity the client read: the tick's row (fresh), or an older row the world showed it (held back). */
@@ -366,6 +427,7 @@ static void judge_seen(peer_judge *j, const kpnp_rows_out *out)
 		j->seen[e] = true;
 		j->fresh[e] = age == 0u;
 		j->shown[j->ring * j->edicts + e] = j->world->tick - age;
+		fresh_judge(j, e, j->cls[i], row, age);
 		if (age == 0u) {
 			j->since[e] = j->judged;
 		} else {
@@ -418,6 +480,7 @@ static void judge_rows(peer_judge *j, const kpnp_rows_out *out, uint64_t tick)
 	memset(j->fresh, 0, j->edicts * sizeof j->fresh[0]);
 	for (e = 0u; e < j->edicts; e++) {
 		j->shown[j->ring * j->edicts + e] = NO_TICK;
+		j->shown_cls[j->ring * j->edicts + e] = kpnp_class_id_of(0u);
 	}
 	judge_seen(j, out);
 	if (j->ok) {
@@ -458,12 +521,15 @@ peer_judge *peer_judge_create(const peer_opts *o)
 	j->past_cls = calloc((size_t)RING_TICKS * j->edicts, sizeof *j->past_cls);
 	j->past_vis = calloc((size_t)RING_TICKS * PEER_SLOTS, j->edicts);
 	j->shown = calloc((size_t)SNAP_RING * j->edicts, sizeof *j->shown);
+	j->fresh_val = calloc((size_t)SNAP_RING * j->edicts, 3u * sizeof *j->fresh_val);
+	j->shown_cls = calloc((size_t)SNAP_RING * j->edicts, sizeof *j->shown_cls);
 	j->since = calloc(j->edicts, sizeof *j->since);
 	j->was_visible = calloc(j->edicts, sizeof *j->was_visible);
 	j->seen = calloc(j->edicts, sizeof *j->seen);
 	j->fresh = calloc(j->edicts, sizeof *j->fresh);
 	if (j->ents == NULL || j->cls == NULL || j->rows == NULL || j->past == NULL || j->past_cls == NULL ||
-	    j->past_vis == NULL || j->shown == NULL || j->since == NULL || j->was_visible == NULL || j->seen == NULL ||
+	    j->past_vis == NULL || j->shown == NULL || j->fresh_val == NULL || j->shown_cls == NULL ||
+	    j->since == NULL || j->was_visible == NULL || j->seen == NULL ||
 	    j->fresh == NULL) {
 		peer_judge_destroy(j);
 		return NULL;
@@ -536,6 +602,8 @@ void peer_judge_destroy(peer_judge *j)
 	free(j->past_cls);
 	free(j->past_vis);
 	free(j->shown);
+	free(j->fresh_val);
+	free(j->shown_cls);
 	free(j->since);
 	free(j->was_visible);
 	free(j->seen);
