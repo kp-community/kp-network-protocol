@@ -86,7 +86,8 @@
    client's max_entities in a held snapshot), read (snapshots whose public read was compared), new_entries (entities
    judged that the snapshot's base did not hold, or held with another class) and fresh_entries (of them, those whose
    fresh values were checked, in a world with fresh fields), steady_judged and steady_new (the snapshots judged in the
-   steady window of a lab run, and their entities new to the client). */
+   steady window of a lab run, and their entities new to the client), ev_greater (of ev_arrived, the events whose
+   window between two snapshots held a newer event that was smaller: where the greatest and the newest differ). */
 
 #ifndef ESIM_REPL_H
 #define ESIM_REPL_H
@@ -159,6 +160,7 @@ typedef struct esim_rcount {
 	uint64_t new_entries;   /* entities judged that the snapshot's base did not hold, or held with another class */
 	uint64_t fresh_entries; /* of them, in a world with fresh fields, those whose fresh values were checked */
 	uint64_t steady_judged, steady_new; /* the snapshots judged, and the new entities of them, in the steady window */
+	uint64_t ev_greater;    /* events that arrived whose window held a newer, smaller event (16: the greatest) */
 } esim_rcount;
 
 /* One peer's side of the world: the server's engine's and the client's engine's. */

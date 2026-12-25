@@ -48,8 +48,10 @@ foreach(scenario IN LISTS kpnp_esim_scenarios)
 	else()
 		set_tests_properties(esim.${test_id} PROPERTIES LABELS "esim" TIMEOUT 120)
 	endif()
-	# a scenario whose hash is pending fails by design: it does not hold up the tests that wait for the chains
+	# a scenario whose hash is pending fails by design: it does not hold up the tests that wait for the chains (read
+	# at configure time, so a change of the scenario configures again)
 	file(STRINGS "${scenario}" pending_line REGEX "^hash:[ \t]*pending")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${scenario}")
 	if(stem MATCHES "^repl-" AND NOT pending_line)
 		set_tests_properties(esim.${test_id} PROPERTIES FIXTURES_SETUP kpnp_repl_bodies)
 	endif()

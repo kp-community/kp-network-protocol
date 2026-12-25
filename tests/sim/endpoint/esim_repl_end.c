@@ -44,7 +44,7 @@ static const count_fact COUNT_FACTS[] = {
 	CF("snap_events", snap_events, AGG_SUM), CF("frame_reads", frame_reads, AGG_SUM),
 	CF("frames_multi", frames_multi, AGG_SUM), CF("new_entries", new_entries, AGG_SUM),
 	CF("fresh_entries", fresh_entries, AGG_SUM), CF("steady_judged", steady_judged, AGG_SUM),
-	CF("steady_new", steady_new, AGG_SUM)};
+	CF("steady_new", steady_new, AGG_SUM), CF("ev_greater", ev_greater, AGG_SUM)};
 
 static uint64_t count_of(const esim_rcount *n, size_t off)
 {

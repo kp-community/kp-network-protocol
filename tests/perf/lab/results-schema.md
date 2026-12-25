@@ -211,8 +211,9 @@ What the members mean:
   a snapshot before showed and `deep_stepbacks` those deeper than the base distance allows (RFC 8.4), over the clients.
   `judge.judged` is the snapshots the judge judged in the steady window and `judge.new_entries` the entities of them
   that were new to their client (not in the snapshot's base, in it with another class, or in a snapshot with no base), over
-  the clients: the records with head bit 1 that this library's server sends, which sends fresh values for no other
-  entity (the runner's "Snapshot loss" table gives `new_entries / judged`). Both are absent from files written before
+  the clients: a proxy for the records with head bit 1, equal to them by this library's server's rule (which sends
+  fresh values for no other entity), not counted on the wire (the runner's "Snapshot loss" table gives
+  `new_entries / judged` as "new to the client per snapshot (judge)"). Both are absent from files written before
   they were counted.
 - `link` figures are scalars over the clients: `gap_max_ms` the longest virtual gap between two snapshots read by any
   client, from its first snapshot to the end (in a scene with `newlevel` that is usually the level change),

@@ -1340,7 +1340,7 @@ def make_tables(results):
                 "level starts in the window",
                 "to first snapshot ms (median)",
                 "to first based ms (median)",
-                "records with head bit 1 per snapshot",
+                "new to the client per snapshot (judge)",
             ],
             _row_loss,
         ),

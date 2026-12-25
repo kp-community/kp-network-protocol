@@ -7,8 +7,10 @@
 # and go between a base and a snapshot. b0 loses every datagram it sends for four seconds: it gets no acknowledgement,
 # so the server sends it snapshots with no base, each with every fresh value of the entities it shows, until the
 # acknowledgements get through again. s0 states a snapshot interval of three ticks, so its snapshots skip ticks and
-# an entity's event in one is the greatest it had since the snapshot before (16). The level change at 8 s starts
-# every client afresh.
+# an entity's event in one is the greatest it had since the snapshot before (16): ev_greater counts the events that
+# arrived where that was not the newest (7 here). The level change at 8 s starts every client afresh. The bounds
+# show each part: s0 judges about a third of the others' snapshots, b0 completes snapshots with no base in mid-level,
+# and the entries with fresh values pass what the first snapshots of the two levels give (2 x 4 x 60).
 scenario: repl-fresh
 seed: 15
 
@@ -30,11 +32,12 @@ run until 14s
 
 expect world c_closed = 0
 expect world judged_min > 20
+expect world judged_min <= 60
 expect world fresh_min > 0
-expect world fresh_entries > 0
-expect world no_base > 0
-expect world nobase_after > 0
+expect world fresh_entries > 480
+expect world nobase_after >= 3
 expect world ev_lost = 0
+expect world ev_greater > 0
 expect world no_room = 0
 
-hash: pending
+hash: 654ee7b5ea7d1371038a287c3cc8c61f057acdc39193ff749902a30a716d29b4

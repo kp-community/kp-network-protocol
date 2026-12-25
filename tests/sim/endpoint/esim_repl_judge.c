@@ -299,14 +299,16 @@ static const esim_vslot *slot_of(const esim_rpeer *rp, uint64_t num)
 }
 
 /* 16: the greatest "event" of e in the ticks after prev up to the snapshot's tick (prev 0: that tick only), 0 when it
-   had none; *whole is false when a tick of the range is no longer kept. */
-static uint64_t event_due(const judge *j, uint32_t e, bool *whole)
+   had none, and in *newest the event of the latest of those ticks that had one; *whole is false when a tick of the
+   range is no longer kept. */
+static uint64_t event_due(const judge *j, uint32_t e, bool *whole, uint64_t *newest)
 {
 	uint64_t prev = j->m->prev_tick != 0u ? j->m->prev_tick : j->m->tick - 1u;
 	uint64_t greatest = 0u;
 	uint64_t k;
 
 	*whole = true;
+	*newest = 0u;
 	for (k = j->m->tick; k > prev; k--) {
 		const esim_tickrec *t = rec_of(j->r, j->m->gen, k);
 
@@ -314,6 +316,7 @@ static uint64_t event_due(const judge *j, uint32_t e, bool *whole)
 			*whole = false;
 			return 0u;
 		}
+		*newest = *newest == 0u ? t->event[e] : *newest;
 		greatest = t->event[e] > greatest ? t->event[e] : greatest;
 	}
 	return greatest;
@@ -323,7 +326,8 @@ static void judge_event(judge *j, uint32_t e, bool visible)
 {
 	uint64_t carried = j->r->evn[e];
 	bool whole = true;
-	uint64_t due = event_due(j, e, &whole);
+	uint64_t newest = 0u;
+	uint64_t due = event_due(j, e, &whole, &newest);
 
 	if (!whole) {
 		return;
@@ -335,6 +339,7 @@ static void judge_event(judge *j, uint32_t e, bool visible)
 	if (due != 0u && visible && j->t->late[e] == 0u) {
 		j->rp->n.ev_arrived += carried == due ? 1u : 0u;
 		j->rp->n.ev_lost += carried == due ? 0u : 1u;
+		j->rp->n.ev_greater += carried == due && newest != due ? 1u : 0u;
 	}
 }
 
