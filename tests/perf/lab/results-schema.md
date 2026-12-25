@@ -47,6 +47,7 @@ the same form.
                                     "held_at_part_cap", "held_below_part_cap" },
                      "client": { "reads", "frames_with_several_reads", "rows_per_read": SUMMARY,
                                  "class_runs_per_read": SUMMARY } },
+      "polls":     { "server_per_tick", "server_empty_per_tick": SUMMARY },
       "latency":   { "send_delay_us", "take_delay_us", "delivery_delay_us", "frame_phase_us", "cmd_to_state_us",
                      "base_age": SUMMARY, "cmd_unmatched", "snap_unmatched", "send_unmatched" },
       "link":      { "gap_max_ms", "gaps_over_250ms", "recover_ms": [..], "recover_based_ms": [..], "unrecovered",
@@ -185,6 +186,9 @@ What the members mean:
   frames), the entities each read gave and the runs of one class among each read's rows (the player's row first; a
   row whose class differs from the row before begins a run). The client's read looks a class up once a run, not
   once a row.
+- `polls` is the server's connection polls in each server tick of the steady window, as the simulator makes them
+  (each connection the server's due list names at a turn, polled until it gives nothing), and those that gave no
+  datagram. Absent from files written before they were counted.
 - `work.encoder.records_direct` is the encoder's count of records written straight into a snapshot's parts, with
   no staging, and `records_staged` its count of records staged for a rank, in the snapshots it kept, each as its
   growth in each server tick of the steady window, as the other encoder counts. With every record of every snapshot

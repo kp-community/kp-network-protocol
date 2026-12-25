@@ -267,6 +267,8 @@ static void free_series(struct esim_lab *l)
 	lab_series_free(&l->changes);
 	lab_series_free(&l->events);
 	lab_series_free(&l->units);
+	lab_series_free(&l->polls);
+	lab_series_free(&l->polls_empty);
 	lab_series_free(&l->lat.send);
 	lab_series_free(&l->lat.take);
 	lab_series_free(&l->lat.delivery);
@@ -360,7 +362,8 @@ static bool reserve_timing(struct esim_lab *l, const lab_counts *c)
 static bool reserve_figures(struct esim_lab *l, const lab_counts *c)
 {
 	return reserve(&l->visible, c->snaps) && reserve(&l->events, c->snaps) && reserve(&l->units, c->snaps) &&
-		reserve(&l->changes, c->ticks) && reserve(&l->lat.send, c->cmds) &&
+		reserve(&l->changes, c->ticks) && reserve(&l->polls, c->ticks) &&
+		reserve(&l->polls_empty, c->ticks) && reserve(&l->lat.send, c->cmds) &&
 		reserve(&l->lat.take, c->cmds) && reserve(&l->lat.delivery, c->snaps) && reserve(&l->lat.frame, c->snaps) &&
 		reserve(&l->lat.state, c->cmds) && reserve(&l->lat.base_age, c->snaps);
 }
@@ -634,6 +637,17 @@ static void scene_changes(const esim_world *w, struct esim_lab *l)
 	lab_series_add(&l->changes, n);
 }
 
+/* The server's connection polls of the tick into the window's series, and the counts started again. */
+static void polls_tick(struct esim_lab *l)
+{
+	if (l->steady && !l->failed) {
+		lab_series_add(&l->polls, l->polls_acc);
+		lab_series_add(&l->polls_empty, l->polls_empty_acc);
+	}
+	l->polls_acc = 0u;
+	l->polls_empty_acc = 0u;
+}
+
 void esim_lab_tick(esim_world *w, uint64_t tick, uint64_t wall_begun_ns, uint64_t thread_begun_ns)
 {
 	struct esim_lab *l = w != NULL ? w->lab : NULL;
@@ -664,9 +678,20 @@ void esim_lab_tick(esim_world *w, uint64_t tick, uint64_t wall_begun_ns, uint64_
 	if (!l->failed && w->repl != NULL) {
 		esim_lab_work_tick(w, l);
 	}
+	polls_tick(l);
 	l->n++;
 	steady_check(w, l);
 	esim_lab_mem_sample(w);
+}
+
+void esim_lab_poll(esim_world *w, bool sent)
+{
+	struct esim_lab *l = w != NULL ? w->lab : NULL;
+
+	if (l != NULL) {
+		l->polls_acc++;
+		l->polls_empty_acc += sent ? 0u : 1u;
+	}
 }
 
 /* ---- the engines' events: latency and link figures ---- */
@@ -1185,6 +1210,10 @@ static void json_case(lab_json *j, esim_world *w, struct esim_lab *l)
 	}
 	esim_lab_mem_json(w, j);
 	esim_lab_work_json(w, j);
+	lab_json_object(j, "polls");
+	json_series(j, "server_per_tick", &l->polls);
+	json_series(j, "server_empty_per_tick", &l->polls_empty);
+	lab_json_end(j);
 	json_latency(j, l);
 	json_link(j, w, l);
 	lab_json_object(j, "judge");

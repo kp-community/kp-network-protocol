@@ -574,16 +574,17 @@ static bool server_sends(esim_world *w, const esim_peer *p)
 	return r == KPNP_OK;
 }
 
-/* 5.5: before the server's wake time (the caller's test) nothing is due, so the due list is empty, and a poll of
-   each live connection has nothing to send and queues no event, the server's events having all been taken. */
-static void probe_left_out(esim_world *w)
+/* 5.5: a poll of each live connection the server's due list leaves out at now has nothing to send and queues no
+   event, the server's events having all been taken. before_wake: the caller found now before the server's wake
+   time, so nothing may be due at all. */
+static void probe_left_out(esim_world *w, bool before_wake)
 {
 	kpnp_conn_id ids[ESIM_DUE_MAX];
 	kpnp_server_event sev;
 	uint32_t i;
 	size_t n = esim_server_due(w, ids, false);
 
-	if (n != 0u) {
+	if (before_wake && n != 0u) {
 		esim_breach(w, "the server's due list named %u connections before its wake time", (unsigned)n);
 	}
 	for (i = 0u; i < w->sc->npeers; i++) {
@@ -607,7 +608,7 @@ static void probe(esim_world *w, uint64_t frames)
 	kpnp_client_event cev;
 
 	if (frames == 0u && !w->due_only && kpnp_server_wake(w->s).v > w->now) {
-		probe_left_out(w);
+		probe_left_out(w, true);
 	}
 	for (i = 0u; i < w->sc->npeers; i++) {
 		esim_peer *p = &w->peer[i];
@@ -616,7 +617,7 @@ static void probe(esim_world *w, uint64_t frames)
 			(frames != 0u && ((frames >> i) & 1u) == 0u)) {
 			continue;
 		}
-		if (esim_client_polls(w, p)) {
+		if (esim_client_polls(w, p, false)) {
 			esim_breach(w, "%s: the client had a datagram before its wake time", p->cfg->name);
 		}
 		if (probe_client_event(w, p, &cev) == KPNP_OK) {
@@ -715,7 +716,7 @@ static void turn_rounds(esim_world *w)
 		for (i = 0u; i < w->sc->npeers; i++) {
 			esim_peer *p = &w->peer[i];
 
-			any = esim_client_polls(w, p) || any;
+			any = esim_client_polls(w, p, true) || any;
 			if (p->c != NULL && p->asked && !p->over) {
 				any = esim_client_events(w, p) || any;
 			}
@@ -730,8 +731,8 @@ static void turn(esim_world *w)
 {
 	retries(w);
 	turn_rounds(w);
-	if (!esim_lab_pulls_idle(w)) {
-		probe_left_out(w); /* the connections the turn did not poll; a timed repeat runs no oracle */
+	if (!esim_lab_pulls_idle(w) && !w->due_only) {
+		probe_left_out(w, false); /* the connections the turn did not poll; a timed repeat runs no oracle */
 	}
 	esim_server_pulls(w);
 	pull_clients(w, ~UINT64_C(0));
@@ -757,7 +758,7 @@ static void turn_clients(esim_world *w, uint64_t frames)
 			if (((frames >> i) & 1u) == 0u) {
 				continue;
 			}
-			any = esim_client_polls(w, p) || any;
+			any = esim_client_polls(w, p, true) || any;
 			if (p->c != NULL && p->asked && !p->over) {
 				any = esim_client_events(w, p) || any;
 			}
@@ -975,6 +976,9 @@ static void execute(const esim_scenario *sc, const esim_lab_cfg *lab, bool due_o
 	if ((lab == NULL || esim_lab_create(w, lab)) && setup(w)) {
 		run(w);
 		trace_results(w);
+		printf("measure %s: server polls %" PRIu64 ", %" PRIu64 " of them sent nothing; client polls %" PRIu64
+		       ", %" PRIu64 " of them sent nothing\n",
+		       sc->name, w->s_polled, w->s_polled_empty, w->c_polled, w->c_polled_empty);
 		esim_repl_end(w);
 		esim_check_clients(w);
 		esim_check_accounts(w);

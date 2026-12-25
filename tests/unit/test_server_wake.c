@@ -286,8 +286,9 @@ static void due_partial_fill_and_bound(void)
 	TEST_CHECK(sh_destroy(&h));
 }
 
-/* 5.5: with the pair quiet its connection is not due; an event held, a unit held, a snapshot, a datagram from the
-   client and a close each make it due. (The pair's server takes one connection: the cases played by hand show that
+/* 5.5: with the pair quiet its connection is not due; an event held, a unit held, a snapshot and a close each make
+   it due, and a datagram from the client that asks for an acknowledgement makes it due when that is owed, not at
+   once (a poll before would send nothing). (The pair's server takes one connection: the cases played by hand show that
    no other is listed.) */
 static void due_for_the_pair(void)
 {
@@ -308,7 +309,10 @@ static void due_for_the_pair(void)
 	TEST_ASSERT(kpnp_client_userinfo(g_r.c.c, "\\name\\y") == KPNP_OK);
 	TEST_ASSERT(ch_poll(&g_r.c, &o) == KPNP_OK);
 	TEST_ASSERT(sh_dgram(&g_r.s, &g_r.from, kpnp_span_of(o.b, o.n)) == KPNP_OK);
+	TEST_CHECK(due_none(&g_r.s) && kpnp_time_lt(g_r.s.now, kpnp_server_wake(g_r.s.s))); /* its ack waits its delay */
+	sh_at(&g_r.s, kpnp_server_wake(g_r.s.s).v - g_r.s.now.v);
 	TEST_CHECK(due_alone(&g_r.s, g_r.cid));
+	TEST_CHECK(sh_poll(&g_r.s, g_r.cid, &o) == KPNP_OK); /* the acknowledgement */
 	settle();
 	TEST_ASSERT(kpnp_server_close(g_r.s.s, g_r.cid, kpnp_close_reason_of(KPNP_CLOSE_FINISHED), "bye") == KPNP_OK);
 	TEST_CHECK(due_alone(&g_r.s, g_r.cid));

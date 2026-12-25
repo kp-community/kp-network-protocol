@@ -116,6 +116,9 @@ bool esim_lab_records(const esim_world *w);
    the encoder's four; one with no base, max_parts). In the steady window
    it adds to the counted work (esim_lab_work.c). */
 void esim_lab_snapshot(esim_world *w, uint32_t peer, uint64_t parts, uint64_t held, uint64_t max_parts);
+/* The server polled a connection its due list named at a turn (as an engine polls), until it gave nothing; sent:
+   it gave a datagram. */
+void esim_lab_poll(esim_world *w, bool sent);
 /* A client's frame read a snapshot in full into out (a client with frames): its entities, and the runs of one class
    among its rows, go into the counted work. */
 void esim_lab_read(esim_world *w, uint32_t peer, const kpnp_rows_out *out);

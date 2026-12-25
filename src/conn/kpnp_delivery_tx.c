@@ -236,7 +236,6 @@ static kpnp_result quiet(kpnp_delivery *d, size_t *len)
 	*len = 0u;
 	d->tx_quiet = 1u;
 	d->tx_quiet_at = d->now;
-	d->tx_quiet_received = d->rx_received;
 	return KPNP_EMPTY;
 }
 
@@ -363,8 +362,7 @@ static void settle_losses(kpnp_delivery *d, kpnp_time_us now)
 	} while (rep.more);
 }
 
-/* Whether a stream may have bytes to send: some never sent, or some sent and not acknowledged (which may be lost). */
-static bool streams_pending(const kpnp_delivery *d)
+bool kpnp_delivery_streams_pending(const kpnp_delivery *d)
 {
 	size_t s;
 
@@ -452,7 +450,7 @@ static kpnp_result poll_open(kpnp_delivery *d, kpnp_time_us now, kpnp_mspan out,
 	b.base = out.p;
 	b.pos = hlen;
 	b.streams_ok = kpnp_ackwin_history_full(d->ack) ? 0u : 1u;
-	pending = streams_pending(d);
+	pending = kpnp_delivery_streams_pending(d);
 	d->tx_blocked = 0u;
 	b.limit = hlen;
 	if (kpnp_delivery_direct_bytes(d) > 0u || (b.streams_ok != 0u && pending) ||
@@ -561,7 +559,7 @@ kpnp_time_us kpnp_delivery_wake(const kpnp_delivery *d)
 	if (d == NULL || d->state == KPNP_DSTATE_ENDED) {
 		return kpnp_time_never();
 	}
-	if (d->tx_quiet == 0u || d->tx_quiet_received != d->rx_received) {
+	if (d->tx_quiet == 0u) {
 		return d->now;
 	}
 	if (d->tx_blocked != 0u) {

@@ -26,4 +26,4 @@ expect stats.s.lost_by_count + lost_by_time = 0
 expect ended c open
 expect ended s open
 
-hash: 719c0fa08cebfdfb084f23d0b5922a06d97bb05b459159dd339ec8567cd4e40b
+hash: 31b2d6fec97a833e08e7d34a768feb658c3ec3925610e3b066908b6b983ee0fc

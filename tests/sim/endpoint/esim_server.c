@@ -187,6 +187,9 @@ static bool poll_due(esim_world *w, esim_peer *p, const kpnp_conn_id *ids, size_
 	for (k = 0u; k < ESIM_POLLS_MAX && server_poll_one(w, p); k++) {
 		any = true;
 	}
+	w->s_polled++;
+	w->s_polled_empty += any ? 0u : 1u;
+	esim_lab_poll(w, any);
 	return any;
 }
 

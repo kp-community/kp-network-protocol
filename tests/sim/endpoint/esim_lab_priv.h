@@ -154,6 +154,8 @@ struct esim_lab {
 	lab_timed cph[LAB_CPH];
 	uint64_t interrupted, worst_ns;
 	lab_series visible, changes, events, units;
+	lab_series polls, polls_empty; /* the server's connection polls in each tick of the window, and the empty ones */
+	uint64_t polls_acc, polls_empty_acc; /* ... in the tick so far */
 	lab_latency lat;
 	lab_peer peer[ESIM_MAX_PEERS];
 	lab_stamp *cmds;      /* [clients][cmd_cap] */

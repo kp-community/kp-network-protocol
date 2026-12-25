@@ -169,13 +169,20 @@ static bool client_poll_one(esim_world *w, esim_peer *p)
 	return true;
 }
 
-bool esim_client_polls(esim_world *w, esim_peer *p)
+bool esim_client_polls(esim_world *w, esim_peer *p, bool count)
 {
 	bool any = false;
 	uint32_t k;
 
-	for (k = 0u; p->c != NULL && p->asked && !p->over && !p->crashed && k < ESIM_POLLS_MAX && client_poll_one(w, p); k++) {
+	if (p->c == NULL || !p->asked || p->over || p->crashed) {
+		return false;
+	}
+	for (k = 0u; k < ESIM_POLLS_MAX && client_poll_one(w, p); k++) {
 		any = true;
+	}
+	if (count) {
+		w->c_polled++;
+		w->c_polled_empty += any ? 0u : 1u;
 	}
 	return any;
 }

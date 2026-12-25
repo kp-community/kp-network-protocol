@@ -229,6 +229,8 @@ typedef struct esim_world {
 	uint64_t events;
 	uint64_t datagrams;
 	uint64_t breaches;
+	uint64_t s_polled, s_polled_empty; /* the server's connections polled at a turn, and those that sent nothing */
+	uint64_t c_polled, c_polled_empty; /* the clients polled, and those that sent nothing */
 	char first[ESIM_REPORT_BYTES];
 	uint8_t dg[ESIM_DG_BYTES];
 } esim_world;
@@ -316,9 +318,10 @@ void esim_arrive_server(esim_world *w, esim_peer *p, const kpnp_addr *from, cons
 void esim_client_event(esim_world *w, esim_peer *p, const kpnp_client_event *ev);
 
 /* The client's events (as many as its host takes at a turn) and polls: true when one was taken or a datagram
-   given. A pull keeps the client's statistics for the summary oracle. */
+   given (count: the poll is a turn's, counted in c_polled; a probe's is not). A pull keeps the client's statistics
+   for the summary oracle. */
 bool esim_client_events(esim_world *w, esim_peer *p);
-bool esim_client_polls(esim_world *w, esim_peer *p);
+bool esim_client_polls(esim_world *w, esim_peer *p, bool count);
 void esim_client_pull(esim_peer *p);
 
 /* A connectionless packet (the server's answer) and a datagram reach the client's engine. */

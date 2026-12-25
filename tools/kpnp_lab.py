@@ -128,6 +128,7 @@ COUNTED = (
     "link",
     "work",
     "encoder_direct",  # files written before work.encoder held the direct records
+    "polls",
     "refused",
     "steady_from_us",
     "steady_us",
