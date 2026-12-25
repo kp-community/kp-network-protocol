@@ -267,7 +267,6 @@ static void free_series(struct esim_lab *l)
 	lab_series_free(&l->changes);
 	lab_series_free(&l->events);
 	lab_series_free(&l->units);
-	lab_series_free(&l->direct);
 	lab_series_free(&l->lat.send);
 	lab_series_free(&l->lat.take);
 	lab_series_free(&l->lat.delivery);
@@ -361,7 +360,7 @@ static bool reserve_timing(struct esim_lab *l, const lab_counts *c)
 static bool reserve_figures(struct esim_lab *l, const lab_counts *c)
 {
 	return reserve(&l->visible, c->snaps) && reserve(&l->events, c->snaps) && reserve(&l->units, c->snaps) &&
-		reserve(&l->changes, c->ticks) && reserve(&l->direct, c->ticks) && reserve(&l->lat.send, c->cmds) &&
+		reserve(&l->changes, c->ticks) && reserve(&l->lat.send, c->cmds) &&
 		reserve(&l->lat.take, c->cmds) && reserve(&l->lat.delivery, c->snaps) && reserve(&l->lat.frame, c->snaps) &&
 		reserve(&l->lat.state, c->cmds) && reserve(&l->lat.base_age, c->snaps);
 }
@@ -635,17 +634,6 @@ static void scene_changes(const esim_world *w, struct esim_lab *l)
 	lab_series_add(&l->changes, n);
 }
 
-/* The encoder's records written straight into parts: their growth in each tick of the window. */
-static void direct_tick(const esim_world *w, struct esim_lab *l)
-{
-	uint64_t now = esim_lab_mem_direct(w);
-
-	if (l->steady) {
-		lab_series_add(&l->direct, now >= l->direct_seen ? now - l->direct_seen : now);
-	}
-	l->direct_seen = now;
-}
-
 void esim_lab_tick(esim_world *w, uint64_t tick, uint64_t wall_begun_ns, uint64_t thread_begun_ns)
 {
 	struct esim_lab *l = w != NULL ? w->lab : NULL;
@@ -675,7 +663,6 @@ void esim_lab_tick(esim_world *w, uint64_t tick, uint64_t wall_begun_ns, uint64_
 	}
 	if (!l->failed && w->repl != NULL) {
 		esim_lab_work_tick(w, l);
-		direct_tick(w, l);
 	}
 	l->n++;
 	steady_check(w, l);
@@ -1198,11 +1185,6 @@ static void json_case(lab_json *j, esim_world *w, struct esim_lab *l)
 	}
 	esim_lab_mem_json(w, j);
 	esim_lab_work_json(w, j);
-	if (w->repl != NULL) {
-		lab_json_object(j, "encoder_direct");
-		json_series(j, "records_direct", &l->direct);
-		lab_json_end(j);
-	}
 	json_latency(j, l);
 	json_link(j, w, l);
 	lab_json_object(j, "judge");
@@ -1239,7 +1221,7 @@ static void warn_all_dropped(const struct esim_lab *l)
 		const lab_series *s;
 	} fig[] = {
 		{"visible", &l->visible}, {"changes", &l->changes}, {"events", &l->events}, {"units", &l->units},
-		{"records direct", &l->direct}, {"send delay", &l->lat.send},
+		{"send delay", &l->lat.send},
 		{"take delay", &l->lat.take}, {"delivery delay", &l->lat.delivery}, {"frame phase", &l->lat.frame},
 		{"time to state", &l->lat.state}, {"base age", &l->lat.base_age}, {"server per level", &l->mem.server_lvl},
 		{"client per level", &l->mem.client_lvl}, {"level times", &l->mem.lvl_at},

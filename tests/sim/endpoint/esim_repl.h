@@ -135,7 +135,6 @@ typedef struct esim_rcount {
 	uint64_t judged, fresh, held, stepbacks, deep, protected_, streak_max, unsettled, g_max;
 	uint64_t ev_arrived, ev_lost, rel_sent, rel_taken, unrel_sent, unrel_taken;
 	uint64_t ev_refused;      /* events, and units, the server's engine dropped for want of room (KPNP_E_BUFFER) */
-	uint64_t units_sent, units_taken; /* temporary-entity units the server's engine sent and the client's took */
 	uint64_t cmds_sent, cmds_taken, nobase_after, read, kept_max, above_max, first_based, nover;
 	uint64_t parts_max, cap4, cap4_held, late_after, first_bytes;
 	uint64_t read_gone; /* frame reads that found their snapshot given up (8.3: KPNP_E_STATE), and events that found

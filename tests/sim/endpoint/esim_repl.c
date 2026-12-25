@@ -534,8 +534,8 @@ static void make_snapshot(esim_world *w, esim_peer *p)
 	}
 }
 
-/* While the tick's "events" last (*sent counts them), the sound EVENT of entity e, reliable or not by the seeded
-   rule. */
+/* While the tick's "events" last (*sent counts the tries, refused ones too), the sound EVENT of entity e, reliable
+   or not by the seeded rule (every one unreliable with "unreliable 1"). */
 static void send_event(esim_world *w, esim_peer *p, uint32_t e, uint32_t *sent)
 {
 	esim_repl *r = w->repl;
@@ -608,8 +608,6 @@ static void send_unit(esim_world *w, esim_peer *p, uint32_t e, uint32_t *units)
 		n->ev_refused++;
 	} else if (res != KPNP_OK) {
 		esim_breach(w, "%s: kpnp_server_game_bytes gave %d", p->cfg->name, (int)res);
-	} else {
-		n->units_sent++;
 	}
 }
 
@@ -936,14 +934,6 @@ static void client_took_event(esim_world *w, esim_peer *p, const kpnp_client_eve
 	rp->n.unrel_taken++;
 }
 
-/* 9.2: a LEGACY body of the world's units, each ESIM_REPL_UNIT_BYTES long (the server judged each first byte). */
-static void client_took_units(esim_rpeer *rp, const kpnp_client_event *ev)
-{
-	if (ev->u.game_bytes.kind == KPNP_GB_LEGACY) {
-		rp->n.units_taken += ev->u.game_bytes.unit.n / ESIM_REPL_UNIT_BYTES;
-	}
-}
-
 static void client_level(esim_world *w, esim_peer *p, const kpnp_client_event *ev)
 {
 	esim_rpeer *rp = &w->repl->peer[p->index];
@@ -998,9 +988,6 @@ void esim_repl_client_event(esim_world *w, esim_peer *p, const kpnp_client_event
 		return;
 	case KPNP_CEV_EVENT:
 		client_took_event(w, p, ev);
-		return;
-	case KPNP_CEV_GAME_BYTES:
-		client_took_units(rp, ev);
 		return;
 	case KPNP_CEV_DIAGNOSTIC:
 		esim_line(w, "%s diag %u code %d", p->cfg->name, ev->u.diagnostic.diag, (int)ev->u.diagnostic.code);

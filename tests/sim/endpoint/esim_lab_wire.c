@@ -502,11 +502,15 @@ static bool reserve_series(struct esim_lab_wire *wr, const esim_world *w, uint64
 	size_t levels = (size_t)w->sc->npeers * 64u + 256u;
 	uint64_t est = snap_est(w, tick_us);
 	size_t cap = est > WIRE_SNAP_CAP_MAX ? WIRE_SNAP_CAP_MAX : (size_t)est;
+	bool ok = true;
+	unsigned k;
 
-	return lab_series_reserve(&wr->snap[WIRE_LEVEL], levels * 8u) &&
+	for (k = 0u; k < WIRE_MIX; k++) {
+		ok = ok && lab_series_reserve_for(&wr->mix[k], cap, est);
+	}
+	return ok && lab_series_reserve(&wr->snap[WIRE_LEVEL], levels * 8u) &&
 	       lab_series_reserve_for(&wr->snap[WIRE_STEADY], cap, est) &&
-	       lab_series_reserve_for(&wr->snap[WIRE_RUN], cap, est) && lab_series_reserve_for(&wr->mix[0], cap, est) &&
-	       lab_series_reserve_for(&wr->mix[1], cap, est) && lab_series_reserve(&wr->level_time, levels) &&
+	       lab_series_reserve_for(&wr->snap[WIRE_RUN], cap, est) && lab_series_reserve(&wr->level_time, levels) &&
 	       lab_series_reserve(&wr->level_based, levels) &&
 	       lab_series_reserve(&wr->rates, wr->npeers == 0u ? 1u : wr->npeers);
 }

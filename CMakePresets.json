@@ -143,13 +143,13 @@
     {
       "name": "perf-linux-gcc",
       "displayName": "Linux, gcc, Release, for the performance lab",
-      "description": "gcc as Release at the optimisation an engine's Linux build uses (-O2 -DNDEBUG), for timed runs on a quiet Linux machine. A configure and build preset only: tools/check.py runs workflow presets, so no check builds it. Builds the lab's tools (the kpnp_lab_tools target).",
+      "description": "gcc as Release with the flags an engine's Linux build uses (-O2 -fno-strict-aliasing -fwrapv), for timed runs on a quiet Linux machine. A configure and build preset only: tools/check.py runs workflow presets, so no check builds it. Builds the lab's tools (the kpnp_lab_tools target).",
       "inherits": "linux-base",
       "cacheVariables": {
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_C_FLAGS_RELEASE": "-O2 -DNDEBUG",
+        "CMAKE_C_FLAGS_RELEASE": "-O2 -DNDEBUG -fno-strict-aliasing -fwrapv",
         "KPNP_XCODEC_DIFF": "OFF",
         "KPNP_SIM_LONG": "OFF"
       }
@@ -163,7 +163,7 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_C_FLAGS_RELEASE": "-O2 -DNDEBUG",
+        "CMAKE_C_FLAGS_RELEASE": "-O2 -DNDEBUG -fno-strict-aliasing -fwrapv",
         "KPNP_XCODEC_DIFF": "OFF",
         "KPNP_SIM_LONG": "OFF"
       }

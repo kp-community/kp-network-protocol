@@ -355,18 +355,6 @@ bool esim_lab_mem_nobase(const esim_world *w, uint32_t peer, uint64_t *no_base, 
 	return true;
 }
 
-uint64_t esim_lab_mem_direct(const esim_world *w)
-{
-	kpnp_snapenc_stats st;
-
-	if (w->s == NULL || w->s->enc == NULL) {
-		return 0u;
-	}
-	memset(&st, 0, sizeof st);
-	kpnp_snapenc_stats_get(w->s->enc, &st);
-	return st.records_direct;
-}
-
 void esim_lab_mem_server_diag(const esim_world *w, uint64_t *sum, size_t codes)
 {
 	const kpnp_server *s = w->s;

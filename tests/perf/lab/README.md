@@ -16,8 +16,8 @@ cmake --preset perf-msvc-x64 && cmake --build --preset perf-msvc-x64
 cmake --preset perf-wsl-clang && cmake --build --preset perf-wsl-clang  # in WSL, for profiles only
 ```
 
-On a Linux host (a quiet machine for timed runs) the presets are Release at the optimisation an engine's Linux build
-uses (`-O2 -DNDEBUG`), with gcc or clang:
+On a Linux host (a quiet machine for timed runs) the presets are Release with the flags an engine's Linux build uses
+(`-O2 -fno-strict-aliasing -fwrapv`, and `-DNDEBUG`), with gcc or clang:
 
 ```
 cmake --preset perf-linux-gcc && cmake --build --preset perf-linux-gcc
@@ -59,7 +59,8 @@ lab's limits, and `crowd` 8 and 16 and `fight` 16 again at the engine's (the sce
 the template's clients state `rate 25000 mtu 1200 max_parts 32`, where the lab's state `mtu 1200 max_parts 4` and a rate
 of 1,000,000 B/s); `twin` is the scene shaped like an engine's scripted fight, `twin` at 16 and 32 clients, its clients
 stating the limits named `twin` (`rate 40000 mtu 1200 max_parts 32`): about 65 and 100 entities a client, sounds and
-temporary-entity units alternating (the table's "Events and units"); `cliff` runs `crowd-level-engine` untimed at 30
+temporary-entity units alternating (the table's "Events and units"), a snapshot of one part at 32 (fitted at 16 and
+32 clients only: other counts have no engine figure behind them); `cliff` runs `crowd-level-engine` untimed at 30
 clients on the links `loss1`, `loss5` and `loss10`
 (a level change at 30 s in a 70 s run; the case fails if no level start falls inside the steady window) for the
 snapshot loss figures: made and completed in the window against what the link's loss alone leaves ((1-p)^parts), the

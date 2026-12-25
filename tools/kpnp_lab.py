@@ -102,14 +102,19 @@ WORK_MEMBERS = {  # the members of a case's `work`, by group: a summary, or a co
         "rows_read",
         "evictions",
     ),
-    "encoder": ("rows_unpacked", "records_encoded", "records_remembered", "held"),
+    "encoder": ("rows_unpacked", "records_encoded", "records_remembered", "held", "records_staged", "records_direct"),
     "snapshots": ("made", "completed", "parts", "held_per_snapshot", "held_snapshots"),
     "level_change": ("starts", "time_us", "to_based_us"),
     "client": ("reads", "rows_per_read", "class_runs_per_read"),
 }
 # members a results file written before they were counted does not have: absent is accepted, so that such files
 # still validate and compare (their table cells are empty)
-WORK_LATER = {("tick_store", "rows_compared"), ("tick_store", "rows_compare_skipped")}
+WORK_LATER = {
+    ("tick_store", "rows_compared"),
+    ("tick_store", "rows_compare_skipped"),
+    ("encoder", "records_staged"),
+    ("encoder", "records_direct"),
+}
 FLOOR_SCHEMA = "kpnp-lab-floor/1"  # what `ab` writes for two folders of one commit: the A/A differences, in ppm
 BENCH_PAIRS = 5  # the pairs of runs of `ab --benches`
 QUIET_REPEATS = 3  # the most times one timed repeat is run again for a load beside it
@@ -122,7 +127,7 @@ COUNTED = (
     "latency",
     "link",
     "work",
-    "encoder_direct",
+    "encoder_direct",  # files written before work.encoder held the direct records
     "refused",
     "steady_from_us",
     "steady_us",
@@ -1546,7 +1551,7 @@ def _row_mix(c, run=None):
         mean_of(stats.get("events_per_snapshot")),
         mean_of(stats.get("units_per_snapshot")),
         *(mean_of(mix.get(t)) for t in MIX_TYPES),
-        mean_of(dig(c, "encoder_direct", "records_direct")),
+        mean_of(dig(c, "work", "encoder", "records_direct") or dig(c, "encoder_direct", "records_direct")),
     ]
 
 
@@ -2214,8 +2219,8 @@ def _work_problems(case, where, problems):
 
 def _mix_problems(case, where, problems):
     """The members of the events and units figures, where a file has them (one written before they were counted, or
-    an engine's, may not): the messages of each MIX_TYPES type per snapshot, the units per snapshot and the
-    encoder's direct records, each a summary."""
+    an engine's, may not): the messages of each MIX_TYPES type per snapshot, the units per snapshot and, in a file
+    written before work.encoder held them, the encoder's direct records, each a summary."""
     mix = dig(case, "bytes", "s2c", "steady", "messages_per_snapshot")
     if mix is not None and (not isinstance(mix, dict) or sorted(mix) != sorted(MIX_TYPES)):
         problems.append(f"{where}.bytes.s2c.steady.messages_per_snapshot: not one summary for each of {MIX_TYPES}")
@@ -2839,12 +2844,30 @@ def command_smoke(args, host=None):
     build.esim = os.path.abspath(args.esim)
     argv = esim_argv(build, scenario, path, untimed_flags())
     run_esim(host, build, argv, case["name"], CASE_TIMEOUT_S)
-    problems = validate_results(load_json(path))
+    data = load_json(path)
+    problems = validate_results(data)
+    if args.expect_units:
+        problems += units_problems(data["cases"][0])
     if problems:
         print("\n".join(f"{path}: {p}" for p in problems))
         return EXIT_FINDING
     print(f"{path}: ok ({case['name']}, source {case['scene_source']})")
     return 0
+
+
+def units_problems(case):
+    """What a case of a scene that sends units lacks: units and LEGACY messages in its steady window."""
+    figures = (
+        ("scene_stats.units_per_snapshot", dig(case, "scene_stats", "units_per_snapshot")),
+        ("bytes.s2c.steady.messages_per_snapshot.LEGACY", dig(case, "bytes", "s2c", "steady", "messages_per_snapshot")),
+    )
+    problems = []
+    for where, value in figures:
+        if where.endswith("LEGACY"):
+            value = (value or {}).get("LEGACY")
+        if not isinstance(value, dict) or not value.get("sum"):
+            problems.append(f"{where}: none in the steady window")
+    return problems
 
 
 def make_parser():
@@ -2934,6 +2957,7 @@ def make_parser():
     sm.add_argument("--link", default="clean")
     sm.add_argument("--seconds", type=int, default=10)
     sm.add_argument("--scenes", default=SCENES_DIR)
+    sm.add_argument("--expect-units", action="store_true", help="the case must show units and LEGACY messages")
     sm.set_defaults(func=lambda a: command_smoke(a))
     return p
 

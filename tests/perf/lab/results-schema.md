@@ -41,12 +41,12 @@ the same form.
                                                        "delivery_other", "endpoint", "free", "block" } } },
       "work":      { "tick_store": { "rows_packed", "rows_copied", "rows_compared", "rows_compare_skipped",
                                      "bytes_compared", "rows_read", "evictions": SUMMARY },
-                     "encoder": { "rows_unpacked", "records_encoded", "records_remembered", "held": SUMMARY },
+                     "encoder": { "rows_unpacked", "records_encoded", "records_remembered", "held",
+                                  "records_staged", "records_direct": SUMMARY },
                      "snapshots": { "made", "parts": SUMMARY, "held_per_snapshot": SUMMARY, "held_snapshots",
                                     "held_at_part_cap", "held_below_part_cap" },
                      "client": { "reads", "frames_with_several_reads", "rows_per_read": SUMMARY,
                                  "class_runs_per_read": SUMMARY } },
-      "encoder_direct": { "records_direct": SUMMARY },
       "latency":   { "send_delay_us", "take_delay_us", "delivery_delay_us", "frame_phase_us", "cmd_to_state_us",
                      "base_age": SUMMARY, "cmd_unmatched", "snap_unmatched", "send_unmatched" },
       "link":      { "gap_max_ms", "gaps_over_250ms", "recover_ms": [..], "recover_based_ms": [..], "unrecovered",
@@ -185,10 +185,12 @@ What the members mean:
   frames), the entities each read gave and the runs of one class among each read's rows (the player's row first; a
   row whose class differs from the row before begins a run). The client's read looks a class up once a run, not
   once a row.
-- `encoder_direct.records_direct` is the encoder's count of records written straight into a snapshot's parts, with
-  no staging, in the snapshots it kept, as its growth in each server tick of the steady window (a SUMMARY over the
-  ticks, as `work.encoder`'s); 0 until the encoder counts it, and absent from files written before it was counted.
-  It is a counted figure, equal on every repeat and every preset.
+- `work.encoder.records_direct` is the encoder's count of records written straight into a snapshot's parts, with
+  no staging, and `records_staged` its count of records staged for a rank, in the snapshots it kept, each as its
+  growth in each server tick of the steady window, as the other encoder counts. With every record of every snapshot
+  sent, `records_staged` is 0 and `records_direct` is the records written. Both are absent from files written before
+  they were counted; a file of the lab before them may hold `encoder_direct.records_direct` instead, which the runner
+  still reads.
 - `latency` figures are SUMMARYs in virtual microseconds; `send_delay_us`, `take_delay_us` and `delivery_delay_us` are
   the library's own delays, `frame_phase_us` the wait from the datagram that completed a snapshot to the client frame
   that reads it (up to one client frame; one value for each snapshot a frame reads, so a frame that reads two gives
@@ -235,7 +237,6 @@ file above is the runner's. Member by member:
 | `cpu` | with `--time 1`: each phase's `per_tick_ns` or `per_frame_ns` is the summary over this repeat's ticks or frames, with `calls` and `before_steady`; `per_call_ns` where the phase allows; no `repeat_medians` or `spread`; `interrupted_ticks` and `noise_worst_ns` of this repeat. Absent with `--time 0` | replaces `per_tick_ns` by the median across repeats tick by tick (from the `--ticks` files), adds `repeat_medians`, `repeat_p99s`, `spread` and `total` |
 | `memory` | with `--alloc plain`: all members; with `--alloc test`: `peak` and `end` only | checks equal across repeats of one preset |
 | `latency`, `link` | written | takes them from the untimed repeat |
-| `encoder_direct` | written (with a world) | takes it from the untimed repeat and checks every repeat equal |
 | `judge` | `on` and `breaches` | - |
 
 The micro benches' `--json` (`snap_clock`, `client_clock`) writes the same schema: `schema` and `run` as above, with

@@ -110,7 +110,7 @@ typedef struct lab_mem {
    change of the work shows as a change of a figure and not of a clock. The first seven are the tick store's (two
    of them the server's walk over it: the rows compared with the shadow and those packed with no compare), the
    next four the encoder's; each is summarised over the ticks of the window. */
-#define LAB_WORK 11u
+#define LAB_WORK 13u
 
 typedef struct lab_work {
 	uint64_t seen[LAB_WORK];         /* each count as of the last tick */
@@ -154,8 +154,6 @@ struct esim_lab {
 	lab_timed cph[LAB_CPH];
 	uint64_t interrupted, worst_ns;
 	lab_series visible, changes, events, units;
-	lab_series direct;    /* the encoder's records written straight into parts, in each tick of the window */
-	uint64_t direct_seen; /* ... its count as of the last tick */
 	lab_latency lat;
 	lab_peer peer[ESIM_MAX_PEERS];
 	lab_stamp *cmds;      /* [clients][cmd_cap] */
@@ -190,9 +188,6 @@ void esim_lab_work_tick(esim_world *w, struct esim_lab *l);
 /* The server connection of peer: its count of snapshots made with no base, and the bytes the server's encoder has
    copied so far (white-box); false when the peer has no live connection on the server. */
 bool esim_lab_mem_nobase(const esim_world *w, uint32_t peer, uint64_t *no_base, uint64_t *enc_bytes);
-/* The server's encoder: its count of records written straight into parts, with no staging (white-box; 0 without an
-   encoder, and until the encoder counts them). */
-uint64_t esim_lab_mem_direct(const esim_world *w);
 /* The server's diagnostic counts by code, added to sum[1 .. codes - 1], from its connections that hold memory
    (white-box; a connection that has ended is no longer counted). */
 void esim_lab_mem_server_diag(const esim_world *w, uint64_t *sum, size_t codes);
