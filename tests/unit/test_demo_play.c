@@ -914,9 +914,9 @@ static void limit_above(kpnp_hello *h, unsigned bit)
 }
 
 /* 13, 4.5, REQ-DEMO-029: a record of kind 1 that states a limit above the player's, whichever it is and by one: a
-   limit the player cannot play under ("max_entities", "max_table_entries", "max_tables", "history", "max_parts",
-   "max_manifest") refuses the file there, with KPNP_E_LIMIT and the diagnostic for it; one it holds lower
-   ("max_message", "max_classes", "max_table_bytes") plays a file whose content fits the player's to its end. */
+   limit the player cannot play under ("max_entities", "history", "max_parts", "max_manifest") refuses the file
+   there, with KPNP_E_LIMIT and the diagnostic for it; one it holds lower ("max_message", "max_classes",
+   "max_table_bytes", "max_table_entries", "max_tables") plays a file whose content fits the player's to its end. */
 static void kind1_limit_above_config(void)
 {
 	static const unsigned bits[] = {5u, 6u, 7u, 8u, 9u, 14u, 15u, 16u, 17u};
@@ -924,7 +924,7 @@ static void kind1_limit_above_config(void)
 	size_t i;
 
 	for (i = 0u; i < sizeof bits / sizeof bits[0]; i++) {
-		bool lowered = bits[i] == 5u || bits[i] == 7u || bits[i] == 8u;
+		bool lowered = bits[i] == 5u || bits[i] == 7u || bits[i] == 8u || bits[i] == 9u || bits[i] == 14u;
 		kpnp_hello c = client_hello();
 		kpnp_test_demo d;
 		run r;
@@ -1457,7 +1457,7 @@ static void large_units_whole(void)
 }
 
 /* 7.5 TABLEDEF of table 1: four entries of up to length bytes. */
-static kpnp_span tabledef_body(uint64_t length)
+static kpnp_span tabledef_body(uint32_t id, uint32_t entries, uint64_t length)
 {
 	uint8_t *o = pool_take(64u);
 	kpnp_tabledef t;
@@ -1465,8 +1465,8 @@ static kpnp_span tabledef_body(uint64_t length)
 
 	memset(&t, 0, sizeof t);
 	t.size = (uint32_t)sizeof t;
-	t.id = kpnp_table_id_of(1u);
-	t.entries = 4u;
+	t.id = kpnp_table_id_of(id);
+	t.entries = entries;
 	t.length = length;
 	t.name.len = 7u;
 	memcpy(t.name.text, "TST_tab", 7u);
@@ -1491,7 +1491,7 @@ static kpnp_span tableset_body(uint8_t *o, size_t cap, size_t n)
 	return kpnp_span_of(o, len);
 }
 
-/* A limit of parameter bit 5, 7 or 8: the player's, and the one the record of kind 1 states. */
+/* A limit of parameter bit 5, 7, 8, 9 or 14: the player's, and the one the record of kind 1 states. */
 typedef struct over_case {
 	unsigned bit;
 	uint64_t player;
@@ -1499,7 +1499,8 @@ typedef struct over_case {
 } over_case;
 
 /* The messages after a LEVEL that pass the player's limit of k by one: a unit of its "max_message" bytes with its
-   serial, a class more than its "max_classes", or a value a byte longer than its "max_table_bytes"; how many. */
+   serial, a class more than its "max_classes", a value a byte longer than its "max_table_bytes", a table of an
+   entry more than its "max_table_entries", or a table more than its "max_tables"; how many. */
 static size_t over_msgs(const over_case *k, kpnp_test_msg *m)
 {
 	static uint8_t unit[8192];
@@ -1519,8 +1520,20 @@ static size_t over_msgs(const over_case *k, kpnp_test_msg *m)
 		m[2].body = event_class_body(3u);
 		return 3u;
 	}
+	if (k->bit == 9u) {
+		m[0].type = kpnp_msg_type_of(KPNP_MSG_TABLEDEF);
+		m[0].body = tabledef_body(1u, (uint32_t)k->player + 1u, 64u);
+		return 1u;
+	}
+	if (k->bit == 14u) {
+		m[0].type = kpnp_msg_type_of(KPNP_MSG_TABLEDEF);
+		m[0].body = tabledef_body(1u, 4u, 64u);
+		m[1].type = kpnp_msg_type_of(KPNP_MSG_TABLEDEF);
+		m[1].body = tabledef_body(2u, 4u, 64u);
+		return 2u;
+	}
 	m[0].type = kpnp_msg_type_of(KPNP_MSG_TABLEDEF);
-	m[0].body = tabledef_body(2000u);
+	m[0].body = tabledef_body(1u, 4u, 2000u);
 	m[1].type = kpnp_msg_type_of(KPNP_MSG_TABLESET);
 	m[1].body = tableset_body(set, sizeof set, (size_t)k->player + 1u);
 	return 2u;
@@ -1539,6 +1552,8 @@ static void over_file(kpnp_test_demo *d, const over_case *k)
 	c.max_message = k->bit == 5u ? k->recorded : c.max_message;
 	c.max_classes = k->bit == 7u ? k->recorded : c.max_classes;
 	c.max_table_bytes = k->bit == 8u ? k->recorded : c.max_table_bytes;
+	c.max_table_entries = k->bit == 9u ? k->recorded : c.max_table_entries;
+	c.max_tables = k->bit == 14u ? k->recorded : c.max_tables;
 	g_pool_n = 0u;
 	kpnp_test_demo_init(d, g_file, sizeof g_file);
 	kpnp_test_demo_hellos(d, &c, &s);
@@ -1560,6 +1575,8 @@ static void over_play(run *r, const over_case *k, const kpnp_test_demo *d)
 	r->cfg.max_message = k->bit == 5u ? (size_t)k->player : 0u;
 	r->lim.max_classes = k->bit == 7u ? (uint32_t)k->player : r->lim.max_classes; /* 2 */
 	r->lim.max_table_bytes = k->bit == 8u ? k->player : r->lim.max_table_bytes;
+	r->lim.max_table_entries = k->bit == 9u ? (uint32_t)k->player : r->lim.max_table_entries;
+	r->lim.max_tables = k->bit == 14u ? (uint32_t)k->player : r->lim.max_tables;
 	TEST_ASSERT(kpnp_demo_player_create(&r->cfg, &r->p) == KPNP_OK);
 	play_all(r, d);
 }
@@ -1568,11 +1585,12 @@ static void over_play(run *r, const over_case *k, const kpnp_test_demo *d)
    player's, and the first record beyond the player's ends play there with KPNP_DIAG_DEMO_LIMIT (cause DEMO,
    KPNP_E_LIMIT from feed), after the events before it. The same record in a file whose record of kind 1 states the
    player's limit goes beyond the recorded client's own limit: it is refused as a client refuses it (cause PROTOCOL,
-   the rule's diagnostic). One case for each limit the player holds lower: "max_message", "max_classes" and
-   "max_table_bytes". */
+   the rule's diagnostic). One case for each limit the player holds lower: "max_message", "max_classes",
+   "max_table_bytes", "max_table_entries" and "max_tables". */
 static void record_beyond_lowered_limit(void)
 {
-	static const over_case cases[] = {{5u, KPNP_MAX_MESSAGE_MIN, 65536u}, {7u, 2u, 3u}, {8u, 1000u, 2000u}};
+	static const over_case cases[] = {{5u, KPNP_MAX_MESSAGE_MIN, 65536u}, {7u, 2u, 3u}, {8u, 1000u, 2000u},
+		{9u, 100u, 2000u}, {14u, 1u, 2u}};
 	size_t i;
 
 	for (i = 0u; i < 2u * (sizeof cases / sizeof cases[0]); i++) {
@@ -1690,11 +1708,35 @@ static void play_peeking(run *r, size_t n, size_t chunk)
 	TEST_CHECK(false);
 }
 
+/* The file of d, whose play gives n events, fed whole and finished, its events but the last taken: the player's
+   client gives its statistics while the ending event waits, and KPNP_E_CLOSED once the peek holds that event, which
+   is then given. */
+static void peek_at_the_end(const kpnp_test_demo *d, size_t n)
+{
+	kpnp_time_us t = kpnp_time_of(0u);
+	kpnp_conn_stats st;
+	size_t taken = 0u;
+	run r;
+
+	begin(&r);
+	TEST_ASSERT(kpnp_demo_player_feed(r.p, kpnp_span_of(g_file, d->len), &taken) == KPNP_OK && taken == d->len);
+	(void)kpnp_demo_player_finish(r.p); /* KPNP_E_CLOSED when the file's last record ended play */
+	TEST_ASSERT(n != 0u && drain_some(&r, n - 1u) == n - 1u);
+	memset(&st, 0, sizeof st);
+	st.size = (uint32_t)sizeof st;
+	TEST_CHECK(kpnp_client_conn_stats(kpnp_demo_player_client(r.p), &st) == KPNP_OK);
+	TEST_ASSERT(kpnp_demo_player_peek_time(r.p, &t) == KPNP_OK);
+	TEST_CHECK(kpnp_client_conn_stats(kpnp_demo_player_client(r.p), &st) == KPNP_E_CLOSED);
+	TEST_CHECK(drain_some(&r, 1u) == 1u && last(&r)->kind == KPNP_CEV_CLOSED && last(&r)->time == t.v);
+	check_demo_end(&r, 0u);
+	end_run(&r);
+}
+
 /* 13: the peek. A file whose events have several times, with an EVENT of a class no binding holds, which gives no
    event, before a PARAM of a later record: played with the peek, in pieces that run out inside records, the events
    and their times are those of the file played without it, and every peek gives the time of the event taken next,
    the PARAM's after the EVENT. After the ending event every peek is KPNP_E_CLOSED. NULL arguments are
-   KPNP_E_INVALID. */
+   KPNP_E_INVALID. A peek that holds the ending event ends the player's client (peek_at_the_end). */
 static void peek_time(void)
 {
 	static uint8_t events[64];
@@ -1745,6 +1787,7 @@ static void peek_time(void)
 		TEST_CHECK(kpnp_demo_player_peek_time(r.p, NULL) == KPNP_E_INVALID);
 		end_run(&r);
 	}
+	peek_at_the_end(&d, plain.n);
 }
 
 /* 13: a peek takes no event: peeked before feed takes the rest of a file, the event it holds is the next one given,

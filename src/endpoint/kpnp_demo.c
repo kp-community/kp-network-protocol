@@ -222,7 +222,9 @@ kpnp_result kpnp_demo_player_next_event(kpnp_demo_player *p, kpnp_client_event *
 
 /* 13: the next event is taken from the client as kpnp_demo_player_next_event takes it, and held until that call
    gives it; nothing plays on while it is held (kpnp_demo_room). The client drops an event it cannot give as it
-   takes it, so only a taken event's time is the time of the event given next. */
+   takes it, so only a taken event's time is the time of the event given next. Taking shows in two places before the
+   event is given: the client's events_dropped moves at the peek, and once the ending event is held the client has
+   ended (kpnp_client_conn_stats on kpnp_demo_player_client gives KPNP_E_CLOSED). */
 kpnp_result kpnp_demo_player_peek_time(kpnp_demo_player *p, kpnp_time_us *demo_time)
 {
 	kpnp_result r = KPNP_OK;

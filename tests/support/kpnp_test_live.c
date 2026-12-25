@@ -633,25 +633,32 @@ kpnp_span klive_file(const klive *l)
 
 /* ---- the player ---- */
 
+/* The next event the player gives, into out; its time, or UINT64_MAX when none was given. */
+static uint64_t play_take(kpnp_demo_player *p, klive_log *out, klive_play_end *end)
+{
+	kpnp_client_event ev;
+
+	memset(&ev, 0, sizeof ev);
+	ev.size = (uint32_t)sizeof ev;
+	if (kpnp_demo_player_next_event(p, &ev) != KPNP_OK) {
+		return UINT64_MAX;
+	}
+	if (out->end.closed_events != 0u) {
+		end->late_events = true;
+	}
+	klive_log_add(out, &ev, kpnp_demo_player_client(p), ev.demo_time.v);
+	return ev.demo_time.v;
+}
+
 /* Every event the player gives now, until none; how many. */
 static size_t play_drain(kpnp_demo_player *p, klive_log *out, klive_play_end *end)
 {
 	size_t got = 0u;
 
-	for (;;) {
-		kpnp_client_event ev;
-
-		memset(&ev, 0, sizeof ev);
-		ev.size = (uint32_t)sizeof ev;
-		if (kpnp_demo_player_next_event(p, &ev) != KPNP_OK) {
-			return got;
-		}
+	while (play_take(p, out, end) != UINT64_MAX) {
 		got++;
-		if (out->end.closed_events != 0u) {
-			end->late_events = true;
-		}
-		klive_log_add(out, &ev, kpnp_demo_player_client(p), ev.demo_time.v);
 	}
+	return got;
 }
 
 static void play_note(klive_play_end *end, kpnp_result r)
@@ -666,6 +673,29 @@ typedef struct play_run {
 	klive_log *out;
 	klive_play_end *end;
 } play_run;
+
+/* Every event the player gives now, each peeked first and taken after the next piece of file from *pos (of n, in
+   pieces of piece bytes) is fed while it is held; how many. */
+static size_t play_peeked(const play_run *run, const uint8_t *file, size_t n, size_t piece, size_t *pos)
+{
+	size_t got = 0u;
+	kpnp_time_us t;
+
+	while (kpnp_demo_player_peek_time(run->p, &t) == KPNP_OK) {
+		size_t give = n - *pos < piece ? n - *pos : piece;
+		size_t taken = 0u;
+
+		if (give != 0u) {
+			play_note(run->end, kpnp_demo_player_feed(run->p, kpnp_span_of(file + *pos, give), &taken));
+			*pos += taken;
+		}
+		if (play_take(run->p, run->out, run->end) != t.v) {
+			run->end->peek_wrong = true;
+		}
+		got++;
+	}
+	return got;
+}
 
 static void play_feed(const play_run *run, const uint8_t *file, size_t n, const klive_play_cfg *cfg)
 {
@@ -686,7 +716,11 @@ static void play_feed(const play_run *run, const uint8_t *file, size_t n, const 
 			return;
 		}
 		pos += taken;
-		got = cfg->take_each || taken < give ? play_drain(p, out, end) : 0u;
+		if (cfg->take_each || taken < give) {
+			got = cfg->peek_each ? play_peeked(run, file, n, piece, &pos) : play_drain(p, out, end);
+		} else {
+			got = 0u;
+		}
 		if (taken == 0u && got == 0u) {
 			end->stuck = out->end.closed_events == 0u;
 			return;

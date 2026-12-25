@@ -178,7 +178,8 @@ enum {
 	   (kpnp/kpnp.h, "API v1") */
 	KPNP_DIAG_DEMO_CUT = 68,           /* 13: a demo file cut short */
 	KPNP_DIAG_DEMO_BROKEN = 69,        /* 13: a malformed record header */
-	KPNP_DIAG_DEMO_REFUSED = 70,       /* 13: no signature, or a HELLO record past its maximum */
+	KPNP_DIAG_DEMO_REFUSED = 70,       /* 13: no signature, a HELLO record past its maximum, or a HELLO body the
+	                                      player refuses */
 	KPNP_DIAG_DEMO_EXT = 71,           /* 13: the recording used an extension the library lacks */
 	KPNP_DIAG_DEMO_LIMIT = 72,         /* 13, 4.5: a limit of the record of kind 1 the player cannot play under, or
 	                                      a record beyond a limit the player holds lower */

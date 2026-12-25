@@ -160,6 +160,7 @@ bool klive_close(klive *l);
 typedef struct klive_play_cfg {
 	size_t piece;                 /* the file is fed in pieces of this many bytes (0: whole) */
 	bool take_each;               /* the events are taken after each piece; else only when feed takes less */
+	bool peek_each;               /* each event taken is peeked first, and the next piece fed while it is held */
 	const kpnp_allocator *alloc;  /* the player's allocator */
 	const kpnp_limits *limits;    /* the player's limits (the live client's, with no max_message) */
 } klive_play_cfg;
@@ -169,6 +170,7 @@ typedef struct klive_play_end {
 	kpnp_result finish;           /* finish's result */
 	bool stuck;                   /* a feed took nothing while no event waited and play had not ended */
 	bool late_events;             /* an event after the one KPNP_CEV_CLOSED */
+	bool peek_wrong;              /* with peek_each: an event taken whose time is not the one its peek gave */
 	uint64_t dropped;             /* the player's client's events_dropped, read before the player is destroyed */
 	uint64_t total_us;            /* the times of the file's whole records to its record of kind 5, the first's left
 	                                 out (13) */

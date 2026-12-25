@@ -7,10 +7,13 @@
    Limits (13, 4.5). The connection opens with each client limit the lower of the record of kind 1's and the
    player's own, so every structure is sized, and every check made, within what the player took at create. A limit
    the player holds lower is played under while the refusal of a record beyond it can be told from that of a broken
-   file: "max_message" (the player's own framing check), "max_classes" (KPNP_DIAG_DECL_LIMIT at a CLASSDEF) and
-   "max_table_bytes" (KPNP_DIAG_DECL_LIMIT at a TABLESET). Such a refusal ends play with KPNP_DIAG_DEMO_LIMIT. Any
-   other limit above the player's refuses the file at its record of kind 1: its refusal shares a diagnostic with a
-   broken record, or ("history") a base further back than the player keeps is dropped, not refused. */
+   file: "max_message" (the player's own framing check), "max_classes" (KPNP_DIAG_DECL_LIMIT at a CLASSDEF),
+   "max_tables" and "max_table_entries" (KPNP_DIAG_DECL_LIMIT at a TABLEDEF) and "max_table_bytes"
+   (KPNP_DIAG_DECL_LIMIT at a TABLESET). Such a refusal ends play with KPNP_DIAG_DEMO_LIMIT; so does a message or a
+   TABLEDEF beyond both the player's figure and the recording's own (a broken file), since one refusal is not told
+   from the other. Any other limit above the player's ("max_entities", "max_manifest", "max_parts", "history")
+   refuses the file at its record of kind 1: its refusal shares a diagnostic with a broken record, or ("history") a
+   base further back than the player keeps is dropped, not refused. */
 
 #include "endpoint/kpnp_client_play.h"
 
@@ -28,6 +31,8 @@
 #define LOW_MESSAGE 1u
 #define LOW_CLASSES 2u
 #define LOW_TABLE_BYTES 4u
+#define LOW_TABLES 8u
+#define LOW_TABLE_ENTRIES 16u
 
 /* ---- the end ---- */
 
@@ -147,8 +152,7 @@ static bool exts_known(const kpnp_hello *sh)
    within those it holds. */
 static bool limits_within(const kpnp_param_limits *cap, const kpnp_hello *h)
 {
-	return h->max_entities <= cap->max_entities && h->max_tables <= cap->max_tables &&
-	       h->max_table_entries <= cap->max_table_entries && h->max_manifest <= cap->max_manifest &&
+	return h->max_entities <= cap->max_entities && h->max_manifest <= cap->max_manifest &&
 	       h->history <= cap->history && h->max_parts <= cap->max_parts;
 }
 
@@ -171,6 +175,14 @@ static void lower_limits(kpnp_client *c, kpnp_param_limits *o, uint64_t *max_mes
 	if (o->max_table_bytes > cap->max_table_bytes) {
 		o->max_table_bytes = cap->max_table_bytes;
 		c->play_lowered |= LOW_TABLE_BYTES;
+	}
+	if (o->max_tables > cap->max_tables) {
+		o->max_tables = cap->max_tables;
+		c->play_lowered |= LOW_TABLES;
+	}
+	if (o->max_table_entries > cap->max_table_entries) {
+		o->max_table_entries = cap->max_table_entries;
+		c->play_lowered |= LOW_TABLE_ENTRIES;
 	}
 	*max_message = o->max_message;
 }
@@ -361,7 +373,8 @@ static kpnp_result record_rule(kpnp_client *c, const kpnp_delivery_msg *m, kpnp_
 }
 
 /* 13, 7.6: the message of type t just refused went beyond a limit the player holds lower (see Limits above): play
-   ends there with KPNP_DIAG_DEMO_LIMIT, the refusal's own diagnostic counted. False for any other refusal. */
+   ends there with KPNP_DIAG_DEMO_LIMIT, the refusal's own diagnostic counted and not given as an event. False for
+   any other refusal. */
 static bool lowered_end(kpnp_client *c, kpnp_msg_type t, kpnp_time_us now)
 {
 	kpnp_delivery_end_info e;
@@ -374,6 +387,8 @@ static bool lowered_end(kpnp_client *c, kpnp_msg_type t, kpnp_time_us now)
 		low = LOW_CLASSES;
 	} else if (t.v == KPNP_MSG_TABLESET) {
 		low = LOW_TABLE_BYTES;
+	} else if (t.v == KPNP_MSG_TABLEDEF) {
+		low = LOW_TABLES | LOW_TABLE_ENTRIES; /* either: one refusal for both */
 	}
 	if ((c->play_lowered & low) == 0u) {
 		return false;
