@@ -277,6 +277,63 @@ static void peer_rate_changes_what_follows(void)
 	TEST_CHECK(total >= 3000u);
 }
 
+/* A server side at rate 25000 (B is 2500 bytes) that sent stream 0's 2300 bytes in two datagrams at 0, which spent
+   all but about 170 bytes of the bucket, and has a direct EVENT of n bytes waiting: its poll at 4000 is held by the
+   rate for room for a whole datagram, which bytes in flight that may be lost ask for. The wake before the peer
+   acknowledges them is in *held. */
+static void held_for_bytes_in_flight(size_t n, kpnp_time_us *held)
+{
+	uint8_t body[400];
+	ds_dg g;
+
+	TEST_ASSERT(n <= sizeof body);
+	memset(body, 7, n);
+	ds_open_as(KPNP_FROM_SERVER);
+	TEST_ASSERT(ds_feed(0u, 0u, -1, 0u) == KPNP_OK);
+	ds_hello(0u, 1200u, 25000u, 65536u, 65536u);
+	TEST_ASSERT(ds_stream(0u, 48u, 2300u, 1u) == KPNP_OK);
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK && ds_seq(&g) == 0u);
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_OK && ds_seq(&g) == 1u);
+	TEST_ASSERT(ds_poll(0u, &g) == KPNP_EMPTY);
+	TEST_ASSERT(kpnp_delivery_direct(dl, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(body, n),
+		kpnp_time_of(UINT64_MAX)) == KPNP_OK);
+	TEST_CHECK(ds_poll(4000u, &g) == KPNP_EMPTY);
+	*held = kpnp_delivery_wake(dl);
+	TEST_CHECK(kpnp_time_lt(AT(4000u), *held));
+}
+
+/* 5.5: the peer's datagram acknowledges every byte in flight: the EVENT the rate allows now goes at once, and the
+   wake says so, not the time a whole datagram would have been allowed. */
+static void acked_bytes_in_flight_let_the_held_poll_send(void)
+{
+	kpnp_time_us held;
+	ds_dg g;
+
+	held_for_bytes_in_flight(40u, &held);
+	TEST_ASSERT(ds_feed(4000u, 1u, 1, 1u) == KPNP_OK); /* acknowledges sequences 1 and 0 and asks for nothing */
+	TEST_CHECK(kpnp_time_eq(kpnp_delivery_wake(dl), AT(4000u)));
+	TEST_ASSERT(ds_poll(4000u, &g) == KPNP_OK);
+	TEST_CHECK(ds_has_type(&g, KPNP_MSG_EVENT));
+}
+
+/* 5.5: as above with an EVENT the rate does not allow yet: the wake moves to the time it does, before the time a
+   whole datagram would have been allowed, and the poll then sends it. */
+static void acked_bytes_in_flight_bring_the_held_poll_forward(void)
+{
+	kpnp_time_us held;
+	kpnp_time_us wake;
+	ds_dg g;
+
+	held_for_bytes_in_flight(400u, &held);
+	TEST_ASSERT(ds_feed(4000u, 1u, 1, 1u) == KPNP_OK);
+	wake = kpnp_delivery_wake(dl);
+	TEST_CHECK(kpnp_time_lt(AT(4000u), wake));
+	TEST_CHECK(kpnp_time_lt(wake, held));
+	TEST_CHECK(ds_poll(wake.v - 1u, &g) == KPNP_EMPTY);
+	TEST_ASSERT(ds_poll(wake.v, &g) == KPNP_OK);
+	TEST_CHECK(ds_has_type(&g, KPNP_MSG_EVENT));
+}
+
 /* ---- what goes direct and what goes in stream 0 (REQ-RATE-006) ---- */
 
 static void large_direct_messages_go_on_stream_0(void)
@@ -1574,6 +1631,8 @@ TEST_LIST = {
 	{"poll_never_passes_the_mtu", poll_never_passes_the_mtu},
 	{"rate_holds_the_poll", rate_holds_the_poll},
 	{"peer_rate_changes_what_follows", peer_rate_changes_what_follows},
+	{"acked_bytes_in_flight_let_the_held_poll_send", acked_bytes_in_flight_let_the_held_poll_send},
+	{"acked_bytes_in_flight_bring_the_held_poll_forward", acked_bytes_in_flight_bring_the_held_poll_forward},
 	{"large_direct_messages_go_on_stream_0", large_direct_messages_go_on_stream_0},
 	{"direct_to_stream_is_counted", direct_to_stream_is_counted},
 	{"direct_message_fits_the_peers_mtu", direct_message_fits_the_peers_mtu},
