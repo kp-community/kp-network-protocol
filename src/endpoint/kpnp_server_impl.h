@@ -217,8 +217,9 @@ struct kpnp_server {
 	uint64_t ts_level;               /* the level_gen whose ticks it holds */
 	size_t ts_entities;              /* the entity numbers it was made for */
 	size_t ts_page;                  /* its page */
-	bool ts_fixed;                   /* a tick of the level is stored, and ts_count is the level's count */
-	size_t ts_count;                 /* kpnp_rows.count of the level's first stored tick */
+	bool ts_fixed;                   /* a tick of the level is stored, and ts_count is the level's capacity */
+	size_t ts_count;                 /* the level's capacity: its entity_capacity, else the first stored tick's count */
+	size_t ts_walked;                /* the count of the last walked tick whose shadow stands (0: the shadow is forgotten) */
 };
 
 /* ---- kpnp_server.c ---- */

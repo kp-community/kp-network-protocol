@@ -3,16 +3,20 @@
    into wire values once (kpnp_bind_from_row, the one judge of a value no client could be sent) and packed into the
    tick store (sm/kpnp_tickstore.h); no pointer into the caller's rows is kept.
 
-   The count. kpnp_rows.count is the capacity of the caller's entity array, the same for the whole level, its
-   unused rows given class 0 (kpnp/kpnp.h). A level that states entity_capacity takes that count only, judged
-   before anything is stored. Otherwise the level's first stored tick fixes it: a present row at or beyond it in a
-   later tick of the level is KPNP_E_INVALID. Until a tick of the level is stored, each call's count stands.
+   The count. kpnp_rows.count is the number of rows a tick gives; every entity number from it on is absent, as a
+   row of class 0 is (kpnp/kpnp.h). The capacity is the limit of the caller's entity array, the same for the whole
+   level. A level that states entity_capacity has it from the start: a count above it is KPNP_E_INVALID, judged
+   before anything is stored, and a count below it is a tick whose rows from the count on are absent (a count of
+   0 is a tick with no entities). Otherwise the level's first stored tick fixes the capacity at its count: a
+   present row at or beyond it in a later tick of the level is KPNP_E_INVALID. Until a tick of the level is
+   stored, each call's count stands.
 
    The store. It lives in an arena of its own over the server's allocator, made at the first tick and made again
-   at the first tick of a level that it cannot hold: more entity numbers than it was made for (the level's count,
-   at least TICK_ENTITIES_LEAST) or a row of the level's entity and player classes larger than its page. Any other
+   at the first tick of a level that it cannot hold: more entity numbers than it was made for (the level's
+   capacity, else the first count, at least TICK_ENTITIES_LEAST) or a row of the level's entity and player classes larger than its page. Any other
    level's first tick resets it. A server states no max_entities of its own (4.5: that is a client's limit), so
-   the count sizes the store. A count past KPNP_TICKSTORE_ENTITIES_MAX, or a class declared after the first tick
+   the capacity sizes the store, and a tick of fewer rows than a stated capacity does not make it smaller. A
+   capacity past KPNP_TICKSTORE_ENTITIES_MAX, or a class declared after the first tick
    whose rows are larger than the page, has no room: such a row is KPNP_E_NOMEM.
 
    The budget. tick_store_budget holds the store and the connections' level blocks (kpnp_server_impl.h), two a
@@ -54,7 +58,8 @@
    every tick. The shadow holds only rows of the newest kept tick: it is forgotten whole when a tick that walked
    rows is not kept (a tick refused before its first row walked nothing and keeps it), when the store is reset for a
    new level, and with the store when that is made again (a level whose rows need a larger shadow row). A present
-   row of class 0 forgets its entity's.
+   row of class 0 forgets its entity's, and so does an entity number that the last tick walked and this tick's
+   count leaves out: a row that returns after the count fell short of it is judged and packed, never copied.
 
    The rest. Comparing a row that changes costs work and saves none, and in a fight nearly every row changes each
    tick. So an entity whose row changed on SHADOW_CHANGES ticks in a row (compared under the same class, its bytes
@@ -129,13 +134,13 @@ static size_t store_budget(const kpnp_server *s, size_t entities)
 
 /* ---- the store's shape ---- */
 
-/* The entity numbers a store is made for, given a world of count rows. */
-static size_t entities_for(size_t count)
+/* The entity numbers a store is made for, given a level's capacity. */
+static size_t entities_for(size_t capacity)
 {
-	if (count < TICK_ENTITIES_LEAST) {
+	if (capacity < TICK_ENTITIES_LEAST) {
 		return TICK_ENTITIES_LEAST;
 	}
-	return count < KPNP_TICKSTORE_ENTITIES_MAX ? count : KPNP_TICKSTORE_ENTITIES_MAX;
+	return capacity < KPNP_TICKSTORE_ENTITIES_MAX ? capacity : KPNP_TICKSTORE_ENTITIES_MAX;
 }
 
 /* The most bytes a packed row of the class takes: its slots and the greatest length of each form 2 value it
@@ -201,6 +206,7 @@ void kpnp_srv_tick_release(kpnp_server *s)
 	s->ts_page = 0u;
 	s->ts_fixed = false;
 	s->ts_count = 0u;
+	s->ts_walked = 0u;
 }
 
 /* The least encoder for a store whose share is budget: the fewest slots, with a work entry for each of work entity
@@ -357,6 +363,7 @@ static void shadow_forget(kpnp_server *s)
 		memset(s->shadow_cls, 0, s->ts_entities * sizeof s->shadow_cls[0]);
 		memset(s->shadow_rest, 0, s->ts_entities);
 	}
+	s->ts_walked = 0u;
 }
 
 /* The encoder, the part buffer and the store, in that order, in the store's arena of share budget. */
@@ -412,18 +419,18 @@ static void store_reset(kpnp_server *s)
 	s->ts_fixed = false;
 }
 
-/* The store, holding the ticks of the current level for a world of count rows: kept while a tick of the level is
-   stored or while it holds the count, else reset, or made again when it cannot hold the level's rows. */
-static kpnp_result store_for_level(kpnp_server *s, size_t count)
+/* The store, holding the ticks of the current level for entity numbers up to capacity: kept while a tick of the
+   level is stored or while it holds the capacity, else reset, or made again when it cannot hold the level's rows. */
+static kpnp_result store_for_level(kpnp_server *s, size_t capacity)
 {
 	kpnp_tickstore_config cfg;
 
-	if (s->ts != NULL && s->ts_level == s->level_gen && (s->ts_fixed || entities_for(count) <= s->ts_entities)) {
+	if (s->ts != NULL && s->ts_level == s->level_gen && (s->ts_fixed || entities_for(capacity) <= s->ts_entities)) {
 		return KPNP_OK;
 	}
 	memset(&cfg, 0, sizeof cfg);
 	cfg.clients = s->n_slots;
-	cfg.entities = entities_for(count);
+	cfg.entities = entities_for(capacity);
 	cfg.page_bytes = page_for(s, kpnp_tickstore_page_bytes(&cfg));
 	if (store_holds(s, &cfg)) {
 		store_reset(s);
@@ -557,7 +564,7 @@ static kpnp_result walk_class(const kpnp_server *s, walk_state *ws, kpnp_class_i
 	return KPNP_OK;
 }
 
-/* Every present row but row 0, in entity order. A present row at or beyond limit (the level's count), or of a
+/* Every present row but row 0, in entity order. A present row at or beyond limit (the level's capacity), or of a
    class the level does not declare or not of kind 1, is KPNP_E_INVALID; an entity number past what the store was
    made for, KPNP_E_NOMEM. */
 static kpnp_result rows_walk(kpnp_server *s, const kpnp_rows *w, size_t limit)
@@ -592,6 +599,18 @@ static kpnp_result rows_walk(kpnp_server *s, const kpnp_rows *w, size_t limit)
 	return KPNP_OK;
 }
 
+/* The entity numbers from count up to those the tick before walked are absent now: the shadow holds nothing for
+   them, as for a row of class 0; the walk reaches count. */
+static void forget_past(kpnp_server *s, size_t count)
+{
+	size_t i;
+
+	for (i = count; i < s->ts_walked; i++) {
+		shadow_clear(s, i);
+	}
+	s->ts_walked = count;
+}
+
 /* The rows of the tick being built (rows_walk); a walk that fails leaves the shadow unusable, since the tick is
    dropped. */
 static kpnp_result rows_put(kpnp_server *s, const kpnp_rows *w, size_t limit)
@@ -600,8 +619,17 @@ static kpnp_result rows_put(kpnp_server *s, const kpnp_rows *w, size_t limit)
 
 	if (r != KPNP_OK) {
 		shadow_forget(s);
+	} else {
+		forget_past(s, w->count);
 	}
 	return r;
+}
+
+/* The capacity of the entity array the tick is for: the level's when it states one, else the count (the first
+   stored tick's fixes it). */
+static size_t tick_capacity(const kpnp_server *s, const kpnp_rows *w)
+{
+	return s->entity_capacity != 0u ? s->entity_capacity : w->count;
 }
 
 /* 8.1 */
@@ -621,10 +649,10 @@ kpnp_result kpnp_server_tick(kpnp_server *s, kpnp_tick t, const kpnp_rows *world
 	if (!s->have_level) {
 		return KPNP_E_STATE;
 	}
-	if (s->entity_capacity != 0u && world->count != s->entity_capacity) {
+	if (s->entity_capacity != 0u && world->count > s->entity_capacity) {
 		return KPNP_E_INVALID;
 	}
-	r = store_for_level(s, world->count);
+	r = store_for_level(s, tick_capacity(s, world));
 	if (r == KPNP_OK) {
 		r = kpnp_tickstore_tick_begin(s->ts, t);
 	}
@@ -637,7 +665,7 @@ kpnp_result kpnp_server_tick(kpnp_server *s, kpnp_tick t, const kpnp_rows *world
 	r = r == KPNP_OK ? kept : r;
 	if (r == KPNP_OK && !s->ts_fixed) {
 		s->ts_fixed = true;
-		s->ts_count = world->count;
+		s->ts_count = tick_capacity(s, world);
 	}
 	return r;
 }
