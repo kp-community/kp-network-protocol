@@ -26,6 +26,12 @@ the files had arrived (@@SENT), when kp-run let the script start (@@START: the d
 machine) and when it ended (@@END). After the run the tree's test records (junit, ctest's logs, the fuzz logs and
 what libFuzzer saved) are fetched into build/check-logs/<step>/.
 
+Limits: the script runs under timeout(1), so that a hung step cannot hold one of the machine's slots without end
+whatever the state of the ssh link (time_limit sizes it from the step's estimate, with generous slack). The client
+ends its own ssh command after about 45 s of a silent link, but it cannot tell the machine: the limit is what bounds
+the work that link carried. The fuzz binaries run at most FUZZ_AT_ONCE together, and every step ends by printing the
+peak memory of its scope (@@MEMPEAK, in MiB).
+
 Stopping: kp-run runs a held command in a systemd scope (always: --memory makes it scoped) and stops that scope when
 the ssh session that started it ends, so killing the ssh command, as check.py does to every command it started when
 it is stopped or killed, stops the remote work. A script that only gets its slots after its session ended exits at
@@ -51,7 +57,17 @@ DIR_RE = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
 HOST_RE = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9][A-Za-z0-9.-]*")
 HOLD_WEIGHT, HOLD_MEMORY = "light", "3G"  # one of kp-run's two slots, and the memory cap of that weight
 BUILD_JOBS = 8  # compilers at once in a remote build (CMAKE_BUILD_PARALLEL_LEVEL): the memory cap is the bound
-SSH_OPTIONS = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30")
+FUZZ_AT_ONCE = 8  # fuzz binaries running together (250-450 MB each: all 32 at once did not fit the cap)
+LIMIT_MIN, LIMIT_FACTOR = (
+    1800,
+    10,
+)  # a script's wall-clock limit: at least this many seconds, or this times its estimate
+KILL_GRACE = 30  # seconds between the script's TERM at its limit and the KILL
+# The client gives up on a link that is silent for about 45 s (ServerAliveInterval times ServerAliveCountMax).
+SSH_OPTIONS = (
+    *("-o", "BatchMode=yes", "-o", "ConnectTimeout=20"),
+    *("-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"),
+)
 SSH_FAILED = 255  # ssh's own exit status when it could not connect or log in
 NO_KP_RUN = "@@NO-KP-RUN"
 NO_HOST = "no remote host set"
@@ -188,10 +204,17 @@ def bundle(root, path, lines, files, tracked=None):
     return len(files)
 
 
-def bootstrap(env, root, step):
+def time_limit(estimate=0):
+    """The seconds a remote script may run: LIMIT_FACTOR times the step's estimate in seconds (its history or its
+    default, with the fuzz time added by the caller), and at least LIMIT_MIN."""
+    return max(LIMIT_MIN, int(LIMIT_FACTOR * (estimate or 0)))
+
+
+def bootstrap(env, root, step, limit=LIMIT_MIN):
     """The command line (POSIX shell, one line) a remote step's ssh runs: unpack the tar from standard input into the
     step's folder, remove the files of src/ the list no longer names, build the git index when meta/tracked came,
-    then hand the script to kp-run hold."""
+    then hand the script to kp-run hold, under timeout(1) with LIMIT seconds. The unpacking first removes what is
+    in the way of a member (a file where a folder comes, a folder where a file comes)."""
     parts = [
         "set -e",
         "export LC_ALL=C",
@@ -200,7 +223,7 @@ def bootstrap(env, root, step):
         'mkdir -p "$d/src"',
         f"printf '%s\\t%s\\n' {shlex.quote(node())} {shlex.quote(root)} > \"$d/../ROOT\"",
         'rm -rf "$d/meta"',
-        'tar -xzf - -C "$d" --no-same-owner --warning=no-timestamp',
+        'tar -xzf - -C "$d" --no-same-owner --warning=no-timestamp --unlink-first --recursive-unlink',
         'cd "$d/src"',
         "find . -path ./.git -prune -o \\( -type f -o -type l \\) -printf '%P\\0' | sort -z > ../meta/present",
         "sort -z ../meta/files | comm -z -23 ../meta/present - | xargs -0 -r rm -f --",
@@ -210,7 +233,7 @@ def bootstrap(env, root, step):
         'echo "@@SENT $(date +%s.%N)"',
         "export KPNP_SSH_PID=$PPID",
         f"exec kp-run hold --weight {HOLD_WEIGHT} --name kpnp-{step} --memory {HOLD_MEMORY}"
-        ' -- bash "$d/meta/run.sh" < /dev/null',
+        f' -- timeout -k {KILL_GRACE} {int(limit)} bash "$d/meta/run.sh" < /dev/null',
     ]
     return "; ".join(parts)
 
@@ -225,7 +248,9 @@ def header(env, root, step):
     return [
         "set -u",
         'echo "@@START $(date +%s.%N)"',
-        'end() { echo "@@END $(date +%s.%N)"; }',
+        "peak() { f=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.peak;"
+        ' [ -r "$f" ] && echo "@@MEMPEAK $(( $(cat "$f") / 1048576 ))"; return 0; }',
+        'end() { peak; echo "@@END $(date +%s.%N)"; }',
         "trap end EXIT",
         'if [ -n "${KPNP_SSH_PID:-}" ] && ! kill -0 "$KPNP_SSH_PID" 2>/dev/null; then',
         '  echo "check: the ssh session that started this step is gone"; exit 1',
@@ -250,9 +275,9 @@ SLOW_NAME_SED = r"s/^ *Test *#[0-9]*: *\([^ ]*\).*/\1/p"
 
 
 def fuzz_block(fuzz):
-    """The lines that run the fuzz binaries FUZZ ([(name, script lines)], see check.fuzz_lines) at once, those the
-    tree has, each into its own log, and then print each one's output between @@FUZZBEGIN and @@FUZZEND lines (with
-    its status and seconds)."""
+    """The lines that run the fuzz binaries FUZZ ([(name, script lines)], see check.fuzz_lines), FUZZ_AT_ONCE at a
+    time, those the tree has, each into its own log, and then print each one's output between @@FUZZBEGIN and
+    @@FUZZEND lines (with its status and seconds)."""
     lines = [
         "fuzz_all() {",
         '  fz="$tree/fuzz-logs"; rm -rf "$fz" "$tree/fuzz-artifacts"; mkdir -p "$fz" "$tree/fuzz-artifacts"',
@@ -267,6 +292,7 @@ def fuzz_block(fuzz):
             "    rc=$?",
             f'    echo "$rc $(elapsed "$s")" > "$fz/{name}.status"',
             f'  ) > "$fz/{name}.log" 2>&1 & fi',
+            f'  while [ "$(jobs -rp | wc -l)" -ge {FUZZ_AT_ONCE} ]; do wait -n; done',
         ]
     names = " ".join(name for name, _ in fuzz)
     lines += [
@@ -335,6 +361,12 @@ def tools_lines(env, root, step, unittest_argv, data_tests=()):
 # Reading the output
 
 
+def memory_peak(text):
+    """The peak memory in MiB the remote step's scope reached (@@MEMPEAK), or None when it was not printed."""
+    found = re.findall(r"^@@MEMPEAK (\d+)$", text, re.M)
+    return int(found[-1]) if found else None
+
+
 def lane_markers(text):
     """(phases, cold, fuzz binaries) from the marker lines of a remote step's output: phases is {name: (status,
     seconds)}; cold is True or False, or None when the script never started."""
@@ -389,7 +421,7 @@ def failure(env, result):
 # Running
 
 
-def run_step(env, root, step, lines, log, files, tracked=None):
+def run_step(env, root, step, lines, log, files, tracked=None, limit=LIMIT_MIN):
     """Send the checkout and run the script LINES as the remote step STEP; the result of check_proc.run. The script
     is also written as build/check-logs/<step>.sh and the tar as build/check-logs/<step>.tar.gz."""
     check_proc.script(root, step, lines)
@@ -397,7 +429,7 @@ def run_step(env, root, step, lines, log, files, tracked=None):
     count = bundle(root, tar, lines, files, tracked)
     with open(log, "ab") as f:
         f.write(f"sending {count} files ({os.path.getsize(tar)} bytes packed) to {env['KPNP_REMOTE']}\n".encode())
-    return check_proc.run(ssh_argv(env, bootstrap(env, root, step)), log=log, cwd=root, stdin=tar)
+    return check_proc.run(ssh_argv(env, bootstrap(env, root, step, limit)), log=log, cwd=root, stdin=tar)
 
 
 def fetch_command(env, root, step):
@@ -441,7 +473,8 @@ def kill_lines(env, root):
         f'for p in $(pgrep -u "$(id -u)" -f {pattern}); do cg=$(cut -d: -f3 "/proc/$p/cgroup" 2>/dev/null) || continue;'
         ' case "$cg" in */kp-job-*.scope) echo "${cg##*/}";; esac; done'
         ' | sort -u | while read -r unit; do systemctl --user stop "$unit"; done',
-        f'pkill -KILL -u "$(id -u)" -f {pattern}',
+        f'pkill -TERM -u "$(id -u)" -f {pattern}',  # TERM first: kp-run hold then removes its status file
+        f'sleep 3; pkill -KILL -u "$(id -u)" -f {pattern}',
         "true",
     ]
 

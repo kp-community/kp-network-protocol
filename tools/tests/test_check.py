@@ -541,7 +541,7 @@ class ToolSteps(Case):
         """run_tools of remote-tools with the send stubbed to answer OUTPUT: (step, what run_step was given)."""
         given = {}
 
-        def run_step(env, root, step, lines, log, files, tracked=None):
+        def run_step(env, root, step, lines, log, files, tracked=None, limit=0):
             given.update(step=step, lines=lines, tracked=tracked)
             return check_proc.Result(0, seconds, output)
 
@@ -701,7 +701,31 @@ class RemoteSteps(Case):
         self.assertIn("KPNP_SSH_PID=$PPID", text)
         self.assertLess(text.index("@@SENT"), text.index("exec kp-run"))
         hold = "exec kp-run hold --weight light --name kpnp-remote-gcc --memory 3G --"
-        self.assertTrue(text.endswith(f'{hold} bash "$d/meta/run.sh" < /dev/null'), text)
+        limit = f"timeout -k {check_remote.KILL_GRACE} {check_remote.LIMIT_MIN}"
+        self.assertTrue(text.endswith(f'{hold} {limit} bash "$d/meta/run.sh" < /dev/null'), text)
+        self.assertIn("--unlink-first --recursive-unlink", text)  # a file and a folder may swap places
+
+    def test_the_script_has_a_time_limit_sized_from_the_estimate_and_ssh_notices_a_dead_link(self):
+        """A remote script that hangs must not hold a slot without end, whatever the state of the connection."""
+        self.assertEqual(check_remote.time_limit(0), check_remote.LIMIT_MIN)
+        self.assertEqual(check_remote.time_limit(90), check_remote.LIMIT_MIN)  # the floor: a cold build is long
+        self.assertEqual(check_remote.time_limit(600), 6000)
+        self.assertIn(" timeout -k 30 6000 bash ", check_remote.bootstrap(self.env, self.root, "s", 6000))
+        opts = check.Options(expected={"remote-gcc": 400})
+        self.assertEqual(check.remote_limit(self.run_gcc, opts), 4000)
+        self.assertEqual(check.remote_limit(self.run_gcc, opts, 100), 5000)  # the fuzz time is added
+        self.assertEqual(check.remote_limit(self.run_gcc, check.Options()), check_remote.LIMIT_MIN)  # the default
+        argv = check_remote.ssh_argv(self.env, "true")
+        self.assertIn("ServerAliveInterval=15", argv)
+        self.assertIn("ServerAliveCountMax=3", argv)
+
+    def test_every_script_ends_with_the_peak_memory_of_its_scope(self):
+        for lines in (self.lines(), check_remote.tools_lines(self.env, self.root, "t", ["true"])):
+            text = "\n".join(lines)
+            self.assertIn("/memory.peak", text)
+            self.assertIn("end() { peak;", text)
+        self.assertEqual(check_remote.memory_peak("x\n@@MEMPEAK 1234\n@@END 5.0\n"), 1234)
+        self.assertIsNone(check_remote.memory_peak("no marker\n"))
 
     @unittest.skipUnless(
         os.name == "posix" and all(shutil.which(t) for t in ("sh", "bash", "git", "tar", "comm", "find")),
@@ -752,6 +776,49 @@ class RemoteSteps(Case):
         listed = done.stdout.split("@@START", 1)[1]
         self.assertIn("src/a.c", listed)
         self.assertNotIn("tools/run.sh", listed)
+        # a file replaced by a folder of the same name, and a folder by a file: neither breaks the send
+        os.remove(os.path.join(self.root, "src", "a.c"))
+        touch(os.path.join(self.root, "src", "a.c", "inner.c"), "int i;\n")  # was a file, is a folder
+        touch(os.path.join(self.root, "tools"), "now a file\n")  # was a folder, is a file
+        done = send()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(folder, "src", "src", "a.c", "inner.c")))
+        self.assertTrue(os.path.isfile(os.path.join(folder, "src", "tools")))
+        shutil.rmtree(os.path.join(self.root, "src", "a.c"))  # and back again
+        touch(os.path.join(self.root, "src", "a.c"), "int a;\n")
+        os.remove(os.path.join(self.root, "tools"))
+        touch(os.path.join(self.root, "tools", "sub", "t.sh"))
+        done = send()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(folder, "src", "src", "a.c")))
+        self.assertTrue(os.path.isfile(os.path.join(folder, "src", "tools", "sub", "t.sh")))
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash")
+    def test_the_fuzz_block_runs_at_most_the_cap_at_once(self):
+        """Twelve stand-in binaries that each record how many are running: never more than the cap."""
+        home = scratch(self)
+        tree = os.path.join(home, "tree")
+        names = [f"fuzz_{i}" for i in range(12)]
+        for n in names:
+            touch(os.path.join(tree, "bin", n))
+        count = os.path.join(home, "count")
+        body = [  # each binary adds a file to a folder, records how many there are, sleeps and removes its file
+            f'mkdir -p "{count}"; : > "{count}/$$"; ls "{count}" | wc -l >> "{home}/seen"; sleep 0.3; rm "{count}/$$"'
+        ]
+        lines = [
+            "elapsed() { echo 0; }",
+            'phase() { name=$1; shift; "$@"; }',
+            f'tree="{tree}"',
+            *check_remote.fuzz_block([(n, body) for n in names]),
+        ]
+        done = subprocess.run(["bash", "-c", "\n".join(lines)], capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with open(os.path.join(home, "seen"), encoding="utf-8") as f:
+            seen = [int(x) for x in f.read().split()]
+        self.assertEqual(len(seen), 12)
+        self.assertLessEqual(max(seen), check_remote.FUZZ_AT_ONCE)
+        self.assertGreater(max(seen), 1)  # and they do overlap
+        self.assertEqual(done.stdout.count("@@FUZZEND"), 12)
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash")
     def test_the_scripts_are_valid_bash(self):
@@ -823,6 +890,8 @@ class RemoteSteps(Case):
         self.assertIn('if [ -f "$tree/bin/fuzz_a" ]; then (', text)
         self.assertIn(') > "$fz/fuzz_b.log" 2>&1 & fi', text)
         self.assertIn("for n in fuzz_a fuzz_b; do", text)
+        self.assertIn(f"-ge {check_remote.FUZZ_AT_ONCE} ]; do wait -n; done", text)  # at most N at a time
+        self.assertEqual(check_remote.FUZZ_AT_ONCE, 8)
         run = check.Run("clang-fuzz", Preset("clang-fuzz", "Linux", None, "clang"), "remote")
         touch(os.path.join(self.root, "fuzz", "cmake", "a.cmake"), "kpnp_add_fuzz(NAME a SOURCES a.c)\n")
         self.assertEqual(check.remote_fuzz(run, check.Options(tier="quick")), [])
@@ -954,6 +1023,7 @@ class RemoteSteps(Case):
         self.assertIn(shlex.quote(pattern), text)
         self.assertIn('systemctl --user stop "$unit"', text)  # the job runner's scope: all a step started
         self.assertIn('pkill -KILL -u "$(id -u)" -f', text)  # this user's processes only
+        self.assertLess(text.index("pkill -TERM"), text.index("pkill -KILL"))  # kp-run hold clears its status file
         self.assertIsNone(re.search(pattern, text))
         self.assertIsNotNone(re.search(pattern, f"bash /home/u/.cache/kpnp-checks/{key}/remote-gcc/meta/run.sh"))
 
