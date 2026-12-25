@@ -96,6 +96,7 @@ void kpnp_session_snap_tx_stats(const kpnp_session *s, kpnp_conn_stats *st)
 	if (tx != NULL) {
 		st->snaps_sent = tx->n.sent;
 		st->snaps_dropped = tx->n.dropped;
+		st->entities_held = tx->n.held;
 	}
 }
 

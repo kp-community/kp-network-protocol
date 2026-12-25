@@ -2,8 +2,9 @@
 /* unit.session_snap_tx: the snap_tx area of a server's session (conn/kpnp_session_snap_tx.h), white-box, through a
    pair of sessions joined in memory and the encoder fixture's tick store, encoder and classes
    (kpnp_test_snapenc.h): whether a snapshot is due, counted in ticks; the refusals of a snapshot; its parts checked
-   against the figures, part 0 that does not fit forgotten and counted; the numbers running on across levels, an
-   acknowledgement naming the base, and one of the level before ignored. */
+   against the figures, part 0 that does not fit forgotten and counted; the records held back counted in
+   entities_held; the numbers running on across levels, an acknowledgement naming the base, and one of the level
+   before ignored. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -315,6 +316,42 @@ static void part_zero_that_does_not_fit(void)
 	close_all();
 }
 
+/* 8.4: the records left out of the snapshots made are the connection's entities_held, each counted in every
+   snapshot that leaves it out: the six entities of a tick sent, then the room four bytes short of them. */
+static void entities_held_counted(void)
+{
+	kpnp_entity vis[6];
+	kpnp_session_send_room r = room_of(UINT64_C(1) << 30, UINT64_C(1) << 30);
+	kpnp_session_snap_in in;
+	kpnp_conn_stats st;
+	uint32_t diag = 0u;
+	size_t all;
+	uint32_t e;
+
+	open_all();
+	in = in_of(&r);
+	for (e = 0u; e < 6u; e++) {
+		vis[e] = kpnp_entity_of(e + 1u);
+	}
+	in.visible = vis;
+	in.visible_count = 6u;
+	playing(1u);
+	tick(1u);
+	TEST_CHECK(kpnp_session_snap_tx_begin(srv()->s, &in, g_pair.now) == KPNP_OK && take(&diag) == 1u);
+	TEST_CHECK(g_made.records == 6u && g_made.held == 0u);
+	all = g_made.part_end[0];
+	tick(2u);
+	r = room_of(UINT64_C(1) << 30, 32u + all - 4u);
+	TEST_CHECK(kpnp_session_snap_tx_begin(srv()->s, &in, g_pair.now) == KPNP_OK && take(&diag) == 1u);
+	TEST_CHECK_(g_made.held != 0u && g_made.records != 0u, "held %llu, records %llu",
+	            (unsigned long long)g_made.held, (unsigned long long)g_made.records);
+	memset(&st, 0, sizeof st);
+	kpnp_session_fill_stats(srv()->s, &st);
+	TEST_CHECK_(st.entities_held == g_made.held && st.entities_held == counts().held, "entities_held %llu",
+	            (unsigned long long)st.entities_held);
+	close_all();
+}
+
 /* 8.1, 8.3: numbers run on across levels; an INPUT naming a snapshot made gives the base, one naming a snapshot
    not made yet is a protocol error, and one of the current level naming a number of the level before is no
    acknowledgement here (no base, and no KPNP_DIAG_SNAP_NO_BASE). */
@@ -347,5 +384,6 @@ TEST_LIST = {
 	{"begin_refusals", begin_refusals},
 	{"part_zero_that_does_not_fit", part_zero_that_does_not_fit},
 	{"numbers_and_acknowledgements", numbers_and_acknowledgements},
+	{"entities_held_counted", entities_held_counted},
 	{NULL, NULL}
 };

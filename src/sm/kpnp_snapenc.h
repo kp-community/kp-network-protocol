@@ -31,11 +31,12 @@
    Without a base the first record that does not fit ends the snapshot: it and every record above it are held back,
    and are neither computed nor judged, so that the same entities, the highest numbers, are left out each time.
 
-   With a base, hold-back ranks (kpnp_snapenc_parts.c). The walk notes each entity in the work array without encoding
-   a record: nothing to send, held (its class not acknowledged: kept as the base has it, its state kept), or a
-   candidate. The candidates are encoded in rising order, each once, into the staging buffer, and when they all fit
-   the budget (kpnp_snapenc_parts_budget, less the part ends' loss) they all go, as without a base. Otherwise they
-   are taken in rank order while each fits: first an entity whose "event" is due; then one whose turn came while its
+   With a base, hold-back ranks (kpnp_snapenc_parts.c). The walk notes each entity in the work array: nothing to
+   send, held (its class not acknowledged: kept as the base has it, its state kept), or a candidate. While every
+   candidate so far fits the budget (kpnp_snapenc_parts_budget, less the part ends' loss), the walk encodes each in
+   rising order and writes it straight into its part, as without a base. At the first that does not fit, the parts
+   are as part 0 left them again, and the candidates are encoded into the staging buffer, each once, and taken in
+   rank order while each fits: first an entity whose "event" is due; then one whose turn came while its
    base held its newest row; then one that is protected, its run (the consecutive snapshots that carried its newest
    row) shorter than g, the snapshots from the base to this one, since the base does not yet carry it and holding it
    back would undo at the client what it was sent; then the one that has waited the most snapshots; ties to the lower

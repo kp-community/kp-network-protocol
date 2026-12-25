@@ -9,8 +9,10 @@
    bytes copied are printed for each scenario and pinned; the processor time a tick is printed (median and 99th
    percentile), not judged. With hold-back with a base (each client's own view at direct_max 400, at most four parts,
    so most snapshots rank): every record of a snapshot is encoded once at most, the records computed a snapshot being
-   no more than those staged (placed, or tried and not placed; a removal is staged and not computed), with the memo,
-   with one that remembers nothing, and with the acknowledgement 2 snapshots late.
+   no more than those written straight into parts and those staged (placed, or tried and not placed; a removal is
+   staged and not computed), with the memo and with the acknowledgement 2 snapshots late; with a memo that remembers
+   nothing, a snapshot that ranks computes again what its direct path computed before the first record that did not
+   fit, so at most twice what it staged.
 
    Then the scenarios of clients on different bases. Each client acknowledges 1 to 4 snapshots late (drawn from a
    seed, fixed for the client): the records computed a tick are at most the distinct pairs, over the clients, of an
@@ -188,6 +190,18 @@ static void own_views_decode_at_most_the_world(void)
 	TEST_CHECK(all.enc.records_written == OWN_WRITTEN && all.enc.bytes_copied == OWN_COPIED);
 }
 
+/* Whether a snapshot with a base computed more records than it may (between the counts a and b): each once, written
+   straight into its part or staged; with no memo (memo false), a snapshot that ranks computes again what its direct
+   path computed, every one of which it stages, so twice what it staged at most. */
+static bool computed_over(const kpnp_snapenc_stats *a, const kpnp_snapenc_stats *b, bool memo)
+{
+	uint64_t enc = b->records_encoded - a->records_encoded;
+	uint64_t staged = b->records_staged - a->records_staged;
+	uint64_t direct = b->records_direct - a->records_direct;
+
+	return enc > direct + (memo ? staged : 2u * staged);
+}
+
 /* Each client's own view, ranked within four parts of 400 bytes, the acknowledgement late snapshots late; the
    gates of hold-back with a base, a snapshot at a time. pool 0: the memo keeps no record. */
 static bool run_ranked(size_t pool, unsigned late, cost *out, uint64_t *over, uint64_t *short_of)
@@ -234,9 +248,9 @@ static bool run_ranked(size_t pool, unsigned late, cost *out, uint64_t *over, ui
 			kpnp_snapenc_stats_get(t->enc, &b);
 			if (step > late + 1u) {
 				uint64_t enc = b.records_encoded - a.records_encoded;
-				uint64_t staged = b.records_staged - a.records_staged;
+				uint64_t staged = b.records_staged - a.records_staged + b.records_direct - a.records_direct;
 
-				*over += enc > staged ? 1u : 0u;
+				*over += computed_over(&a, &b, pool != 0u) ? 1u : 0u;
 				*short_of += enc < staged ? 1u : 0u;
 			}
 		}
@@ -276,8 +290,8 @@ static void ranked_encodes_each_record_once(void)
 	report("ranked own views, no memo", CLIENTS, &none);
 	printf("ranked own views, no memo: %llu snapshots staged removals, which are not computed\n",
 	       (unsigned long long)short_of);
-	TEST_CHECK_(over == 0u && none.enc.not_remembered != 0u, "no memo: %llu snapshots computed more than they staged",
-	            (unsigned long long)over);
+	TEST_CHECK_(over == 0u && none.enc.not_remembered != 0u, "no memo: %llu snapshots computed more than twice what "
+	            "they staged", (unsigned long long)over);
 	TEST_CHECK(none.enc.records_written == memo.enc.records_written && none.enc.held == memo.enc.held);
 	if (!run_ranked((size_t)4 << 20, 2u, &late2, &over, &short_of)) {
 		return;
@@ -321,7 +335,7 @@ typedef struct scen {
 typedef struct tally {
 	kpnp_snapenc_stats enc;
 	uint64_t entries;     /* history entries the store wrote */
-	uint64_t over;        /* snapshots with a base that computed more records than they staged */
+	uint64_t over;        /* snapshots with a base that computed more records than they may (computed_over) */
 	uint64_t past_bound;  /* ticks that computed more records than the bound */
 	uint64_t bound;       /* the bound, summed over the ticks */
 	uint64_t marked;      /* the pairs marked, each client's counted, summed over the ticks */
@@ -563,7 +577,7 @@ static void scen_client(scen_run *r, size_t i, unsigned step)
 	kpnp_snapenc_stats_get(r->t->enc, &a);
 	CHECK_R(kpnp_snapenc_make(r->t->enc, r->t->ts, &in, &o), KPNP_OK);
 	kpnp_snapenc_stats_get(r->t->enc, &b);
-	if (o.base.v != 0u && b.records_encoded - a.records_encoded > b.records_staged - a.records_staged) {
+	if (o.base.v != 0u && computed_over(&a, &b, r->sc->pool != 0u)) {
 		r->out->over++;
 	}
 	if (step == 1u && i == 0u) {
@@ -725,7 +739,9 @@ static void ranked_at_the_mtu_figures(void)
 		scen_report(name, &sc, &memo);
 		TEST_CHECK_(memo.over == 0u, "%s: %llu snapshots computed more than they staged", name,
 		            (unsigned long long)memo.over);
-		TEST_CHECK(memo.enc.unranked == 0u && memo.enc.records_staged != 0u);
+		/* every record fits at 1183 bytes: written straight into parts, none staged */
+		TEST_CHECK(memo.enc.unranked == 0u && memo.enc.records_staged + memo.enc.records_direct != 0u);
+		TEST_CHECK(memo.enc.held != 0u || memo.enc.records_staged == 0u);
 		if (mtus[m] == 576u) {
 			TEST_CHECK(memo.enc.held != 0u); /* 4 parts of 559 bytes cannot carry every change */
 		}

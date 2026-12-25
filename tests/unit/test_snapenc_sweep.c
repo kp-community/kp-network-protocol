@@ -1,0 +1,578 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* unit.snapenc_sweep: the snapshot encoder (sm/kpnp_snapenc.h) over seeded worlds, one SHA-256 a configuration of
+   everything a snapshot leaves: after every snapshot its result, every member of its out struct, every part body,
+   the client's whole block of ages, the entries the store keeps for the snapshot (each row's class, tick and packed
+   bytes) and the events lost so far. Each configuration's hash is pinned, so that a change of the encoder that keeps
+   what it sends, keeps and ranks keeps every hash.
+
+   The configurations: mtu 576, 1200 and 1392; max_parts 1, 4 and 32; bases 1, 2 and 3 snapshots back, none, and a
+   lag that changes every tick; two or three clients a tick, each with a budget of its own that changes every
+   snapshot (credit, room or out the binding one, from every record fitting to a third of them), on the encoder's
+   shared memo, and one memo too small for a tick; worlds with "event" due, removals, class changes, a class
+   declared late, baselines, and an entity number past the encoder's work array; faults: a record whose entity field
+   passes max_entities low enough that every snapshot reaches it, one high enough that a ranked snapshot never does,
+   and a record larger than direct_max, each followed by good snapshots. */
+
+#include <stdio.h>
+#include <string.h>
+
+#include "acutest.h"
+#include "base/kpnp_sha256.h"
+#include "codec/kpnp_rowpack.h"
+#include "kpnp_test_result.h"
+#include "kpnp_test_snapenc.h"
+
+#define BUDGET ((size_t)32 << 20)
+#define ENTITIES 256u     /* the store's entity numbers, and the clients' max_entities */
+#define PRESENT 112u      /* entities 1 to PRESENT - 1 come and go */
+#define HIGH 200u         /* an entity number past a work array of WORK_SHORT */
+#define WORK_SHORT 128u
+#define TICKS 40u
+#define CLIENTS 3u
+#define HEADER 14u
+#define ENTRY 32u
+#define LAG_CYCLE 9u      /* a lag of (tick + client) mod 4 */
+#define DECL_LATE 9u      /* class KTS_CLASS_OWNER's declaration, acknowledged late */
+#define FAULT_LOW 2u      /* the entity of the early field fault: of class KTS_CLASS_OWNER */
+#define FAULT_HIGH 107u   /* the entity of the late field fault */
+#define FAULT_BIG 4u      /* the entity of the record larger than direct_max */
+
+enum { SW_FAULT_NONE = 0, SW_FAULT_FIELD = 1, SW_FAULT_SIZE = 2 };
+
+typedef struct sw_config {
+	const char *name;
+	size_t direct_max;
+	uint64_t max_parts;
+	uint32_t lag[CLIENTS]; /* the base this many snapshots back (0: none, LAG_CYCLE: changing) */
+	size_t clients;
+	size_t work;           /* the encoder's work entries */
+	size_t slots;
+	size_t pool;
+	uint32_t fault;
+	uint64_t seed;
+	const char *want;      /* the pinned hash */
+} sw_config;
+
+/* An entity of the world. */
+typedef struct sw_ent {
+	bool present;
+	uint32_t cls;
+	uint64_t frame;
+	uint64_t angle;
+	uint64_t origin;
+	uint64_t effects;
+	size_t light;
+	uint64_t owner;
+	uint64_t ev;
+} sw_ent;
+
+/* A client of the run. */
+typedef struct sw_client {
+	uint64_t number;    /* the snapshot made last */
+	bool has_last;
+	uint64_t last_tick;
+	kpnp_entity vis[ENTITIES];
+	size_t vis_count;
+} sw_client;
+
+/* What a run saw, for the coverage checks. */
+typedef struct sw_seen {
+	size_t snapshots;
+	size_t faults;
+	size_t field_faults;
+	size_t size_faults;
+	size_t good_after_fault;
+	size_t based_all_fit;
+	size_t based_held;
+	size_t third;       /* based snapshots that sent at most two fifths of their records */
+	size_t late_survived; /* the late fault's entity present, its snapshot ranked and kept */
+} sw_seen;
+
+static kts *g;
+static sw_ent g_world[ENTITIES];
+static sw_client g_cli[CLIENTS];
+static uint64_t g_rand;
+static uint8_t g_light[GS_BYTES_CAP];
+static uint8_t g_vis_bytes[16];
+static kpnp_wval g_row[KC_MAX_FIELDS];
+static uint32_t g_decl[KTS_CLASSES] = {0u, 1u, 2u, 3u, 4u, 5u, DECL_LATE, 7u};
+static kpnp_snapenc_out g_out;
+
+static const size_t WANTS[6] = {40u, 90u, 160u, 260u, 420u, 700u};
+
+static uint64_t draw(uint64_t n)
+{
+	uint64_t z = (g_rand += UINT64_C(0x9E3779B97F4A7C15));
+
+	z = (z ^ (z >> 30)) * UINT64_C(0xBF58476D1CE4E5B9);
+	z = (z ^ (z >> 27)) * UINT64_C(0x94D049BB133111EB);
+	return (z ^ (z >> 31)) % n;
+}
+
+static void put_u64(kpnp_sha256_ctx *h, uint64_t v)
+{
+	uint8_t b[8];
+	size_t i;
+
+	for (i = 0u; i < 8u; i++) {
+		b[i] = (uint8_t)(v >> (8u * i));
+	}
+	kpnp_sha256_update(h, kpnp_span_of(b, sizeof b));
+}
+
+/* ---- the world ---- */
+
+static uint32_t first_class(const sw_config *c, uint32_t e)
+{
+	if (c->fault == SW_FAULT_FIELD && (e == FAULT_LOW || e == FAULT_HIGH)) {
+		return KTS_CLASS_OWNER;
+	}
+	return e % 17u == 0u ? KTS_CLASS_OWNER : (uint32_t)(KC_ENTITY + 1u);
+}
+
+/* Baselines: every eleventh entity of kp.entity (acknowledged from the start), every thirteenth of the second class
+   (declared with the late class). */
+static bool baselines(const sw_config *c)
+{
+	uint32_t e;
+	bool ok = true;
+
+	for (e = 1u; e < PRESENT && ok; e++) {
+		bool b1 = e % 11u == 0u && first_class(c, e) != KTS_CLASS_OWNER;
+		bool b5 = e % 13u == 0u && !b1 && first_class(c, e) != KTS_CLASS_OWNER;
+
+		memset(g_row, 0, sizeof g_row);
+		g_row[0].v = e;
+		g_row[1].v = e % 200u;
+		if (b1 || b5) {
+			ok = kts_baseline(g, kpnp_entity_of(e), kpnp_class_id_of(b1 ? KC_ENTITY + 1u : KTS_CLASS_ENTITY2), g_row,
+			                  b1 ? 8u : DECL_LATE);
+		}
+	}
+	return ok;
+}
+
+static void world_start(const sw_config *c)
+{
+	uint32_t e;
+
+	memset(g_world, 0, sizeof g_world);
+	memset(g_cli, 0, sizeof g_cli);
+	memset(g_light, 0x5A, sizeof g_light);
+	g_rand = c->seed;
+	for (e = 1u; e < PRESENT; e++) {
+		g_world[e].present = draw(8u) != 0u;
+		g_world[e].cls = first_class(c, e);
+		g_world[e].frame = e;
+		g_world[e].owner = e;
+	}
+}
+
+/* The changes of one entity at tick t, of chance in ten. */
+static void change(sw_ent *x, uint64_t t, uint64_t chance)
+{
+	if (draw(10u) < chance) {
+		x->frame += 1u + draw(300u);
+		x->angle = draw(2u) != 0u ? draw(256u) : x->angle;
+		x->origin = draw(3u) == 0u ? draw(4000u) : x->origin;
+		x->effects = draw(9u) == 0u ? draw(1000000u) : x->effects;
+		x->light = draw(6u) == 0u ? (size_t)draw(GS_BYTES_CAP / 3u) : x->light;
+		x->owner = draw(4u) == 0u ? draw(ENTITIES) : x->owner;
+	}
+	x->ev = draw(15u) == 0u ? 1u + draw(5u) + t : 0u;
+}
+
+/* The faults of a configuration at tick t, set after the changes. */
+static void faults(const sw_config *c, uint64_t t)
+{
+	sw_ent *low = &g_world[FAULT_LOW];
+	sw_ent *high = &g_world[FAULT_HIGH];
+
+	if (c->fault == SW_FAULT_FIELD) {
+		low->present = true;
+		low->frame += 1u;
+		low->owner = t == 20u || t == 21u || t == 33u ? ENTITIES + 7u : t % ENTITIES;
+		high->present = true;
+		if (t > 24u && t < 36u) {
+			high->frame = 5000u; /* unchanged: taken once, then a run its base carries */
+			high->owner = 1u;
+		} else if (t >= 36u) {
+			high->frame = 5000u + t;
+			high->owner = t == 36u ? ENTITIES + 9u : 2u;
+		}
+	} else if (c->fault == SW_FAULT_SIZE) {
+		g_world[FAULT_BIG].present = true;
+		g_world[FAULT_BIG].cls = KC_ENTITY + 1u;
+		g_world[FAULT_BIG].frame += 1u;
+		g_world[FAULT_BIG].light = t == 15u || t == 16u ? GS_BYTES_CAP : 1u;
+	}
+}
+
+static void world_step(const sw_config *c, uint64_t t)
+{
+	uint64_t chance = 1u + 2u * (t % 5u); /* 1 to 9 in ten */
+	uint32_t e;
+
+	for (e = 1u; e < PRESENT; e++) {
+		sw_ent *x = &g_world[e];
+
+		x->present = draw(20u) == 0u ? !x->present : x->present;
+		if (x->cls != KTS_CLASS_OWNER && draw(40u) == 0u) {
+			x->cls = x->cls == KTS_CLASS_ENTITY2 ? (uint32_t)(KC_ENTITY + 1u) : KTS_CLASS_ENTITY2;
+		}
+		change(x, t, chance);
+	}
+	g_world[HIGH].present = c->work == WORK_SHORT && t % 4u == 1u;
+	g_world[HIGH].cls = KC_ENTITY + 1u;
+	g_world[HIGH].frame = t;
+	faults(c, t);
+}
+
+/* Entity e's row of the world into g_row. */
+static const kpnp_class *row_of(uint32_t e)
+{
+	const sw_ent *x = &g_world[e];
+	const kpnp_class *cls = g->cls[x->cls];
+	size_t ev = kpnp_rowpack_kept_out(cls);
+	size_t f;
+
+	memset(g_row, 0, sizeof g_row);
+	g_row[0].v = x->frame;
+	if (x->cls == KTS_CLASS_OWNER) {
+		g_row[1].v = x->owner;
+		return cls;
+	}
+	g_row[1].v = x->angle;
+	g_row[2].v = x->origin;
+	g_row[4].v = x->effects;
+	for (f = 0u; f < cls->field_count; f++) {
+		if (cls->fields[f].form == 2u) {
+			g_row[f].bytes = kpnp_span_of(g_light, x->light);
+			if (x->light < GS_BYTES_CAP) {
+				break; /* "lighting" only, unless at its most: then "parts" too */
+			}
+		}
+	}
+	if (ev != KPNP_ROWPACK_NONE) {
+		g_row[ev].v = x->ev;
+	}
+	return cls;
+}
+
+static void world_tick(uint64_t t)
+{
+	uint32_t e;
+
+	CHECK_R(kpnp_tickstore_tick_begin(g->ts, kpnp_tick_of(t)), KPNP_OK);
+	for (e = 1u; e < ENTITIES; e++) {
+		if (g_world[e].present) {
+			const kpnp_class *cls = row_of(e);
+
+			CHECK_R(kpnp_tickstore_tick_row(g->ts, kpnp_entity_of(e), cls, g_row), KPNP_OK);
+		}
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g->ts, true), KPNP_OK);
+}
+
+/* Client i's visible entities: most of 1 to PRESENT - 1, a pattern of its own, and for client 0 entity HIGH. */
+static void visible(size_t i)
+{
+	sw_client *k = &g_cli[i];
+	uint32_t e;
+
+	k->vis_count = 0u;
+	for (e = 1u; e < PRESENT; e++) {
+		if (e % (uint32_t)(i + 5u) != 3u) {
+			k->vis[k->vis_count++] = kpnp_entity_of(e);
+		}
+	}
+	if (i == 0u) {
+		k->vis[k->vis_count++] = kpnp_entity_of(HIGH);
+	}
+}
+
+/* ---- one snapshot ---- */
+
+static uint64_t lag_of(const sw_config *c, size_t i, uint64_t t)
+{
+	return c->lag[i] == LAG_CYCLE ? (t + i) % 4u : c->lag[i];
+}
+
+/* The budget of client i's snapshot at tick t: every record fits, or credit, room or out (or credit and room)
+   binds, at a size drawn from WANTS. The late fault's snapshot of client 0 is tight, client 1's loose. */
+static void budget(const sw_config *c, size_t i, uint64_t t, kpnp_snapenc_in *in)
+{
+	uint64_t mode = (t * 3u + i * 5u + draw(3u)) % 7u;
+	size_t want = WANTS[draw(6u)];
+
+	if (c->fault == SW_FAULT_FIELD && t == 36u) {
+		mode = i == 0u ? 6u : 0u;
+		want = WANTS[1];
+	}
+	if (mode == 1u || mode == 4u || mode == 6u) {
+		in->send.credit = HEADER + 4u + 60u + (mode == 6u ? WANTS[0] : want);
+	}
+	if (mode == 2u || mode == 4u) {
+		in->send.room = ENTRY + 60u + want;
+	}
+	if (mode == 3u) {
+		in->out = kpnp_mspan_of(g->out, 150u + want);
+	}
+}
+
+static kpnp_snapenc_in input(const sw_config *c, size_t i, uint64_t t)
+{
+	sw_client *k = &g_cli[i];
+	uint64_t lag = lag_of(c, i, t);
+	uint64_t n = k->number + 1u;
+	kpnp_snapenc_in in = kts_in(g, i, n, lag != 0u && n > lag ? n - lag : 0u);
+
+	in.max_parts = c->max_parts;
+	in.send.direct_max = c->direct_max;
+	in.send.header = HEADER;
+	in.send.entry = ENTRY;
+	in.has_last = k->has_last;
+	in.last_tick = kpnp_tick_of(k->last_tick);
+	in.visible = k->vis;
+	in.visible_count = k->vis_count;
+	in.vis = kpnp_span_of(g_vis_bytes, (size_t)((t * 7u + i) % sizeof g_vis_bytes));
+	in.decl_of = g_decl;
+	in.decl_count = KTS_CLASSES;
+	in.decl_acked = t >= 12u + 6u * i ? DECL_LATE : 8u;
+	budget(c, i, t, &in);
+	return in;
+}
+
+static void hash_out(kpnp_sha256_ctx *h, kpnp_result r, const kpnp_snapenc_out *o)
+{
+	size_t p;
+
+	put_u64(h, (uint64_t)(int64_t)r);
+	put_u64(h, o->parts);
+	for (p = 0u; p < KPNP_MAX_PARTS_MAX; p++) {
+		put_u64(h, o->part_end[p]);
+	}
+	put_u64(h, o->base.v);
+	put_u64(h, o->tick.v);
+	put_u64(h, o->records);
+	put_u64(h, o->held);
+	put_u64(h, o->events);
+	put_u64(h, o->fault.what);
+	put_u64(h, o->fault.entity.v);
+	put_u64(h, o->fault.cls.v);
+	put_u64(h, o->fault.value);
+	put_u64(h, o->fault.bytes);
+	put_u64(h, o->fault.limit);
+	if (r == KPNP_OK && o->parts != 0u) {
+		kpnp_sha256_update(h, kpnp_span_of(g->out, o->part_end[o->parts - 1u]));
+	}
+}
+
+/* The snapshot the store keeps as client i's number n: each entry's entity, reference, and row. */
+static void hash_kept(kpnp_sha256_ctx *h, size_t i, uint64_t n)
+{
+	kpnp_tickstore_snap s;
+	size_t k;
+
+	memset(&s, 0, sizeof s);
+	CHECK_R(kpnp_tickstore_get(g->ts, i, kpnp_snap_num_of(n), &s), KPNP_OK);
+	put_u64(h, s.num.v);
+	put_u64(h, s.tick.v);
+	put_u64(h, s.count);
+	for (k = 0u; k < s.count; k++) {
+		kpnp_tickstore_row row;
+
+		memset(&row, 0, sizeof row);
+		put_u64(h, s.entries[k].e.v);
+		put_u64(h, s.entries[k].ref.h);
+		CHECK_R(kpnp_tickstore_row_get(g->ts, s.entries[k].ref, &row), KPNP_OK);
+		put_u64(h, row.cls.v);
+		put_u64(h, row.tick.v);
+		put_u64(h, row.packed.n);
+		kpnp_sha256_update(h, row.packed);
+	}
+}
+
+static void hash_ages(kpnp_sha256_ctx *h, size_t i)
+{
+	const uint8_t *block = (const uint8_t *)kpnp_tickstore_client_block(g->ts, i);
+	size_t bytes = kpnp_tickstore_client_block_bytes(g->ts);
+	size_t k;
+
+	put_u64(h, block != NULL ? bytes : 0u);
+	for (k = 0u; block != NULL && k + 1u < bytes; k += 2u) {
+		uint16_t v;
+
+		memcpy(&v, block + k, sizeof v);
+		put_u64(h, v);
+	}
+}
+
+/* What the snapshot shows of the coverage. */
+static void note_seen(sw_seen *s, kpnp_result r, const kpnp_snapenc_in *in, bool after_fault)
+{
+	const kpnp_snapenc_out *o = &g_out;
+
+	s->snapshots++;
+	if (r != KPNP_OK) {
+		s->faults++;
+		s->field_faults += o->fault.what == KPNP_SNAPENC_FAULT_FIELD ? 1u : 0u;
+		s->size_faults += o->fault.what == KPNP_SNAPENC_FAULT_RECORD ? 1u : 0u;
+		return;
+	}
+	s->good_after_fault += after_fault ? 1u : 0u;
+	if (o->base.v == 0u) {
+		return;
+	}
+	s->based_all_fit += o->held == 0u && o->records >= 2u ? 1u : 0u;
+	s->based_held += o->held != 0u ? 1u : 0u;
+	s->third += o->held != 0u && o->records * 5u <= (o->records + o->held) * 2u ? 1u : 0u;
+	s->late_survived += in->client == 0u && g_world[FAULT_HIGH].owner >= ENTITIES && o->held != 0u ? 1u : 0u;
+}
+
+static void one_snapshot(kpnp_sha256_ctx *h, const sw_config *c, size_t i, uint64_t t, sw_seen *s)
+{
+	sw_client *k = &g_cli[i];
+	kpnp_snapenc_in in = input(c, i, t);
+	kpnp_snapenc_stats st;
+	kpnp_result r;
+	bool after_fault = s->faults != 0u;
+
+	if (in.acked.v != 0u) {
+		CHECK_R(kpnp_tickstore_drop_below(g->ts, i, in.acked), KPNP_OK);
+	}
+	r = kpnp_snapenc_make(g->enc, g->ts, &in, &g_out);
+	hash_out(h, r, &g_out);
+	if (r == KPNP_OK) {
+		hash_kept(h, i, in.number.v);
+		k->has_last = true;
+		k->last_tick = t;
+	}
+	hash_ages(h, i);
+	memset(&st, 0, sizeof st);
+	kpnp_snapenc_stats_get(g->enc, &st);
+	put_u64(h, st.events_lost);
+	k->number = in.number.v;
+	note_seen(s, r, &in, after_fault);
+}
+
+/* ---- the configurations ---- */
+
+#define WORK ENTITIES
+#define SLOTS 4096u
+#define POOL ((size_t)1 << 18)
+
+static const sw_config CONFIGS[] = {
+	{"mtu576_parts1_ages123", 558u, 1u, {1u, 2u, 3u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 11u,
+	 "08ba1a448b9b99daf66a0c7ed1b8cc05162a8104ac36c4e5d2d22c9ce2127057"},
+	{"mtu1200_parts4_ages12_none", 1182u, 4u, {1u, 2u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 12u,
+	 "4ddae953067b4a69d6e49a7f903a3f237d16b29915859b8e20248bcb3951853a"},
+	{"mtu1392_parts32_ages31_none", 1374u, 32u, {3u, 1u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 13u,
+	 "16dd90078c5ef39050c699a81bcd521345b36ccd036fa2f80bf078700d0d4022"},
+	{"mtu576_parts32_lag_changing", 558u, 32u, {LAG_CYCLE, LAG_CYCLE, LAG_CYCLE}, 3u, WORK, SLOTS, POOL,
+	 SW_FAULT_NONE, 14u,
+	 "80c607459663b9cfd92e4150df97cb9e268e83b220f24fd46ce639bd76365fee"},
+	{"mtu1200_parts1_no_base", 1182u, 1u, {0u, 0u, 0u}, 2u, WORK, SLOTS, POOL, SW_FAULT_NONE, 15u,
+	 "fa725a01ac8fbf6b1fd234c3522bb584e989ac5f10ba0d48b95b285cb6cf83f0"},
+	{"mtu1392_parts4_lag_changing", 1374u, 4u, {LAG_CYCLE, LAG_CYCLE, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE,
+	 16u,
+	 "a681295c1364a1aa14ba4f99f75b270b062a604ed58d7d456641b2d69a7ccaab"},
+	{"mtu576_parts4_ages2", 558u, 4u, {2u, 2u, 2u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 17u,
+	 "d992af0aaba0e8bc1664e7ccf4b396ee902874413c8195c1536fa46d4a05d0f8"},
+	{"memo_too_small", 1182u, 4u, {1u, 2u, 3u}, 3u, WORK, KPNP_SNAPENC_SLOTS_MIN, 512u, SW_FAULT_NONE, 18u,
+	 "4a04e845616dff6affeb23d3a808f34d0665a9bb1da8b2f3c92b9578689662de"},
+	{"past_the_work_array", 1182u, 4u, {1u, 2u, 0u}, 3u, WORK_SHORT, SLOTS, POOL, SW_FAULT_NONE, 19u,
+	 "3d9360d098e2bdfc01748ba2365a15520a78b72a93c6f0fcf64163674816ea57"},
+	{"field_faults", 1182u, 4u, {1u, 1u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_FIELD, 20u,
+	 "4077ee68a2bbbff1c62ac3bc85d66d8d7a028bdb90125dbcfac56b88fa16b4bd"},
+	{"record_larger_than_direct_max", 120u, 4u, {1u, 2u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_SIZE, 21u,
+	 "9ecd3d1f975ef08dcd3f2fc0aa748c55afdd884d1a3efb9500faacb3bc24bf2b"},
+};
+
+static void check_seen(const sw_config *c, const sw_seen *s)
+{
+	printf("%s: %llu snapshots, %llu faults (%llu field, %llu size), %llu good after one, based: %llu all fit, "
+	       "%llu held, %llu a third or less, late fault passed %llu\n",
+	       c->name, (unsigned long long)s->snapshots, (unsigned long long)s->faults,
+	       (unsigned long long)s->field_faults, (unsigned long long)s->size_faults,
+	       (unsigned long long)s->good_after_fault, (unsigned long long)s->based_all_fit,
+	       (unsigned long long)s->based_held, (unsigned long long)s->third, (unsigned long long)s->late_survived);
+	if (c->fault == SW_FAULT_NONE) {
+		TEST_CHECK_(s->faults == 0u, "%s: no fault", c->name);
+	} else {
+		TEST_CHECK_(s->faults != 0u && s->good_after_fault != 0u, "%s: faults, then good snapshots", c->name);
+		TEST_CHECK(c->fault != SW_FAULT_FIELD || (s->field_faults == s->faults && s->late_survived != 0u));
+		TEST_CHECK(c->fault != SW_FAULT_SIZE || s->size_faults == s->faults);
+	}
+	if (c->lag[0] != 0u) {
+		TEST_CHECK_(s->based_all_fit != 0u && s->based_held != 0u && s->third != 0u, "%s: budgets", c->name);
+	}
+}
+
+/* The encoder's counts at the end of a run: the fallback to the rule without a base taken past the work array
+   only, the memo full only where it is too small, and with a base records both written straight into parts and
+   staged for a rank. */
+static void check_counts(const sw_config *c)
+{
+	kpnp_snapenc_stats st;
+
+	memset(&st, 0, sizeof st);
+	kpnp_snapenc_stats_get(g->enc, &st);
+	printf("%s: unranked %llu, not remembered %llu, staged %llu, direct %llu\n", c->name,
+	       (unsigned long long)st.unranked, (unsigned long long)st.not_remembered,
+	       (unsigned long long)st.records_staged, (unsigned long long)st.records_direct);
+	TEST_CHECK_((st.unranked != 0u) == (c->work == WORK_SHORT), "%s: unranked %llu", c->name,
+	            (unsigned long long)st.unranked);
+	TEST_CHECK_((st.not_remembered != 0u) == (c->slots == KPNP_SNAPENC_SLOTS_MIN), "%s: not remembered %llu",
+	            c->name, (unsigned long long)st.not_remembered);
+	TEST_CHECK_(c->lag[0] == 0u || (st.records_direct != 0u && st.records_staged != 0u), "%s: direct and staged",
+	            c->name);
+}
+
+static void run(const sw_config *c)
+{
+	kts_config kc = {BUDGET, CLIENTS, ENTITIES, ENTITIES, c->slots, c->pool};
+	kpnp_sha256_ctx h;
+	kpnp_sha256 d;
+	char hex[KPNP_SHA256_HEX_SIZE];
+	sw_seen seen;
+	bool ok = kts_open_work(&g, &kc, c->work);
+	uint64_t t;
+	size_t i;
+
+	TEST_CHECK_(ok, "%s: the fixture opens", c->name);
+	memset(&seen, 0, sizeof seen);
+	kpnp_sha256_init(&h);
+	world_start(c);
+	ok = ok && baselines(c);
+	for (i = 0u; i < c->clients; i++) {
+		visible(i);
+	}
+	for (t = 1u; ok && t <= TICKS; t++) {
+		world_step(c, t);
+		world_tick(t);
+		for (i = 0u; i < c->clients; i++) {
+			one_snapshot(&h, c, i, t, &seen);
+		}
+	}
+	d = kpnp_sha256_final(&h);
+	kpnp_sha256_hex(&d, hex);
+	TEST_CHECK_(ok && strcmp(hex, c->want) == 0, "%s: hash %s, pinned %s", c->name, hex, c->want);
+	check_seen(c, &seen);
+	check_counts(c);
+	TEST_CHECK(kts_close());
+}
+
+static void sweep(void)
+{
+	size_t k;
+
+	for (k = 0u; k < sizeof CONFIGS / sizeof CONFIGS[0]; k++) {
+		run(&CONFIGS[k]);
+	}
+}
+
+TEST_LIST = {
+	{"sweep", sweep},
+	{NULL, NULL}
+};
