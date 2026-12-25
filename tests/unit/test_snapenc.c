@@ -9,8 +9,11 @@
    acknowledged left out; an unchanged entity costing no field decode. Hold-back with a base ranked: the highest
    numbers wait when every candidate is of age 0, and they age (unit.snapenc_parts tests the rest). The memory of
    hold-back with a base: the ages' bytes, the work array and the staging buffer counted and taken. The fixture's
-   baselines answered through start_of and dumped. The counts of baselines and lost events are 0 in every case here.
-   The bodies of the world's snapshots are dumped for the second codec (xcodec.repl). */
+   baselines answered through start_of and dumped. Fresh fields (8.2): left out of a record from the base, with the
+   bytes of one, carried from zero, from a baseline and after a class change, the two starts of one row pair
+   remembered apart, a player class's, one whose change alone is held after a ranked snapshot's cut, and the world's
+   chain with old_origin fresh. The counts of baselines and lost events are 0 in every case here but the fresh
+   field's baseline. The bodies of the world's snapshots are dumped for the second codec (xcodec.repl). */
 
 #include <stdio.h>
 #include <string.h>
@@ -31,13 +34,19 @@ static kts *g;
 static kpnp_snapenc_out g_out;
 static kpnp_entity g_vis[MAX_ENTITIES];
 
-static bool open_with(size_t clients, size_t slots, size_t pool)
+/* The fixture with the classic classes declared with the options opts (KC_OPT_*). */
+static bool open_with_opts(size_t clients, size_t slots, size_t pool, uint32_t opts)
 {
 	kts_config c = {BUDGET, clients, MAX_ENTITIES, MAX_ENTITIES, slots, pool};
-	bool ok = kts_open(&g, &c);
+	bool ok = kts_open_opts(&g, &c, 0u, opts);
 
 	TEST_CHECK_(ok, "the fixture opens");
 	return ok;
+}
+
+static bool open_with(size_t clients, size_t slots, size_t pool)
+{
+	return open_with_opts(clients, slots, pool, 0u);
 }
 
 /* The fixture with a work entry for each entity number: a snapshot with a base ranks what it holds back. */
@@ -166,9 +175,22 @@ static void create_refusals(void)
 	TEST_CHECK(close_fixture());
 }
 
+/* What client 0 is to be shown of the world (kc_client_wire), with the fresh fields of a snapshot on base_num (0:
+   none), whose map is base, as kts_fresh_want gives them; KREF_ROOM when want has no room for them. */
+static kref_result client_wants(const kc_world *w, uint64_t base_num, const kref_map *base, kref_map *want)
+{
+	kref_result r = kc_client_wire(w, &g->profile, 0u, want);
+
+	if (r == KREF_OK && !kts_fresh_want(g, base_num != 0u ? base : NULL, want)) {
+		return KREF_ROOM;
+	}
+	return r;
+}
+
 /* A world's snapshots for client 0 over 30 ticks, each against the one before (acknowledged at once) or, every
-   seventh, with no base; each applied by the reference model and compared with what the client is shown. */
-static void world_chain(const char *name, size_t slots, size_t pool)
+   seventh, with no base; each applied by the reference model and compared with what the client is shown (with the
+   options opts, a fresh field as kts_fresh_want gives it). */
+static void world_chain_opts(const char *name, size_t slots, size_t pool, uint32_t opts)
 {
 	kc_world_config wc = {0x5EED0402u, 4u, 160u, 60u, 512u, {0}};
 	kc_world *w = NULL;
@@ -177,7 +199,7 @@ static void world_chain(const char *name, size_t slots, size_t pool)
 	FILE *dump = NULL;
 	unsigned step;
 
-	if (!open_with(4u, slots, pool)) {
+	if (!open_with_opts(4u, slots, pool, opts)) {
 		TEST_CHECK(close_fixture());
 		return;
 	}
@@ -201,7 +223,7 @@ static void world_chain(const char *name, size_t slots, size_t pool)
 		CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
 		TEST_CHECK(g_out.base.v == (step == 1u || step % 7u == 0u ? 0u : step - 1u));
 		TEST_ASSERT(kts_apply(g, &g_out, g_out.base.v != 0u ? before : NULL, now) == KREF_OK);
-		TEST_ASSERT(kc_client_wire(w, &g->profile, 0u, want) == KREF_OK);
+		TEST_ASSERT(client_wants(w, g_out.base.v, before, want) == KREF_OK);
 		TEST_CHECK_(kref_map_equal(g->model, want, now, why, sizeof why), "snapshot %u: %s", step, why);
 		TEST_CHECK(g_out.held == 0u && g_out.parts >= 1u);
 		if (g_out.base.v == 0u) {
@@ -229,13 +251,13 @@ static void world_chain(const char *name, size_t slots, size_t pool)
 
 static void world_chain_matches_the_reference(void)
 {
-	world_chain("world-chain", 8192u, POOL);
+	world_chain_opts("world-chain", 8192u, POOL, 0u);
 }
 
 /* The same with a memo of 16 slots and 64 bytes: records are computed again, and the maps are the same. */
 static void world_chain_with_a_full_memo(void)
 {
-	world_chain(NULL, KPNP_SNAPENC_SLOTS_MIN, 64u);
+	world_chain_opts(NULL, KPNP_SNAPENC_SLOTS_MIN, 64u, 0u);
 }
 
 /* Created, changed, unchanged, class-changed and removed entities against a base, applied by the reference model. */
@@ -1156,6 +1178,437 @@ static void fixture_baselines(void)
 	TEST_CHECK(close_fixture());
 }
 
+/* ---- fresh fields (8.2) ---- */
+
+/* The index of the field named name in class c; c->field_count when it has none. */
+static size_t field_at(const kpnp_class *c, const char *name)
+{
+	size_t n = strlen(name);
+	size_t i;
+
+	for (i = 0u; i < c->field_count; i++) {
+		if (c->fields[i].name.len == n && memcmp(c->fields[i].name.text, name, n) == 0) {
+			return i;
+		}
+	}
+	return c->field_count;
+}
+
+/* One entity of a tick of the fresh cases: its number, its class, its frame, its origin (x, y) and its old origin
+   (px, py), as wire values; every other field 0. */
+typedef struct fr_ent {
+	uint32_t e;
+	uint32_t cls;
+	uint64_t frame;
+	uint64_t x;
+	uint64_t y;
+	uint64_t px;
+	uint64_t py;
+} fr_ent;
+
+/* Field name of class c in g->row set to v. */
+static void fr_set(const kpnp_class *c, const char *name, uint64_t v)
+{
+	size_t f = field_at(c, name);
+
+	TEST_ASSERT(f < c->field_count);
+	g->row[f].v = v;
+}
+
+/* The tick of the n entities of v. */
+static void fr_tick(uint64_t tick, const fr_ent *v, size_t n)
+{
+	size_t i;
+
+	CHECK_R(kpnp_tickstore_tick_begin(g->ts, kpnp_tick_of(tick)), KPNP_OK);
+	for (i = 0u; i < n; i++) {
+		const kpnp_class *c = g->cls[v[i].cls];
+
+		memset(g->row, 0, sizeof g->row);
+		fr_set(c, "frame", v[i].frame);
+		fr_set(c, "origin.x", v[i].x);
+		fr_set(c, "origin.y", v[i].y);
+		fr_set(c, "old_origin.x", v[i].px);
+		fr_set(c, "old_origin.y", v[i].py);
+		CHECK_R(kpnp_tickstore_tick_row(g->ts, kpnp_entity_of(v[i].e), c, g->row), KPNP_OK);
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g->ts, true), KPNP_OK);
+}
+
+/* The wire value of field name of entity e in map m, by the class m holds e in; UINT64_MAX when m does not hold e
+   or its class has no such field. */
+static uint64_t fr_value(const kref_map *m, uint32_t e, const char *name)
+{
+	const kpnp_class *c = m->held[e] && m->cls[e] < KTS_CLASSES ? g->cls[m->cls[e]] : NULL;
+	const kref_val *v = c != NULL ? kref_map_get(m, e, (uint32_t)field_at(c, name)) : NULL;
+
+	return v != NULL ? v->v : UINT64_MAX;
+}
+
+/* The fixture with clients, work entries (0: none) and the classic options opts. */
+static bool open_fresh(size_t clients, size_t work, uint32_t opts)
+{
+	kts_config c = {BUDGET, clients, MAX_ENTITIES, MAX_ENTITIES, 8192u, POOL};
+	bool ok = kts_open_opts(&g, &c, work, opts);
+
+	TEST_CHECK_(ok, "the fixture opens");
+	return ok;
+}
+
+/* Client 0's snapshot number of entities 1 to visible over acked (0: none), made, and applied over base into into. */
+static void fr_snap(uint64_t number, uint64_t acked, size_t visible, const kref_map *base, kref_map *into)
+{
+	kpnp_snapenc_in in = kts_in(g, 0u, number, acked);
+
+	visible_set(&in, visible);
+	CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+	TEST_CHECK(g_out.base.v == acked);
+	TEST_ASSERT(kts_apply(g, &g_out, acked != 0u ? base : NULL, into) == KREF_OK);
+}
+
+static void maps_free(kref_map **m, size_t n)
+{
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		kref_map_destroy(m[i]);
+	}
+}
+
+/* 8.2, REQ-RECORD-011: an entity that moves by (+3, +5) a tick, its old origin where it was the tick before. With
+   old_origin fresh, the record from the base carries the origin alone: step 1, a head of one byte (bits 4 and 5:
+   origin.y, then origin.x) and the two differences, zigzag 10 and 6. Without the flag the same record carries the
+   old origin's differences too (+3 and +2, zigzag 6 and 4), and its head takes a second byte for bits 9 and 10. The
+   client holds the old origin of the snapshot with no base, which carried it. A tick in which only the old origin
+   changes (the entity has stopped) gives no record with the flag, and the snapshot holds the newest row. */
+static void fresh_moving_entity(void)
+{
+	static const uint8_t without[] = {0x01u, 0xB0u, 0x0Cu, 0x0Au, 0x06u, 0x06u, 0x04u};
+	static const uint8_t with[] = {0x01u, 0x30u, 0x0Au, 0x06u};
+	static const uint8_t *const tail[2] = {without, with};
+	static const size_t tail_n[2] = {sizeof without, sizeof with};
+	static const uint32_t opts[2] = {0u, KC_OPT_FRESH_OLD_ORIGIN};
+	static const uint64_t old_x2[2] = {100u, 97u}; /* the old origin the client holds after snapshot 2 */
+	static const uint64_t old_y2[2] = {200u, 198u};
+	static const uint64_t old_x3[2] = {103u, 97u}; /* and after snapshot 3 */
+	static const uint64_t records3[2] = {1u, 0u};
+	static const fr_ent t[3] = {{1u, KC_ENTITY + 1u, 10u, 100u, 200u, 97u, 198u},
+	                            {1u, KC_ENTITY + 1u, 10u, 103u, 205u, 100u, 200u},
+	                            {1u, KC_ENTITY + 1u, 10u, 103u, 205u, 103u, 205u}};
+	size_t k;
+
+	for (k = 0u; k < 2u; k++) {
+		kref_map *m[3] = {map_new(), map_new(), map_new()};
+		kpnp_tickstore_ref newest = {0u};
+
+		TEST_ASSERT(m[0] != NULL && m[1] != NULL && m[2] != NULL);
+		if (!open_fresh(1u, 0u, opts[k])) {
+			maps_free(m, 3u);
+			TEST_CHECK(close_fixture());
+			return;
+		}
+		fr_tick(1u, &t[0], 1u);
+		fr_snap(1u, 0u, 1u, NULL, m[0]);
+		TEST_CHECK(fr_value(m[0], 1u, "old_origin.x") == 97u && fr_value(m[0], 1u, "old_origin.y") == 198u);
+		fr_tick(2u, &t[1], 1u);
+		fr_snap(2u, 1u, 1u, m[0], m[1]);
+		TEST_CHECK(g_out.records == 1u && g_out.parts == 1u && g_out.part_end[0] >= tail_n[k]);
+		TEST_CHECK_(memcmp(g->out + g_out.part_end[0] - tail_n[k], tail[k], tail_n[k]) == 0,
+		            "fresh %llu: the record's %llu bytes", (unsigned long long)k, (unsigned long long)tail_n[k]);
+		TEST_CHECK(fr_value(m[1], 1u, "origin.x") == 103u && fr_value(m[1], 1u, "origin.y") == 205u);
+		TEST_CHECK(fr_value(m[1], 1u, "old_origin.x") == old_x2[k] && fr_value(m[1], 1u, "old_origin.y") == old_y2[k]);
+		fr_tick(3u, &t[2], 1u);
+		fr_snap(3u, 2u, 1u, m[1], m[2]);
+		TEST_CHECK_(g_out.records == records3[k], "fresh %llu: records %llu", (unsigned long long)k,
+		            (unsigned long long)g_out.records);
+		CHECK_R(kpnp_tickstore_row_of(g->ts, kpnp_entity_of(1u), &newest), KPNP_OK);
+		TEST_CHECK(kpnp_tickstore_ref_eq(ref_in(3u, 1u), newest));
+		TEST_CHECK(fr_value(m[2], 1u, "old_origin.x") == old_x3[k]);
+		maps_free(m, 3u);
+		TEST_CHECK(close_fixture());
+	}
+}
+
+/* 8.2, 8.5: a record that does not start from the base carries a fresh field: entity 1 from its baseline (old
+   origin 50 and 60 there), entity 2 from zero, both with the world's old origin (97 and 198) in a snapshot with no
+   base. The baseline's record is the shorter: only the old origin differs from it. */
+static void fresh_from_zero_and_a_baseline(void)
+{
+	static const fr_ent t[2] = {{1u, KC_ENTITY + 1u, 10u, 100u, 200u, 97u, 198u},
+	                            {2u, KC_ENTITY + 1u, 10u, 100u, 200u, 97u, 198u}};
+	kref_map *m = map_new();
+	kpnp_snapenc_stats st;
+	const kpnp_class *c;
+
+	TEST_ASSERT(m != NULL);
+	if (!open_fresh(1u, 0u, KC_OPT_FRESH_OLD_ORIGIN)) {
+		kref_map_destroy(m);
+		TEST_CHECK(kts_close());
+		return;
+	}
+	c = g->cls[KC_ENTITY + 1u];
+	memset(g->row, 0, sizeof g->row);
+	fr_set(c, "frame", 10u);
+	fr_set(c, "origin.x", 100u);
+	fr_set(c, "origin.y", 200u);
+	fr_set(c, "old_origin.x", 50u);
+	fr_set(c, "old_origin.y", 60u);
+	TEST_ASSERT(kts_baseline(g, kpnp_entity_of(1u), c->id, g->row, 1u));
+	g->decl_acked = 1u;
+	fr_tick(1u, t, 2u);
+	fr_snap(1u, 0u, 2u, NULL, m);
+	TEST_CHECK(g_out.records == 2u);
+	TEST_CHECK(fr_value(m, 1u, "old_origin.x") == 97u && fr_value(m, 1u, "old_origin.y") == 198u);
+	TEST_CHECK(fr_value(m, 2u, "old_origin.x") == 97u && fr_value(m, 2u, "old_origin.y") == 198u);
+	memset(&st, 0, sizeof st);
+	kpnp_snapenc_stats_get(g->enc, &st);
+	TEST_CHECK_(st.from_baseline == 1u, "from_baseline %llu", (unsigned long long)st.from_baseline);
+	kref_map_destroy(m);
+	TEST_CHECK(kts_close());
+}
+
+/* A class at KTS_CLASS_SWAP, for the library and the reference model: the classic class k with name, the flags of
+   every field cleared of KPNP_FIELD_FRESH but fresh_field's (none for NULL), which has it. */
+static kpnp_fielddef g_swap_fd[KC_MAX_FIELDS];
+static kref_class g_swap_ref;
+
+static const kpnp_class *swap_class(kpnp_arena *arena, size_t k, const char *name, const char *fresh_field)
+{
+	kpnp_classdef d = g->profile.def[k];
+	const kpnp_class *c = NULL;
+	size_t i;
+
+	TEST_ASSERT(d.field_count <= KC_MAX_FIELDS);
+	g_swap_ref = g->profile.ref[k];
+	g_swap_ref.number = KTS_CLASS_SWAP;
+	(void)snprintf(g_swap_ref.name, sizeof g_swap_ref.name, "%s", name);
+	for (i = 0u; i < d.field_count; i++) {
+		bool fresh = fresh_field != NULL && strcmp(g_swap_ref.field[i].name, fresh_field) == 0;
+		uint64_t flags = g->profile.fdef[k][i].flags & ~(uint64_t)KPNP_FIELD_FRESH;
+
+		g_swap_fd[i] = g->profile.fdef[k][i];
+		g_swap_fd[i].flags = flags | (fresh ? (uint64_t)KPNP_FIELD_FRESH : 0u);
+		g_swap_ref.field[i].flags = g_swap_fd[i].flags;
+	}
+	d.id = kpnp_class_id_of(KTS_CLASS_SWAP);
+	d.name = text_name(name);
+	d.fields = g_swap_fd;
+	CHECK_R(kpnp_class_compile(&d, &g->profile.env, arena, &c), KPNP_OK);
+	TEST_ASSERT(c != NULL && kref_class_add(g->model, &g_swap_ref) == KREF_OK);
+	g->cls[KTS_CLASS_SWAP] = c;
+	return c;
+}
+
+/* 8.2, 16: an entity of kp.entity (old origin fresh) that becomes a beam, of a class whose old origin is not fresh:
+   the class change starts the record afresh (head bit 1), with the old origin; as a beam, a change of the old origin
+   alone is sent from the base; back to kp.entity, afresh again with its old origin, and then no more of it. */
+static void fresh_class_change_to_a_beam(void)
+{
+	static const fr_ent t[5] = {{1u, KC_ENTITY + 1u, 10u, 100u, 200u, 97u, 198u},
+	                            {1u, KTS_CLASS_SWAP, 10u, 103u, 205u, 100u, 200u},
+	                            {1u, KTS_CLASS_SWAP, 10u, 103u, 205u, 103u, 205u},
+	                            {1u, KC_ENTITY + 1u, 10u, 103u, 205u, 110u, 220u},
+	                            {1u, KC_ENTITY + 1u, 10u, 103u, 205u, 120u, 230u}};
+	static const uint64_t records[5] = {1u, 1u, 1u, 1u, 0u};
+	static const uint64_t old_x[5] = {97u, 100u, 103u, 110u, 110u};
+	kpnp_arena_config ac = kpnp_test_arena_config(0u, 0u, kpnp_mspan_of(g_swap_block, sizeof g_swap_block), NULL);
+	kref_map *m[2] = {map_new(), map_new()};
+	kpnp_arena arena;
+	uint64_t n;
+
+	TEST_ASSERT(m[0] != NULL && m[1] != NULL);
+	if (!open_fresh(1u, 0u, KC_OPT_FRESH_OLD_ORIGIN)) {
+		maps_free(m, 2u);
+		TEST_CHECK(close_fixture());
+		return;
+	}
+	kpnp_test_arena_start(&arena);
+	TEST_ASSERT(kpnp_arena_init(&arena, &ac) == KPNP_OK);
+	TEST_CHECK(!swap_class(&arena, KC_ENTITY, "kp.beam", NULL)->has_fresh);
+	for (n = 1u; n <= 5u; n++) {
+		kref_map *now = m[n & 1u];
+
+		fr_tick(n, &t[n - 1u], 1u);
+		fr_snap(n, n - 1u, 1u, m[(n + 1u) & 1u], now);
+		TEST_CHECK_(g_out.records == records[n - 1u] && now->cls[1] == t[n - 1u].cls &&
+		                    fr_value(now, 1u, "old_origin.x") == old_x[n - 1u],
+		            "snapshot %llu: records %llu, old_origin.x %llu", (unsigned long long)n,
+		            (unsigned long long)g_out.records, (unsigned long long)fr_value(now, 1u, "old_origin.x"));
+	}
+	g->cls[KTS_CLASS_SWAP] = NULL;
+	kpnp_arena_release(&arena);
+	maps_free(m, 2u);
+	TEST_CHECK(close_fixture());
+}
+
+/* 8.2: one row pair, two starts in one tick: client 0 from its base (no old origin), client 1 with no base (the
+   world's old origin), client 2 from the same base as client 0, which takes client 0's remembered record. Two
+   records are computed; the one from zero is never given for a start from the base, nor the other way. */
+static void fresh_two_starts_one_tick(void)
+{
+	static const fr_ent t[2] = {{1u, KC_ENTITY + 1u, 10u, 100u, 200u, 97u, 198u},
+	                            {1u, KC_ENTITY + 1u, 10u, 103u, 205u, 100u, 200u}};
+	static const uint64_t number[3] = {2u, 1u, 2u};
+	static const uint64_t want[3] = {97u, 100u, 97u};
+	kref_map *m[6] = {map_new(), map_new(), map_new(), map_new(), map_new(), map_new()};
+	kpnp_snapenc_stats s0;
+	kpnp_snapenc_stats s1;
+	size_t i;
+
+	for (i = 0u; i < 6u; i++) {
+		TEST_ASSERT(m[i] != NULL);
+	}
+	if (!open_fresh(3u, 0u, KC_OPT_FRESH_OLD_ORIGIN)) {
+		maps_free(m, 6u);
+		TEST_CHECK(close_fixture());
+		return;
+	}
+	fr_tick(1u, &t[0], 1u);
+	for (i = 0u; i < 3u; i += 2u) { /* clients 0 and 2: snapshot 1, no base */
+		kpnp_snapenc_in in = kts_in(g, i, 1u, 0u);
+
+		visible_set(&in, 1u);
+		CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+		TEST_ASSERT(kts_apply(g, &g_out, NULL, m[i]) == KREF_OK);
+	}
+	fr_tick(2u, &t[1], 1u);
+	memset(&s0, 0, sizeof s0);
+	kpnp_snapenc_stats_get(g->enc, &s0);
+	for (i = 0u; i < 3u; i++) {
+		kpnp_snapenc_in in = kts_in(g, i, number[i], number[i] - 1u);
+
+		visible_set(&in, 1u);
+		CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+		TEST_CHECK(g_out.records == 1u && g_out.base.v == number[i] - 1u);
+		TEST_ASSERT(kts_apply(g, &g_out, g_out.base.v != 0u ? m[i] : NULL, m[3u + i]) == KREF_OK);
+		TEST_CHECK_(fr_value(m[3u + i], 1u, "old_origin.x") == want[i] && fr_value(m[3u + i], 1u, "origin.x") == 103u,
+		            "client %llu: old_origin.x %llu", (unsigned long long)i,
+		            (unsigned long long)fr_value(m[3u + i], 1u, "old_origin.x"));
+	}
+	memset(&s1, 0, sizeof s1);
+	kpnp_snapenc_stats_get(g->enc, &s1);
+	TEST_CHECK_(s1.records_encoded - s0.records_encoded == 2u && s1.records_remembered - s0.records_remembered == 1u,
+	            "encoded %llu, remembered %llu", (unsigned long long)(s1.records_encoded - s0.records_encoded),
+	            (unsigned long long)(s1.records_remembered - s0.records_remembered));
+	maps_free(m, 6u);
+	TEST_CHECK(close_fixture());
+}
+
+/* 8.2: a player class whose gunframe is fresh. The snapshot with no base carries it; from the base a change of it is
+   left out (with another field's change, and alone: the player record then has an empty head), and the client holds
+   the value of the first; a later snapshot with no base carries the newest. */
+static void fresh_player_field(void)
+{
+	static const uint64_t gun[4] = {5u, 6u, 7u, 8u};
+	static const uint64_t offset[4] = {3u, 9u, 9u, 9u};
+	static const uint64_t acked[4] = {0u, 1u, 2u, 0u};
+	static const uint64_t shown[4] = {5u, 5u, 5u, 8u};
+	kpnp_arena_config ac = kpnp_test_arena_config(0u, 0u, kpnp_mspan_of(g_swap_block, sizeof g_swap_block), NULL);
+	kref_map *m[2] = {map_new(), map_new()};
+	const kpnp_class *pc;
+	kpnp_arena arena;
+	size_t gf;
+	size_t vo;
+	uint64_t n;
+
+	TEST_ASSERT(m[0] != NULL && m[1] != NULL);
+	if (!open_fresh(1u, 0u, 0u)) {
+		maps_free(m, 2u);
+		TEST_CHECK(close_fixture());
+		return;
+	}
+	kpnp_test_arena_start(&arena);
+	TEST_ASSERT(kpnp_arena_init(&arena, &ac) == KPNP_OK);
+	pc = swap_class(&arena, KC_PLAYER, "test.player", "gunframe");
+	gf = field_at(pc, "gunframe");
+	vo = field_at(pc, "viewoffset.z");
+	TEST_ASSERT(pc->has_fresh && gf < pc->field_count && pc->fields[gf].fresh && vo < pc->field_count);
+	for (n = 1u; n <= 4u; n++) {
+		kref_map *now = m[n & 1u];
+		kpnp_snapenc_in in;
+		const kref_val *v;
+		const kref_val *w;
+
+		kts_tick(g, n, g->cls[KC_ENTITY + 1u], 0u, 0u);
+		in = kts_in(g, 0u, n, acked[n - 1u]);
+		in.player.cls = pc;
+		memset(g->player, 0, sizeof g->player);
+		g->player[gf].v = gun[n - 1u];
+		g->player[vo].v = offset[n - 1u];
+		CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+		TEST_ASSERT(kts_apply(g, &g_out, acked[n - 1u] != 0u ? m[(n + 1u) & 1u] : NULL, now) == KREF_OK);
+		v = kref_map_get(now, 0u, (uint32_t)gf);
+		w = kref_map_get(now, 0u, (uint32_t)vo);
+		TEST_CHECK_(v != NULL && v->v == shown[n - 1u] && w != NULL && w->v == offset[n - 1u],
+		            "snapshot %llu: gunframe %llu", (unsigned long long)n,
+		            (unsigned long long)(v != NULL ? v->v : UINT64_MAX));
+	}
+	g->cls[KTS_CLASS_SWAP] = NULL;
+	kpnp_arena_release(&arena);
+	maps_free(m, 2u);
+	TEST_CHECK(close_fixture());
+}
+
+/* 8.4, 8.2: a ranked snapshot in which entity 35's only change is its old origin, fresh, and the ranking stops before
+   it (every candidate of age 0: the highest numbers wait). It is a candidate never computed: held, the snapshot
+   holding its base's row, counted in held, its wait 1. The next snapshot, with room for all, reaches it: its record
+   is computed and has nothing to send, so it gets none, and the snapshot holds its newest row; its state is then a
+   wait that goes on (2), as for any entity whose base holds its newest row, until it changes again. */
+static void fresh_change_alone_after_the_cut(void)
+{
+	fr_ent v[40];
+	kpnp_tickstore_ref newest = {0u};
+	kpnp_snapenc_in in;
+	uint64_t held;
+	uint32_t e;
+
+	if (!open_fresh(1u, MAX_ENTITIES, KC_OPT_FRESH_OLD_ORIGIN)) {
+		TEST_CHECK(close_fixture());
+		return;
+	}
+	for (e = 1u; e <= 40u; e++) {
+		fr_ent x = {e, KC_ENTITY + 1u, 100u + e, 8u * e, 16u * e, 8u * e, 16u * e};
+
+		v[e - 1u] = x;
+	}
+	fr_tick(1u, v, 40u);
+	in = kts_in(g, 0u, 1u, 0u);
+	visible_set(&in, 40u);
+	CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+	TEST_CHECK(g_out.records == 40u);
+	for (e = 1u; e <= 30u; e++) {
+		v[e - 1u].frame = 500u + e;
+	}
+	v[34].px += 3u;
+	fr_tick(2u, v, 40u);
+	in = kts_in(g, 0u, 2u, 1u);
+	visible_set(&in, 40u);
+	in.send.room = 32u + 50u;
+	CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+	held = g_out.held;
+	TEST_CHECK_(g_out.base.v == 1u && g_out.records != 0u && g_out.records < 30u && held == 30u - g_out.records + 1u,
+	            "records %llu, held %llu", (unsigned long long)g_out.records, (unsigned long long)held);
+	TEST_CHECK(kpnp_tickstore_ref_eq(ref_in(2u, 35u), ref_in(1u, 35u)) && ref_in(2u, 35u).h != 0u);
+	TEST_CHECK_(age_of(35u) == 1u, "state %x", age_of(35u));
+	in = kts_in(g, 0u, 3u, 2u);
+	visible_set(&in, 40u);
+	CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
+	TEST_CHECK_(g_out.base.v == 2u && g_out.held == 0u && g_out.records == held - 1u, "records %llu",
+	            (unsigned long long)g_out.records);
+	CHECK_R(kpnp_tickstore_row_of(g->ts, kpnp_entity_of(35u), &newest), KPNP_OK);
+	TEST_CHECK(kpnp_tickstore_ref_eq(ref_in(3u, 35u), newest));
+	TEST_CHECK_(age_of(35u) == 2u, "state %x", age_of(35u));
+	TEST_CHECK(close_fixture());
+}
+
+/* The world's chain with old_origin fresh, each snapshot compared with what the client is to be shown: the world's
+   values, but the fresh ones of an entity whose record starts from the base as the base held them
+   (kts_fresh_want). */
+static void world_chain_fresh(void)
+{
+	world_chain_opts(NULL, 8192u, POOL, KC_OPT_FRESH_OLD_ORIGIN);
+}
+
 TEST_LIST = {
 	{"create_refusals", create_refusals},
 	{"ages_and_work_bytes", ages_and_work_bytes},
@@ -1178,5 +1631,12 @@ TEST_LIST = {
 	{"faults_name_class_and_bytes", faults_name_class_and_bytes},
 	{"unsorted_visible_refused", unsorted_visible_refused},
 	{"class_not_acknowledged_left_out", class_not_acknowledged_left_out},
+	{"fresh_moving_entity", fresh_moving_entity},
+	{"fresh_from_zero_and_a_baseline", fresh_from_zero_and_a_baseline},
+	{"fresh_class_change_to_a_beam", fresh_class_change_to_a_beam},
+	{"fresh_two_starts_one_tick", fresh_two_starts_one_tick},
+	{"fresh_player_field", fresh_player_field},
+	{"fresh_change_alone_after_the_cut", fresh_change_alone_after_the_cut},
+	{"world_chain_fresh", world_chain_fresh},
 	{NULL, NULL}
 };

@@ -12,7 +12,9 @@
    declared late, baselines, and an entity number past the encoder's work array; faults: a record whose entity field
    passes max_entities low enough that every snapshot reaches it, one high enough that a ranked snapshot never does,
    and a record larger than direct_max, each followed by good snapshots, and the field faults with an entity past
-   the work array too; a credit below what part 0 costs. */
+   the work array too; a credit below what part 0 costs. Five configurations declare the old origin of both entity
+   classes fresh (8.2), each row's the origin of the tick before: bases 1 to 3 back, none, and changing, budgets that
+   rank, class changes, baselines and field faults; the others carry no old origin and keep their hashes. */
 
 #include <stdio.h>
 #include <string.h>
@@ -37,6 +39,7 @@
 #define FAULT_LOW 2u      /* the entity of the early field fault: of class KTS_CLASS_OWNER */
 #define FAULT_HIGH 107u   /* the entity of the late field fault */
 #define FAULT_BIG 4u      /* the entity of the record larger than direct_max */
+#define OLD_ORIGIN_Y 8u   /* old_origin.y of kp.entity and of the second class, beside origin.y at field 2 */
 
 enum { SW_FAULT_NONE = 0, SW_FAULT_FIELD = 1, SW_FAULT_SIZE = 2 };
 
@@ -53,6 +56,8 @@ typedef struct sw_config {
 	uint64_t seed;
 	const char *want;      /* the pinned hash */
 	bool credit_low;       /* the budget's mode 5 gives a credit below part 0's cost (else every record fits) */
+	uint32_t opts;         /* the classic options (KC_OPT_*): with KC_OPT_FRESH_OLD_ORIGIN the rows carry an old
+	                          origin, fresh */
 } sw_config;
 
 /* An entity of the world. */
@@ -62,6 +67,7 @@ typedef struct sw_ent {
 	uint64_t frame;
 	uint64_t angle;
 	uint64_t origin;
+	uint64_t old_origin;  /* the origin of the tick before */
 	uint64_t effects;
 	size_t light;
 	uint64_t owner;
@@ -99,6 +105,7 @@ static uint8_t g_vis_bytes[16];
 static kpnp_wval g_row[KC_MAX_FIELDS];
 static uint32_t g_decl[KTS_CLASSES] = {0u, 1u, 2u, 3u, 4u, 5u, DECL_LATE, 7u};
 static kpnp_snapenc_out g_out;
+static bool g_fresh; /* the run's rows carry the old origin (KC_OPT_FRESH_OLD_ORIGIN) */
 
 static const size_t WANTS[6] = {40u, 90u, 160u, 260u, 420u, 700u};
 
@@ -218,6 +225,7 @@ static void world_step(const sw_config *c, uint64_t t)
 	for (e = 1u; e < PRESENT; e++) {
 		sw_ent *x = &g_world[e];
 
+		x->old_origin = x->origin;
 		x->present = draw(20u) == 0u ? !x->present : x->present;
 		if (x->cls != KTS_CLASS_OWNER && draw(40u) == 0u) {
 			x->cls = x->cls == KTS_CLASS_ENTITY2 ? (uint32_t)(KC_ENTITY + 1u) : KTS_CLASS_ENTITY2;
@@ -247,6 +255,7 @@ static const kpnp_class *row_of(uint32_t e)
 	g_row[1].v = x->angle;
 	g_row[2].v = x->origin;
 	g_row[4].v = x->effects;
+	g_row[OLD_ORIGIN_Y].v = g_fresh ? x->old_origin : 0u;
 	for (f = 0u; f < cls->field_count; f++) {
 		if (cls->fields[f].form == 2u) {
 			g_row[f].bytes = kpnp_span_of(g_light, x->light);
@@ -469,33 +478,44 @@ static void one_snapshot(kpnp_sha256_ctx *h, const sw_config *c, size_t i, uint6
 
 static const sw_config CONFIGS[] = {
 	{"mtu576_parts1_ages123", 558u, 1u, {1u, 2u, 3u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 11u,
-	 "08ba1a448b9b99daf66a0c7ed1b8cc05162a8104ac36c4e5d2d22c9ce2127057", false},
+	 "08ba1a448b9b99daf66a0c7ed1b8cc05162a8104ac36c4e5d2d22c9ce2127057", false, 0u},
 	{"mtu1200_parts4_ages12_none", 1182u, 4u, {1u, 2u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 12u,
-	 "4ddae953067b4a69d6e49a7f903a3f237d16b29915859b8e20248bcb3951853a", false},
+	 "4ddae953067b4a69d6e49a7f903a3f237d16b29915859b8e20248bcb3951853a", false, 0u},
 	{"mtu1392_parts32_ages31_none", 1374u, 32u, {3u, 1u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 13u,
-	 "16dd90078c5ef39050c699a81bcd521345b36ccd036fa2f80bf078700d0d4022", false},
+	 "16dd90078c5ef39050c699a81bcd521345b36ccd036fa2f80bf078700d0d4022", false, 0u},
 	{"mtu576_parts32_lag_changing", 558u, 32u, {LAG_CYCLE, LAG_CYCLE, LAG_CYCLE}, 3u, WORK, SLOTS, POOL,
 	 SW_FAULT_NONE, 14u,
-	 "80c607459663b9cfd92e4150df97cb9e268e83b220f24fd46ce639bd76365fee", false},
+	 "80c607459663b9cfd92e4150df97cb9e268e83b220f24fd46ce639bd76365fee", false, 0u},
 	{"mtu1200_parts1_no_base", 1182u, 1u, {0u, 0u, 0u}, 2u, WORK, SLOTS, POOL, SW_FAULT_NONE, 15u,
-	 "fa725a01ac8fbf6b1fd234c3522bb584e989ac5f10ba0d48b95b285cb6cf83f0", false},
+	 "fa725a01ac8fbf6b1fd234c3522bb584e989ac5f10ba0d48b95b285cb6cf83f0", false, 0u},
 	{"mtu1392_parts4_lag_changing", 1374u, 4u, {LAG_CYCLE, LAG_CYCLE, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE,
 	 16u,
-	 "a681295c1364a1aa14ba4f99f75b270b062a604ed58d7d456641b2d69a7ccaab", false},
+	 "a681295c1364a1aa14ba4f99f75b270b062a604ed58d7d456641b2d69a7ccaab", false, 0u},
 	{"mtu576_parts4_ages2", 558u, 4u, {2u, 2u, 2u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 17u,
-	 "d992af0aaba0e8bc1664e7ccf4b396ee902874413c8195c1536fa46d4a05d0f8", false},
+	 "d992af0aaba0e8bc1664e7ccf4b396ee902874413c8195c1536fa46d4a05d0f8", false, 0u},
 	{"memo_too_small", 1182u, 4u, {1u, 2u, 3u}, 3u, WORK, KPNP_SNAPENC_SLOTS_MIN, 512u, SW_FAULT_NONE, 18u,
-	 "4a04e845616dff6affeb23d3a808f34d0665a9bb1da8b2f3c92b9578689662de", false},
+	 "4a04e845616dff6affeb23d3a808f34d0665a9bb1da8b2f3c92b9578689662de", false, 0u},
 	{"past_the_work_array", 1182u, 4u, {1u, 2u, 0u}, 3u, WORK_SHORT, SLOTS, POOL, SW_FAULT_NONE, 19u,
-	 "3d9360d098e2bdfc01748ba2365a15520a78b72a93c6f0fcf64163674816ea57", false},
+	 "3d9360d098e2bdfc01748ba2365a15520a78b72a93c6f0fcf64163674816ea57", false, 0u},
 	{"field_faults", 1182u, 4u, {1u, 1u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_FIELD, 20u,
-	 "4077ee68a2bbbff1c62ac3bc85d66d8d7a028bdb90125dbcfac56b88fa16b4bd", false},
+	 "4077ee68a2bbbff1c62ac3bc85d66d8d7a028bdb90125dbcfac56b88fa16b4bd", false, 0u},
 	{"record_larger_than_direct_max", 120u, 4u, {1u, 2u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_SIZE, 21u,
-	 "9ecd3d1f975ef08dcd3f2fc0aa748c55afdd884d1a3efb9500faacb3bc24bf2b", false},
+	 "9ecd3d1f975ef08dcd3f2fc0aa748c55afdd884d1a3efb9500faacb3bc24bf2b", false, 0u},
 	{"field_faults_past_the_work_array", 1182u, 4u, {1u, 1u, 0u}, 3u, WORK_SHORT, SLOTS, POOL, SW_FAULT_FIELD, 22u,
-	 "9bb82c90414dd3148be241a206df18c1e6555667d4fc8d0518bba3c00ffd053c", false},
+	 "9bb82c90414dd3148be241a206df18c1e6555667d4fc8d0518bba3c00ffd053c", false, 0u},
 	{"credit_below_part_0", 1182u, 4u, {1u, 2u, 3u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 23u,
-	 "cb4e849d9699d56ebc9d44eba08dbeaff6925c53c9510c682d8596eb1c774fa5", true},
+	 "cb4e849d9699d56ebc9d44eba08dbeaff6925c53c9510c682d8596eb1c774fa5", true, 0u},
+	{"fresh_mtu1200_parts4_ages123", 1182u, 4u, {1u, 2u, 3u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 24u,
+	 "738b18b0438787d43610b906a6918019abbb5cde83d5f2aa8c7a3015b3b045b2", false, KC_OPT_FRESH_OLD_ORIGIN},
+	{"fresh_mtu576_parts32_ages13_none", 558u, 32u, {1u, 3u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 25u,
+	 "118f840c7789e0499fc428cca0c740ea1863b1042a638925e78a10c757d1cf29", false, KC_OPT_FRESH_OLD_ORIGIN},
+	{"fresh_mtu1392_parts4_lag_changing", 1374u, 4u, {LAG_CYCLE, LAG_CYCLE, LAG_CYCLE}, 3u, WORK, SLOTS, POOL,
+	 SW_FAULT_NONE, 26u,
+	 "15ac347f03f1d033d2393e6f255fe9485958dee898edc9810b51607fdb93e581", false, KC_OPT_FRESH_OLD_ORIGIN},
+	{"fresh_mtu1200_parts1_no_base", 1182u, 1u, {0u, 0u, 0u}, 2u, WORK, SLOTS, POOL, SW_FAULT_NONE, 27u,
+	 "34e7ad2e1fda889717f76d2e0dceecaa04a9b00beb5de65a09dcedc79b99daf4", false, KC_OPT_FRESH_OLD_ORIGIN},
+	{"fresh_field_faults", 1182u, 4u, {1u, 1u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_FIELD, 28u,
+	 "6928bc167ebfd7a2afd85bc369654cd777fa80b8679a49900b1b3d7e81c89898", false, KC_OPT_FRESH_OLD_ORIGIN},
 };
 
 static void check_seen(const sw_config *c, const sw_seen *s)
@@ -545,11 +565,12 @@ static void run(const sw_config *c)
 	kpnp_sha256 d;
 	char hex[KPNP_SHA256_HEX_SIZE];
 	sw_seen seen;
-	bool ok = kts_open_work(&g, &kc, c->work);
+	bool ok = kts_open_opts(&g, &kc, c->work, c->opts);
 	uint64_t t;
 	size_t i;
 
 	TEST_CHECK_(ok, "%s: the fixture opens", c->name);
+	g_fresh = (c->opts & KC_OPT_FRESH_OLD_ORIGIN) != 0u;
 	memset(&seen, 0, sizeof seen);
 	kpnp_sha256_init(&h);
 	world_start(c);

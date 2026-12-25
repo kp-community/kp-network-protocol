@@ -29,6 +29,8 @@ typedef struct kpnp_lfield {
 	bool has_default;          /* default_add is meaningful (7.4: a registered default of an event field) */
 	bool stateless;            /* 16: the registered field "event" of an entity class, which is not state: every
 	                              record starts it from kpnp_lfield_start, whatever row it starts from */
+	bool fresh;                /* 8.2: a field of kind 1 or 2 declared with KPNP_FIELD_FRESH, not the stateless "event":
+	                              sent only in a record that does not start from the base */
 	kpnp_name name;
 } kpnp_lfield;
 
@@ -39,6 +41,7 @@ struct kpnp_class {
 	size_t field_count;
 	kpnp_lfield *fields;       /* field_count entries; NULL when there are none */
 	size_t max_record;         /* kpnp_class_max_record */
+	bool has_fresh;            /* 8.2: a field of the class is fresh */
 	kpnp_name name;
 };
 
