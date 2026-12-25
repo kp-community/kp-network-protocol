@@ -203,6 +203,7 @@ typedef struct esim_world {
 	bool trace_off;            /* lab: the trace is neither written nor hashed */
 	bool judge_off;            /* lab: the replication judge does not run, and no expect line names the world */
 	bool plain_alloc;          /* lab: the endpoints get counting allocators, not the test adapter */
+	bool due_only;             /* no poll of a connection the server's due list leaves out, the probe's included */
 	sim_clock clock;
 	sim_trace trace;
 	kpnp_test_alloc *alloc;
@@ -242,8 +243,10 @@ typedef struct esim_report {
 	uint64_t datagrams;
 } esim_report;
 
-/* Runs a scenario to its end: every oracle and expect line, and the hash of the trace (the caller compares it). */
-void esim_execute(const esim_scenario *sc, esim_report *rep);
+/* Runs a scenario to its end: every oracle and expect line, and the hash of the trace (the caller compares it).
+   due_only: the server's connections the due list leaves out are never polled, not even by the probe after a turn,
+   so a hash equal to the scenario's shows that the list names every connection whose poll has work (5.5). */
+void esim_execute(const esim_scenario *sc, bool due_only, esim_report *rep);
 
 /* The same with the lab mode's switches and figures (esim_lab.h) when lab is not NULL: the trace, the judge and the
    allocators as it says, the calls timed and the datagrams counted. */
@@ -288,8 +291,18 @@ void esim_server_level(esim_world *w, esim_peer *p);
 /* One event the server's engine took. */
 void esim_server_event(esim_world *w, const kpnp_server_event *ev);
 
-/* The server's polls of every live connection, its events (as many as its host takes at a turn) and its pulls of
-   the statistics: true when a poll gave a datagram or an event was taken. */
+/* The most connections the server's due list can name: every slot of the largest scene. */
+#define ESIM_DUE_MAX (4u * ESIM_MAX_PEERS)
+
+/* The connections the server's due list names at now, into ids (ESIM_DUE_MAX entries); how many. A list the call
+   refuses is a breach, and then none is named. timed: the call is timed in the due-list phase. */
+size_t esim_server_due(esim_world *w, kpnp_conn_id *ids, bool timed);
+
+/* Whether c is one of the n identifiers of ids. */
+bool esim_listed(const kpnp_conn_id *ids, size_t n, kpnp_conn_id c);
+
+/* The server's polls of the live connections its due list names, its events (as many as its host takes at a turn)
+   and its pulls of the statistics: true when a poll gave a datagram or an event was taken. */
 bool esim_server_polls(esim_world *w);
 bool esim_server_events(esim_world *w);
 void esim_server_pulls(esim_world *w);

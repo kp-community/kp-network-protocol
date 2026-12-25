@@ -69,7 +69,9 @@ typedef struct kpnp_endconn {
 	uint64_t events_peak;       /* kpnp_conn_stats.events_peak: the most events that waited for next_event at a
 	                               moment when one of this connection's was queued, that one counted. A server
 	                               keeps one queue for all its connections, so its figure counts their events
-	                               too */
+	                               too. A connection that never had a session (a pending one, a client closed
+                               before its answer) has a summary of zeros, this figure with it; the ending
+                               diagnostic takes no entry of the ring, so it is never counted */
 	bool faulted;               /* closed for a fault of this side's own (kpnp_endpump_fault) */
 	bool backlog;               /* messages wait in delivery, or events in the session, for room in the ring */
 	bool events_wait;           /* events wait in the session for room (see Room above) */
@@ -371,7 +373,8 @@ size_t kpnp_endring_front(const kpnp_endring *r);
 /* Counts the oldest entry taken. */
 void kpnp_endring_pop(kpnp_endring *r, bool ending);
 
-/* An event of c was just queued on r: c's events_peak becomes r's count when that is higher. */
-void kpnp_endpump_peak(kpnp_endconn *c, const kpnp_endring *r);
+/* waiting events, one of them c's, are queued (or will be, once an ending event of c's is pushed after its summary
+   freezes): c's events_peak becomes waiting when that is higher. */
+void kpnp_endpump_peak(kpnp_endconn *c, size_t waiting);
 
 #endif /* KPNP_ENDPUMP_H */

@@ -11,7 +11,6 @@
 #include "sim_dg.h"
 
 /* The most connections the server's due list may name: more than a scenario's peers can hold live. */
-#define ESIM_DUE_MAX (4u * ESIM_MAX_PEERS)
 
 void esim_server_level(esim_world *w, esim_peer *p)
 {
@@ -163,8 +162,7 @@ static bool server_poll_one(esim_world *w, esim_peer *p)
 	return true;
 }
 
-/* Whether c is one of the n identifiers of ids. */
-static bool listed(const kpnp_conn_id *ids, size_t n, kpnp_conn_id c)
+bool esim_listed(const kpnp_conn_id *ids, size_t n, kpnp_conn_id c)
 {
 	size_t i;
 
@@ -183,7 +181,7 @@ static bool poll_due(esim_world *w, esim_peer *p, const kpnp_conn_id *ids, size_
 	bool any = false;
 	uint32_t k;
 
-	if (!p->srv_live || !listed(ids, n, p->cid)) {
+	if (!p->srv_live || !esim_listed(ids, n, p->cid)) {
 		return false;
 	}
 	for (k = 0u; k < ESIM_POLLS_MAX && server_poll_one(w, p); k++) {
@@ -192,15 +190,17 @@ static bool poll_due(esim_world *w, esim_peer *p, const kpnp_conn_id *ids, size_
 	return any;
 }
 
-/* The connections the server's due list names at now, into ids (ESIM_DUE_MAX entries); how many. A list the call
-   refuses is a breach, and then none is named. */
-static size_t due_list(esim_world *w, kpnp_conn_id *ids)
+size_t esim_server_due(esim_world *w, kpnp_conn_id *ids, bool timed)
 {
 	size_t n = 0u;
 	kpnp_result r;
 
-	ESIM_TIMED(w, ESIM_PH_S_DUE_LIST, ESIM_LAB_SERVER,
-		r = kpnp_server_due(w->s, kpnp_time_of(w->now), ids, ESIM_DUE_MAX, &n));
+	if (timed) {
+		ESIM_TIMED(w, ESIM_PH_S_DUE_LIST, ESIM_LAB_SERVER,
+			r = kpnp_server_due(w->s, kpnp_time_of(w->now), ids, ESIM_DUE_MAX, &n));
+	} else {
+		r = kpnp_server_due(w->s, kpnp_time_of(w->now), ids, ESIM_DUE_MAX, &n);
+	}
 	if (r != KPNP_OK) {
 		esim_breach(w, "the server's due list gave %d", (int)r);
 		return 0u;
@@ -213,7 +213,7 @@ static size_t due_list(esim_world *w, kpnp_conn_id *ids)
 bool esim_server_polls(esim_world *w)
 {
 	kpnp_conn_id ids[ESIM_DUE_MAX];
-	size_t n = due_list(w, ids);
+	size_t n = esim_server_due(w, ids, true);
 	bool any = false;
 	uint32_t i;
 

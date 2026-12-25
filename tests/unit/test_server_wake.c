@@ -120,11 +120,17 @@ static void held_until_the_poll(uint64_t type)
 	settle();
 }
 
-/* 5.5, 9.1: an event joined and held, with no poll since, makes the wake the latest time given. */
+/* 5.5, 9.1: an event joined and held, with no poll since, makes the wake the latest time given, also when a later
+   time comes with another call (a connectionless packet). */
 static void held_event_wakes(void)
 {
+	static const uint8_t oob[] = {0xFFu, 0xFFu, 0xFFu, 0xFFu};
+
 	open_quiet();
 	TEST_ASSERT(send_sound() == KPNP_OK);
+	TEST_CHECK(kpnp_server_wake(g_r.s.s).v == g_r.s.now.v);
+	sh_at(&g_r.s, 1000u);
+	TEST_CHECK(sh_dgram(&g_r.s, &g_r.from, kpnp_span_of(oob, sizeof oob)) == KPNP_NOT_MINE);
 	held_until_the_poll(KPNP_MSG_EVENT);
 	TEST_CHECK(krepl_close(&g_r));
 }
@@ -218,6 +224,20 @@ static void pending_due_at_its_deadline(void)
 	TEST_CHECK(sh_destroy(&h));
 }
 
+/* sh_connected for host on port 1000, saying on a failure what it was: the result code and the allocator's failed
+   calls and misuse (KPNP_E_NOMEM with failed calls is the host's memory; KPNP_E_STATE an event out of order). */
+static bool connected(sh *h, sh_client *c, uint8_t host)
+{
+	kpnp_result r = sh_connected(h, c, host, 1000u);
+	bool ok = TEST_CHECK_(r == KPNP_OK, "host %u connected", (unsigned)host) != 0;
+
+	if (!ok) {
+		TEST_MSG("host %u: result %d, allocator failed %llu, misuse 0x%x", (unsigned)host, (int)r,
+		         (unsigned long long)sh_alloc()->failed, (unsigned)sh_alloc()->misuse);
+	}
+	return ok;
+}
+
 /* Accepts connections from hosts first, first + 1, ... until the server refuses one (at most DUE_CAP); how many it
    took. */
 static size_t accept_all(sh *h, uint8_t first)
@@ -232,8 +252,9 @@ static size_t accept_all(sh *h, uint8_t first)
 }
 
 /* 5.5: two active connections due and a cap of 1: KPNP_E_BUFFER, the first in slot order written and nothing after
-   it, *n 2; the pending ones are not due before their five seconds. Every connection due at once is within
-   max_connections + max_pending, a max_pending of 0 being max_connections. */
+   it, *n 2; the pending ones are not due before their five seconds, then every connection is (a max_pending of 0
+   being max_connections). The bound max_connections + max_pending is not reached through the interface: a pending
+   connection is refused while the active table is full. */
 static void due_partial_fill_and_bound(void)
 {
 	static sh h;
@@ -244,24 +265,24 @@ static void due_partial_fill_and_bound(void)
 
 	sh_config(&h, 3u);
 	TEST_ASSERT(sh_create(&h, KPNP_LEVEL_OPEN) == KPNP_OK);
-	TEST_ASSERT(sh_connected(&h, &a, 1u, 1000u) == KPNP_OK);
-	TEST_ASSERT(sh_connected(&h, &b, 2u, 1000u) == KPNP_OK);
+	TEST_ASSERT(connected(&h, &a, 1u));
+	TEST_ASSERT(connected(&h, &b, 2u));
 	TEST_CHECK(accept_all(&h, 3u) == 3u);
 	ids[1] = kpnp_conn_id_of(77u);
 	TEST_CHECK(kpnp_server_due(h.s, h.now, ids, 1u, &n) == KPNP_E_BUFFER);
 	TEST_CHECK(n == 2u && kpnp_conn_id_eq(ids[0], a.cid) && ids[1].v == 77u);
 	sh_at(&h, CH_S5);
 	n = due_at(&h, ids);
-	TEST_CHECK(n == 5u && n <= 3u + 3u);
+	TEST_CHECK(n == 5u);
 	TEST_CHECK(sh_destroy(&h));
 	sh_config(&h, 2u);
 	h.cfg.max_pending = 3u;
 	TEST_ASSERT(sh_create(&h, KPNP_LEVEL_OPEN) == KPNP_OK);
-	TEST_ASSERT(sh_connected(&h, &a, 1u, 1000u) == KPNP_OK);
+	TEST_ASSERT(connected(&h, &a, 1u));
 	TEST_CHECK(accept_all(&h, 2u) == 3u);
 	sh_at(&h, CH_S5);
 	n = due_at(&h, ids);
-	TEST_CHECK(n == 4u && n <= 2u + 3u);
+	TEST_CHECK(n == 4u);
 	TEST_CHECK(sh_destroy(&h));
 }
 
@@ -337,8 +358,8 @@ static void hand_open(sh *h, sh_client *a, sh_client *b)
 	f.size = FILE_BYTES;
 	f.flags = KPNP_MANIFEST_IN_BAND;
 	TEST_ASSERT(kpnp_test_file_entry(&f, text, &e) == KPNP_OK && kpnp_server_manifest(h->s, &e, 1u) == KPNP_OK);
-	TEST_ASSERT(sh_connected(h, a, 1u, 1000u) == KPNP_OK);
-	TEST_ASSERT(sh_connected(h, b, 2u, 1000u) == KPNP_OK);
+	TEST_ASSERT(connected(h, a, 1u));
+	TEST_ASSERT(connected(h, b, 2u));
 	TEST_ASSERT(kpnp_server_level(h->s, a->cid, kpnp_entity_of(1u)) == KPNP_OK);
 	TEST_ASSERT(kpnp_server_level(h->s, b->cid, kpnp_entity_of(1u)) == KPNP_OK);
 	(void)sh_poll_all(h, a->cid);
@@ -455,17 +476,19 @@ static uint64_t server_peak(const sh *h, kpnp_conn_id c)
 }
 
 /* 13: a connection's events_peak is the most events waiting when one of its own was queued, that one counted: the
-   server's one queue counts the other connection's events too, and a peak stays when fewer wait. */
+   server's one queue counts the other connection's events too, and a peak stays when fewer wait. The summary a
+   CLOSED event carries counts that event. */
 static void events_peak_server(void)
 {
 	static sh h;
 	sh_client a;
 	sh_client b;
+	uint64_t peak = 0u;
 
 	sh_config(&h, 2u);
 	TEST_ASSERT(sh_create(&h, KPNP_LEVEL_OPEN) == KPNP_OK);
-	TEST_ASSERT(sh_connected(&h, &a, 1u, 1000u) == KPNP_OK);
-	TEST_ASSERT(sh_connected(&h, &b, 2u, 1000u) == KPNP_OK);
+	TEST_ASSERT(connected(&h, &a, 1u));
+	TEST_ASSERT(connected(&h, &b, 2u));
 	TEST_CHECK(server_peak(&h, a.cid) == 1u && server_peak(&h, b.cid) == 1u);
 	send_userinfo(&h, &b);
 	send_userinfo(&h, &b);
@@ -475,6 +498,16 @@ static void events_peak_server(void)
 	TEST_CHECK(sh_drain(&h, KPNP_SEV_USERINFO) == 3u);
 	send_userinfo(&h, &a);
 	TEST_CHECK(server_peak(&h, a.cid) == 3u);
+	send_userinfo(&h, &b);
+	send_userinfo(&h, &b);
+	send_userinfo(&h, &b);
+	TEST_CHECK(sh_send_close(&h, &a, 0u) == KPNP_OK);
+	while (sh_next(&h) == KPNP_OK) {
+		if (h.ev.kind == KPNP_SEV_CLOSED) {
+			peak = h.ev.u.closed.summary->stats->events_peak;
+		}
+	}
+	TEST_CHECK(peak == 5u);
 	TEST_CHECK(sh_destroy(&h));
 }
 
@@ -501,6 +534,44 @@ static void events_peak_client(void)
 	TEST_CHECK(ch_destroy(&h));
 }
 
+/* Whether c is in h's due list. */
+static bool listed(const sh *h, kpnp_conn_id c)
+{
+	kpnp_conn_id ids[DUE_CAP];
+	size_t n = due_at(h, ids);
+	size_t i;
+
+	for (i = 0u; n != SIZE_MAX && i < n; i++) {
+		if (kpnp_conn_id_eq(ids[i], c)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* 5.5, 12.3: a FILEREQ that comes while the event queue has no room for a step waits in its connection's delivery
+   and is read as the caller takes events; the connection is then due, and its poll asks the game for the bytes. */
+static void due_after_back_pressure(void)
+{
+	static sh h;
+	sh_client a;
+	sh_client b;
+	size_t k;
+
+	hand_open(&h, &a, &b);
+	for (k = 0u; k < 256u && kpnp_endring_room(&h.s->ring) >= KPNP_ENDPUMP_STEP; k++) {
+		send_userinfo(&h, &b);
+	}
+	TEST_ASSERT(kpnp_endring_room(&h.s->ring) < KPNP_ENDPUMP_STEP);
+	TEST_ASSERT(hand_request(&h, &a) == KPNP_OK);
+	(void)sh_poll_all(&h, a.cid);
+	(void)sh_drain(&h, 0u);
+	TEST_CHECK(listed(&h, a.cid));
+	(void)sh_poll_all(&h, a.cid);
+	TEST_CHECK(sh_next(&h) == KPNP_OK && h.ev.kind == KPNP_SEV_FILE_NEED);
+	TEST_CHECK(sh_destroy(&h));
+}
+
 TEST_LIST = {
 	{"held_event_wakes", held_event_wakes},
 	{"held_unit_wakes", held_unit_wakes},
@@ -510,6 +581,7 @@ TEST_LIST = {
 	{"due_partial_fill_and_bound", due_partial_fill_and_bound},
 	{"due_for_the_pair", due_for_the_pair},
 	{"due_for_hand_connections", due_for_hand_connections},
+	{"due_after_back_pressure", due_after_back_pressure},
 	{"events_peak_server", events_peak_server},
 	{"events_peak_client", events_peak_client},
 	{NULL, NULL},

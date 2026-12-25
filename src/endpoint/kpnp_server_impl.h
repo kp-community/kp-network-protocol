@@ -327,6 +327,9 @@ void kpnp_srv_files_event(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_e
    1 has room. */
 void kpnp_srv_files_poll(kpnp_server *s, kpnp_srv_slot *x);
 
+/* 12.3: whether kpnp_srv_files_poll of x would do something now (5.5: the connection is then due). */
+bool kpnp_srv_files_due(const kpnp_srv_slot *x);
+
 /* ---- kpnp_server_tick.c ---- */
 
 /* A connection's level block for a tick_store_budget (0: the default) and max_connections: two a connection are

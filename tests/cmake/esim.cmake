@@ -8,6 +8,10 @@
 #                   fixed order, never in address order. A scenario that says "long: yes" is labelled esim;slow and
 #                   registered only where KPNP_SIM_LONG is ON (sim.cmake). The scenarios repl-* write client 0's
 #                   chain into <build>/xcodec/repl for xcodec.repl (xcodec_repl.cmake).
+#   esim.<name>.due_only  a few of those scenarios (losses, a server's close, level changes) run with --due-only:
+#                   only the connections the server's due list names are polled, with no probe of the others, and
+#                   the hash must be the scenario's, which shows the list names every connection with work (5.5); they write
+#                   no chain for xcodec.repl
 #   esim.rqueue     the queue of snapshot events a frame client waits to read: its room, its order across the end
 #                   of the ring, a room above the ring, an empty queue (test_esim_rqueue.c)
 kpnp_add_test_tool(NAME kpnp-esim SOURCES
@@ -43,4 +47,11 @@ foreach(scenario IN LISTS kpnp_esim_scenarios)
 	if(stem MATCHES "^repl-")
 		set_tests_properties(esim.${test_id} PROPERTIES FIXTURES_SETUP kpnp_repl_bodies)
 	endif()
+endforeach()
+
+foreach(stem IN ITEMS connect-loss-20 connect-server-close level-burst-8 repl-8-level repl-8-loss-50 repl-8-outage)
+	string(REPLACE "-" "_" test_id "${stem}")
+	add_test(NAME esim.${test_id}.due_only
+		COMMAND kpnp-esim run "${PROJECT_SOURCE_DIR}/tests/sim/endpoint/scenarios/${stem}.txt" --due-only)
+	set_tests_properties(esim.${test_id}.due_only PROPERTIES LABELS "esim" TIMEOUT 120)
 endforeach()

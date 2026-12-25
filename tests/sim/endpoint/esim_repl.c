@@ -225,7 +225,7 @@ bool esim_repl_create(esim_world *w)
 	for (i = 0u; ok && i < w->sc->npeers; i++) {
 		ok = w->sc->peer[i].kind == ESIM_PEER_KPNP && peer_create(w, r, i);
 	}
-	if (ok && r->cfg->dump != 0u) {
+	if (ok && r->cfg->dump != 0u && !w->due_only) { /* the run that keeps every probe writes the chain */
 		esim_repl_dump_open(w);
 	}
 	return ok && sim_clock_push(&w->clock, r->tick_us, SIM_EV_APP, 0u, 0u) && frames_start(w);

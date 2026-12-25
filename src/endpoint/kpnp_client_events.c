@@ -29,7 +29,7 @@ kpnp_cli_event *kpnp_cli_push(kpnp_client *c, uint32_t kind, bool ending)
 {
 	kpnp_cli_event *e = &c->ev[kpnp_endring_push(&c->ring, ending)];
 
-	kpnp_endpump_peak(&c->conn, &c->ring);
+	kpnp_endpump_peak(&c->conn, c->ring.n);
 	memset(e, 0, sizeof *e);
 	e->ev.size = (uint32_t)sizeof e->ev;
 	e->ev.kind = kind;
@@ -61,6 +61,7 @@ void kpnp_cli_push_closed(kpnp_client *c, const kpnp_endclose *end)
 	kpnp_cli_event *e;
 
 	kpnp_cli_demo_closed(c); /* 13: a recording ends with the connection */
+	kpnp_endpump_peak(&c->conn, c->ring.n + 1u); /* the ending event counted in the summary it carries */
 	freeze(c, end);
 	e = kpnp_cli_push(c, KPNP_CEV_CLOSED, true);
 	e->ev.u.closed.reason = end->reason;

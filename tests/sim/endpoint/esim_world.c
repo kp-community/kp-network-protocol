@@ -21,7 +21,6 @@
 #define MSG_SHOWN 64u   /* the most one message adds to a datagram's line */
 #define BREACHES_MAX 100u
 /* The most connections the server's due list may name (as esim_server.c's). */
-#define DUE_MAX (4u * ESIM_MAX_PEERS)
 
 /* 12.4: one base URL, as the "ext" parameter carries it after the name: the count, then the URL as a run. */
 static const uint8_t HASHFETCH_URLS[] = {1u, 23u, 'h', 't', 't', 'p', 's', ':', '/', '/', 'c', 'd', 'n', '.', 'e', 'x',
@@ -558,20 +557,8 @@ static kpnp_result probe_client_event(esim_world *w, esim_peer *p, kpnp_client_e
 	return er;
 }
 
-/* Whether c is one of the n identifiers of ids. */
-static bool listed(const kpnp_conn_id *ids, size_t n, kpnp_conn_id c)
-{
-	size_t i;
-
-	for (i = 0u; i < n; i++) {
-		if (ids[i].v == c.v) {
-			return true;
-		}
-	}
-	return false;
-}
-
-/* Whether a poll of p's connection gives a datagram; one it gives is dropped (the run has failed). */
+/* Whether a poll of p's connection gives a datagram; one it gives is dropped (the run has failed). Not timed: the
+   lab's server polls are the ones the due list asks for. */
 static bool server_sends(esim_world *w, const esim_peer *p)
 {
 	kpnp_outgoing out;
@@ -583,34 +570,31 @@ static bool server_sends(esim_world *w, const esim_peer *p)
 	out.buf = kpnp_mspan_of(w->dg, sizeof w->dg);
 	memset(&to, 0, sizeof to);
 	to.size = (uint32_t)sizeof to;
-	ESIM_TIMED(w, ESIM_PH_S_POLL, p->index, r = kpnp_server_poll(w->s, p->cid, kpnp_time_of(w->now), &out, &to));
+	r = kpnp_server_poll(w->s, p->cid, kpnp_time_of(w->now), &out, &to);
 	return r == KPNP_OK;
 }
 
-/* 5.5: a poll of each live connection the server's due list leaves out at now: nothing to send, and no event when
-   the server's events were all taken. Nothing is due before the server's wake time, so every live connection is
-   probed then. */
+/* 5.5: before the server's wake time (the caller's test) nothing is due, so the due list is empty, and a poll of
+   each live connection has nothing to send and queues no event, the server's events having all been taken. */
 static void probe_left_out(esim_world *w)
 {
-	kpnp_conn_id ids[DUE_MAX];
-	size_t n = 0u;
+	kpnp_conn_id ids[ESIM_DUE_MAX];
 	kpnp_server_event sev;
 	uint32_t i;
-	kpnp_result r = kpnp_server_due(w->s, kpnp_time_of(w->now), ids, DUE_MAX, &n);
+	size_t n = esim_server_due(w, ids, false);
 
-	if (r != KPNP_OK) {
-		esim_breach(w, "the server's due list gave %d", (int)r);
-		return;
+	if (n != 0u) {
+		esim_breach(w, "the server's due list named %u connections before its wake time", (unsigned)n);
 	}
 	for (i = 0u; i < w->sc->npeers; i++) {
 		const esim_peer *p = &w->peer[i];
 
-		if (p->srv_live && !listed(ids, n, p->cid) && server_sends(w, p)) {
+		if (p->srv_live && !esim_listed(ids, n, p->cid) && server_sends(w, p)) {
 			esim_breach(w, "%s: the server had a datagram its due list left out", p->cfg->name);
 		}
 	}
 	if (probe_server_event(w, &sev) == KPNP_OK) {
-		esim_breach(w, "the server queued an event at a poll its due list left out");
+		esim_breach(w, "the server queued an event (of whichever connection) at the polls its due list left out");
 		esim_server_event(w, &sev);
 	}
 }
@@ -622,7 +606,7 @@ static void probe(esim_world *w, uint64_t frames)
 	uint32_t i;
 	kpnp_client_event cev;
 
-	if (frames == 0u && kpnp_server_wake(w->s).v > w->now) {
+	if (frames == 0u && !w->due_only && kpnp_server_wake(w->s).v > w->now) {
 		probe_left_out(w);
 	}
 	for (i = 0u; i < w->sc->npeers; i++) {
@@ -954,10 +938,6 @@ static void teardown(esim_world *w)
 	free(w->ended);
 }
 
-void esim_execute(const esim_scenario *sc, esim_report *rep)
-{
-	esim_execute_lab(sc, NULL, rep);
-}
 
 /* The lab mode's switches, before anything is set up. */
 static void lab_switches(esim_world *w, const esim_lab_cfg *lab)
@@ -967,7 +947,7 @@ static void lab_switches(esim_world *w, const esim_lab_cfg *lab)
 	w->plain_alloc = lab->plain_alloc;
 }
 
-void esim_execute_lab(const esim_scenario *sc, const esim_lab_cfg *lab, esim_report *rep)
+static void execute(const esim_scenario *sc, const esim_lab_cfg *lab, bool due_only, esim_report *rep)
 {
 	esim_world *w = calloc(1u, sizeof *w);
 	kpnp_test_alloc *a = calloc(1u, sizeof *a);
@@ -982,6 +962,7 @@ void esim_execute_lab(const esim_scenario *sc, const esim_lab_cfg *lab, esim_rep
 	}
 	w->sc = sc;
 	w->alloc = a;
+	w->due_only = due_only;
 	kpnp_test_alloc_init(a, 0u, 0u);
 	sim_clock_init(&w->clock);
 	sim_trace_init(&w->trace);
@@ -1020,4 +1001,14 @@ void esim_execute_lab(const esim_scenario *sc, const esim_lab_cfg *lab, esim_rep
 	sim_clock_free(&w->clock);
 	free(w);
 	free(a);
+}
+
+void esim_execute(const esim_scenario *sc, bool due_only, esim_report *rep)
+{
+	execute(sc, NULL, due_only, rep);
+}
+
+void esim_execute_lab(const esim_scenario *sc, const esim_lab_cfg *lab, esim_report *rep)
+{
+	execute(sc, lab, false, rep);
 }

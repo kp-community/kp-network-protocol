@@ -130,7 +130,7 @@ kpnp_srv_event *kpnp_srv_push(kpnp_server *s, kpnp_srv_slot *x, uint32_t kind, b
 {
 	kpnp_srv_event *e = &s->ev[kpnp_endring_push(&s->ring, ending)];
 
-	kpnp_endpump_peak(&x->conn, &s->ring);
+	kpnp_endpump_peak(&x->conn, s->ring.n);
 	memset(e, 0, sizeof *e);
 	e->ev.size = (uint32_t)sizeof e->ev;
 	e->ev.kind = kind;
@@ -274,6 +274,7 @@ void kpnp_srv_push_closed(kpnp_server *s, kpnp_srv_slot *x, const kpnp_endclose 
 {
 	kpnp_srv_event *e;
 
+	kpnp_endpump_peak(&x->conn, s->ring.n + 1u); /* the ending event counted in the summary it carries */
 	kpnp_srv_freeze(x, end);
 	e = kpnp_srv_push(s, x, KPNP_SEV_CLOSED, true);
 	e->ev.u.closed.reason = end->reason;
@@ -357,8 +358,8 @@ kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *ev)
 /* ---- wake ---- */
 
 /* 5.5: the earliest time a poll of x has work: a pending connection's five seconds (4.4); an active one's pump, or
-   the latest time the server was given while its session holds records or units to join (9.1); never for any
-   other. */
+   the latest time the server was given while its session holds records or units to join (9.1) or a file step is
+   due (12.3: a request read, or the gate opened, as the caller took events); never for any other. */
 static kpnp_time_us slot_wake(const kpnp_server *s, const kpnp_srv_slot *x)
 {
 	if (x->state == KPNP_SLOT_PENDING) {
@@ -367,7 +368,7 @@ static kpnp_time_us slot_wake(const kpnp_server *s, const kpnp_srv_slot *x)
 	if (x->state != KPNP_SLOT_ACTIVE) {
 		return kpnp_time_never();
 	}
-	return kpnp_session_flush_due(x->conn.sess) ? s->now : kpnp_endpump_wake(&x->conn);
+	return kpnp_session_flush_due(x->conn.sess) || kpnp_srv_files_due(x) ? s->now : kpnp_endpump_wake(&x->conn);
 }
 
 /* 5.5 */
