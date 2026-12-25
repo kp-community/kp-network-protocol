@@ -50,6 +50,8 @@
 #define SHARED_WRITTEN UINT64_C(11744)  /* records written for one client over the ticks */
 #define SHARED_COPIED UINT64_C(143811)  /* and their bytes copied into parts */
 #define OWN_WRITTEN UINT64_C(750988)    /* records written for 64 clients with their own views */
+#define NOMEMO_ENCODED UINT64_C(706887) /* records computed for the ranked own views with no memo: a snapshot that
+                                           ranks computes its direct path's records again, and this shows growth */
 #define OWN_COPIED UINT64_C(9239516)
 
 typedef struct cost {
@@ -202,9 +204,18 @@ static bool computed_over(const kpnp_snapenc_stats *a, const kpnp_snapenc_stats 
 	return enc > direct + (memo ? staged : 2u * staged);
 }
 
+/* What run_ranked counts of its snapshots with a base: those that computed more records than they may
+   (computed_over), those that staged removals, which are not computed, and those that computed again what their
+   direct path computed (more records than they wrote straight into parts and staged: none with a memo). */
+typedef struct ranked_seen {
+	uint64_t over;
+	uint64_t short_of;
+	uint64_t again;
+} ranked_seen;
+
 /* Each client's own view, ranked within four parts of 400 bytes, the acknowledgement late snapshots late; the
    gates of hold-back with a base, a snapshot at a time. pool 0: the memo keeps no record. */
-static bool run_ranked(size_t pool, unsigned late, cost *out, uint64_t *over, uint64_t *short_of)
+static bool run_ranked(size_t pool, unsigned late, cost *out, ranked_seen *seen)
 {
 	kts_config c = {BUDGET, CLIENTS, EDICTS, EDICTS, 16384u, pool};
 	kc_world_config wc = {0x5EED0501u, CLIENTS, PRESENT, VISIBLE, EDICTS, {0}};
@@ -217,8 +228,7 @@ static bool run_ranked(size_t pool, unsigned late, cost *out, uint64_t *over, ui
 
 	TEST_CHECK_(ok, "the fixture opens");
 	memset(out, 0, sizeof *out);
-	*over = 0u;
-	*short_of = 0u;
+	memset(seen, 0, sizeof *seen);
 	w = ok ? kc_world_create(&wc) : NULL;
 	TEST_CHECK(w != NULL);
 	if (w == NULL) {
@@ -250,8 +260,9 @@ static bool run_ranked(size_t pool, unsigned late, cost *out, uint64_t *over, ui
 				uint64_t enc = b.records_encoded - a.records_encoded;
 				uint64_t staged = b.records_staged - a.records_staged + b.records_direct - a.records_direct;
 
-				*over += computed_over(&a, &b, pool != 0u) ? 1u : 0u;
-				*short_of += enc < staged ? 1u : 0u;
+				seen->over += computed_over(&a, &b, pool != 0u) ? 1u : 0u;
+				seen->short_of += enc < staged ? 1u : 0u;
+				seen->again += enc > staged ? 1u : 0u;
 			}
 		}
 		out->usec[step - 1u] = now_usec() - start;
@@ -272,35 +283,40 @@ static void ranked_encodes_each_record_once(void)
 	static cost memo;
 	static cost none;
 	static cost late2;
-	uint64_t over = 0u;
-	uint64_t short_of = 0u;
+	ranked_seen seen;
 
-	if (!run_ranked((size_t)4 << 20, 0u, &memo, &over, &short_of)) {
+	if (!run_ranked((size_t)4 << 20, 0u, &memo, &seen)) {
 		return;
 	}
 	report("ranked own views", CLIENTS, &memo);
 	printf("ranked own views: staged %llu, held %llu, events lost %llu, unranked %llu\n",
 	       (unsigned long long)memo.enc.records_staged, (unsigned long long)memo.enc.held,
 	       (unsigned long long)memo.enc.events_lost, (unsigned long long)memo.enc.unranked);
-	TEST_CHECK_(over == 0u, "%llu snapshots computed more records than they staged", (unsigned long long)over);
+	TEST_CHECK_(seen.over == 0u && seen.again == 0u, "%llu snapshots computed more records than they placed",
+	            (unsigned long long)seen.over);
 	TEST_CHECK(memo.enc.held != 0u && memo.enc.unranked == 0u && memo.enc.records_staged != 0u);
-	if (!run_ranked(0u, 0u, &none, &over, &short_of)) {
+	if (!run_ranked(0u, 0u, &none, &seen)) {
 		return;
 	}
 	report("ranked own views, no memo", CLIENTS, &none);
-	printf("ranked own views, no memo: %llu snapshots staged removals, which are not computed\n",
-	       (unsigned long long)short_of);
-	TEST_CHECK_(over == 0u && none.enc.not_remembered != 0u, "no memo: %llu snapshots computed more than twice what "
-	            "they staged", (unsigned long long)over);
+	printf("ranked own views, no memo: %llu snapshots staged removals, which are not computed; %llu computed again "
+	       "what their direct path computed; %llu records computed\n",
+	       (unsigned long long)seen.short_of, (unsigned long long)seen.again,
+	       (unsigned long long)none.enc.records_encoded);
+	TEST_CHECK_(seen.over == 0u && none.enc.not_remembered != 0u, "no memo: %llu snapshots computed more than twice "
+	            "what they staged", (unsigned long long)seen.over);
+	TEST_CHECK_(none.enc.records_encoded == NOMEMO_ENCODED, "no memo: %llu records computed, pinned %llu",
+	            (unsigned long long)none.enc.records_encoded, (unsigned long long)NOMEMO_ENCODED);
 	TEST_CHECK(none.enc.records_written == memo.enc.records_written && none.enc.held == memo.enc.held);
-	if (!run_ranked((size_t)4 << 20, 2u, &late2, &over, &short_of)) {
+	if (!run_ranked((size_t)4 << 20, 2u, &late2, &seen)) {
 		return;
 	}
 	report("ranked own views, acknowledged 2 late", CLIENTS, &late2);
 	printf("ranked own views, acknowledged 2 late: staged %llu, held %llu, events lost %llu\n",
 	       (unsigned long long)late2.enc.records_staged, (unsigned long long)late2.enc.held,
 	       (unsigned long long)late2.enc.events_lost);
-	TEST_CHECK_(over == 0u, "2 late: %llu snapshots computed more records than they staged", (unsigned long long)over);
+	TEST_CHECK_(seen.over == 0u, "2 late: %llu snapshots computed more records than they placed",
+	            (unsigned long long)seen.over);
 	TEST_CHECK(late2.enc.held != 0u && late2.enc.unranked == 0u);
 }
 
@@ -737,13 +753,13 @@ static void ranked_at_the_mtu_figures(void)
 			return;
 		}
 		scen_report(name, &sc, &memo);
-		TEST_CHECK_(memo.over == 0u, "%s: %llu snapshots computed more than they staged", name,
+		TEST_CHECK_(memo.over == 0u, "%s: %llu snapshots computed more than they placed", name,
 		            (unsigned long long)memo.over);
 		/* every record fits at 1183 bytes: written straight into parts, none staged */
 		TEST_CHECK(memo.enc.unranked == 0u && memo.enc.records_staged + memo.enc.records_direct != 0u);
 		TEST_CHECK(memo.enc.held != 0u || memo.enc.records_staged == 0u);
-		if (mtus[m] == 576u) {
-			TEST_CHECK(memo.enc.held != 0u); /* 4 parts of 559 bytes cannot carry every change */
+		if (mtus[m] == 576u) { /* 4 parts of 559 bytes cannot carry every change: ranked, so staged */
+			TEST_CHECK(memo.enc.held != 0u && memo.enc.records_staged != 0u);
 		}
 		sc.pool = 0u;
 		if (!scen_go(&sc, &none)) {

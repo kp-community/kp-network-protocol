@@ -11,7 +11,8 @@
    shared memo, and one memo too small for a tick; worlds with "event" due, removals, class changes, a class
    declared late, baselines, and an entity number past the encoder's work array; faults: a record whose entity field
    passes max_entities low enough that every snapshot reaches it, one high enough that a ranked snapshot never does,
-   and a record larger than direct_max, each followed by good snapshots. */
+   and a record larger than direct_max, each followed by good snapshots, and the field faults with an entity past
+   the work array too; a credit below what part 0 costs. */
 
 #include <stdio.h>
 #include <string.h>
@@ -51,6 +52,7 @@ typedef struct sw_config {
 	uint32_t fault;
 	uint64_t seed;
 	const char *want;      /* the pinned hash */
+	bool credit_low;       /* the budget's mode 5 gives a credit below part 0's cost (else every record fits) */
 } sw_config;
 
 /* An entity of the world. */
@@ -309,6 +311,9 @@ static void budget(const sw_config *c, size_t i, uint64_t t, kpnp_snapenc_in *in
 		mode = i == 0u ? 6u : 0u;
 		want = WANTS[1];
 	}
+	if (c->credit_low && mode == 5u) {
+		in->send.credit = 1u;
+	}
 	if (mode == 1u || mode == 4u || mode == 6u) {
 		in->send.credit = HEADER + 4u + 60u + (mode == 6u ? WANTS[0] : want);
 	}
@@ -487,6 +492,10 @@ static const sw_config CONFIGS[] = {
 	 "4077ee68a2bbbff1c62ac3bc85d66d8d7a028bdb90125dbcfac56b88fa16b4bd"},
 	{"record_larger_than_direct_max", 120u, 4u, {1u, 2u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_SIZE, 21u,
 	 "9ecd3d1f975ef08dcd3f2fc0aa748c55afdd884d1a3efb9500faacb3bc24bf2b"},
+	{"field_faults_past_the_work_array", 1182u, 4u, {1u, 1u, 0u}, 3u, WORK_SHORT, SLOTS, POOL, SW_FAULT_FIELD, 22u,
+	 "9bb82c90414dd3148be241a206df18c1e6555667d4fc8d0518bba3c00ffd053c"},
+	{"credit_below_part_0", 1182u, 4u, {1u, 2u, 3u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 23u,
+	 "cb4e849d9699d56ebc9d44eba08dbeaff6925c53c9510c682d8596eb1c774fa5", true},
 };
 
 static void check_seen(const sw_config *c, const sw_seen *s)

@@ -103,7 +103,7 @@ typedef struct kpnp_snapenc_config {
 typedef struct kpnp_snapenc_room {
 	uint64_t credit;   /* datagram bytes */
 	uint64_t room;     /* queue bytes */
-	size_t direct_max; /* body bytes of one part */
+	size_t direct_max; /* body bytes of one part, at most KPNP_MTU_MAX (the staging of a rank is sized by it) */
 	size_t header;
 	size_t entry;
 } kpnp_snapenc_room;

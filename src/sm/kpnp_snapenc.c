@@ -604,7 +604,6 @@ static void direct_undo(se_walk *w)
 	for (i = 0u; i < w->noted; i++) {
 		if (w->notes[i].what == KPNP_SNAPENC_NOTE_TAKEN) {
 			w->notes[i].what = KPNP_SNAPENC_NOTE_CAND;
-			w->notes[i].len = 0u;
 		}
 	}
 	w->direct = false;
@@ -984,13 +983,11 @@ static kpnp_result commit_notes(se_walk *w)
 
 	for (i = 0u; i < w->noted && r == KPNP_OK; i++) {
 		const kpnp_snapenc_note *t = &w->notes[i];
-		bool due = (t->key & KPNP_SNAPENC_KEY_EVENT) != 0u;
 
 		if (t->what == KPNP_SNAPENC_NOTE_SAME || t->what == KPNP_SNAPENC_NOTE_TAKEN) {
 			r = t->n.h != 0u ? kpnp_tickstore_snap_add(w->ts, t->e, t->n) : KPNP_OK;
 		} else {
-			w->put.tally.events_lost += due && t->what == KPNP_SNAPENC_NOTE_CAND ? 1u : 0u;
-			r = hold(w, t->e, t->b);
+			r = hold(w, t->e, t->b); /* HELD: while the direct path runs, every candidate is taken */
 		}
 	}
 	return r;

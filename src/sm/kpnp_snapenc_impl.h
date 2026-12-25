@@ -78,7 +78,7 @@ enum {
 	KPNP_SNAPENC_NOTE_SAME = 1,  /* nothing to send: the snapshot holds row n */
 	KPNP_SNAPENC_NOTE_HELD = 2,  /* its class not acknowledged: held as the base has it, its age kept */
 	KPNP_SNAPENC_NOTE_CAND = 3,  /* a record to send (a removal when n is none): held back unless taken */
-	KPNP_SNAPENC_NOTE_TAKEN = 4  /* a candidate taken: its record is staged */
+	KPNP_SNAPENC_NOTE_TAKEN = 4  /* a candidate taken: its record is staged, or written into its part */
 };
 
 /* An entity's state in the client's block (two bytes): with KPNP_SNAPENC_RUN set, the run r of consecutive

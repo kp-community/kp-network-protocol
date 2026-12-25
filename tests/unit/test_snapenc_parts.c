@@ -1354,6 +1354,8 @@ static void budget_of_parts(void)
 
 #define UNDO_ENTITIES 40u
 
+static bool g_undo_event; /* tick_some gives entity 1 "event" 5 at tick 2 */
+
 /* Tick t of entities 1 to UNDO_ENTITIES of kp.entity: 1 to changed at frame t x 1000 + e, the rest as at tick 1;
    entity big (0: none) changed too, carrying every BYTES field at its most (a record of over a hundred bytes). */
 static void tick_some(uint64_t t, uint32_t changed, uint32_t big)
@@ -1368,6 +1370,7 @@ static void tick_some(uint64_t t, uint32_t changed, uint32_t big)
 	for (e = 1u; e <= UNDO_ENTITIES; e++) {
 		memset(g->row, 0, sizeof g->row);
 		g->row[0].v = (e <= changed || e == big ? t : 1u) * 1000u + e;
+		g->row[kpnp_rowpack_kept_out(c)].v = g_undo_event && t == 2u && e == 1u ? 5u : 0u;
 		for (f = 0u; f < c->field_count && e == big; f++) {
 			g->row[f].bytes = c->fields[f].form == 2u ? kpnp_span_of(bytes, sizeof bytes) : g->row[f].bytes;
 		}
@@ -1469,6 +1472,26 @@ static void direct_undo_at_budget(void)
 	undo_budget_counts(&undo, &fit);
 }
 
+/* The same with entity 1's "event" due at tick 2: the direct path counts it before the undo, which takes the count
+   back, and the rank counts it once again; the bytes are those of the snapshot where 1 to 3 are the only
+   candidates. */
+static void direct_undo_with_an_event(void)
+{
+	static undo_seen fit;
+	static undo_seen undo;
+
+	g_undo_event = true;
+	TEST_CHECK(undo_budget_run(false, &fit) && close_work());
+	TEST_CHECK(fit.out.events == 1u && fit.d.events == 1u && fit.d.records_direct == 3u);
+	TEST_CHECK(undo_budget_run(true, &undo) && close_work());
+	g_undo_event = false;
+	TEST_CHECK_(undo.len == fit.len && memcmp(undo.body, fit.body, fit.len) == 0, "bytes: %llu against %llu",
+	            (unsigned long long)undo.len, (unsigned long long)fit.len);
+	TEST_CHECK_(undo.out.events == 1u && undo.d.events == 1u && undo.d.events_lost == 0u, "events %llu, %llu",
+	            (unsigned long long)undo.out.events, (unsigned long long)undo.d.events);
+	TEST_CHECK(undo.out.records == 3u && undo.out.held == 1u && undo.d.records_direct == 0u);
+}
+
 #define PAST_STORE 128u
 #define PAST_WORK 64u
 #define PAST_HIGH 100u
@@ -1514,6 +1537,22 @@ static bool undo_past_run(size_t work, undo_seen *u)
 	return ok;
 }
 
+/* Whether two out structs hold the same members, member by member (their padding is not compared). */
+static bool same_out(const kpnp_snapenc_out *a, const kpnp_snapenc_out *b)
+{
+	size_t i;
+
+	for (i = 0u; i < KPNP_MAX_PARTS_MAX; i++) {
+		if (a->part_end[i] != b->part_end[i]) {
+			return false;
+		}
+	}
+	return a->parts == b->parts && a->base.v == b->base.v && a->tick.v == b->tick.v && a->records == b->records &&
+	       a->held == b->held && a->events == b->events && a->fault.what == b->fault.what &&
+	       a->fault.entity.v == b->fault.entity.v && a->fault.cls.v == b->fault.cls.v &&
+	       a->fault.value == b->fault.value && a->fault.bytes == b->fault.bytes && a->fault.limit == b->fault.limit;
+}
+
 /* The walk meets an entity number past the work array after the direct path wrote entities 1 to 10: the parts and
    the tally go back to part 0 alone and the snapshot is made by the rule with no base. The bytes and the out struct
    are by construction those of the encoder with no work array, which takes that rule from the start; the counts
@@ -1528,7 +1567,7 @@ static void direct_undo_past_work_array(void)
 	TEST_CHECK(undo_past_run(PAST_WORK, &past) && kts_close());
 	TEST_CHECK_(past.len == none.len && memcmp(past.body, none.body, none.len) == 0, "bytes: %llu against %llu",
 	            (unsigned long long)past.len, (unsigned long long)none.len);
-	TEST_CHECK(memcmp(&past.out, &none.out, sizeof past.out) == 0);
+	TEST_CHECK(same_out(&past.out, &none.out));
 	TEST_CHECK(past.out.records == 11u && past.out.held == 0u && past.out.base.v == 1u);
 	TEST_CHECK_(past.d.records_written == 11u && past.d.bytes_copied == none.d.bytes_copied &&
 	                past.d.records_direct == 0u && past.d.records_staged == 0u && past.d.unranked == 1u &&
@@ -1763,6 +1802,7 @@ TEST_LIST = {
 	{"ages_written", ages_written},
 	{"budget_of_parts", budget_of_parts},
 	{"direct_undo_at_budget", direct_undo_at_budget},
+	{"direct_undo_with_an_event", direct_undo_with_an_event},
 	{"direct_undo_past_work_array", direct_undo_past_work_array},
 	{"records_direct_counted", records_direct_counted},
 	{"part_limit_as_affordable", part_limit_as_affordable},

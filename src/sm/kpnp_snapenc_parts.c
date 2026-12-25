@@ -200,8 +200,9 @@ size_t kpnp_snapenc_parts_close(kpnp_snapenc_parts *p)
 	return p->count;
 }
 
-/* The largest body of a part that out, the room and the credit left afford (as kpnp_snapenc_parts_affordable judges
-   it), at most direct_max; 0 for none. */
+/* The budget's conservative figure: the largest body of a part that out, the room and the credit left afford with
+   its length's varint taken at its largest (direct_max's), at most direct_max; 0 for none. A body of this length
+   always passes kpnp_snapenc_parts_affordable, which judges a body by its own length's varint. */
 static size_t body_max(const kpnp_snapenc_room *s, uint64_t credit, uint64_t room, size_t out)
 {
 	size_t len = s->direct_max < out ? s->direct_max : out;
