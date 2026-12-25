@@ -29,6 +29,7 @@ kpnp_cli_event *kpnp_cli_push(kpnp_client *c, uint32_t kind, bool ending)
 {
 	kpnp_cli_event *e = &c->ev[kpnp_endring_push(&c->ring, ending)];
 
+	kpnp_endpump_peak(&c->conn, &c->ring);
 	memset(e, 0, sizeof *e);
 	e->ev.size = (uint32_t)sizeof e->ev;
 	e->ev.kind = kind;

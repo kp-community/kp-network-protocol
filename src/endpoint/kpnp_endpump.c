@@ -492,6 +492,13 @@ size_t kpnp_endring_front(const kpnp_endring *r)
 	return r->head;
 }
 
+void kpnp_endpump_peak(kpnp_endconn *c, const kpnp_endring *r)
+{
+	if ((uint64_t)r->n > c->events_peak) {
+		c->events_peak = (uint64_t)r->n;
+	}
+}
+
 void kpnp_endring_pop(kpnp_endring *r, bool ending)
 {
 	r->head = (r->head + 1u) % r->cap;
