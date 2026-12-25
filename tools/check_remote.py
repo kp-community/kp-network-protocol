@@ -57,7 +57,7 @@ DIR_RE = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
 HOST_RE = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9][A-Za-z0-9.-]*")
 HOLD_WEIGHT, HOLD_MEMORY = "light", "3G"  # one of kp-run's two slots, and the memory cap of that weight
 BUILD_JOBS = 8  # compilers at once in a remote build (CMAKE_BUILD_PARALLEL_LEVEL): the memory cap is the bound
-FUZZ_AT_ONCE = 8  # fuzz binaries running together (250-450 MB each: all 32 at once did not fit the cap)
+FUZZ_AT_ONCE = 6  # fuzz binaries running together (250-450 MB each: 32, and 8, at once did not fit the cap)
 LIMIT_MIN, LIMIT_FACTOR = (
     1800,
     10,
