@@ -897,7 +897,7 @@ class RemoteSteps(Case):
         self.assertIn(') > "$fz/fuzz_b.log" 2>&1 & fi', text)
         self.assertIn("for n in fuzz_a fuzz_b; do", text)
         self.assertIn(f"-ge {check_remote.FUZZ_AT_ONCE} ]; do wait -n; done", text)  # at most N at a time
-        self.assertEqual(check_remote.FUZZ_AT_ONCE, 8)
+        self.assertEqual(check_remote.FUZZ_AT_ONCE, 6)
         run = check.Run("clang-fuzz", Preset("clang-fuzz", "Linux", None, "clang"), "remote")
         touch(os.path.join(self.root, "fuzz", "cmake", "a.cmake"), "kpnp_add_fuzz(NAME a SOURCES a.c)\n")
         self.assertEqual(check.remote_fuzz(run, check.Options(tier="quick")), [])
