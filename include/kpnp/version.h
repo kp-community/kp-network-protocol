@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define KPNP_VERSION_MAJOR 0u
-#define KPNP_VERSION_MINOR 2u
+#define KPNP_VERSION_MINOR 3u
 #define KPNP_VERSION_PATCH 0u
 
 /* The interface's two numbers. KPNP_API_VERSION is raised on every incompatible change of the interface (a member
