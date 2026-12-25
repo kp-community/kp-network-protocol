@@ -36,7 +36,8 @@ kpnp_result kpnp_cli_player_create(const kpnp_demo_player_config *cfg, kpnp_clie
    (KPNP_CEV_CONNECTED). Each client limit is the lower of the client body's and the player's own, and *max_message
    is that of "max_message" (the player's being kpnp_cli_player_message). KPNP_E_LIMIT: a limit of the client's body
    above the player's own that the player cannot hold lower (kpnp_client_play.c, Limits); KPNP_E_PROTOCOL: a body the
-   client refuses (play ends); an extension the library lacks ends play (cause DEMO). */
+   client refuses (play ends); an extension the library lacks that takes a block ends
+   play (cause DEMO). */
 kpnp_result kpnp_cli_play_hello(kpnp_client *c, kpnp_span client_hello, kpnp_span server_hello, kpnp_time_us now,
 	uint64_t *max_message);
 

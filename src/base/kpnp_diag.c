@@ -161,7 +161,7 @@ static const kpnp_diag_info table[] = {
 	ROW(KPNP_DIAG_DEMO_REFUSED, "13", "REQ-DEMO-011", KPNP_E_PROTOCOL, KPNP_DIAGK_PROTOCOL,
 	    "a demo file had no signature, a HELLO record past its maximum, or a HELLO body the player refuses"),
 	ROW(KPNP_DIAG_DEMO_EXT, "13", "", KPNP_E_CLOSED, KPNP_DIAGK_ENDED,
-	    "a demo file used an extension the library lacks"),
+	    "a demo file used an extension the library lacks that takes a block"),
 	ROW(KPNP_DIAG_DEMO_LIMIT, "13", "", KPNP_E_LIMIT, KPNP_DIAGK_ENDED,
 	    "a demo file stated a limit the player cannot play under, or held a record beyond a limit it holds lower"),
 	ROW(KPNP_DIAG_DEMO_DGRAM, "13", "REQ-DEMO-002", KPNP_E_PROTOCOL, KPNP_DIAGK_PROTOCOL,
