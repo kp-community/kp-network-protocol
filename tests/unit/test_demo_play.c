@@ -236,9 +236,6 @@ typedef struct evrec {
 	size_t unit_n;      /* a game unit's length and hash */
 	uint32_t unit_hash;
 	uint32_t row_value; /* an event's row, one 32-bit field */
-	size_t ext_n;       /* a CONNECTED event's active extensions, and the base and name of its first */
-	uint64_t ext_base;
-	char ext_name[KPNP_EXT_NAME_MAX + 1u];
 } evrec;
 
 #define KINDS 24u
@@ -255,6 +252,9 @@ typedef struct run {
 	kpnp_result first_error; /* the first result of feed that is not KPNP_OK */
 	bool stuck;    /* a feed took nothing while no event waited */
 	uint64_t dropped; /* events_dropped as the KPNP_CEV_CLOSED event's summary gives it */
+	size_t ext_n;     /* the last CONNECTED event's active extensions, and the base and name of its first */
+	uint64_t ext_base;
+	char ext_name[KPNP_EXT_NAME_MAX + 1u];
 } run;
 
 static void config(run *r)
@@ -333,9 +333,9 @@ static size_t drain_some(run *r, size_t most)
 		} else if (ev.kind == KPNP_CEV_CONNECTED && ev.u.connected.ext_count != 0u) {
 			const kpnp_ext_info *x = (const kpnp_ext_info *)kpnp_strided_at(ev.u.connected.ext, 0u);
 
-			e->ext_n = ev.u.connected.ext_count;
-			e->ext_base = x->base;
-			memcpy(e->ext_name, x->name.text, x->name.len);
+			r->ext_n = ev.u.connected.ext_count;
+			r->ext_base = x->base;
+			memcpy(r->ext_name, x->name.text, x->name.len);
 		}
 	}
 	return got;
@@ -1039,18 +1039,11 @@ static void play_with_exts(run *r, const kpnp_ext_view *cv, size_t cn, const kpn
 /* What a file that activates one extension at base 0 plays: one CONNECTED that lists it, the level, a clean end. */
 static void check_plays_ext(const run *r, const char *name)
 {
-	const evrec *conn = NULL;
-	size_t i;
-
 	TEST_CHECK_(r->first_error == KPNP_OK, "feed %d", (int)r->first_error);
 	TEST_CHECK(count_kind(r, KPNP_CEV_CONNECTED) == 1u && count_kind(r, KPNP_CEV_LEVEL) == 1u);
 	check_demo_end(r, 0u);
-	for (i = 0u; i < r->n && conn == NULL; i++) {
-		conn = r->ev[i].kind == KPNP_CEV_CONNECTED ? &r->ev[i] : NULL;
-	}
-	TEST_ASSERT(conn != NULL);
-	TEST_CHECK(conn->ext_n == 1u && conn->ext_base == 0u);
-	TEST_CHECK_(strcmp(conn->ext_name, name) == 0, "active %s, want %s", conn->ext_name, name);
+	TEST_CHECK(r->ext_n == 1u && r->ext_base == 0u);
+	TEST_CHECK_(strcmp(r->ext_name, name) == 0, "active %s, want %s", r->ext_name, name);
 }
 
 /* 13, 4.7: an extension the library lacks that the server's HELLO lists with a base of 0 numbers nothing, so it has
