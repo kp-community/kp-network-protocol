@@ -364,8 +364,8 @@ static void count_fixed_by_first_tick(void)
 
 /* 8.1: a level that states entity_capacity takes ticks of at most that count: a greater count is KPNP_E_INVALID,
    before anything is stored, from the level's first tick on, and a level that states 0 goes by its first tick as
-   before. (Before KPNP_API_REVISION 2 a stated capacity took that count only, so a smaller count was refused too;
-   count_below_capacity has the new rule.) */
+   before. (Before KPNP_API_REVISION 2 a stated capacity took that count only, so a smaller count was refused
+   too.) */
 static void count_stated_by_level(void)
 {
 	sh_config(&g, 1u);
@@ -1585,62 +1585,124 @@ static void count_below_capacity(void)
 	finish();
 }
 
-/* The world of a tight-count run: entities 1 to 5 present with values that move at each of 3 ticks, an entity that
-   leaves, and one that returns; the array has cap rows and count of them are given. What each tick's newest holds,
-   and client 0's snapshot of it against the one before (kept for the compare). */
-#define TIGHT_TICKS 3u
-static uint64_t g_tight_digest[TIGHT_TICKS];
-static uint8_t g_tight_bytes[TIGHT_TICKS][2048];
-static size_t g_tight_len[TIGHT_TICKS];
+/* A tight-count run: TIGHT_TICKS ticks of a world whose highest present entity moves (TIGHT_HIGH), so that it
+   leaves and returns; entities 1 to it present but entity 4 at odd ticks, the values of even ones moving. Each tick
+   is given with count rows (0: the highest present entity plus one) of an array of cap, in a level that states
+   cap; two clients see entities 1 to TIGHT_SEEN, client 0 on the snapshot before, client 1 on the one two back.
+   What each tick's newest holds, each client's snapshot bytes, and the store's counts are kept for the compare. */
+#define TIGHT_TICKS 8u
+#define TIGHT_SEEN 8u
+#define TIGHT_BYTES 2048u
+static const uint32_t TIGHT_HIGH[TIGHT_TICKS] = {8u, 5u, 8u, 3u, 6u, 8u, 2u, 7u};
 
-static void tight_run(size_t cap, size_t count)
+typedef struct tight_trace {
+	uint64_t digest[TIGHT_TICKS];
+	uint8_t bytes[TIGHT_TICKS][2][TIGHT_BYTES];
+	size_t len[TIGHT_TICKS][2];
+	uint64_t copied;
+	uint64_t packed;
+} tight_trace;
+
+static tight_trace g_tight[2];
+static kpnp_entity g_tight_seen[TIGHT_SEEN];
+
+/* Client i's snapshot number of the newest tick against acked (0: none), entities 1 to TIGHT_SEEN visible, made
+   by the server's encoder in its store. */
+static kpnp_result tight_snapshot(size_t i, uint64_t number, uint64_t acked, kpnp_snapenc_out *out)
+{
+	kpnp_snapenc_in in;
+	uint32_t e;
+
+	memset(&g_ctx, 0, sizeof g_ctx);
+	g_ctx.size = (uint32_t)sizeof g_ctx;
+	g_ctx.max_entities = 65536u;
+	g_ctx.user = g.s;
+	g_ctx.class_of = srv_class_of;
+	for (e = 0u; e < TIGHT_SEEN; e++) {
+		g_tight_seen[e] = kpnp_entity_of(e + 1u);
+	}
+	memset(&in, 0, sizeof in);
+	in.client = i;
+	in.level = kpnp_level_serial_of(1u);
+	in.number = kpnp_snap_num_of(number);
+	in.acked = kpnp_snap_num_of(acked);
+	in.history = 8u;
+	in.max_parts = 4u;
+	in.player.cls = srv_class_of(g.s, kpnp_class_id_of(1u));
+	in.player.row = g_player;
+	in.visible = g_tight_seen;
+	in.visible_count = TIGHT_SEEN;
+	in.ctx = &g_ctx;
+	in.send.credit = in.send.room = UINT64_C(1) << 30;
+	in.send.direct_max = 1200u;
+	in.out = kpnp_mspan_of(g_parts, sizeof g_parts);
+	return kpnp_snapenc_make(g.s->enc, store(), &in, out);
+}
+
+static void tight_run(size_t cap, size_t count, tight_trace *tr)
 {
 	kpnp_snapenc_out out;
 	uint32_t t;
 	uint32_t e;
+	size_t i;
 
-	sh_config(&g, 1u);
+	sh_config(&g, 2u);
 	g.level.entity_capacity = cap;
 	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
 	TEST_ASSERT(classes(g.s) == KPNP_OK);
 	for (t = 1u; t <= TIGHT_TICKS; t++) {
-		world(count);
-		for (e = 1u; e <= 5u; e++) {
-			if (!(t == 2u && e == 4u)) { /* entity 4 is absent at tick 2 and returns at tick 3 */
+		uint32_t high = TIGHT_HIGH[t - 1u];
+
+		world(count != 0u ? count : high + 1u);
+		for (e = 1u; e <= high; e++) {
+			if (!(e == 4u && t % 2u == 1u)) {
 				put(e, e + (e % 2u == 0u ? 10u * t : 0u));
 			}
 		}
 		TEST_CHECK(tick(t) == KPNP_OK);
-		if (t == 1u) {
-			TEST_CHECK(kpnp_srv_tick_client(g.s, &g.s->slot[0], 8u) == KPNP_OK);
+		for (i = 0u; t == 1u && i < 2u; i++) {
+			TEST_CHECK(kpnp_srv_tick_client(g.s, &g.s->slot[i], 8u) == KPNP_OK);
 		}
-		g_tight_digest[t - 1u] = newest_digest(cap);
-		TEST_CHECK(snapshot(t, t - 1u, &out) == KPNP_OK && out.parts >= 1u);
-		g_tight_len[t - 1u] = out.part_end[out.parts - 1u];
-		TEST_ASSERT(g_tight_len[t - 1u] <= sizeof g_tight_bytes[0]);
-		memcpy(g_tight_bytes[t - 1u], g_parts, g_tight_len[t - 1u]);
+		tr->digest[t - 1u] = newest_digest(cap);
+		for (i = 0u; i < 2u; i++) {
+			uint64_t back = i + 1u;
+			size_t *len = &tr->len[t - 1u][i];
+
+			TEST_CHECK(tight_snapshot(i, t, t > back ? t - back : 0u, &out) == KPNP_OK && out.parts >= 1u);
+			*len = out.parts >= 1u ? out.part_end[out.parts - 1u] : 0u;
+			TEST_ASSERT(*len <= TIGHT_BYTES);
+			memcpy(tr->bytes[t - 1u][i], g_parts, *len);
+		}
 	}
+	tr->copied = counts().rows_copied;
+	tr->packed = counts().rows_packed;
 	finish();
 }
 
-/* The same world given with a tight count and with the full one, in a level that states its capacity, is stored as
-   the same rows and gives the same snapshot bytes: rows from the count on are absent, as rows of class 0 are. */
+/* The same world given with a tight count (the highest present entity plus one, so entities leave the count and
+   come back) and with the full one, in a level that states its capacity, is stored as the same rows, gives each
+   client, on bases one and two back, the same snapshot bytes, and copies and packs the same rows: rows from the
+   count on are absent, as rows of class 0 are. */
 static void tight_count_equals_full_count(void)
 {
-	uint64_t digest[TIGHT_TICKS];
-	static uint8_t bytes[TIGHT_TICKS][2048];
-	size_t len[TIGHT_TICKS];
+	const tight_trace *a = &g_tight[0];
+	const tight_trace *b = &g_tight[1];
 	uint32_t t;
+	size_t i;
 
-	tight_run(64u, 6u);
-	memcpy(digest, g_tight_digest, sizeof digest);
-	memcpy(bytes, g_tight_bytes, sizeof bytes);
-	memcpy(len, g_tight_len, sizeof len);
-	tight_run(64u, 64u);
+	tight_run(64u, 0u, &g_tight[0]);
+	tight_run(64u, 64u, &g_tight[1]);
 	for (t = 0u; t < TIGHT_TICKS; t++) {
-		TEST_CHECK(digest[t] == g_tight_digest[t]);
-		TEST_CHECK(len[t] == g_tight_len[t] && len[t] > 0u && memcmp(bytes[t], g_tight_bytes[t], len[t]) == 0);
+		TEST_CHECK_(a->digest[t] == b->digest[t], "tick %u: the newest rows", (unsigned)t + 1u);
+		for (i = 0u; i < 2u; i++) {
+			TEST_CHECK_(a->len[t][i] == b->len[t][i] && a->len[t][i] > 0u &&
+			                    memcmp(a->bytes[t][i], b->bytes[t][i], a->len[t][i]) == 0,
+			            "tick %u, client %u: the snapshot's bytes", (unsigned)t + 1u, (unsigned)i);
+		}
 	}
+	TEST_CHECK_(a->copied == b->copied && a->packed == b->packed, "copied %llu and %llu, packed %llu and %llu",
+	            (unsigned long long)a->copied, (unsigned long long)b->copied, (unsigned long long)a->packed,
+	            (unsigned long long)b->packed);
 }
 
 /* An entity past this tick's count is forgotten by the shadow as a row of class 0 is: when its row comes back with
@@ -1679,6 +1741,50 @@ static void row_past_the_count_is_forgotten(void)
 	}
 	before = counts();
 	TEST_CHECK(tick(4u) == KPNP_OK && counts().rows_copied == before.rows_copied + 7u); /* all copied again */
+	finish();
+}
+
+/* Entities 1 to n present with the values e gives, in a world of count rows. */
+static void present_to(size_t count, uint32_t n)
+{
+	uint32_t e;
+
+	world(count);
+	for (e = 1u; e <= n; e++) {
+		put(e, e);
+	}
+}
+
+/* The count the shadow last walked: 0 after a tick whose walk is refused, so no row is copied at the next; with no
+   stated capacity a count that falls short of the first clears the shadow past it too; and a new level's store,
+   reset at its first tick, starts with nothing to copy. */
+static void walked_count_forgotten(void)
+{
+	kpnp_tickstore_stats before;
+
+	server_with_classes(1u); /* no stated capacity: the first tick fixes it at 8 */
+	present_to(8u, 7u);
+	TEST_CHECK(tick(1u) == KPNP_OK && g.s->ts_walked == 8u);
+	present_to(4u, 3u);
+	before = counts();
+	TEST_CHECK(tick(2u) == KPNP_OK && g.s->ts_walked == 4u && absent(4u) && absent(7u));
+	TEST_CHECK(counts().rows_copied == before.rows_copied + 3u);
+	present_to(8u, 7u);
+	before = counts();
+	TEST_CHECK(tick(3u) == KPNP_OK && g.s->ts_walked == 8u);
+	TEST_CHECK(counts().rows_copied == before.rows_copied + 3u && counts().rows_packed == before.rows_packed + 4u);
+	present_to(8u, 7u);
+	g_row[7].xreal = f32_of(0x7F800000u); /* the judge refuses the last row: the walk fails */
+	TEST_CHECK(tick(4u) == KPNP_E_RANGE && g.s->ts_walked == 0u);
+	present_to(8u, 7u);
+	before = counts();
+	TEST_CHECK(tick(4u) == KPNP_OK && g.s->ts_walked == 8u);
+	TEST_CHECK(counts().rows_copied == before.rows_copied && counts().rows_packed == before.rows_packed + 7u);
+	before = counts(); /* the store is reset, not made again, at the new level's first tick: its counts run on */
+	next_level();
+	present_to(8u, 7u);
+	TEST_CHECK(tick(1u) == KPNP_OK && g.s->ts_walked == 8u);
+	TEST_CHECK(counts().rows_copied == before.rows_copied && counts().rows_packed == before.rows_packed + 7u);
 	finish();
 }
 
@@ -1834,6 +1940,7 @@ static void sweep_alloc_ticks(void)
 	TEST_MSG("%s (runs %llu)", res.check.first, (unsigned long long)res.runs);
 }
 
+
 TEST_LIST = {
 	{"stores_present_rows", stores_present_rows},
 	{"tick_numbers", tick_numbers},
@@ -1845,6 +1952,7 @@ TEST_LIST = {
 	{"capacity_sizes_the_store", capacity_sizes_the_store},
 	{"tight_count_equals_full_count", tight_count_equals_full_count},
 	{"row_past_the_count_is_forgotten", row_past_the_count_is_forgotten},
+	{"walked_count_forgotten", walked_count_forgotten},
 	{"entities_from_the_world", entities_from_the_world},
 	{"page_from_the_classes", page_from_the_classes},
 	{"budget_shared_with_level_blocks", budget_shared_with_level_blocks},

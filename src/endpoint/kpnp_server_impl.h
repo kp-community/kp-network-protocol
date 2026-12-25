@@ -178,7 +178,8 @@ struct kpnp_server {
 	uint8_t map[KPNP_MAP_MAX];
 	uint8_t title[KPNP_TITLE_MAX];
 	uint8_t move_id[KPNP_MOVE_ID_MAX];
-	size_t entity_capacity;          /* the current level's kpnp_level_desc.entity_capacity: 0, or every tick's count */
+	size_t entity_capacity;          /* the current level's kpnp_level_desc.entity_capacity: 0, or the most a tick's
+	                                    count may be */
 	size_t vis_bytes;                /* its vis_bytes: 0, or the longest "vis" a view gives */
 	kpnp_srv_class *first;           /* the classes of the current level */
 	kpnp_srv_class *last;
@@ -219,7 +220,8 @@ struct kpnp_server {
 	size_t ts_page;                  /* its page */
 	bool ts_fixed;                   /* a tick of the level is stored, and ts_count is the level's capacity */
 	size_t ts_count;                 /* the level's capacity: its entity_capacity, else the first stored tick's count */
-	size_t ts_walked;                /* the count of the last walked tick whose shadow stands (0: the shadow is forgotten) */
+	size_t ts_walked;                /* the count of the last walked tick whose shadow stands (0: the shadow is
+	                                    forgotten) */
 };
 
 /* ---- kpnp_server.c ---- */

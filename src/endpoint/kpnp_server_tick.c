@@ -13,11 +13,11 @@
 
    The store. It lives in an arena of its own over the server's allocator, made at the first tick and made again
    at the first tick of a level that it cannot hold: more entity numbers than it was made for (the level's
-   capacity, else the first count, at least TICK_ENTITIES_LEAST) or a row of the level's entity and player classes larger than its page. Any other
-   level's first tick resets it. A server states no max_entities of its own (4.5: that is a client's limit), so
-   the capacity sizes the store, and a tick of fewer rows than a stated capacity does not make it smaller. A
-   capacity past KPNP_TICKSTORE_ENTITIES_MAX, or a class declared after the first tick
-   whose rows are larger than the page, has no room: such a row is KPNP_E_NOMEM.
+   capacity, else the first count, at least TICK_ENTITIES_LEAST) or a row of the level's entity and player
+   classes larger than its page. Any other level's first tick resets it. A server states no max_entities of its
+   own (4.5: that is a client's limit), so the capacity sizes the store, and a tick of fewer rows than a stated
+   capacity does not make it smaller. A capacity past KPNP_TICKSTORE_ENTITIES_MAX, or a class declared after the
+   first tick whose rows are larger than the page, has no room: such a row is KPNP_E_NOMEM.
 
    The budget. tick_store_budget holds the store and the connections' level blocks (kpnp_server_impl.h), two a
    connection: each block takes at most a quarter of a connection's share of the budget, and at most
