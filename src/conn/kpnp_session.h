@@ -129,7 +129,7 @@ typedef struct kpnp_session_event {
 	kpnp_cmd_num cmd;            /* INPUT: the command's number */
 	kpnp_class_id class_id;      /* CEVENT, EVENT, BASELINE: the record's class */
 	kpnp_table_id table;         /* TABLE, TABLE_SET */
-	kpnp_snap_num snap;          /* SNAPSHOT: its number */
+	kpnp_snap_num snap;          /* SNAPSHOT: its number; INPUT: the "snap" of the INPUT the command was taken from (10) */
 	uint32_t entities;           /* SNAPSHOT: the entities it holds */
 	kpnp_msg_type type;          /* GAME_BYTES: the message the unit came in, LEGACY or GAMEDATA */
 	kpnp_entry_ix entry;         /* FILE_*: the manifest entry */
