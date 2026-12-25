@@ -413,6 +413,20 @@ class Scenes(unittest.TestCase):
                 self.assertNotIn("{", re.sub(r"(?m)^#.*$", "", filled))
                 self.assertIn(kl.LIMITS[limits], filled)
 
+    def test_every_scene_template_fills_lines_the_simulator_reads(self):
+        # kpnp-esim reads a line of at most 511 bytes and 48 words (esim_scenario.c), its comment left out
+        for name in sorted(os.listdir(kl.SCENES_DIR)):
+            if not name.endswith(".txt"):
+                continue
+            with open(os.path.join(kl.SCENES_DIR, name), encoding="utf-8") as f:
+                text = f.read()
+            limits = "twin" if name.startswith("twin") else "lab"
+            for clients in (1, 16, 32, 64):
+                for line in kl.fill_template(text, clients, "clean", limits).splitlines():
+                    body = line.split("#", 1)[0]
+                    self.assertLessEqual(len(line.encode("utf-8")), 511, f"{name} at {clients}: {line[:40]}")
+                    self.assertLessEqual(len(body.split()), 48, f"{name} at {clients}: {line[:40]}")
+
     def test_the_suites(self):
         quick = [(c["scene"], c["clients"]) for c in kl.suite_cases("quick")]
         self.assertEqual(quick, [("normal", 8), ("normal", 64), ("fight", 16), ("level", 8)])
