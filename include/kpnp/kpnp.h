@@ -64,15 +64,15 @@
 
    Layout. Members are fixed-width types, pointers and size_t, placed so that each starts where the one before it
    ends, and the struct ends where its last member ends, on 32-bit and 64-bit targets alike: the size, then 64-bit
-   members, then pointers and size_t, then 32-bit and smaller members. The room after size holds a 32-bit member
-   or pad. A pad fills room the layout needs, whatever its type: a uint32_t after the size or at the end, a size_t
-   where a struct with 64-bit members would otherwise have an odd count of pointer-wide members, a narrower one
-   beside a narrow member, or a byte array after checked text in an event. It has one of two names: pad for the
-   first pad of a struct (a struct inside an event counts as its own), pad_end for a second. The proof is the
-   generated tests/api/layout_asserts.h, which every build compiles; its generator refuses a pad of any other
-   name. The caller sets every pad of what it gives to zero, and the library refuses a struct whose pad is not
-   zero with KPNP_E_INVALID, so that a later version can give the room a meaning. The library writes zero into the
-   pads of what it fills.
+   members, then pointers and size_t, then 32-bit and smaller members; members added by a later revision follow
+   the first ones in the same order. The room after size holds a 32-bit member or pad. A pad fills room the layout
+   needs, whatever its type: a uint32_t after the size or at the end, a size_t where a struct with 64-bit members would
+   otherwise have an odd count of pointer-wide members, a narrower one beside a narrow member, or a byte array after
+   checked text in an event. It has one of two names: pad for the first pad of a struct (a struct inside an event counts
+   as its own), pad_end for a second. The proof is the generated tests/api/layout_asserts.h, which every build compiles;
+   its generator refuses a pad of any other name. The caller sets every pad of what it gives to zero, and the library
+   refuses a struct whose pad is not zero with KPNP_E_INVALID, so that a later version can give the room a meaning. The
+   library writes zero into the pads of what it fills.
 
    Flags and widths. A yes-or-no member of a struct is a uint32_t that is 0 or 1 (anything else is
    KPNP_E_INVALID), so the layout stays fixed; a yes-or-no parameter is a bool. A set of flag bits the RFC defines
@@ -352,10 +352,10 @@ typedef struct kpnp_outgoing {
    Fresh fields. A field of an entity or player class declared with KPNP_FIELD_FRESH (8.2) is sent only in a record that
    does not start from the base: for an entity new to the client, in a snapshot with no base, after a class change, or
    when the server starts the record afresh. A record from the base leaves it out even when its value changed, so a
-   client holds the value its base holds. The flag means nothing in a class of another kind, nor on "event" (16), which
-   every record starts from zero; the library sends it as declared, and kpnp_server_classes accepts it on any field, as
-   it accepts any flag bit. A client reads it in kpnp_field_info.flags and holds the field as its records give it; what
-   the value means for an entity that stays is the registry's (16).
+   client holds the value its base holds. The flag means nothing in a class of another kind, nor on an entity class's
+   "event" (16), which every record starts from zero; the library sends it as declared, and kpnp_server_classes
+   accepts it on any field, as it accepts any flag bit. A client reads it in kpnp_field_info.flags and holds the
+   field as its records give it; what the value means for an entity that stays is the registry's (16).
 
    Narrow members. The following are judged when the class is declared, never as a protocol error on a later value
    (7.4 closes the values that are protocol errors):
@@ -1021,9 +1021,9 @@ typedef struct kpnp_server_event {
 	   acked is the "snap" of the INPUT the command was taken from, the newest snapshot the client then held
 	   complete, or 0 when it named none (it held none of the level, or it asked for snapshots with no base). When
 	   acked_known is 1, acked_tick is the tick that snapshot describes; acked_known is 0 when acked is 0 or the
-	   server no longer keeps that snapshot (dropped below a newer acknowledgement, which can arrive while the command
-	   waits for room in the event queue; beyond the client's history; or given up for memory: 8.3). All three are
-	   zero for every other kind. A caller built before KPNP_API_REVISION 2 sets the size it was built with and is
+	   server no longer keeps that snapshot (dropped below a newer acknowledgement; beyond the client's history or
+	   given up for memory, which can happen while the command waits for room in the event queue: 8.3). All three
+	   are zero for every other kind. A caller built before KPNP_API_REVISION 2 sets the size it was built with and is
 	   given none of them; sizes between that one and this struct's, in steps of 8, are given the members within them.
 	   These members follow u, so no later event kind may have a body larger than u has now. */
 	kpnp_snap_num acked;
