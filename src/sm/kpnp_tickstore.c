@@ -882,6 +882,28 @@ kpnp_result kpnp_tickstore_event(const kpnp_tickstore *ts, kpnp_entity e, uint64
 	return KPNP_OK;
 }
 
+/* The contract is the header's. The store keeps one event an entity, its newest, which stands for the greatest
+   since the client's snapshot before: it is given when its tick is after *last (with last NULL, at the newest
+   tick). The client is checked and otherwise not read. */
+kpnp_result kpnp_tickstore_event_due(const kpnp_tickstore *ts, size_t client, kpnp_entity e, const kpnp_tick *last,
+                                     uint64_t *value)
+{
+	const ts_event *x;
+	bool due;
+
+	if (client_at(ts, client) == NULL || value == NULL || e.v >= ts->cfg.entities) {
+		return KPNP_E_INVALID;
+	}
+	x = &ts->ev[e.v];
+	if (last != NULL) {
+		due = x->t.v > last->v;
+	} else {
+		due = ts->newest != NONE && x->t.v == ts->slot[ts->newest].t.v;
+	}
+	*value = x->v != 0u && due ? x->v : 0u;
+	return KPNP_OK;
+}
+
 /* ---- histories: the calls ---- */
 
 static void client_drop_all(kpnp_tickstore *ts, ts_client *c)

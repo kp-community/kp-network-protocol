@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-15",
- "source_sha256": "29d64e15e1312db95d7fd2a25485c1dff0d96ee03c0d57fb9e97c3a039b4b272",
+ "draft": "-16",
+ "source_sha256": "663df1ab3ba22fb295bd7c507cbeb95746306e8371fa00a1071aafa0352f247a",
  "messages": [
   {
    "type": 0,
@@ -854,6 +854,12 @@
    "name": "exact",
    "meaning": "the field is exact",
    "section": "7.2"
+  },
+  {
+   "value": 1,
+   "name": "fresh",
+   "meaning": "the field is fresh",
+   "section": "7.2"
   }
  ],
  "demo_kinds": [
@@ -974,6 +980,11 @@
   "classes": [
    {
     "name": "kp.entity",
+    "kind": 1,
+    "section": "16"
+   },
+   {
+    "name": "kp.beam",
     "kind": 1,
     "section": "16"
    },
@@ -2584,6 +2595,29 @@
  },
  "recommended_order": {
   "kp.entity": [
+   "frame",
+   "angles.y",
+   "origin.y",
+   "origin.x",
+   "effects",
+   "origin.z",
+   "renderfx2",
+   "old_origin.x",
+   "old_origin.y",
+   "old_origin.z",
+   "angles.z",
+   "lighting",
+   "angles.x",
+   "event",
+   "modelindex",
+   "parts",
+   "solid",
+   "renderfx",
+   "skinnum",
+   "sound",
+   "scale"
+  ],
+  "kp.beam": [
    "frame",
    "angles.y",
    "origin.y",

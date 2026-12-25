@@ -224,6 +224,13 @@ bool kpnp_tickstore_same_rows(kpnp_tickstore *ts, const kpnp_tickstore_row *a, c
 /* 16: entity e's newest non-zero "event" of the level and the tick it was given at; KPNP_EMPTY when it had none. */
 kpnp_result kpnp_tickstore_event(const kpnp_tickstore *ts, kpnp_entity e, uint64_t *value, kpnp_tick *t);
 
+/* 16: the event entity e's record carries in the client's snapshot: the greatest event entity e had since the
+   client's snapshot before. last is NULL for the client's first snapshot of the level (the event of the newest
+   tick); otherwise *last is the tick of the snapshot the store last kept for the client. KPNP_OK with *value 0 for
+   none; KPNP_E_INVALID for no such slot or an entity number at or past the configured count. */
+kpnp_result kpnp_tickstore_event_due(const kpnp_tickstore *ts, size_t client, kpnp_entity e, const kpnp_tick *last,
+                                     uint64_t *value);
+
 /* ---- histories ---- */
 
 /* A client slot begins (a connection takes it, or its level begins): its snapshots go, its mark is cleared, its

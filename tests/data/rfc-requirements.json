@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-15",
- "source_sha256": "29d64e15e1312db95d7fd2a25485c1dff0d96ee03c0d57fb9e97c3a039b4b272",
+ "draft": "-16",
+ "source_sha256": "663df1ab3ba22fb295bd7c507cbeb95746306e8371fa00a1071aafa0352f247a",
  "requirements": [
   {
    "id": "REQ-TERM-001",
@@ -4126,6 +4126,58 @@
    "successor": []
   },
   {
+   "id": "REQ-RECORD-011",
+   "section": "8.2",
+   "kind": "MUST NOT",
+   "actor": "server",
+   "context": null,
+   "text": "In a record without head bit 1 a server MUST NOT set the head bit of a fresh field, even when the value has changed since the base; the field keeps its start value, the one the base holds.",
+   "fingerprint": "8a51a0eec34aea306cd524d9ea5ba2623a2d36ce9ae12050f07521fde61e7297",
+   "status": "active",
+   "since": "-16",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-RECORD-012",
+   "section": "8.2",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "A client that finds the bit of a fresh field set in a record without head bit 1 applies the value as any other.",
+   "fingerprint": "c39309d2a7133231a725a72902ad13d20622a5975f51d4b5e839c1bef0f35846",
+   "status": "active",
+   "since": "-16",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-RECORD-013",
+   "section": "8.2",
+   "kind": "RULE",
+   "actor": "either",
+   "context": null,
+   "text": "Bit 1 has no effect in a class of kind 3, 4 or 5, whose records never start from a base, nor on the field \"event\" (Section 16).",
+   "fingerprint": "f648454b7f252c1650a855ca0fa22513222d9c797236c9498bd1d1c022312b2d",
+   "status": "active",
+   "since": "-16",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-RECORD-014",
+   "section": "8.2",
+   "kind": "SHOULD NOT",
+   "actor": "server",
+   "context": null,
+   "text": "A server SHOULD NOT set it on an exact field (Section 7.4): movement code reads such a field from every record, and a value held at its start would make the client's prediction part from the server's.",
+   "fingerprint": "e7a70628c3dcef9fc39c3115d2b00b2c52bdede99f6b24e526247a38710572e9",
+   "status": "active",
+   "since": "-16",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-RECORD-002",
    "section": "8.2",
    "kind": "PROTOCOL_ERROR",
@@ -5413,6 +5465,19 @@
    "successor": []
   },
   {
+   "id": "REQ-INPUT-019",
+   "section": "10",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "A command that a client repeats is taken from the first INPUT that arrives with it.",
+   "fingerprint": "362516833886bd3099e7ea33b1e8f70df096b7c36408284c9efaa26628942657",
+   "status": "active",
+   "since": "-16",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-INPUT-014",
    "section": "10",
    "kind": "RULE",
@@ -6635,6 +6700,19 @@
    "successor": []
   },
   {
+   "id": "REQ-COMPAT-021",
+   "section": "14.3",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "For a level run by a classic module the server declares the classes and tables of Section 16 that describe the state of [GAMEAPI]: the entity class \"kp.entity\", with \"kp.beam\" beside it when the old origin of \"kp.entity\" is declared fresh (Section 16), one player class, one input class, the sound event class, and one table for each range of configuration strings.",
+   "fingerprint": "9b16c69b379de7fb83285665e65cb40b503365aec160652a03e7d83457ad48b6",
+   "status": "active",
+   "since": "-16",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-COMPAT-009",
    "section": "14.3",
    "kind": "SHOULD",
@@ -6817,6 +6895,45 @@
    "successor": []
   },
   {
+   "id": "REQ-REG-022",
+   "section": "16",
+   "kind": "SHOULD",
+   "actor": "server",
+   "context": null,
+   "text": "A server SHOULD declare old_origin.x, old_origin.y and old_origin.z of \"kp.entity\" as fresh fields (Section 8.2): only a client to which the entity is new needs them, to start its movement there, as protocol 32 sends the old origin only for an entity that is new to the client.",
+   "fingerprint": "bdcce7d485d76b0a65a8b3c135431f912c788248365742bcbd5094cd505d5ca0",
+   "status": "active",
+   "since": "-16",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-023",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "For an entity that stays, in a class whose old origin is fresh, a client takes as its old origin the origin that its snapshot before shows for it, as a protocol 32 client does.",
+   "fingerprint": "8b0f685ffef7af6eded94d4e9654efbcf3cc322dae1aa2eddf0d517bb2b41959",
+   "status": "active",
+   "since": "-16",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-024",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "The old origin of an entity drawn as a beam is the beam's other end, which changes while the entity stays: a server gives such an entity the class \"kp.beam\", in which the old origin is not fresh.",
+   "fingerprint": "7408675a86b0a6e9b2db17ff0748c8fc5b6b619b7e6c73615e59312300e5c38d",
+   "status": "active",
+   "since": "-16",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-REG-016",
    "section": "16",
    "kind": "RULE",
@@ -6852,6 +6969,32 @@
    "fingerprint": "a421dfbf37ea03325f4df022a0540231672625d79a3845df14b17ff39e9e6afb",
    "status": "active",
    "since": "-11",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-025",
+   "section": "16",
+   "kind": "MUST",
+   "actor": "server",
+   "context": null,
+   "text": "A server that sends a client fewer snapshots than ticks MUST give as an entity's event, in a record it sends that client, the greatest of the events the entity had at the ticks after the last snapshot it sent that client, up to the snapshot's own tick, or zero when it had none; a value of zero at a tick is no event, and events are compared as the field holds them (Section 7.3).",
+   "fingerprint": "94e61e29f07e1da52a45018b904c2831acecc5b280c6a0858208110622f2c543",
+   "status": "active",
+   "since": "-16",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-026",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "In a client's first snapshot of a level the event is that of the snapshot's tick.",
+   "fingerprint": "91501e933b3e64d27720157ee04ff512f21cc5cb8665bde2e31fffeb12ebb848",
+   "status": "active",
+   "since": "-16",
    "retired_in": null,
    "successor": []
   },

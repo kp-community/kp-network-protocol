@@ -16,5 +16,8 @@
   {"test": "unit.api", "case": "server_due_lists", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_due"], "presets": "all", "reference": null},
   {"test": "unit.api", "case": "client_demo_stats_before_start", "level": "L2", "covers": ["api:kpnp_client_demo_stats", "type:kpnp_demo_rec_stats"], "presets": "all", "reference": null},
   {"test": "unit.api", "case": "demo_peek_on_new_player", "level": "L2", "covers": ["api:kpnp_demo_player_peek_time"], "presets": "all", "reference": null},
-  {"test": "unit.api", "case": "event_kinds_distinct", "level": "L2", "covers": ["api:kpnp_client_next_event", "api:kpnp_demo_player_next_event", "api:kpnp_server_next_event"], "presets": "all", "reference": null}
+  {"test": "unit.api", "case": "event_kinds_distinct", "level": "L2", "covers": ["api:kpnp_client_next_event", "api:kpnp_demo_player_next_event", "api:kpnp_server_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.api", "case": "server_event_sizes_accepted", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_next_event", "type:kpnp_server_event"], "presets": "all", "reference": null},
+  {"test": "unit.api", "case": "server_event_sizes_refused", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_next_event", "type:kpnp_server_event"], "presets": "all", "reference": null},
+  {"test": "unit.api", "case": "fresh_field_declared", "level": "L2", "covers": ["msg:CLASSDEF", "api:kpnp_server_classes", "api:kpnp_client_class_field"], "presets": "all", "reference": null}
  ]}
