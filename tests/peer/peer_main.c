@@ -194,13 +194,13 @@ static bool apply_word(peer_opts *o, uint32_t bit, const char *value, bool *ok, 
 	switch (bit) {
 	case OPT_JUDGE:
 		*why = "--judge takes world or connection";
-		o->connection_only = strcmp(value, "connection") == 0;
-		*ok = o->connection_only || strcmp(value, "world") == 0;
+		o->connection_only = value != NULL && strcmp(value, "connection") == 0;
+		*ok = o->connection_only || (value != NULL && strcmp(value, "world") == 0);
 		return true;
 	case OPT_CLASSES:
 		*why = "--classes takes classic or kingpin";
-		o->classes = strcmp(value, "kingpin") == 0 ? PEER_CLASSES_KINGPIN : PEER_CLASSES_CLASSIC;
-		*ok = o->classes == PEER_CLASSES_KINGPIN || strcmp(value, "classic") == 0;
+		o->classes = value != NULL && strcmp(value, "kingpin") == 0 ? PEER_CLASSES_KINGPIN : PEER_CLASSES_CLASSIC;
+		*ok = o->classes == PEER_CLASSES_KINGPIN || (value != NULL && strcmp(value, "classic") == 0);
 		return true;
 	case OPT_LINK:
 		*why = "not a link profile";
