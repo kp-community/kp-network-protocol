@@ -12,6 +12,7 @@
   {"test": "unit.session_input", "case": "records_read_alone", "level": "L2", "covers": ["record:input", "msg:INPUT"], "presets": "all", "reference": null},
   {"test": "unit.session_input", "case": "lower_newest_is_no_error", "level": "L2", "covers": ["REQ-INPUT-003"], "presets": "all", "reference": null},
   {"test": "unit.session_input", "case": "reordered_datagrams_keep_the_newer_snap", "level": "L2", "covers": ["REQ-BASE-005", "type:kpnp_snap_num"], "presets": "all", "reference": null},
+  {"test": "unit.session_input", "case": "event_carries_the_snap_of_its_input", "level": "L2", "covers": ["REQ-INPUT-019", "REQ-BASE-005", "msg:INPUT"], "presets": "all", "reference": null},
   {"test": "unit.session_input", "case": "two_inputs_in_one_datagram", "level": "L2", "covers": ["REQ-BASE-005"], "presets": "all", "reference": null},
   {"test": "unit.session_input", "case": "datagram_noted_after_counting", "level": "L2", "covers": ["REQ-BASE-005", "type:kpnp_seq"], "presets": "all", "reference": null},
   {"test": "unit.session_input", "case": "ack_ahead_is_a_protocol_error", "level": "L2", "covers": ["msg:INPUT", "type:kpnp_snap_num"], "presets": "all", "reference": null},
