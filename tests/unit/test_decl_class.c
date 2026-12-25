@@ -9,6 +9,7 @@
 
 #include "acutest.h"
 #include "base/kpnp_count.h"
+#include "codec/kpnp_layout.h"
 #include "kpnp/codec/decl.h"
 #include "kpnp_test_a2.h"
 #include "kpnp_test_arena.h"
@@ -365,6 +366,86 @@ static void unknown_bits_and_rate_ignored(void)
 	TEST_CHECK(f.flags == 0xFEu);
 	class_head(&x, 8u, 77u, "MYMOD_odd", 0u, 0u); /* a kind this document does not define */
 	CHECK_R(read_class(span_of(&x), &c), KPNP_OK);
+}
+
+/* The fields of the classes of fresh_by_kind, as a CLASSDEF declares them: bit 1 alone, no flag, bits 0 and 1, and
+   the registered "event" of an entity class (form 0, encoding 1) with bit 1. */
+static const struct {
+	const char *name;
+	uint64_t enc;
+	uint64_t flags;
+} FRESH_FIELDS[] = {{"MYMOD_a", 0u, 2u}, {"MYMOD_b", 0u, 0u}, {"MYMOD_c", 0u, 3u}, {"event", 1u, 2u}};
+
+/* The class of kind with the fields of FRESH_FIELDS, the client's way (a CLASSDEF body read) when client, else the
+   server's (a kpnp_classdef compiled). */
+static const kpnp_class *fresh_class(uint64_t kind, bool client)
+{
+	kpnp_fielddef fd[COUNT_OF(FRESH_FIELDS)];
+	kpnp_classdef d;
+	const kpnp_class *c = NULL;
+	uint64_t rate = kind == KPNP_KIND_CLIENT_EVENT ? 10u : 0u;
+	body x;
+	size_t i;
+
+	class_head(&x, 9u + kind, kind, "MYMOD_fresh", rate, COUNT_OF(FRESH_FIELDS));
+	memset(fd, 0, sizeof fd);
+	for (i = 0u; i < COUNT_OF(FRESH_FIELDS); i++) {
+		field(&x, FRESH_FIELDS[i].name, 0u, FRESH_FIELDS[i].enc, 0u, FRESH_FIELDS[i].flags);
+		fd[i].size = (uint32_t)sizeof fd[i];
+		fd[i].enc = FRESH_FIELDS[i].enc;
+		fd[i].flags = FRESH_FIELDS[i].flags;
+		fd[i].name.len = (uint8_t)strlen(FRESH_FIELDS[i].name);
+		/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): a counted text, its length beside it */
+		memcpy(fd[i].name.text, FRESH_FIELDS[i].name, fd[i].name.len);
+	}
+	if (client) {
+		CHECK_R(read_class(span_of(&x), &c), KPNP_OK);
+		return c;
+	}
+	memset(&d, 0, sizeof d);
+	d.size = (uint32_t)sizeof d;
+	d.id = kpnp_class_id_of((uint32_t)(9u + kind));
+	d.kind = kind;
+	d.rate = rate;
+	d.fields = fd;
+	d.field_count = COUNT_OF(fd);
+	d.name.len = 11u;
+	/* NOLINTNEXTLINE(bugprone-not-null-terminated-result): a counted text, its length beside it */
+	memcpy(d.name.text, "MYMOD_fresh", 11u);
+	CHECK_R(kpnp_class_compile(&d, &fx.a2.env, &fx.arena, &c), KPNP_OK);
+	return c;
+}
+
+/* 7.2, 8.2, REQ-RECORD-013: flag bit 1 makes a field fresh in a class of kind 1 or 2, with or without bit 0, and
+   never in kinds 3, 4 and 5, nor on the field "event" of an entity class (16), nor without the bit; a class with a
+   fresh field says so. A player class's field of that name is not the registered one, and bit 1 holds there. A
+   client reading a CLASSDEF compiles the bit as a server compiling its declaration does, and keeps it in the field's
+   flags. */
+static void fresh_by_kind(void)
+{
+	uint64_t kind;
+	int way;
+
+	setup();
+	for (way = 0; way < 2; way++) {
+		for (kind = KPNP_KIND_ENTITY; kind <= KPNP_KIND_CLIENT_EVENT; kind++) {
+			const kpnp_class *c = fresh_class(kind, way == 0);
+			bool held = kind == KPNP_KIND_ENTITY || kind == KPNP_KIND_PLAYER;
+			kpnp_fielddef f;
+
+			TEST_ASSERT(c != NULL);
+			TEST_CHECK_(c->has_fresh == held, "kind %llu, way %d", (unsigned long long)kind, way);
+			TEST_CHECK(c->fields[0].fresh == held && c->fields[2].fresh == held);
+			TEST_CHECK(!c->fields[1].fresh);
+			TEST_CHECK(c->fields[3].fresh == (kind == KPNP_KIND_PLAYER)); /* "event" is registered for kind 1 only */
+			memset(&f, 0, sizeof f);
+			f.size = (uint32_t)sizeof f;
+			CHECK_R(kpnp_class_field(c, 0u, &f), KPNP_OK);
+			TEST_CHECK(f.flags == KPNP_FIELD_FRESH);
+		}
+	}
+	TEST_CHECK(fresh_class(KPNP_KIND_ENTITY, true)->fields[3].stateless);
+	TEST_CHECK(!fresh_class(KPNP_KIND_PLAYER, true)->fields[3].stateless);
 }
 
 /* 7.2: bytes after the last field are ignored. */
@@ -862,6 +943,7 @@ TEST_LIST = {
 	{"compile_errors_reach_the_reader", compile_errors_reach_the_reader},
 	{"class_number_range", class_number_range},
 	{"unknown_bits_and_rate_ignored", unknown_bits_and_rate_ignored},
+	{"fresh_by_kind", fresh_by_kind},
 	{"trailing_bytes_ignored", trailing_bytes_ignored},
 	{"bad_field_name", bad_field_name},
 	{"arena_full", arena_full},

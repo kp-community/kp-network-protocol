@@ -24,6 +24,8 @@
    "covers": ["primitive:bits"], "presets": "all", "reference": null},
   {"test": "unit.bytes", "case": "bits_helpers", "level": "L2",
    "covers": ["primitive:bits"], "presets": "all", "reference": null},
+  {"test": "unit.bytes", "case": "bits_clear", "level": "L2",
+   "covers": ["primitive:bits"], "presets": "all", "reference": null},
   {"test": "unit.bytes", "case": "bits_roundtrip", "level": "L2",
    "covers": ["REQ-INT-002", "primitive:bits"], "presets": "all", "reference": null},
   {"test": "unit.bytes", "case": "bits_canonical", "level": "L2",

@@ -1398,6 +1398,39 @@ static void run_from_tail(void)
 	TEST_CHECK(kpnp_writer_result(&sub) == KPNP_E_BUFFER && kpnp_writer_written(&sub).n == 0);
 }
 
+/* clearing a bit leaves its neighbours, clearing a clear bit changes nothing, and a bit past the last the wire can
+   carry is not touched */
+static void bits_clear(void)
+{
+	kpnp_bits b;
+	kpnp_bits before;
+
+	memset(&b, 0, sizeof b);
+	kpnp_bits_set(&b, 2);
+	kpnp_bits_set(&b, 3);
+	kpnp_bits_set(&b, 64);
+	kpnp_bits_clear(&b, 3);
+	TEST_CHECK(kpnp_bits_test(&b, 2) && !kpnp_bits_test(&b, 3) && kpnp_bits_test(&b, 64));
+	kpnp_bits_clear(&b, 64);
+	TEST_CHECK(kpnp_bits_highest(&b) == 3);
+	kpnp_bits_clear(&b, 64);
+	kpnp_bits_clear(&b, 0);
+	TEST_CHECK(kpnp_bits_highest(&b) == 3 && kpnp_bits_test(&b, 2));
+	kpnp_bits_set(&b, KPNP_BITSTR_MAX_BITS - 1u);
+	kpnp_bits_clear(&b, KPNP_BITSTR_MAX_BITS - 1u);
+	TEST_CHECK(kpnp_bits_highest(&b) == 3);
+
+	/* a spare bit of the last word, set straight in the words: clearing bit 259 or a bit far past it leaves every
+	   word as it was */
+	b.w[KPNP_BITS_WORDS - 1u] |= UINT64_C(1) << (KPNP_BITSTR_MAX_BITS % KPNP_BITS_WORD_BITS);
+	before = b;
+	kpnp_bits_clear(&b, KPNP_BITSTR_MAX_BITS);
+	kpnp_bits_clear(&b, 100000);
+	TEST_CHECK(memcmp(&b, &before, sizeof b) == 0);
+	kpnp_bits_clear(&b, 2);
+	TEST_CHECK(kpnp_bits_highest(&b) == 0);
+}
+
 TEST_LIST = {
 	{ "varint_accept_a2", varint_accept_a2 },
 	{ "varint_reject", varint_reject },
@@ -1411,6 +1444,7 @@ TEST_LIST = {
 	{ "bits_a2", bits_a2 },
 	{ "bits_reject", bits_reject },
 	{ "bits_helpers", bits_helpers },
+	{ "bits_clear", bits_clear },
 	{ "bits_roundtrip", bits_roundtrip },
 	{ "bits_canonical", bits_canonical },
 	{ "string_a2", string_a2 },

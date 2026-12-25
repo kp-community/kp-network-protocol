@@ -23,6 +23,13 @@
   {"test": "unit.snapenc", "case": "class_not_acknowledged_left_out", "level": "L2", "covers": ["record:entity", "record:player"], "presets": "all", "reference": null},
   {"test": "perf.snap_cost", "case": "shared_base_work_is_one_clients", "level": "L2", "covers": ["record:entity", "REQ-BASE-001"], "presets": "all", "reference": null},
   {"test": "perf.snap_cost", "case": "own_views_decode_at_most_the_world", "level": "L2", "covers": ["record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc", "case": "fresh_moving_entity", "level": "L2x", "covers": ["REQ-RECORD-011", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc", "case": "fresh_from_zero_and_a_baseline", "level": "L2x", "covers": ["REQ-RECORD-011", "record:baseline"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc", "case": "fresh_class_change_to_a_beam", "level": "L2x", "covers": ["REQ-RECORD-011", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc", "case": "fresh_two_starts_one_tick", "level": "L2x", "covers": ["REQ-RECORD-011", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc", "case": "fresh_player_field", "level": "L2x", "covers": ["REQ-RECORD-011", "record:player"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc", "case": "fresh_change_alone_after_the_cut", "level": "L2", "covers": ["REQ-RECORD-011", "REQ-PART-007"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc", "case": "world_chain_fresh", "level": "L2x", "covers": ["REQ-RECORD-011", "record:entity", "record:player"], "presets": "all", "reference": null},
   {"test": "perf.snap_cost", "case": "ranked_encodes_each_record_once", "level": "L2", "covers": ["record:entity", "REQ-PART-007"], "presets": "all", "reference": null},
   {"test": "xcodec.repl", "case": null, "level": "L2x", "covers": ["msg:SNAP", "msg:EVENT", "msg:CEVENT", "msg:INPUT", "record:entity", "record:player", "record:event", "record:client_event", "record:input"], "presets": "all", "reference": null}
  ]}
