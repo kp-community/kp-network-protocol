@@ -2370,18 +2370,27 @@ Table of Contents
 
    Each coordinate of a position, as an integer of eighths of a unit,
    lies from -2147483648 to 2147483647.  A server MUST NOT send a
-   position with a coordinate outside that range.  A client MUST hold
-   a coordinate within that range exactly, and MUST NOT pass it
-   through a float or any other step that changes it before it uses
-   it as an integer.  A coordinate outside the range, in an item of
-   kind 6 or in the three integers of kinds 2 or 3 read as a position,
-   is a protocol error.  Where the layout has a position the client
-   MUST accept one item of kind 6, and MUST also accept three items of
-   kind 2 or three of kind 3, which it reads as eighths of a unit;
-   this serves a module that scales a position itself and writes it as
-   integers.  Any other item whose kind does not suit the layout, an
-   item kind the client does not know, or a body that ends inside a
-   message, is a protocol error.
+   position with a coordinate outside that range.  A client MUST
+   accept every coordinate within that range, and MUST NOT wrap or
+   limit one.  The coordinate in units is the integer divided by
+   eight.  A client that keeps positions in IEEE 754 binary32
+   [IEEE754] takes the binary32 value nearest to that quotient, ties
+   to even; a client that keeps them in a wider type keeps the
+   quotient itself.  A coordinate that a server made from the
+   binary32 value a module passed to the position call comes back
+   exactly as it was sent, at any distance: beyond 16777216 eighths
+   such a value times eight is a whole number.  Only a coordinate
+   that is no such product, beyond 16777216 eighths, is rounded.
+   The movement state does not travel in GAMEDATA; Section 7.4's
+   rule for exact fields governs it.  A coordinate outside the
+   range, in an item of kind 6 or in the three integers of kinds 2 or
+   3 read as a position, is a protocol error.  Where the layout has a
+   position the client MUST accept one item of kind 6, and MUST also
+   accept three items of kind 2 or three of kind 3, which it reads as
+   eighths of a unit; this serves a module that scales a position
+   itself and writes it as integers.  Any other item whose kind does
+   not suit the layout, an item kind the client does not know, or a
+   body that ends inside a message, is a protocol error.
 
    An integer item holds the integer that the game module passed to
    the write call, which is a signed number of 32 bits.  An item of
@@ -4005,6 +4014,13 @@ A.2.  Test Vectors
    (kind 1, the integer 300) reads as 44, and the item 01 01 (kind 1,
    the integer -1) reads as 255.  Where the layout has a short, the
    item 02 E0 C5 08 (kind 2, the integer 70000) reads as 4464.
+
+   A position coordinate beyond 16777216 eighths, which a client that
+   keeps positions in binary32 rounds to the nearest value, ties to
+   even (Section 9.3).  Each of these items has the other two
+   coordinates 0.  The item 06 82 80 80 10 00 00 (a coordinate of
+   16777217 eighths) reads as 2097152.0 units, and the item 06 86 80
+   80 10 00 00 (16777219 eighths) as 2097152.5 units.
 
    A MANIFEST body with one entry: "maps/sr1.bsp", 1234567 bytes, a
    hash of the bytes 00 to 1F, flags 3:
@@ -6076,12 +6092,13 @@ Appendix C.  Change Log
       not on every level that is not open (owner, 2026-12-23).
 
    o  Section 9.3: a position coordinate lies within 32 bits of
-      eighths; a server sends none outside, a client holds one within
-      exactly, and one outside is a protocol error.  An integer item
-      holds a signed 32-bit integer; a client keeps the low bits that
-      its layout holds, as protocol 32 does, and refuses none for
-      being wider.  A level that is not open only because of its map
-      uses LEGACY as an open level does.
+      eighths; a server sends none outside, a client accepts every one
+      within and keeps the nearest value its position type holds, and
+      one outside is a protocol error.  An integer item holds a signed
+      32-bit integer; a client keeps the low bits that its layout
+      holds, as protocol 32 does, and refuses none for being wider.  A
+      level that is not open only because of its map uses LEGACY as an
+      open level does.
 
    o  Section 14.3: the bytes of a module on a level beyond protocol 32
       travel as GAMEDATA; such a level names the movement code of the
