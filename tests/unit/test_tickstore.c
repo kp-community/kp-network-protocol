@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.tickstore: the server's tick store (sm/kpnp_tickstore.h) on the classes of a classic level (RFC 14.3): ticks
-   kept or refused whole, the newest "event" of each entity (16), histories put, read and dropped below an
-   acknowledgement (8.3), reference counts under random acknowledgements against a model, the order of eviction at the
-   budget and the mark it leaves, the memory a level gives back, the size of a client's level block, and an allocation
-   sweep. The rows of a seeded world, stored and read back, are compared with the wire values the reference model gives
+   kept or refused whole, the newest "event" of each entity and the greatest since each client's last snapshot (16),
+   histories put, read and dropped below an acknowledgement (8.3), reference counts under random acknowledgements
+   against a model, the order of eviction at the budget and the mark it leaves, the memory a level gives back, the
+   size of a client's level block, and an allocation sweep. The rows of a seeded world, stored and read back, are compared with the wire values the reference model gives
    (written from the RFC alone). */
 
 #include <stddef.h>
@@ -186,10 +186,13 @@ static void create_refusals(void)
 	c = config(BIG_BUDGET, 2u, 4096u, 0u);
 	TEST_CHECK(kpnp_tickstore_page_bytes(&c) == 4097u * 8u);
 	TEST_CHECK(kpnp_tickstore_default_budget(1u, 2u) == KPNP_TICKSTORE_BUDGET_MIN);
-	TEST_CHECK(kpnp_tickstore_default_budget(64u, 0u) == (size_t)64u * KPNP_TICKSTORE_CLIENT_BUDGET);
+	/* each client slot also takes its kept events, 8 bytes an entity number and the list (16) */
+	TEST_CHECK(kpnp_tickstore_default_budget(64u, 0u) ==
+	           (size_t)64u * (KPNP_TICKSTORE_CLIENT_BUDGET + KPNP_TICKSTORE_EVENT_HEAD));
 	TEST_CHECK(kpnp_tickstore_default_budget(64u, 2048u) ==
-	           (size_t)64u * KPNP_TICKSTORE_CLIENT_BUDGET +
+	           (size_t)64u * (KPNP_TICKSTORE_CLIENT_BUDGET + 2048u * 8u + KPNP_TICKSTORE_EVENT_HEAD) +
 	                   (size_t)2048u * KPNP_TICKSTORE_TICKS_HELD * KPNP_TICKSTORE_ROW_BUDGET);
+	TEST_CHECK(kpnp_tickstore_default_budget(2u, SIZE_MAX / 8u) == SIZE_MAX); /* the kept events alone pass it */
 	TEST_CHECK(kpnp_tickstore_default_budget(SIZE_MAX, 0u) == SIZE_MAX);
 	TEST_CHECK(kpnp_tickstore_default_budget(1u, SIZE_MAX / 2u) == SIZE_MAX);
 	c = config(BIG_BUDGET, 2u, (size_t)1 << 21, 0u); /* (E + 1) x 8 past the largest page */
@@ -404,6 +407,349 @@ static kpnp_result snap_put(size_t k, uint64_t n, size_t count, uint64_t from, c
 	}
 	CHECK_R(kpnp_tickstore_snap_end(g_ts, r == KPNP_OK), KPNP_OK);
 	return r;
+}
+
+/* ---- the greatest event since a client's last snapshot (16) ---- */
+
+#define EV_ENTITIES 128u
+#define EV_FIELDS_BARE 13u /* the entity class's fields before "event" */
+
+static kpnp_fielddef g_ev_fields[KC_MAX_FIELDS];
+static const kpnp_class *g_unsigned; /* the entity class with "event" of encoding 0 */
+static const kpnp_class *g_bare;     /* the entity class without "event" */
+
+/* The entity class with "event" of encoding enc, or without it (fields EV_FIELDS_BARE), as class number id. */
+static const kpnp_class *class_variant(uint32_t id, size_t fields, uint64_t enc)
+{
+	kpnp_classdef d = g_profile.def[KC_ENTITY];
+	const kpnp_class *c = NULL;
+	size_t ev = kpnp_rowpack_kept_out(g_cls[KC_ENTITY]);
+
+	memcpy(g_ev_fields, g_profile.fdef[KC_ENTITY], sizeof g_ev_fields);
+	g_ev_fields[ev].enc = enc;
+	d.fields = g_ev_fields;
+	d.field_count = fields;
+	d.id = kpnp_class_id_of(id);
+	CHECK_R(kpnp_class_compile(&d, &g_profile.env, &g_class_arena, &c), KPNP_OK);
+	return c;
+}
+
+/* A store of two client slots and EV_ENTITIES entity numbers, both slots begun, and the class variants. */
+static void ev_open(void)
+{
+	kpnp_tickstore_config c = config(BIG_BUDGET, 2u, EV_ENTITIES, 0u);
+
+	store_open(&c, 0u);
+	g_unsigned = class_variant(KC_CLASSES + 1u, g_profile.def[KC_ENTITY].field_count, 0u);
+	g_bare = class_variant(KC_CLASSES + 2u, EV_FIELDS_BARE, 0u);
+	CHECK_R(kpnp_tickstore_client_reset(g_ts, 0u, 8u), KPNP_OK);
+	CHECK_R(kpnp_tickstore_client_reset(g_ts, 1u, 8u), KPNP_OK);
+}
+
+/* Tick t of entities 1 to 8: entity e of class c (the entity class when NULL) with event v, the others with none;
+   kept or dropped. e of 0: no event. */
+static void ev_tick(uint64_t t, uint32_t e, uint64_t v, const kpnp_class *c, bool keep)
+{
+	kpnp_wval row[KC_MAX_FIELDS];
+	uint32_t k;
+
+	CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(t)), KPNP_OK);
+	for (k = 1u; k <= 8u; k++) {
+		entity_row(row, k, k == e ? v : 0u);
+		CHECK_R(kpnp_tickstore_tick_row(g_ts, kpnp_entity_of(k), k == e && c != NULL ? c : g_cls[KC_ENTITY], row),
+		        KPNP_OK);
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g_ts, keep), KPNP_OK);
+}
+
+/* Tick t of entities 1 to n, entity e with event ev[e]. */
+static void ev_tick_all(uint64_t t, uint32_t n, const uint64_t *ev)
+{
+	kpnp_wval row[KC_MAX_FIELDS];
+	uint32_t e;
+
+	CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(t)), KPNP_OK);
+	for (e = 1u; e <= n; e++) {
+		entity_row(row, e, ev[e]);
+		CHECK_R(kpnp_tickstore_tick_row(g_ts, kpnp_entity_of(e), g_cls[KC_ENTITY], row), KPNP_OK);
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g_ts, true), KPNP_OK);
+}
+
+/* Client k's snapshot n of the newest tick with its entities 1 to count, kept. */
+static void ev_snap(size_t k, uint64_t n, size_t count)
+{
+	CHECK_R(snap_put(k, n, count, 0u, NULL), KPNP_OK);
+}
+
+/* Client k's snapshot n begun and then dropped, as one that does not fit. */
+static void ev_refused(size_t k, uint64_t n)
+{
+	kpnp_tickstore_wire player = {g_cls[KC_PLAYER], g_player};
+
+	CHECK_R(kpnp_tickstore_snap_begin(g_ts, k, kpnp_snap_num_of(n), player, 0u), KPNP_OK);
+	CHECK_R(kpnp_tickstore_snap_end(g_ts, false), KPNP_OK);
+}
+
+/* The event entity e's record carries in client k's snapshot after the tick *last (NULL: its first). */
+static uint64_t ev_due(size_t k, uint32_t e, const kpnp_tick *last)
+{
+	uint64_t v = UINT64_MAX;
+
+	CHECK_R(kpnp_tickstore_event_due(g_ts, k, kpnp_entity_of(e), last, &v), KPNP_OK);
+	return v;
+}
+
+#define EV_IS(k, e, last, want)                                                                                      \
+	TEST_CHECK_(ev_due(k, e, last) == (uint64_t)(want), "client %u entity %u: %llu, want %llu", (unsigned)(k),     \
+	            (unsigned)(e), (unsigned long long)ev_due(k, e, last), (unsigned long long)(uint64_t)(want))
+
+/* An event below zero, as the field holds it (two's complement, 7.3). */
+static uint64_t neg(uint64_t v)
+{
+	return (uint64_t)0u - v;
+}
+
+/* REQ-REG-025: the greatest of the events since the client's last snapshot, not the newest, for any spacing; and
+   none again once a snapshot carried it. A slot with a snapshot kept does not read *last. */
+static void event_greatest_since_the_snapshot(void)
+{
+	kpnp_tick t1 = kpnp_tick_of(1u);
+
+	ev_open();
+	ev_tick(1u, 0u, 0u, NULL, true);
+	ev_snap(0u, 1u, 8u);
+	ev_tick(2u, 5u, 7u, NULL, true);
+	ev_tick(3u, 5u, 5u, NULL, true);
+	EV_IS(0u, 5u, &t1, 7u); /* greatest, not newest */
+	ev_snap(0u, 2u, 8u);
+	ev_tick(4u, 5u, 5u, NULL, true);
+	ev_tick(5u, 5u, 7u, NULL, true);
+	EV_IS(0u, 5u, &t1, 7u);
+	ev_snap(0u, 3u, 8u);
+	ev_tick(6u, 0u, 0u, NULL, true);
+	EV_IS(0u, 5u, &t1, 0u); /* no repeat */
+	ev_snap(0u, 4u, 8u);
+	ev_tick(7u, 5u, 9u, NULL, true); /* a window of five ticks, falling */
+	ev_tick(8u, 5u, 8u, NULL, true);
+	ev_tick(9u, 5u, 7u, NULL, true);
+	ev_tick(10u, 5u, 6u, NULL, true);
+	ev_tick(11u, 5u, 5u, NULL, true);
+	EV_IS(0u, 5u, &t1, 9u);
+	ev_snap(0u, 5u, 8u);
+	ev_tick(12u, 5u, 5u, NULL, true); /* rise then fall */
+	ev_tick(13u, 5u, 7u, NULL, true);
+	ev_tick(14u, 5u, 6u, NULL, true);
+	EV_IS(0u, 5u, &t1, 7u);
+	ev_snap(0u, 6u, 8u);
+	ev_tick(15u, 5u, 5u, NULL, true); /* equal */
+	ev_tick(16u, 5u, 5u, NULL, true);
+	EV_IS(0u, 5u, &t1, 5u);
+	EV_IS(0u, 4u, &t1, 0u);
+	ev_snap(0u, 7u, 8u);
+	EV_IS(0u, 5u, &t1, 0u); /* a second snapshot of the same tick: none */
+	store_close();
+}
+
+/* REQ-REG-025: events compare as the field holds them: an event below zero is kept against ticks without one, and
+   a class that changes between two events compares by the newer. */
+static void event_greatest_signed(void)
+{
+	kpnp_tick t1 = kpnp_tick_of(1u);
+
+	ev_open();
+	ev_tick(1u, 0u, 0u, NULL, true);
+	ev_snap(0u, 1u, 8u);
+	ev_tick(2u, 5u, neg(3u), NULL, true);
+	ev_tick(3u, 0u, 0u, NULL, true);
+	EV_IS(0u, 5u, &t1, neg(3u)); /* alone at a skipped tick */
+	ev_snap(0u, 2u, 8u);
+	ev_tick(4u, 5u, neg(3u), NULL, true);
+	ev_tick(5u, 5u, neg(5u), NULL, true);
+	EV_IS(0u, 5u, &t1, neg(3u));
+	ev_snap(0u, 3u, 8u);
+	ev_tick(6u, 5u, neg(3u), NULL, true);
+	ev_tick(7u, 5u, 2u, NULL, true);
+	EV_IS(0u, 5u, &t1, 2u);
+	ev_snap(0u, 4u, 8u);
+	ev_tick(8u, 5u, neg(3u), NULL, true); /* signed, then unsigned: compared unsigned */
+	ev_tick(9u, 5u, 2u, g_unsigned, true);
+	EV_IS(0u, 5u, &t1, neg(3u));
+	ev_snap(0u, 5u, 8u);
+	ev_tick(10u, 5u, neg(3u), g_unsigned, true); /* unsigned, then signed: compared signed */
+	ev_tick(11u, 5u, 2u, NULL, true);
+	EV_IS(0u, 5u, &t1, 2u);
+	ev_snap(0u, 6u, 8u);
+	ev_tick(12u, 5u, UINT64_C(1) << 63, g_unsigned, true);
+	ev_tick(13u, 5u, 1u, g_unsigned, true);
+	EV_IS(0u, 5u, &t1, UINT64_C(1) << 63);
+	store_close();
+}
+
+/* REQ-REG-026: a client's first snapshot carries the event of its tick, and the next carries none of the ticks
+   before (a slot is kept only from its first snapshot on). A slot with no snapshot kept is not kept: it gives the
+   newest event after *last. */
+static void event_first_snapshot(void)
+{
+	kpnp_tick t0 = kpnp_tick_of(0u);
+	kpnp_tick t2 = kpnp_tick_of(2u);
+
+	ev_open();
+	ev_tick(1u, 5u, 9u, NULL, true);
+	ev_tick(2u, 5u, 5u, NULL, true);
+	EV_IS(0u, 5u, NULL, 5u);
+	EV_IS(1u, 5u, &t0, 5u); /* the newest after tick 0, not the greatest */
+	ev_snap(0u, 1u, 8u);
+	ev_tick(3u, 0u, 0u, NULL, true);
+	EV_IS(0u, 5u, &t2, 0u);
+	EV_IS(1u, 5u, &t0, 5u);
+	EV_IS(1u, 5u, &t2, 0u);
+	EV_IS(1u, 5u, NULL, 0u);
+	store_close();
+}
+
+/* REQ-REG-021: every snapshot kept ends the window, also for an entity it held back or did not show; a snapshot
+   refused ends nothing, so the next carries the greatest of both windows. */
+static void event_window_ends_at_a_kept_snapshot(void)
+{
+	kpnp_tick t1 = kpnp_tick_of(1u);
+
+	ev_open();
+	ev_tick(1u, 0u, 0u, NULL, true);
+	ev_snap(0u, 1u, 8u);
+	ev_snap(1u, 1u, 8u);
+	ev_tick(2u, 6u, 4u, NULL, true);
+	ev_snap(0u, 2u, 3u); /* entity 6 not in it */
+	ev_tick(3u, 0u, 0u, NULL, true);
+	EV_IS(0u, 6u, &t1, 0u);
+	EV_IS(1u, 6u, &t1, 4u);
+	ev_tick(4u, 5u, 7u, NULL, true);
+	ev_refused(0u, 3u);
+	ev_tick(5u, 5u, 5u, NULL, true);
+	EV_IS(0u, 5u, &t1, 7u);
+	ev_snap(0u, 4u, 8u);
+	EV_IS(0u, 5u, &t1, 0u);
+	store_close();
+}
+
+/* How many of client 0's events due for entities 1 to n differ from mul x e + add (0 for an e above upto). */
+static uint32_t ev_wrong(uint32_t n, uint32_t upto, uint64_t mul, uint64_t add)
+{
+	kpnp_tick t1 = kpnp_tick_of(1u);
+	uint32_t wrong = 0u;
+	uint32_t e;
+
+	for (e = 1u; e <= n; e++) {
+		wrong += ev_due(0u, e, &t1) != (e <= upto ? mul * e + add : 0u) ? 1u : 0u;
+	}
+	return wrong;
+}
+
+/* The list of a slot's entries holds 64 entity numbers; past that it is full and the whole array is cleared at the
+   next snapshot kept (counted); every answer is the greatest either way, and the list works again after. A reset
+   clears a full list and counts nothing. */
+static void event_list_full(void)
+{
+	static uint64_t ev[EV_ENTITIES];
+	kpnp_tick t1 = kpnp_tick_of(1u);
+	uint64_t t = 1u;
+	uint32_t n;
+	uint32_t e;
+
+	ev_open();
+	memset(ev, 0, sizeof ev);
+	ev_tick_all(t, 100u, ev);
+	ev_snap(0u, t, 100u);
+	for (n = KPNP_TICKSTORE_EVENT_LIST; n <= KPNP_TICKSTORE_EVENT_LIST + 1u; n++) {
+		for (e = 1u; e <= 100u; e++) {
+			ev[e] = e <= n ? 2u * e + 1u : 0u;
+		}
+		ev_tick_all(++t, 100u, ev);
+		for (e = 1u; e <= 100u; e++) {
+			ev[e] = e <= n ? e : 0u;
+		}
+		ev_tick_all(++t, 100u, ev);
+		TEST_CHECK_(ev_wrong(100u, n, 2u, 1u) == 0u, "%u entities", (unsigned)n);
+		ev_snap(0u, t, 100u);
+		TEST_CHECK(stats().event_lists_full == (n > KPNP_TICKSTORE_EVENT_LIST ? 1u : 0u));
+		memset(ev, 0, sizeof ev);
+		ev_tick_all(++t, 100u, ev);
+		TEST_CHECK_(ev_wrong(100u, 0u, 0u, 0u) == 0u, "%u entities, cleared", (unsigned)n);
+	}
+	ev[40] = 3u; /* the list again */
+	ev_tick_all(++t, 100u, ev);
+	EV_IS(0u, 40u, &t1, 3u);
+	ev_snap(0u, t, 100u);
+	ev[40] = 0u;
+	ev_tick_all(++t, 100u, ev);
+	EV_IS(0u, 40u, &t1, 0u);
+	for (e = 1u; e <= 100u; e++) {
+		ev[e] = 1u;
+	}
+	ev_tick_all(++t, 100u, ev);
+	CHECK_R(kpnp_tickstore_client_reset(g_ts, 0u, 8u), KPNP_OK);
+	TEST_CHECK(stats().event_lists_full == 1u);
+	ev_snap(0u, 1u, 100u);
+	memset(ev, 0, sizeof ev);
+	ev_tick_all(++t, 100u, ev);
+	TEST_CHECK_(ev_wrong(100u, 0u, 0u, 0u) == 0u, "after the reset");
+	store_close();
+}
+
+/* An entity number freed and given again between two snapshots carries the old entity's kept event when it is
+   greater, as protocol 32 keeps events by number; given again in a class without "event", the store still holds
+   the entry (the encoder carries no event for that class) until the snapshot clears it. */
+static void event_number_given_again(void)
+{
+	kpnp_tick t1 = kpnp_tick_of(1u);
+	kpnp_wval row[KC_MAX_FIELDS];
+
+	ev_open();
+	ev_tick(1u, 0u, 0u, NULL, true);
+	ev_snap(0u, 1u, 8u);
+	ev_tick(2u, 5u, 7u, NULL, true);
+	CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(3u)), KPNP_OK); /* entity 5 freed */
+	entity_row(row, 1u, 0u);
+	CHECK_R(kpnp_tickstore_tick_row(g_ts, kpnp_entity_of(1u), g_cls[KC_ENTITY], row), KPNP_OK);
+	CHECK_R(kpnp_tickstore_tick_end(g_ts, true), KPNP_OK);
+	ev_tick(4u, 5u, 3u, NULL, true);
+	EV_IS(0u, 5u, &t1, 7u);
+	ev_snap(0u, 2u, 8u);
+	ev_tick(5u, 5u, 7u, NULL, true);
+	ev_tick(6u, 5u, 0u, g_bare, true);
+	EV_IS(0u, 5u, &t1, 7u);
+	ev_snap(0u, 3u, 8u);
+	ev_tick(7u, 0u, 0u, NULL, true);
+	EV_IS(0u, 5u, &t1, 0u);
+	store_close();
+}
+
+/* A dropped tick folds nothing; a level clears every kept event; kpnp_tickstore_event still gives the newest. */
+static void event_dropped_tick_and_level(void)
+{
+	kpnp_tick t1 = kpnp_tick_of(1u);
+	kpnp_tick t;
+	uint64_t v = 0u;
+
+	ev_open();
+	ev_tick(1u, 0u, 0u, NULL, true);
+	ev_snap(0u, 1u, 8u);
+	ev_tick(2u, 5u, 9u, NULL, false);
+	ev_tick(3u, 5u, 4u, NULL, true);
+	EV_IS(0u, 5u, &t1, 4u);
+	ev_tick(4u, 5u, 2u, NULL, true);
+	EV_IS(0u, 5u, &t1, 4u);
+	CHECK_R(kpnp_tickstore_event(g_ts, kpnp_entity_of(5u), &v, &t), KPNP_OK);
+	TEST_CHECK(v == 2u && t.v == 4u);
+	kpnp_tickstore_reset(g_ts);
+	CHECK_R(kpnp_tickstore_client_reset(g_ts, 0u, 8u), KPNP_OK);
+	ev_tick(1u, 0u, 0u, NULL, true);
+	EV_IS(0u, 5u, NULL, 0u);
+	ev_snap(0u, 1u, 8u);
+	ev_tick(2u, 0u, 0u, NULL, true);
+	EV_IS(0u, 5u, &t1, 0u);
+	CHECK_R(kpnp_tickstore_event(g_ts, kpnp_entity_of(5u), &v, &t), KPNP_EMPTY);
+	store_close();
 }
 
 static void history_put_get_drop(void)
@@ -1123,6 +1469,13 @@ TEST_LIST = {
 	{"create_refusals", create_refusals},
 	{"tick_kept_or_refused_whole", tick_kept_or_refused_whole},
 	{"newest_event_per_entity", newest_event_per_entity},
+	{"event_greatest_since_the_snapshot", event_greatest_since_the_snapshot},
+	{"event_greatest_signed", event_greatest_signed},
+	{"event_first_snapshot", event_first_snapshot},
+	{"event_window_ends_at_a_kept_snapshot", event_window_ends_at_a_kept_snapshot},
+	{"event_list_full", event_list_full},
+	{"event_number_given_again", event_number_given_again},
+	{"event_dropped_tick_and_level", event_dropped_tick_and_level},
 	{"world_rows_match_the_reference", world_rows_match_the_reference},
 	{"history_put_get_drop", history_put_get_drop},
 	{"same_rows", same_rows},
