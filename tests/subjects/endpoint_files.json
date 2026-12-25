@@ -25,8 +25,8 @@
   {"test": "unit.endpoint_files", "case": "close_cause_only_when_close_took", "level": "L2", "covers": ["close:5"], "presets": "all", "reference": null},
   {"test": "unit.endpoint_files", "case": "lost_then_level_no_close", "level": "L2", "covers": ["close:5", "msg:LEVEL"], "presets": "all", "reference": null},
   {"test": "unit.endpoint_files", "case": "level_budget_holds_full_manifest", "level": "L2", "covers": ["msg:MANIFEST", "param:max_manifest"], "presets": "all", "reference": null},
-  {"test": "unit.endpoint_files", "case": "four_pieces_in_flight", "level": "L2", "covers": ["REQ-FETCH-008", "msg:FILEDATA", "msg:STREAM"], "presets": "all", "reference": null},
-  {"test": "unit.endpoint_files", "case": "floor_budget_one_piece", "level": "L2", "covers": ["REQ-FETCH-008", "msg:FILEDATA"], "presets": "all", "reference": null},
+  {"test": "unit.endpoint_files", "case": "four_pieces_in_flight", "level": "L2", "covers": ["msg:FILEDATA", "msg:STREAM"], "presets": "all", "reference": null},
+  {"test": "unit.endpoint_files", "case": "floor_budget_one_piece", "level": "L2", "covers": ["msg:FILEDATA"], "presets": "all", "reference": null},
   {"test": "unit.endpoint_files", "case": "explicit_budget_one_piece", "level": "L2", "covers": ["msg:FILEDATA"], "presets": "all", "reference": null},
   {"test": "unit.endpoint_files", "case": "window_bounds_pieces_in_flight", "level": "L2", "covers": ["msg:FILEDATA", "msg:STREAM", "param:window"], "presets": "all", "reference": null},
   {"test": "unit.endpoint_files", "case": "fetch_time_halves", "level": "L2", "covers": ["REQ-RATE-005", "msg:FILEDATA"], "presets": "all", "reference": null}

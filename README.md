@@ -38,6 +38,10 @@ interface headers in `include/kpnp/` are under the MIT licence, so that any engi
 is built with CMake presets (`CMakePresets.json`): for example `cmake --workflow --preset gcc` configures, builds
 and tests.
 
+A server's `conn_arena_budget` of 0 selects the default connection memory, which keeps up to four file pieces in
+flight on stream 1. An explicit budget, however large, keeps one: a file then fetches at about a quarter of the
+default's speed. It is never refused for that, so pass 0 unless a smaller ceiling is needed.
+
 ## Interface stability
 
 libkpnp's interface is API v1, frozen since the commit that added `tests/api/api_v1.lock.txt`. It is the headers engine

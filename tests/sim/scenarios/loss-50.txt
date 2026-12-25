@@ -26,8 +26,9 @@ expect messages s>c 0 = 513
 expect messages s>c 1 = 512
 expect direct s>c > 0
 # The bound: each side's lost count stays between 25% and 75% of its stream datagrams (datagrams_sent -
-# empty_sent): c: 3886 - 1132 = 2754 (25% = 688, 75% = 2065; the run gives 1729); s: 9467 - 367 = 9100 (25% = 2275,
-# 75% = 6825; the run gives 5492).
+# empty_sent): c: 3886 - 1132 = 2754 (25% = 688, 75% = 2065; the run gives 1645); s: 9467 - 367 = 9100 (25% = 2275,
+# 75% = 6825; the run gives 5783). Stream 1's turn while direct messages wait gives c 3766 - 1096 and s 9738 - 350,
+# within the bound's 5%.
 # The datagram counts the bound was computed from, each within about 5%: outside these the bound is computed again.
 expect stats.c.datagrams_sent >= 3692
 expect stats.c.datagrams_sent <= 4080
@@ -43,14 +44,14 @@ expect stats.s.lost_by_count + lost_by_time >= 2275
 expect stats.s.lost_by_count + lost_by_time <= 6825
 # The counts this seed gives, read from the trace: they catch a change in how a loss is found (by count or by time)
 # that the bound alone lets through.
-expect stats.c.lost_by_count = 473
-expect stats.c.lost_by_time = 1256
-expect stats.s.lost_by_count = 2149
-expect stats.s.lost_by_time = 3343
+expect stats.c.lost_by_count = 475
+expect stats.c.lost_by_time = 1170
+expect stats.s.lost_by_count = 2241
+expect stats.s.lost_by_time = 3542
 expect stats.c.stream0_resent > 0
 expect stats.s.stream0_resent > 0
 expect stats.s.stream1_resent > 0
 expect ended c open
 expect ended s open
 
-hash: 9500c600c4cb71d0255d600885e89f123be657253cfb560d266fdd7653a1e243
+hash: a4313698d625524a34d9f7e2311f44215d676dff5ad8aa2ae799aebce4570849

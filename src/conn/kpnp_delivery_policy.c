@@ -11,11 +11,12 @@
    larger than the half left to it (a snapshot part near the mtu) goes first in the next datagram. File bytes on
    stream 1 (REQ-RATE-005: they MAY be sent during play) would otherwise get only what the other two leave, which is
    nothing at a rate below what the snapshots take: so when direct messages wait and S1_TURN datagrams with
-   messages in a row have carried no byte of stream 1, stream 1 takes its turn after stream 0's first stage, up to
-   half of what is left for the direct messages. The turn comes out of the direct messages' share alone, so stream 0
-   keeps its half and its lost bytes go ahead of any byte of stream 1; the direct messages keep at least a quarter
-   of the room in every datagram, and all of what stream 0 leaves in the S1_TURN datagrams between two turns. A
-   direct message that does not fit beside a turn keeps its place for the next datagram, which has no turn. With no
+   messages in a row have had no turn, stream 1 takes its turn after stream 0's first stage, up to half of what is
+   left for the direct messages. The few bytes stream 1 may take from what the direct messages leave are no turn, so
+   they never put one off. The turn comes out of the direct messages' share, so stream 0 keeps its half and its lost
+   bytes go ahead of any byte of stream 1; the direct messages keep at least a quarter of the room in every
+   datagram, and all of what stream 0 leaves in the S1_TURN datagrams between two turns. A direct message that does
+   not fit beside stream 0's share and a turn goes first in the next datagram, as beside stream 0 alone. With no
    direct message waiting there is no turn, and stream 1 takes what stream 0 leaves: stream 0 holds only the
    messages the session queued, and sends no more of them than the window allows (6.4). Two direct messages of one
    non-zero group (the parts of one snapshot, 8.4) never share a datagram: the second waits for the next. */
@@ -397,20 +398,16 @@ static bool stage_turn(kpnp_delivery *d, kpnp_delivery_build *b, size_t waiting)
 	return b->pos != before;
 }
 
-/* Counts the datagram of b toward stream 1's turn: one with messages and no byte of stream 1 adds one (held at
-   S1_TURN), one with a byte of stream 1 starts the count again. */
-static void count_turn(kpnp_delivery *d, const kpnp_delivery_build *b)
+/* Counts the datagram of b toward stream 1's turn: a turn taken in it (turn) starts the count again; any other with
+   messages adds one (held at S1_TURN), whatever bytes of stream 1 it carried. */
+static void count_turn(kpnp_delivery *d, const kpnp_delivery_build *b, bool turn)
 {
-	size_t i;
-
 	if (d->tx[1] == NULL || b->messages == 0u) {
 		return;
 	}
-	for (i = 0u; i < b->ranges_n; i++) {
-		if (b->ranges[i].stream.v == 1u) {
-			d->tx_s1_idle = 0u;
-			return;
-		}
+	if (turn) {
+		d->tx_s1_idle = 0u;
+		return;
 	}
 	d->tx_s1_idle += d->tx_s1_idle < S1_TURN ? 1u : 0u;
 }
@@ -426,9 +423,8 @@ void kpnp_delivery_compose(kpnp_delivery *d, kpnp_delivery_build *b)
 		turn = stage_turn(d, b, waiting);
 	}
 	stage_direct(d, b);
-	/* a direct message that did not fit beside stream 0's share goes first in the next datagram; beside a turn, it
-	   keeps its place */
-	d->tx_direct_first = d->direct_used > 0u && d->direct_used == waiting && !turn ? 1u : 0u;
+	/* a direct message that did not fit beside stream 0's share (and a turn) goes first in the next datagram */
+	d->tx_direct_first = d->direct_used > 0u && d->direct_used == waiting ? 1u : 0u;
 	if (b->streams_ok != 0u) {
 		stage_stream(d, b, 0u, b->limit - b->pos);
 		if (d->tx[1] != NULL) {
@@ -436,7 +432,7 @@ void kpnp_delivery_compose(kpnp_delivery *d, kpnp_delivery_build *b)
 		}
 	}
 	stage_grease(d, b);
-	count_turn(d, b);
+	count_turn(d, b, turn);
 }
 
 bool kpnp_delivery_put_pad(kpnp_delivery_build *b)

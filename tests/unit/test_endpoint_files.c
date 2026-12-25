@@ -1180,8 +1180,8 @@ static size_t fetch_rounds(size_t budget)
 	return k;
 }
 
-/* At the client's acknowledgement hold of 25 ms, four pieces in flight fetch a file in about half the virtual time
-   that one piece took (an explicit budget keeps one). */
+/* At the client's acknowledgement hold of 25 ms, four pieces in flight fetch a file in at most four tenths of the
+   virtual time that one piece took (an explicit budget keeps one; two pieces would take about half). */
 static void fetch_time_halves(void)
 {
 	fp_opts o = {0};
@@ -1197,7 +1197,7 @@ static void fetch_time_halves(void)
 	one = fetch_rounds(budget);
 	TEST_MSG("%u bytes: %u ms with four pieces in flight, %u ms with one", FETCH_BYTES,
 		(unsigned)(four * STEP_US / 1000u), (unsigned)(one * STEP_US / 1000u));
-	TEST_CHECK_(four * 10u <= one * 6u, "four pieces %u rounds, one piece %u", (unsigned)four, (unsigned)one);
+	TEST_CHECK_(four * 10u <= one * 4u, "four pieces %u rounds, one piece %u", (unsigned)four, (unsigned)one);
 }
 
 /* ---- the game's answers ---- */

@@ -1276,8 +1276,8 @@ static void credit_at_rate_2500(void)
 
 /* ---- stream 1's turn (5.5, REQ-RATE-005) ---- */
 
-/* The datagrams with messages in a row that may carry no byte of stream 1 while it has bytes to send: S1_TURN of
-   kpnp_delivery_policy.c. */
+/* The datagrams with messages in a row that may go without a turn of stream 1 while it has bytes to send: S1_TURN
+   of kpnp_delivery_policy.c (a change of one needs the other). */
 #define TURN 4u
 
 /* The stream of a STREAM message; UINT64_MAX for another message. */
@@ -1432,10 +1432,13 @@ static void s1_turn_keeps_stream_0s_half(void)
 }
 
 /* Stream 1's bytes never pass U + W (6.4), turn or not: with a window of 4096 and nothing acknowledged, they stop
-   at 4096 while the direct messages go on. */
+   at 4096 while the direct messages go on. A turn that finds nothing it may send (the window held all stream 1
+   had) takes nothing from them: from then on every datagram that resends no byte of stream 1 carries a direct
+   message. */
 static void s1_turn_stays_below_u_plus_w(void)
 {
 	size_t body;
+	size_t without = 0u;
 	uint64_t end = 0u;
 	ds_dg g;
 	size_t k;
@@ -1445,13 +1448,86 @@ static void s1_turn_stays_below_u_plus_w(void)
 	TEST_ASSERT(ds_stream(1u, KPNP_MSG_FILEDATA, 4000u, 1u) == KPNP_OK);
 	for (k = 0u; k < 40u; k++) {
 		uint64_t e;
+		bool shut = end > 4000u;
 
 		top_up(body);
 		TEST_ASSERT(ds_poll(10000u * (k + 1u), &g) == KPNP_OK);
 		e = ds_stream_end(&g, 1u);
 		end = e > end ? e : end;
+		without += shut && e == 0u && count_type(&g, KPNP_MSG_EVENT) == 0u ? 1u : 0u;
 	}
 	TEST_CHECK_(end > 4000u && end <= 4096u, "stream 1 reached %u", (unsigned)end);
+	TEST_CHECK_(without == 0u, "%u datagrams without a direct message once the window shut", (unsigned)without);
+}
+
+/* Direct messages that leave a few bytes of every datagram, which stream 1's last stage takes: those bytes put off
+   no turn, so stream 1 still has a turn in every TURN + 1 datagrams, each of at least a quarter of the room. */
+static void s1_turn_not_put_off_by_left_over_bytes(void)
+{
+	size_t body;
+	size_t turns = 0u;
+	size_t room = 0u;
+	uint64_t end = 0u;
+	uint64_t t = 0u;
+	ds_dg g;
+	size_t k;
+
+	open_turn(65536u);
+	body = kpnp_delivery_body_max(dl, kpnp_msg_type_of(KPNP_MSG_EVENT));
+	TEST_ASSERT(ds_stream(1u, KPNP_MSG_FILEDATA, 8000u, 1u) == KPNP_OK);
+	TEST_ASSERT(ds_stream(1u, KPNP_MSG_FILEDATA, 8000u, 2u) == KPNP_OK);
+	for (k = 0u; k < 50u; k++) {
+		uint64_t e;
+
+		top_up(body - 10u);
+		t += 10000u;
+		TEST_ASSERT(ds_poll(t, &g) == KPNP_OK);
+		room = 1200u - ds_header_len(&g);
+		e = ds_stream_end(&g, 1u);
+		turns += e > end + room / 4u ? 1u : 0u;
+		end = e > end ? e : end;
+		TEST_ASSERT(ds_feed(t, peer_seq++, ds_seq(&g), 0u) == KPNP_OK);
+	}
+	TEST_CHECK_(turns >= 50u / (TURN + 1u) - 1u, "%u turns", (unsigned)turns);
+	TEST_CHECK_(end >= (uint64_t)turns * room / 4u, "stream 1 reached %u in %u turns", (unsigned)end, (unsigned)turns);
+}
+
+/* Stream 0 and stream 1 with bytes for many datagrams and direct messages of the largest body, which do not fit
+   beside stream 0's half: a direct message that does not fit goes first in the next datagram, turn or not, so none
+   waits more than one datagram and they have every other one; stream 1 still has its turns. */
+static void s1_turn_with_stream_0_and_large_messages(void)
+{
+	size_t body;
+	size_t turns = 0u;
+	size_t direct = 0u;
+	size_t since = 0u;
+	size_t longest = 0u;
+	uint64_t t = 0u;
+	ds_dg g;
+	size_t k;
+
+	open_turn(65536u);
+	body = kpnp_delivery_body_max(dl, kpnp_msg_type_of(KPNP_MSG_EVENT));
+	TEST_ASSERT(ds_stream(0u, 48u, 8000u, 1u) == KPNP_OK);
+	TEST_ASSERT(ds_stream(0u, 48u, 8000u, 2u) == KPNP_OK);
+	TEST_ASSERT(ds_stream(1u, KPNP_MSG_FILEDATA, 8000u, 1u) == KPNP_OK);
+	TEST_ASSERT(ds_stream(1u, KPNP_MSG_FILEDATA, 8000u, 2u) == KPNP_OK);
+	for (k = 0u; k < 30u; k++) {
+		size_t n;
+
+		top_up(body);
+		t += 10000u;
+		TEST_ASSERT(ds_poll(t, &g) == KPNP_OK);
+		TEST_ASSERT(ds_feed(t, peer_seq++, ds_seq(&g), 0u) == KPNP_OK);
+		n = count_type(&g, KPNP_MSG_EVENT);
+		direct += n;
+		since = n > 0u ? 0u : since + 1u;
+		longest = since > longest ? since : longest;
+		turns += ds_stream_end(&g, 1u) > 0u ? 1u : 0u;
+	}
+	TEST_CHECK_(longest <= 1u, "a direct message waited %u datagrams", (unsigned)longest);
+	TEST_CHECK_(direct >= 30u / 2u, "%u direct messages in 30 datagrams", (unsigned)direct);
+	TEST_CHECK_(turns >= 30u / (TURN + 2u) - 1u, "%u datagrams with stream 1", (unsigned)turns);
 }
 
 /* Nothing competing: with no direct message waiting, stream 1 follows stream 0 in one STREAM message, as without the
@@ -1512,6 +1588,8 @@ TEST_LIST = {
 	{"s1_turn_never_ahead_of_stream_0_lost_bytes", s1_turn_never_ahead_of_stream_0_lost_bytes},
 	{"s1_turn_keeps_stream_0s_half", s1_turn_keeps_stream_0s_half},
 	{"s1_turn_stays_below_u_plus_w", s1_turn_stays_below_u_plus_w},
+	{"s1_turn_not_put_off_by_left_over_bytes", s1_turn_not_put_off_by_left_over_bytes},
+	{"s1_turn_with_stream_0_and_large_messages", s1_turn_with_stream_0_and_large_messages},
 	{"s1_turn_absent_when_nothing_competes", s1_turn_absent_when_nothing_competes},
 	{"grease_goes_once_after_the_hello", grease_goes_once_after_the_hello},
 	{"grease_waits_for_the_hellos_last_byte", grease_waits_for_the_hellos_last_byte},

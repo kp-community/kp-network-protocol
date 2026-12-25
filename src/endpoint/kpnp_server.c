@@ -60,8 +60,8 @@ typedef struct sizes {
 
 /* Stream 1's send queue, in *s1: S1_PIECES FILEDATA framed with a budget of 0, which grows the default budget by
    the pieces beyond the one kpnp_endpump_conn_fixed counts; with a budget the caller set, that one piece, so that
-   stream 0 keeps the budget less the fixed part and a budget that held a level still does. The bytes beyond the one
-   piece. */
+   stream 0 keeps the budget less the fixed part and a budget that held a level still does. Returns the bytes beyond
+   the one piece. */
 static size_t s1_queue_of(const kpnp_server_config *cfg, const kpnp_delivery_limits *own, size_t *s1)
 {
 	kpnp_delivery_config one = kpnp_endpump_delivery_config(KPNP_FROM_SERVER, kpnp_conn_id_of(0u), own, 0u, false);
