@@ -151,6 +151,7 @@ struct kpnp_server {
 	size_t max_pending;
 	size_t conn_budget;
 	size_t s0_queue;                 /* stream 0's send queue: what the budget leaves */
+	size_t s1_queue;                 /* stream 1's send queue: the FILEDATA pieces in flight (kpnp_server.c) */
 	kpnp_srv_slot *slot;             /* max_conn + max_pending */
 	size_t n_slots;
 	size_t n_pending;
