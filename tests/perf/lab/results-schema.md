@@ -21,11 +21,13 @@ the same form.
   "cases": [ { "scene", "scene_source": "provisional"|"measured"|"synthetic", "clients", "protocol": "kpnp"|"p32",
       "link_name", "seconds", "tick_usec", "snap_usec", "fps", "hash", "pointer_bits",
       "steady_from_us", "steady_us",
-      "scene_stats": { "visible_per_snapshot": SUMMARY, "changes_per_frame": SUMMARY, "events_per_snapshot": SUMMARY },
+      "scene_stats": { "visible_per_snapshot": SUMMARY, "changes_per_frame": SUMMARY, "events_per_snapshot": SUMMARY,
+                       "units_per_snapshot": SUMMARY },
       "load": { "pinned_pct", "sibling_pct", "machine_pct", "waited_ms",
                 "during_pinned_pct", "during_sibling_pct", "during_machine_pct", "not_quiet" },
       "bytes":     { "s2c"|"c2s": { WINDOW: { "total", "per_second": SUMMARY_CLIENTS, "wire_per_second": SUMMARY_CLIENTS,
-                                              "per_snapshot": SUMMARY, "header", "by_type": {TYPE: {"count", "bytes"}} } } },
+                                              "per_snapshot": SUMMARY, "header", "by_type": {TYPE: {"count", "bytes"}},
+                                              "messages_per_snapshot": {"EVENT": SUMMARY, "LEGACY": SUMMARY} } } },
       "datagrams": { "s2c"|"c2s": { WINDOW: { "total", "per_second": SUMMARY_CLIENTS, "by_cause": {CAUSE: N},
                                               "window_us", "clients" } } },
       "refused":   { "count", "connectionless", "listed": [ {"time_us", "dir", "peer", "len", "why"} ] },
@@ -44,6 +46,7 @@ the same form.
                                     "held_at_part_cap", "held_below_part_cap" },
                      "client": { "reads", "frames_with_several_reads", "rows_per_read": SUMMARY,
                                  "class_runs_per_read": SUMMARY } },
+      "encoder_direct": { "records_direct": SUMMARY },
       "latency":   { "send_delay_us", "take_delay_us", "delivery_delay_us", "frame_phase_us", "cmd_to_state_us",
                      "base_age": SUMMARY, "cmd_unmatched", "snap_unmatched", "send_unmatched" },
       "link":      { "gap_max_ms", "gaps_over_250ms", "recover_ms": [..], "recover_based_ms": [..], "unrecovered",
@@ -77,7 +80,11 @@ What the members mean:
   1 when the wait ended without one (absent otherwise).
 - `scene_source` comes from the template's `# scene_source:` line: `provisional` for a scene whose values are first
   estimates, `measured` once an engine's own capture replaced them, `synthetic` for the classic stress world (never
-  calibrated against play). `scene_stats` describes the scene itself, so that two cases compared have the same scene.
+  calibrated against play). `scene_stats` describes the scene itself, so that two cases compared have the same scene:
+  per snapshot a client completed in the steady window, the entities it holds, the sound events (`KPNP_CEV_EVENT`)
+  and the temporary-entity units (in the `KPNP_CEV_GAME_BYTES` events of LEGACY bodies) it took since the snapshot
+  before (`units_per_snapshot` is 0 in a scene without units, and absent from files written before it was counted,
+  which still validate); and the entities that changed in each tick (`changes_per_frame`).
 - `link_name` is the case's link as the runner named it; `link` is the object of link figures.
 - `pointer_bits` in a case (optional) overrides `run.pointer_bits` for that case; `join` reads it first.
 - `steady_from_us` and `steady_us` are the steady window's virtual start and length. The window opens 2 s after the
@@ -92,7 +99,10 @@ What the members mean:
   connection are not counted.
 - `per_snapshot` exists server to client only: the bytes of every datagram from one first part to the next, for each
   client, leaving out each client's last interval; an interval is credited to the windows open when it ends, and one
-  that spans a level start includes the level's declarations.
+  that spans a level start includes the level's declarations. `messages_per_snapshot`, server to client in the
+  steady window only, counts the EVENT and the LEGACY messages of the same intervals (a message whose datagram the
+  codec refused is not counted; a sound sent reliably travels in a STREAM, not an EVENT); absent from files written
+  before it was counted, which still validate.
 - `by_type` keys are the message types seen, by name (`SNAP`, `INPUT`, `STREAM`, `EVENT`, `LEGACY`, `GAMEDATA`, ...),
   and `other` for what the codec refuses; a type not seen is absent (a reader takes it as 0). `by_cause` always has
   its seven keys: server to client `close`, `snap` (a first part), `snap_part`, `stream` (a STREAM and no EVENT,
@@ -110,12 +120,15 @@ What the members mean:
   datagrams by cause in the `level` window are the declaration stream's acknowledgements.
 - `level.time_us` is the virtual time of the level window per client; `to_based_us` the time to the first snapshot
   with a base.
-- `cpu` phases are named as in `esim_phase`: `s.tick s.due s.snap s.event_out s.level s.poll s.recv s.events` and
-  `c.recv c.read c.cmd c.poll c.events`; the runner adds `total` for each side and, for the server, `total_less_poll`
-  (the per-tick sum without `s.poll`, whose calls follow the simulator's turns, so that the figure is one an engine's
-  tick could be compared to). A phase near the clock's grain (`s.due`, `s.events`, `c.poll`, `c.events`)
-  and a phase whose call count follows the simulator's turns rather than the ticks (`s.poll`, `c.poll`) has per-tick
-  sums and call counts only, no `per_call_ns`. With clients at `fps`, `s.poll` and `c.poll` sums are the simulator's,
+- `cpu` phases are named as in `esim_phase`: `s.tick s.due s.snap s.event_out s.level s.poll s.recv s.events
+  s.due_list` and `c.recv c.read c.cmd c.poll c.events`. `s.event_out` holds the calls that send the tick's events and
+  units (`kpnp_server_send_event`, `kpnp_server_game_bytes`); `s.due_list` the calls of `kpnp_server_due` (the
+  connections that have work), reported apart from `s.snap` and `s.poll`, with no calls where the simulator does not
+  make that call (the runner and the table take a phase with no calls). The runner adds `total` for each side and,
+  for the server, `total_less_poll` (the per-tick sum without `s.poll` and `s.due_list`, whose calls follow the
+  simulator's turns, so that the figure is one an engine's tick could be compared to). A phase near the clock's grain
+  (`s.due`, `s.events`, `c.poll`, `c.events`) and a phase whose call count follows the simulator's turns rather than
+  the ticks (`s.poll`, `s.due_list`, `c.poll`) has per-tick sums and call counts only, no `per_call_ns`. With clients at `fps`, `s.poll` and `c.poll` sums are the simulator's,
   not an engine's: the simulator polls in each turn it runs. `before_steady` is each phase's calls and summed time
   before the steady window (the level start, the first snapshots with no base, the handshake); the runner keeps the
   median of `sum_ns` across repeats. `total` is the merging side's per-tick (per-frame) sum of the side's phases; an
@@ -172,6 +185,10 @@ What the members mean:
   frames), the entities each read gave and the runs of one class among each read's rows (the player's row first; a
   row whose class differs from the row before begins a run). The client's read looks a class up once a run, not
   once a row.
+- `encoder_direct.records_direct` is the encoder's count of records written straight into a snapshot's parts, with
+  no staging, in the snapshots it kept, as its growth in each server tick of the steady window (a SUMMARY over the
+  ticks, as `work.encoder`'s); 0 until the encoder counts it, and absent from files written before it was counted.
+  It is a counted figure, equal on every repeat and every preset.
 - `latency` figures are SUMMARYs in virtual microseconds; `send_delay_us`, `take_delay_us` and `delivery_delay_us` are
   the library's own delays, `frame_phase_us` the wait from the datagram that completed a snapshot to the client frame
   that reads it (up to one client frame; one value for each snapshot a frame reads, so a frame that reads two gives
@@ -218,6 +235,7 @@ file above is the runner's. Member by member:
 | `cpu` | with `--time 1`: each phase's `per_tick_ns` or `per_frame_ns` is the summary over this repeat's ticks or frames, with `calls` and `before_steady`; `per_call_ns` where the phase allows; no `repeat_medians` or `spread`; `interrupted_ticks` and `noise_worst_ns` of this repeat. Absent with `--time 0` | replaces `per_tick_ns` by the median across repeats tick by tick (from the `--ticks` files), adds `repeat_medians`, `repeat_p99s`, `spread` and `total` |
 | `memory` | with `--alloc plain`: all members; with `--alloc test`: `peak` and `end` only | checks equal across repeats of one preset |
 | `latency`, `link` | written | takes them from the untimed repeat |
+| `encoder_direct` | written (with a world) | takes it from the untimed repeat and checks every repeat equal |
 | `judge` | `on` and `breaches` | - |
 
 The micro benches' `--json` (`snap_clock`, `client_clock`) writes the same schema: `schema` and `run` as above, with
@@ -312,12 +330,13 @@ window, so that the runner can take the median across repeats tick by tick. Text
 fields separated by one space, integers in nanoseconds:
 
 ```
-kpnp-lab-ticks/1 s.tick s.due s.snap s.event_out s.level s.poll s.recv s.events c.recv c.read c.cmd c.poll c.events
-T <n> <wall_ns> <thread_ns> <interrupted 0|1> <s.tick> <s.due> <s.snap> <s.event_out> <s.level> <s.poll> <s.recv> <s.events>
+kpnp-lab-ticks/1 s.tick s.due s.snap s.event_out s.level s.poll s.recv s.events s.due_list c.recv c.read c.cmd c.poll c.events
+T <n> <wall_ns> <thread_ns> <interrupted 0|1> <s.tick> <s.due> <s.snap> <s.event_out> <s.level> <s.poll> <s.recv> <s.events> <s.due_list>
 F <peer> <n> <c.recv> <c.read> <c.cmd> <c.poll> <c.events>
 ```
 
-The first line names the phases. `T` is the server's tick number `n` of the run (counted from 0 over every level; the
+The first line names the phases, and a reader takes the records by it: a file written before `s.due_list` existed
+has eight server phases and reads as well. `T` is the server's tick number `n` of the run (counted from 0 over every level; the
 writer counts it, since the engine's own tick count starts again at each level; the first `T` is the steady window's
 first tick, not 0) with the engine's whole-tick wall and thread time and the sum of each server phase's calls since
 the previous `T`. `F` is frame `n` of client `peer`, the sums of its phases during that frame; the frame still open at
@@ -328,8 +347,8 @@ differs is refused.
 
 ## Scene templates
 
-A scene template (`tests/perf/lab/scenes/*.txt`) is a scenario file with three placeholders that the runner fills,
-each alone on its line, and one fixed comment line `# scene_source: provisional|measured|synthetic` that the runner
+A scene template (`tests/perf/lab/scenes/*.txt`) is a scenario file with placeholders that the runner fills, and one
+fixed comment line `# scene_source: provisional|measured|synthetic` that the runner
 copies into the case (a template without it is refused). The runner fills placeholders on lines that are not
 comments only:
 
@@ -338,13 +357,20 @@ comments only:
 | `{clients}` | the client count |
 | `{connect}` | one `at <t> connect c<i>` line for each client, 10 ms apart |
 | `{link}` | the link line of the case |
+| `{limits}` | the clients' stated limits the case names (`lab`, `engine`, `twin`) |
+| `{clients*M/D+B}` | a number made from the client count: times M, divided by D (rounded down), plus B; each of `*M`, `/D` and `+B` may be left out (`{clients*3+201}`, `{clients/4}`) |
 
 ## Scenario lines the lab adds
 
 - `world: play present <n> seed <n> [movers <pm>] [animated <pm>] [events <pm>] [churn <pm>] [moving <pm>] [speed <u>]
-  [turn <deg>] [radius <u>] [crowd 1] [entries <n>] [entry_len <n>]`: a world of standing and smoothly moving entities
-  (per-mille keys) that each client sees within a radius of its player. A value out of range is refused where the line
-  is read, naming the key.
+  [turn <deg>] [radius <u>] [crowd 1] [entries <n>] [entry_len <n>] [sounds <n>] [units <n>]`: a world of standing and
+  smoothly moving entities (per-mille keys) that each client sees within a radius of its player. A value out of range
+  is refused where the line is read, naming the key. Each tick the server's engine takes, in view order, the entities
+  in a client's view that fired an "event": each one's sound EVENT while the tick's `sounds` last (default 4; the
+  classic world's `events`), then its temporary-entity unit while the tick's `units` last (default 0, none): protocol
+  32's message 4 with an explosion at the entity's origin, 8 bytes, sent unreliably in LEGACY
+  (`kpnp_server_game_bytes`), so that sounds and units alternate. A unit refused for want of room is dropped, as a
+  sound is.
 - client key `fps <n>`: the client's engine runs frames at n a second (arrived datagrams, poll, one command, a full
   read of the newest snapshot, poll); 0, the default, keeps one command a tick and no read; otherwise 4 to 1000. It
   needs a `world:` line.

@@ -33,19 +33,20 @@
 #define RING_SECONDS 2u /* the rings of command and made times hold this long, plus the longest outage */
 
 static const char *const PHASE_NAME[ESIM_PH_COUNT] = {"s.tick", "s.due", "s.snap", "s.event_out", "s.level",
-	"s.poll", "s.recv", "s.events", "c.recv", "c.read", "c.cmd", "c.poll", "c.events"};
+	"s.poll", "s.recv", "s.events", "s.due_list", "c.recv", "c.read", "c.cmd", "c.poll", "c.events"};
 
-/* A phase with a per-call series: not one near the clock's grain, and not a poll, whose calls come as often as the
-   simulator's turns (with frames, a turn for every client's frame), which is not an engine's figure. */
+/* A phase with a per-call series: not one near the clock's grain, and not a poll or the due list, whose calls come
+   as often as the simulator's turns (with frames, a turn for every client's frame), which is not an engine's
+   figure. */
 static bool per_call_kept(esim_phase ph)
 {
-	return ph != ESIM_PH_S_DUE && ph != ESIM_PH_S_EVENTS && ph != ESIM_PH_S_POLL && ph != ESIM_PH_C_POLL &&
-		ph != ESIM_PH_C_EVENTS;
+	return ph != ESIM_PH_S_DUE && ph != ESIM_PH_S_EVENTS && ph != ESIM_PH_S_POLL && ph != ESIM_PH_S_DUE_LIST &&
+		ph != ESIM_PH_C_POLL && ph != ESIM_PH_C_EVENTS;
 }
 
 static lab_timed *timed_of(struct esim_lab *l, esim_phase ph)
 {
-	return ph <= ESIM_PH_S_EVENTS ? &l->sph[ph] : &l->cph[ph - ESIM_PH_C_RECV];
+	return ph < ESIM_PH_C_RECV ? &l->sph[ph] : &l->cph[ph - ESIM_PH_C_RECV];
 }
 
 /* A series for about est values: room for all of them up to LAB_SERIES_MAX, else every k-th (lab_series_reserve_for). */
@@ -265,6 +266,8 @@ static void free_series(struct esim_lab *l)
 	lab_series_free(&l->visible);
 	lab_series_free(&l->changes);
 	lab_series_free(&l->events);
+	lab_series_free(&l->units);
+	lab_series_free(&l->direct);
 	lab_series_free(&l->lat.send);
 	lab_series_free(&l->lat.take);
 	lab_series_free(&l->lat.delivery);
@@ -357,9 +360,10 @@ static bool reserve_timing(struct esim_lab *l, const lab_counts *c)
 
 static bool reserve_figures(struct esim_lab *l, const lab_counts *c)
 {
-	return reserve(&l->visible, c->snaps) && reserve(&l->events, c->snaps) && reserve(&l->changes, c->ticks) &&
-		reserve(&l->lat.send, c->cmds) && reserve(&l->lat.take, c->cmds) && reserve(&l->lat.delivery, c->snaps) &&
-		reserve(&l->lat.frame, c->snaps) && reserve(&l->lat.state, c->cmds) && reserve(&l->lat.base_age, c->snaps);
+	return reserve(&l->visible, c->snaps) && reserve(&l->events, c->snaps) && reserve(&l->units, c->snaps) &&
+		reserve(&l->changes, c->ticks) && reserve(&l->direct, c->ticks) && reserve(&l->lat.send, c->cmds) &&
+		reserve(&l->lat.take, c->cmds) && reserve(&l->lat.delivery, c->snaps) && reserve(&l->lat.frame, c->snaps) &&
+		reserve(&l->lat.state, c->cmds) && reserve(&l->lat.base_age, c->snaps);
 }
 
 /* The rings of command times and made times: two seconds deep, and as deep again as the longest outage, so that a
@@ -460,12 +464,12 @@ void esim_lab_end(esim_world *w, esim_phase ph, uint32_t peer, uint64_t begun_ns
 		l->peer[peer].recv_transit = esim_lab_wire_arrived(w, peer, 1u);
 	}
 	settle_check(w, l);
-	if (!l->cfg.time || ph >= ESIM_PH_COUNT || (ph > ESIM_PH_S_EVENTS && peer >= ESIM_MAX_PEERS)) {
+	if (!l->cfg.time || ph >= ESIM_PH_COUNT || (ph >= ESIM_PH_C_RECV && peer >= ESIM_MAX_PEERS)) {
 		return;
 	}
 	d = lab_wall_ns() - begun_ns;
 	t = timed_of(l, ph);
-	if (ph <= ESIM_PH_S_EVENTS) {
+	if (ph < ESIM_PH_C_RECV) {
 		t->acc += d;
 	} else {
 		l->peer[peer].csum[ph - ESIM_PH_C_RECV] += d;
@@ -631,6 +635,17 @@ static void scene_changes(const esim_world *w, struct esim_lab *l)
 	lab_series_add(&l->changes, n);
 }
 
+/* The encoder's records written straight into parts: their growth in each tick of the window. */
+static void direct_tick(const esim_world *w, struct esim_lab *l)
+{
+	uint64_t now = esim_lab_mem_direct(w);
+
+	if (l->steady) {
+		lab_series_add(&l->direct, now >= l->direct_seen ? now - l->direct_seen : now);
+	}
+	l->direct_seen = now;
+}
+
 void esim_lab_tick(esim_world *w, uint64_t tick, uint64_t wall_begun_ns, uint64_t thread_begun_ns)
 {
 	struct esim_lab *l = w != NULL ? w->lab : NULL;
@@ -660,6 +675,7 @@ void esim_lab_tick(esim_world *w, uint64_t tick, uint64_t wall_begun_ns, uint64_
 	}
 	if (!l->failed && w->repl != NULL) {
 		esim_lab_work_tick(w, l);
+		direct_tick(w, l);
 	}
 	l->n++;
 	steady_check(w, l);
@@ -854,6 +870,7 @@ static void note_snapshot(esim_world *w, struct esim_lab *l, uint32_t peer, cons
 
 	lab_series_add(&l->visible, ev->u.snapshot.entities);
 	lab_series_add(&l->events, lp->events);
+	lab_series_add(&l->units, lp->units);
 	if (held != NULL && held->base.v != 0u) {
 		lab_series_add(&l->lat.base_age, ev->u.snapshot.number.v - held->base.v);
 	}
@@ -909,6 +926,7 @@ static void snapshot_event(esim_world *w, struct esim_lab *l, uint32_t peer, con
 		note_snapshot(w, l, peer, ev, have ? &held : NULL);
 	}
 	lp->events = 0u;
+	lp->units = 0u;
 }
 
 void esim_lab_client_event(esim_world *w, uint32_t peer, const kpnp_client_event *ev)
@@ -923,6 +941,8 @@ void esim_lab_client_event(esim_world *w, uint32_t peer, const kpnp_client_event
 		snapshot_event(w, l, peer, ev);
 	} else if (ev->kind == KPNP_CEV_EVENT) {
 		l->peer[peer].events++;
+	} else if (ev->kind == KPNP_CEV_GAME_BYTES && ev->u.game_bytes.kind == KPNP_GB_LEGACY) {
+		l->peer[peer].units += ev->u.game_bytes.unit.n / ESIM_REPL_UNIT_BYTES; /* the world's units are all one size */
 	} else if (ev->kind == KPNP_CEV_CLOSED) {
 		l->closes++;
 		l->peer[peer].pend = false;
@@ -1117,6 +1137,7 @@ static void json_scene(lab_json *j, struct esim_lab *l)
 	json_series(j, "visible_per_snapshot", &l->visible);
 	json_series(j, "changes_per_frame", &l->changes);
 	json_series(j, "events_per_snapshot", &l->events);
+	json_series(j, "units_per_snapshot", &l->units);
 	lab_json_end(j);
 }
 
@@ -1177,6 +1198,11 @@ static void json_case(lab_json *j, esim_world *w, struct esim_lab *l)
 	}
 	esim_lab_mem_json(w, j);
 	esim_lab_work_json(w, j);
+	if (w->repl != NULL) {
+		lab_json_object(j, "encoder_direct");
+		json_series(j, "records_direct", &l->direct);
+		lab_json_end(j);
+	}
 	json_latency(j, l);
 	json_link(j, w, l);
 	lab_json_object(j, "judge");
@@ -1212,7 +1238,8 @@ static void warn_all_dropped(const struct esim_lab *l)
 		const char *name;
 		const lab_series *s;
 	} fig[] = {
-		{"visible", &l->visible}, {"changes", &l->changes}, {"events", &l->events}, {"send delay", &l->lat.send},
+		{"visible", &l->visible}, {"changes", &l->changes}, {"events", &l->events}, {"units", &l->units},
+		{"records direct", &l->direct}, {"send delay", &l->lat.send},
 		{"take delay", &l->lat.take}, {"delivery delay", &l->lat.delivery}, {"frame phase", &l->lat.frame},
 		{"time to state", &l->lat.state}, {"base age", &l->lat.base_age}, {"server per level", &l->mem.server_lvl},
 		{"client per level", &l->mem.client_lvl}, {"level times", &l->mem.lvl_at},

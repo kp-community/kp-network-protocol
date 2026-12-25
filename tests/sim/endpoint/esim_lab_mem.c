@@ -3,8 +3,9 @@
    once a virtual second, the live bytes 60 s after each level start and their slope, the allocation calls in the
    steady window (those of a level begun inside it apart), and the server's memory split (tick store, connections,
    levels). This file and esim_lab_work.c alone read the server's internals: here the split, and for esim_lab.c the
-   no-base count of a connection and the server's diagnostic counts. Memory is the same on every repeat of one build
-   and differs between builds with the pointer width, so the figures are only ever compared at an equal width.
+   no-base count of a connection, the server's diagnostic counts and the encoder's direct records. Memory is the same
+   on every repeat of one build and differs between builds with the pointer width, so the figures are only ever
+   compared at an equal width.
 
    Allocation calls are read at each server tick, so a call is placed in the steady or the level count, and its
    time in allocs_last_us, to the tick after it. Live bytes are read at a server tick too: a level begun in the last
@@ -352,6 +353,18 @@ bool esim_lab_mem_nobase(const esim_world *w, uint32_t peer, uint64_t *no_base, 
 	kpnp_session_snap_tx_counts(x->conn.sess, &c);
 	*no_base = c.no_base;
 	return true;
+}
+
+uint64_t esim_lab_mem_direct(const esim_world *w)
+{
+	kpnp_snapenc_stats st;
+
+	if (w->s == NULL || w->s->enc == NULL) {
+		return 0u;
+	}
+	memset(&st, 0, sizeof st);
+	kpnp_snapenc_stats_get(w->s->enc, &st);
+	return st.records_direct;
 }
 
 void esim_lab_mem_server_diag(const esim_world *w, uint64_t *sum, size_t codes)

@@ -234,7 +234,8 @@ typedef struct esim_world_cfg {
 	uint32_t visible;
 	uint32_t edicts;
 	uint32_t baselines;
-	uint32_t events;
+	uint32_t events;            /* the most sound EVENTs a client a tick ("sounds"; "events" in a classic world) */
+	uint32_t units;             /* the most temporary-entity units a client a tick, one an entity that fired; 0: none */
 	uint32_t read;
 	uint32_t dump;
 	uint32_t bound;

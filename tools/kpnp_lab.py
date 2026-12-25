@@ -2,8 +2,8 @@
 """The runner of libkpnp's performance lab: runs scenes under `kpnp-esim lab`, merges the repeats, writes the results
 and their tables, compares two results, alternates two builds, joins an engine's results and takes profiles.
 
-    kpnp_lab.py run --suite quick|baseline|aa|crowd|cliff|wire|link|soak --preset P --out DIR [--repeat N] [--cpu N]
-                    [--sibling N] [--requiet N]
+    kpnp_lab.py run --suite quick|baseline|aa|crowd|twin|cliff|wire|link|soak --preset P --out DIR [--repeat N]
+                    [--cpu N] [--sibling N] [--requiet N]
     kpnp_lab.py ab BUILD_A BUILD_B --suite S --out DIR [--repeat N] [--cpu N] [--sibling N] [--requiet N] [--floor F]
     kpnp_lab.py ab BUILD_A BUILD_B --benches --out DIR [--cpu N] [--sibling N]
     kpnp_lab.py table FILE [--out FILE]
@@ -11,8 +11,8 @@ and their tables, compares two results, alternates two builds, joins an engine's
     kpnp_lab.py join ENGINE [--lab FILE] [--cross-host]
     kpnp_lab.py same FILE FILE...            counted figures equal in every file (the same work on every preset)
     kpnp_lab.py validate FILE [--merged]
-    kpnp_lab.py profile --scene S --clients N --preset P [--link L] [--limits lab|engine] [--out DIR]
-    kpnp_lab.py fill --scene S --clients N [--link L] [--limits lab|engine] [--seconds T] --out FILE
+    kpnp_lab.py profile --scene S --clients N --preset P [--link L] [--limits lab|engine|twin] [--out DIR]
+    kpnp_lab.py fill --scene S --clients N [--link L] [--limits lab|engine|twin] [--seconds T] --out FILE
     kpnp_lab.py smoke --esim EXE --out DIR [--scene S] [--clients N] [--seconds T]
 
 The files are described in tests/perf/lab/results-schema.md and the way of working in tests/perf/lab/README.md. A
@@ -81,10 +81,11 @@ CAUSES = {
     "s2c": ("close", "snap", "snap_part", "stream", "unit", "ack", "other"),
     "c2s": ("close", "input_cmd", "input_ack", "stream", "ack", "cevent", "other"),
 }
-SERVER_PHASES = ("s.tick", "s.due", "s.snap", "s.event_out", "s.level", "s.poll", "s.recv", "s.events")
+SERVER_PHASES = ("s.tick", "s.due", "s.snap", "s.event_out", "s.level", "s.poll", "s.recv", "s.events", "s.due_list")
 CLIENT_PHASES = ("c.recv", "c.read", "c.cmd", "c.poll", "c.events")
 TOTAL = "total"  # the runner's own phase: the sum of a side's phases tick by tick
-TOTAL_NO_POLL = "total_less_poll"  # the server's total without s.poll, whose calls follow the simulator's turns
+TOTAL_NO_POLL = "total_less_poll"  # the server's total without the phases whose calls follow the simulator's turns
+TURN_PHASES = ("s.poll", "s.due_list")  # ... those phases
 # the micro benches' phases, by bench (results-schema.md): a bench's case names its scene after the bench
 BENCH_PHASES = {
     "snap_clock": {"server": ("tickstore", "encode"), "client": ()},
@@ -113,7 +114,20 @@ FLOOR_SCHEMA = "kpnp-lab-floor/1"  # what `ab` writes for two folders of one com
 BENCH_PAIRS = 5  # the pairs of runs of `ab --benches`
 QUIET_REPEATS = 3  # the most times one timed repeat is run again for a load beside it
 # equal on every repeat; equal on every preset, but memory (which differs between pointer widths)
-COUNTED = ("bytes", "datagrams", "level", "memory", "latency", "link", "work", "refused", "steady_from_us", "steady_us")
+COUNTED = (
+    "bytes",
+    "datagrams",
+    "level",
+    "memory",
+    "latency",
+    "link",
+    "work",
+    "encoder_direct",
+    "refused",
+    "steady_from_us",
+    "steady_us",
+)
+MIX_TYPES = ("EVENT", "LEGACY")  # bytes.s2c.steady.messages_per_snapshot: the types counted per snapshot interval
 COUNTED_PRESET = tuple(m for m in COUNTED if m != "memory")
 SUMMARY_EXTRA = ("dropped", "stride")  # written beside the summary's members only when the series dropped or strode
 SCENE_SOURCES = ("provisional", "measured", "synthetic")
@@ -310,18 +324,25 @@ def cross_repeat(repeats, names):
     return server, client
 
 
+def skipped(skip):
+    """The phases SKIP names: None, one name, or a tuple of names."""
+    if skip is None:
+        return ()
+    return (skip,) if isinstance(skip, str) else tuple(skip)
+
+
 def totals(series, skip=None):
-    """The per-tick (or per-frame) sums of every phase of one side but SKIP; the s.tick phase of the server is the
-    call to kpnp_server_tick and is one of the summands."""
-    kept = [v for name, v in series.items() if name != skip]
+    """The per-tick (or per-frame) sums of every phase of one side but those SKIP names; the s.tick phase of the
+    server is the call to kpnp_server_tick and is one of the summands."""
+    kept = [v for name, v in series.items() if name not in skipped(skip)]
     if not kept:
         return []
     return [sum(vals) for vals in zip(*kept, strict=True)]
 
 
 def _repeat_sums(ticks, skip=None):
-    drop = ticks.server_phases.index(skip) if skip in ticks.server_phases else None
-    s = sorted(sum(v for j, v in enumerate(t[4]) if j != drop) for t in ticks.server)
+    drop = {j for j, name in enumerate(ticks.server_phases) if name in skipped(skip)}
+    s = sorted(sum(v for j, v in enumerate(t[4]) if j not in drop) for t in ticks.server)
     c = sorted(sum(f[1]) for peer in sorted(ticks.frames) for f in ticks.frames[peer])
     return s, c
 
@@ -412,7 +433,7 @@ def merge_cpu(timed_cases, ticks_list, names):
             out[side][phase] = merged
         out[side][TOTAL] = total_phase(side, series, ticks_list)
         if side == "server" and "s.poll" in series:
-            out[side][TOTAL_NO_POLL] = total_phase(side, series, ticks_list, skip="s.poll")
+            out[side][TOTAL_NO_POLL] = total_phase(side, series, ticks_list, skip=TURN_PHASES)
     out["interrupted_ticks"] = median_int([c["cpu"].get("interrupted_ticks", 0) for c in timed_cases])
     out["noise_worst_ns"] = max(c["cpu"].get("noise_worst_ns", 0) for c in timed_cases)
     return out
@@ -428,8 +449,8 @@ def merge_before_steady(rep, what):
 
 def total_phase(side, series, ticks_list, skip=None):
     """The runner's `total` phase of a side: the per-tick sum (per-frame for the clients) of the cross-repeat
-    medians, with the medians, p99s and spread of the repeats' own sums. With SKIP, a phase left out of every sum
-    (the server's total less s.poll)."""
+    medians, with the medians, p99s and spread of the repeats' own sums. With SKIP, the phases left out of every sum
+    (the server's total less those that follow the simulator's turns, TURN_PHASES)."""
     which = 0 if side == "server" else 1
     per_repeat = [repeat_total_median(t, skip)[which] for t in ticks_list]
     key = "per_tick_ns" if side == "server" else "per_frame_ns"
@@ -506,9 +527,13 @@ LINKS = {
     "d47": "link: delay 47ms",
     "d95": "link: delay 95ms",
 }
-# the clients' stated limits, filled into a scene's {limits}: the lab's own, and the engine's (mtu 1200, 32 parts and a
-# rate of 25,000 B/s, which the server paces to)
-LIMITS = {"lab": "mtu 1200 max_parts 4", "engine": "rate 25000 mtu 1200 max_parts 32"}
+# the clients' stated limits, filled into a scene's {limits}: the lab's own, the engine's (mtu 1200, 32 parts and a
+# rate of 25,000 B/s, which the server paces to), and those an engine's client states in its scripted fight (`twin`)
+LIMITS = {
+    "lab": "mtu 1200 max_parts 4",
+    "engine": "rate 25000 mtu 1200 max_parts 32",
+    "twin": "rate 40000 mtu 1200 max_parts 32",
+}
 COUNTS_FULL = (1, 8, 16, 32, 64)
 COUNTS_FIGHT = (8, 16, 32, 64)
 TIMED_SCENES = {  # scene: client counts of the baseline
@@ -531,10 +556,11 @@ def make_case(
     limits="lab",
     level_change=False,
 ):
-    """One case of a suite. A case at the engine's limits is the scene's template under the name `<scene>-engine`."""
+    """One case of a suite. A case at other limits than the lab's is the scene's template under the name
+    `<scene>-<limits>` (`crowd-engine`), unless the limits are named after the scene (`twin` at the `twin` limits)."""
     if limits not in LIMITS:
         raise LabError(f"unknown limits {limits}: {', '.join(LIMITS)}")
-    named = scene if limits == "lab" else f"{scene}-{limits}"
+    named = scene if limits in ("lab", scene) else f"{scene}-{limits}"
     return {
         "scene": named,
         "template": scene,
@@ -560,6 +586,8 @@ def suite_cases(suite):
         lab = [("crowd", 8), ("crowd", 16), ("fight", 8), ("fight", 16), ("normal", 8), ("idle", 1)]
         engine = [("crowd", 8), ("crowd", 16), ("fight", 16)]
         return [make_case(s, n) for s, n in lab] + [make_case(s, n, limits="engine") for s, n in engine]
+    if suite == "twin":
+        return [make_case("twin", n, limits="twin") for n in (16, 32)]
     if suite == "cliff":
         return [
             make_case("crowd-level", 30, link, timed=False, limits="engine", level_change=True)
@@ -583,18 +611,20 @@ def suite_cases(suite):
         return cases
     if suite == "soak":
         return [make_case("soak", 16, "loss1", timed=False, trace=False)]
-    raise LabError(f"unknown suite {suite}: quick, baseline, aa, crowd, cliff, wire, link or soak")
+    raise LabError(f"unknown suite {suite}: {', '.join(SUITES)}")
 
 
-SUITES = ("quick", "baseline", "aa", "crowd", "cliff", "wire", "link", "soak")
+SUITES = ("quick", "baseline", "aa", "crowd", "twin", "cliff", "wire", "link", "soak")
 PLACEHOLDER = re.compile(r"\{(clients|connect|link|limits)\}")
+# a number made from the client count: {clients*M/D+B}, each of *M, /D and +B optional, D above 0 (rounded down)
+CLIENTS_EXPR = re.compile(r"\{clients(?:\*(\d{1,6}))?(?:/([1-9]\d{0,5}))?(?:\+(\d{1,6}))?\}")
 LIMITS_LINE = re.compile(r"^[^#\n]*\{limits\}", re.M)
 
 
 def fill_template(text, clients, link_name, limits="lab"):
-    """A scene template with {clients}, {connect}, {link} and {limits} replaced outside its comment lines (a comment
-    may name them); LabError when another placeholder is left, or when the limits are not the lab's and the template
-    has no {limits} to put them in."""
+    """A scene template with {clients}, {connect}, {link}, {limits} and the numbers made from the client count
+    ({clients*M/D+B}) replaced outside its comment lines (a comment may name them); LabError when another placeholder
+    is left, or when the limits are not the lab's and the template has no {limits} to put them in."""
     if link_name not in LINKS:
         raise LabError(f"unknown link {link_name}: {', '.join(sorted(LINKS))}")
     if limits not in LIMITS:
@@ -607,11 +637,18 @@ def fill_template(text, clients, link_name, limits="lab"):
     for line in text.splitlines(keepends=True):
         if not line.lstrip().startswith("#"):
             line = PLACEHOLDER.sub(lambda m: values[m.group(1)], line)
-            left = re.findall(r"\{[A-Za-z_]+\}", line)
+            line = CLIENTS_EXPR.sub(lambda m: str(clients_expr(m, clients)), line)
+            left = re.findall(r"\{[A-Za-z_][^{}\n]*\}", line)
             if left:
                 raise LabError(f"the template has a placeholder the runner does not fill: {left[0]}")
         lines.append(line)
     return "".join(lines)
+
+
+def clients_expr(match, clients):
+    """The number a {clients*M/D+B} placeholder stands for: clients times M, divided by D (rounded down), plus B."""
+    times, over, plus = (int(g) if g else d for g, d in zip(match.groups(), (1, 1, 0), strict=True))
+    return clients * times // over + plus
 
 
 def template_source(text, path):
@@ -1227,8 +1264,10 @@ def make_tables(results):
                 "median us",
                 "p99 us",
                 "median us per client",
-                "median us less s.poll",
-                "p99 us less s.poll",
+                "median us less s.poll and s.due_list",
+                "p99 us less s.poll and s.due_list",
+                "s.due_list median us",
+                "s.due_list calls",
                 "interrupted ticks",
                 "spread us",
                 "clock cost us",
@@ -1265,6 +1304,11 @@ def make_tables(results):
                 "class runs/read",
             ],
             _row_work,
+        ),
+        (
+            "Events and units (steady window: the mean per snapshot of a client; the encoder's direct records a tick)",
+            ["sounds", "units", "EVENT messages", "LEGACY messages", "records direct/tick"],
+            _row_mix,
         ),
         (
             "Snapshot loss (counted: what clients completed of what the server made in the steady window; "
@@ -1430,6 +1474,8 @@ def _row_server(c, run=None):
         us(med // n),
         us(less.get("median")),
         us(less.get("p99")),
+        us(dig(c, "cpu", "server", "s.due_list", "per_tick_ns", "median")),
+        dig(c, "cpu", "server", "s.due_list", "calls"),
         dig(c, "cpu", "interrupted_ticks"),
         us(total.get("spread")),
         us(clock_cost_ns(c, run)),
@@ -1479,6 +1525,28 @@ def _row_work(c, run=None):
         sn.get("held_below_part_cap"),
         dig(w, "client", "rows_per_read", "median"),
         dig(w, "client", "class_runs_per_read", "median"),
+    ]
+
+
+def mean_of(summary):
+    """The mean of a summary (its sum over its count) as text with two places, as the bands of a scene are read;
+    None without values."""
+    if not isinstance(summary, dict) or not summary.get("n"):
+        return None
+    return f"{summary['sum'] / summary['n']:.2f}"
+
+
+def _row_mix(c, run=None):
+    stats = c.get("scene_stats") or {}
+    mix = dig(c, "bytes", "s2c", "steady", "messages_per_snapshot")
+    if "units_per_snapshot" not in stats and mix is None:
+        return None
+    mix = mix or {}
+    return [
+        mean_of(stats.get("events_per_snapshot")),
+        mean_of(stats.get("units_per_snapshot")),
+        *(mean_of(mix.get(t)) for t in MIX_TYPES),
+        mean_of(dig(c, "encoder_direct", "records_direct")),
     ]
 
 
@@ -2144,6 +2212,20 @@ def _work_problems(case, where, problems):
                 problems.append(f"{where}.work.{group}.{name}: missing or not a count or a summary")
 
 
+def _mix_problems(case, where, problems):
+    """The members of the events and units figures, where a file has them (one written before they were counted, or
+    an engine's, may not): the messages of each MIX_TYPES type per snapshot, the units per snapshot and the
+    encoder's direct records, each a summary."""
+    mix = dig(case, "bytes", "s2c", "steady", "messages_per_snapshot")
+    if mix is not None and (not isinstance(mix, dict) or sorted(mix) != sorted(MIX_TYPES)):
+        problems.append(f"{where}.bytes.s2c.steady.messages_per_snapshot: not one summary for each of {MIX_TYPES}")
+    units = dig(case, "scene_stats", "units_per_snapshot")
+    if units is not None and not isinstance(units, dict):
+        problems.append(f"{where}.scene_stats.units_per_snapshot: not a summary")
+    if "encoder_direct" in case and not isinstance(dig(case, "encoder_direct", "records_direct"), dict):
+        problems.append(f"{where}.encoder_direct.records_direct: missing or not a summary")
+
+
 def _cpu_problems(case, where, problems):
     bench = BENCH_PHASES.get(case.get("scene"))
     for side, sim in (("server", SERVER_PHASES), ("client", CLIENT_PHASES)):
@@ -2188,6 +2270,7 @@ def validate_results(data, merged=False):
         _case_members_problems(case, where, problems)
         _cpu_problems(case, where, problems)
         _work_problems(case, where, problems)
+        _mix_problems(case, where, problems)
         _walk_summaries({k: v for k, v in case.items() if k != "memory"}, where, problems)
     return problems
 

@@ -1,0 +1,25 @@
+# twin: a fight shaped like an engine's scripted fight at 16 and 32 clients. 201 entities and three a client are in
+# use (249 at 16 clients, 297 at 32); the players and every other entity move, so their origins change every tick and
+# their yaws often, spread over the map; each client sees about 65 entities at 16 clients and 100 at 32; about 4 and
+# 5 sounds a snapshot come from the entities that fire, each followed by a temporary-entity unit (an explosion, in
+# LEGACY) while the client's units of the tick last, about 3.3 and 6.2 a snapshot. The view radius and the units
+# grow with the clients, as a fight's crowd and its shots do. Its clients state the limits the runner calls twin.
+#
+# A scene template: the runner fills its placeholders, each alone on its line except {clients}, {limits} and the
+# numbers made from the client count ({clients*3+201} the entities in use, {clients*75/4+1060} the radius,
+# {clients/4} the most units a client a tick): the number of clients, the clients' stated limits, one connect line a
+# client (10 ms apart) and the link line of the case. Its clients run frames at 60 a second. The values of the world
+# are first values, to be replaced by those of real play.
+# scene_source: provisional
+scenario: lab-twin
+seed: 13
+
+server: conns {clients}
+world: play present {clients*3+201} seed 13 movers 1000 animated 60 events 70 churn 0 moving 1000 speed 250 turn 20 radius {clients*75/4+1060} entries 700 entry_len 24 sounds 6 units {clients/4}
+{link}
+clients c {clients}: host 1 retry 3s fps 60 {limits}
+{connect}
+
+run until 60s
+
+hash: pending
