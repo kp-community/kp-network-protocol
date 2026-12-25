@@ -1134,21 +1134,10 @@ def source_files(root, scan_roots):
     return sorted(found)
 
 
-def git_env(root):
-    """The environment for git in ROOT, or None for the process's own. KPNP_GIT_DIR and KPNP_GIT_WORK_TREE name a
-    checkout's git directory and work tree when git cannot find the directory from the folder (a linked worktree
-    seen from WSL: its .git file names a Windows path); they apply to that checkout only, so that the git commands
-    of a test's own fixture repositories are left alone."""
-    git_dir, work_tree = os.environ.get("KPNP_GIT_DIR"), os.environ.get("KPNP_GIT_WORK_TREE")
-    if git_dir and work_tree and os.path.realpath(work_tree) == os.path.realpath(root):
-        return {**os.environ, "GIT_DIR": git_dir, "GIT_WORK_TREE": work_tree}
-    return None
-
-
 def run_git(root, *args):
     """The output of a git command in the root, as text; stops the run when git cannot be run or fails."""
     try:
-        proc = subprocess.run(["git", "-C", root, *args], capture_output=True, check=False, env=git_env(root))
+        proc = subprocess.run(["git", "-C", root, *args], capture_output=True, check=False)
     except OSError as err:
         raise SystemExit(f"check_model: cannot run git: {err}") from None
     if proc.returncode != 0:

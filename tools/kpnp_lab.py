@@ -2303,7 +2303,7 @@ WPT_MISSING = (
     "The Windows Performance Toolkit is not installed: wpr.exe and xperf.exe are on no PATH folder and not in "
     f"{WPT_DIR}. Install the 'Windows Performance Toolkit' feature of the Windows SDK (it needs administrator "
     "approval) and run again. The Visual Studio collector of the Build Tools cannot take a processor profile here. "
-    "A profile of the clang build can be taken without it, in WSL: --preset perf-wsl-clang."
+    "A profile of a Linux build is taken on a Linux host with perf: --preset perf-linux-profile."
 )
 
 
@@ -2416,11 +2416,6 @@ def summarise_profile(rows, components, top=PROFILE_TOP, functions=None):
     )
 
 
-def to_wsl_path(path):
-    m = re.match(r"^([A-Za-z]):[\\/](.*)$", path)
-    return f"/mnt/{m.group(1).lower()}/{m.group(2).replace(chr(92), '/')}" if m else path.replace("\\", "/")
-
-
 def profile_argv(exe, scenario):
     """One case with the timing, the judge and the trace off: what a profile should see is the library's work."""
     return [exe, "lab", scenario, "--alloc", "plain", "--time", "0", "--judge", "0", "--trace", "0"]
@@ -2452,65 +2447,36 @@ def profile_with_wpr(host, build, scenario, out, name, opts):
     return etl, export, "wpr"
 
 
-def wsl_prefix():
-    """The command that runs a program in WSL, in the distribution KPNP_WSL_DISTRO names (the default distribution is
-    never used: it may not be the one the build tools are installed in). Empty on Linux."""
-    if os.name != "nt":
-        return []
-    distro = os.environ.get("KPNP_WSL_DISTRO")
-    if not distro:
-        raise LabError("KPNP_WSL_DISTRO is not set: name the WSL distribution that holds perf (wsl -l -q lists them)")
-    return ["wsl", "-d", distro, "-e"]
+def on_windows():
+    return os.name == "nt"
 
 
 def find_perf(host):
-    rc, out, _ = host.run(
-        [*wsl_prefix(), "sh", "-c", "command -v perf || ls /usr/lib/linux-tools/*/perf 2>/dev/null | tail -1"], 60
-    )
+    rc, out, _ = host.run(["sh", "-c", "command -v perf || ls /usr/lib/linux-tools/*/perf 2>/dev/null | tail -1"], 60)
     path = out.strip().splitlines()[-1] if rc == 0 and out.strip() else ""
     return path or None
 
 
 def profile_with_perf(host, build, scenario, out, name, opts):
-    """Records in the distribution's own /tmp (a record cannot write into a Windows drive), reports there, and copies
-    the data file to OUT; the report text is written to OUT from what the report prints."""
+    """Records a Linux build with perf on the Linux host it was built on, into OUT, and writes the report text there
+    from what the report prints."""
+    if on_windows():
+        raise LabError(
+            "a profile of a Linux build is taken on a Linux host: run the lab there (on a host shared through "
+            f"kp-run, as {HOLD_COMMAND} python3 tools/kpnp_lab.py profile ...)"
+        )
     perf = find_perf(host)
     if not perf:
-        raise LabError("WSL has no perf: install linux-tools for the WSL kernel (it is not a Windows tool)")
-    prefix = wsl_prefix()
-    work = f"/tmp/kpnp-lab-{os.getpid()}"
-    scratch = f"{work}/profile-{name}.perf"
-    exe = to_wsl_path(build.esim) if os.name == "nt" else build.esim
-    scen = to_wsl_path(scenario) if os.name == "nt" else scenario
+        raise LabError("this host has no perf: install it (the linux-perf or linux-tools package)")
     data = os.path.join(out, f"profile-{name}.perf")
     report = os.path.join(out, f"profile-{name}.txt")
-    host.run([*prefix, "mkdir", "-p", work], 60)
-    try:
-        run = [*prefix, perf, "record", "-g", "-F", "4999", "-o", scratch, "--", *profile_argv(exe, scen)]
-        run_esim(host, build, run, name, opts["case_timeout"])
-        rc, text, err = host.run(
-            [
-                *prefix,
-                perf,
-                "report",
-                "-i",
-                scratch,
-                "--no-children",
-                "--sort",
-                "symbol,srcfile",
-                "--stdio",
-                "-g",
-                "none",
-            ],
-            1800,
-        )
-        if rc != 0:
-            raise LabError(f"perf report failed: {err.strip()}", EXIT_FINDING)
-        rc, _, err = host.run([*prefix, "cp", scratch, to_wsl_path(data) if os.name == "nt" else data], 600)
-        if rc != 0:
-            raise LabError(f"the profile's data file could not be copied out of WSL: {err.strip()}", EXIT_FINDING)
-    finally:
-        host.run([*prefix, "rm", "-rf", work], 60)
+    run = [perf, "record", "-g", "-F", "4999", "-o", data, "--", *profile_argv(build.esim, scenario)]
+    run_esim(host, build, run, name, opts["case_timeout"])
+    rc, text, err = host.run(
+        [perf, "report", "-i", data, "--no-children", "--sort", "symbol,srcfile", "--stdio", "-g", "none"], 1800
+    )
+    if rc != 0:
+        raise LabError(f"perf report failed: {err.strip()}", EXIT_FINDING)
     with open(report, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     return data, report, "perf"
@@ -2526,8 +2492,10 @@ def do_profile(args, host=None):
     case = make_case(args.scene, args.clients, args.link, limits=args.limits)
     scenario = write_scenario(case, args.scenes, out)
     opts = {"case_timeout": CASE_TIMEOUT_S}
-    wsl = args.preset.endswith("wsl-clang") or "Linux" in os.path.basename(build.folder)
-    collector = profile_with_perf if wsl else profile_with_wpr
+    linux = "Linux" in os.path.basename(build.folder)
+    if linux:
+        refuse_unheld_run()
+    collector = profile_with_perf if linux else profile_with_wpr
     data, report, used = collector(host, build, scenario, out, case["name"], opts)
     with open(report, encoding="utf-8", errors="replace") as f:
         text = f.read()
@@ -2538,8 +2506,8 @@ def do_profile(args, host=None):
         rows = parse_perf_report(text)
         summary = summarise_profile(rows, load_components()) if rows else "No samples could be read from the report.\n"
         note = (
-            "WSL profile: where the installed perf is older than the WSL kernel, kernel-side symbols and some events "
-            "may be missing; user-space sampling of the library is what it gives. Never a timed table."
+            "Linux profile (perf): user-space sampling of the library is what it gives; kernel-side symbols need a "
+            "perf that matches the kernel. Never a timed table."
         )
         body = f"{head}\n\n{note}\n\n{raw}\n\n{summary}"
     else:
@@ -2570,6 +2538,21 @@ def write_unverified_summary(path, head, text):
 
 # ---------------------------------------------------------------------------------------------------------------
 # The machine lock
+
+
+HOLD_COMMAND = "kp-run hold --weight quiet --name kpnp-lab --memory 6G --"
+
+
+def refuse_unheld_run(env=None, which=shutil.which):
+    """On a Linux host shared through its job runner kp-run (it is on PATH), timed work runs under it, with the
+    weight for timed runs, so that it waits for the other jobs there instead of running beside them: refuse when this
+    process is not held. kp-run exports KP_CG, the cgroup of its scope, to a command it holds with a memory cap."""
+    env = os.environ if env is None else env
+    if on_windows() or not which("kp-run") or env.get("KP_CG"):
+        return
+    raise LabError(
+        f"this host is shared through kp-run: run the lab under it, as {HOLD_COMMAND} python3 tools/kpnp_lab.py ..."
+    )
 
 
 def hold_machine_lock(timeout, announce=print):
@@ -2673,6 +2656,7 @@ def run_command(args, builds, host, check_quiet=False):
     cases = suite_cases(args.suite)
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
+    refuse_unheld_run()
     lock = None if args.no_lock else hold_machine_lock(args.lock_timeout)
     try:
         if check_quiet:
@@ -2745,6 +2729,7 @@ def run_benches(args, builds, host):
     opts = session_options(args)
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
+    refuse_unheld_run()
     lock = None if args.no_lock else hold_machine_lock(args.lock_timeout)
     figures = ([], [])
     loaded = 0

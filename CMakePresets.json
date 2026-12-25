@@ -5,7 +5,7 @@
     {
       "name": "base",
       "hidden": true,
-      "description": "Ninja, RelWithDebInfo, warnings are errors. A build tree per preset and host, so a Windows and a WSL build never share one.",
+      "description": "Ninja, RelWithDebInfo, warnings are errors. A build tree per preset and host, so that a Windows and a Linux build of one checkout never share one.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}-${hostSystemName}",
       "cacheVariables": {
@@ -126,9 +126,9 @@
       }
     },
     {
-      "name": "perf-wsl-clang",
-      "displayName": "Linux (WSL), clang, optimised with symbols and frame pointers, for profiling",
-      "description": "clang -O2 -g with frame pointers kept, so that perf can walk the stacks. For profiles only: timed figures come from the Windows presets. A configure and build preset only.",
+      "name": "perf-linux-profile",
+      "displayName": "Linux, clang, optimised with symbols and frame pointers, for profiling",
+      "description": "clang -O2 -g with frame pointers kept, so that perf can walk the stacks. For profiles only, on a Linux host: timed figures come from the timed perf presets. A configure and build preset only.",
       "inherits": "linux-base",
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang",
@@ -180,7 +180,7 @@
     { "name": "clang-fuzz", "configurePreset": "clang-fuzz" },
     { "name": "perf-msvc-x86", "configurePreset": "perf-msvc-x86", "targets": ["kpnp_lab_tools"] },
     { "name": "perf-msvc-x64", "configurePreset": "perf-msvc-x64", "targets": ["kpnp_lab_tools"] },
-    { "name": "perf-wsl-clang", "configurePreset": "perf-wsl-clang", "targets": ["kpnp_lab_tools"] },
+    { "name": "perf-linux-profile", "configurePreset": "perf-linux-profile", "targets": ["kpnp_lab_tools"] },
     { "name": "perf-linux-gcc", "configurePreset": "perf-linux-gcc", "targets": ["kpnp_lab_tools"] },
     { "name": "perf-linux-clang", "configurePreset": "perf-linux-clang", "targets": ["kpnp_lab_tools"] }
   ],

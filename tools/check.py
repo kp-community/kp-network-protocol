@@ -2,12 +2,12 @@
 """The one check command of libkpnp.
 
     python tools/check.py [--tier static|quick|full] [--presets a,b] [--fuzz-seconds N] [--jobs N] [--ctest-jobs N]
-    python tools/check.py times | where | stamp [REV] | clean-wsl [--all]
+    python tools/check.py times | where | stamp [REV] | clean-remote [--all]
 
 With no command it runs the checks. The commands only read or tidy: "times" prints the last run against the median
 of earlier ones, "where" the build tree of every preset step, "stamp" whether a full check passed on the tree of REV
-(default HEAD; exit status 0 or 1), "clean-wsl" deletes this checkout's WSL build trees (--all: also those of
-checkouts that are gone).
+(default HEAD; exit status 0 or 1), "clean-remote" deletes this checkout's build trees on the remote Linux host
+(--all: also those of this machine's checkouts that are gone).
 
 Tiers. full (the default) is everything below: use it before reporting work done and before every merge. quick is
 for checking while working: every lane but the tools steps, with the fuzz run left out (the fuzz targets are still
@@ -26,35 +26,42 @@ longest first (by the history's medians), and the table shows their steps in thi
             that step's tree, as the step "subjects <step>"
   ruff      "ruff check" and "ruff format --check" on tools/ and tests/, with the rule set below
   tools     the tests of tools/tests (python -m unittest) once with the host's Python, with KPNP_TEST_TMP a fresh
-            folder in the system temp; on Windows again with WSL's python3 as the step wsl-tools (in a linked
-            worktree the real-tree cases get KPNP_GIT_DIR and KPNP_GIT_WORK_TREE, which check_model.py passes to
-            git for that checkout: WSL's git cannot follow a worktree's .git file). The step fails when a test
-            module of tools/tests ran no test. The same step then runs the ctest tests labelled tools that are not
-            modules of tools/tests (they run over the repository's data: the second codec's unit tests, the vectors
-            against it, the vector files and their JSON mirrors, the fuzz seeds), by the same commands as their
-            ctest registrations (DATA_TESTS); each must pass. All tests labelled tools stay registered (a plain
+            folder in the system temp; on Windows again with the remote Linux host's python3 as the step
+            remote-tools (its copy of the checkout gets a git index of the tracked files, so that the real-tree
+            cases list the same files). The step fails when a test module of tools/tests ran no test. The same
+            step then runs the ctest tests labelled tools that are not modules of tools/tests (they run over the
+            repository's data: the second codec's unit tests, the vectors against it, the vector files and their
+            JSON mirrors, the fuzz seeds), by the same commands as their ctest registrations (DATA_TESTS); each
+            must pass. All tests labelled tools stay registered (a plain
             ctest runs them) but the presets' ctest runs leave them out (-LE "^tools$"): they test Python code and
             data, which no compiler of a preset changes
   presets   every preset in CMakePresets.json, as three phases (configure, build, test: cmake --preset, cmake
             --build --preset, ctest --preset --parallel N); on Windows a preset that also runs on Linux runs a
-            second time in WSL, as the step wsl-<name>. N is --ctest-jobs: 8 when one or two preset steps run,
-            else 4. The build phase also builds the target kpnp_prebuild with ninja's -k 0, so that the header and
-            must-not-compile tests find their objects built; a failure there is that test's, not the build's. A
-            WSL step is one wsl command running one script (build/check-logs/<step>.sh) that does the three phases
-            and the subjects check and reports each phase's time (see check_wsl.py). Its build tree is in the WSL
-            file system, not under build/ on the Windows drive (file operations there cost several times as much):
-            ~/.cache/kpnp-build/<key>/<preset>-Linux, <key> being the first 12 hex digits of the SHA-1 of this
-            checkout's real path, so that every checkout and worktree has its own trees. The key's folder holds a
-            ROOT file naming the checkout, and the trees of checkouts that no longer exist are deleted at the
-            start of a check (only when their drive is mounted). The sources are still read from the Windows
-            drive, so messages name the real files
+            second time on the remote Linux host, as the step remote-<name>, and a Linux-only preset runs there
+            under its own name. N is --ctest-jobs: 8 when one or two preset steps run, else 4. The build phase
+            also builds the target kpnp_prebuild with ninja's -k 0, so that the header and must-not-compile tests
+            find their objects built; a failure there is that test's, not the build's. A remote step is one ssh
+            command (see check_remote.py): it sends the checkout as check.py sees it (the tracked files and the
+            untracked files git does not ignore) as a tar, which the host unpacks into the step's folder, and runs
+            one script (build/check-logs/<step>.sh) that does the three phases and the subjects check, under the
+            host's job runner (kp-run hold --weight light --memory 3G: the host is shared, and its runner keeps
+            its jobs and ours from running over each other). Each phase's time is reported, with the time the
+            files took to send and the time spent waiting for the host (send, wait). Its build tree stays on the
+            host between checks: ~/<dir>/<key>/<step>/tree (KPNP_REMOTE_DIR, default .cache/kpnp-checks), <key>
+            being the first 12 hex digits of the SHA-1 of this machine's name and this checkout's real path, so
+            that every checkout and worktree has its own trees. The key's folder holds a ROOT file naming the
+            machine and the checkout, and the trees of this machine's checkouts that no longer exist are deleted
+            at the start of a check (only when their drive is there). The tree's test records (junit, ctest's
+            logs, the fuzz logs and what libFuzzer saved) are fetched into build/check-logs/<step>/
   metrics   the function metrics script on the compile_commands.json of the clang preset's build, in the clang lane
             when the clang preset passed
   fuzz      each fuzz_<name> binary of the clang-fuzz tree's bin folder for --fuzz-seconds (default 30), at once,
             in the clang-fuzz lane when the clang-fuzz preset passed: its smoke driver t_fuzz_<name>_smoke first
             writes the seeds of fuzz/corpus/<name>/seeds.txt as a corpus to <tree>/fuzz-corpus/<name>, which
             libFuzzer then starts from (and adds to), with -max_len=4096 and the dictionary fuzz/dict/<name>.txt
-            when there is one
+            when there is one. On Windows the fuzz binaries run on the remote host at the end of the clang-fuzz
+            step's own script (no second wait for the host), and what libFuzzer saves goes to the tree's
+            fuzz-artifacts folder, which is fetched
 --jobs N runs at most N lanes at once (--jobs 1 gives one lane after another). The CMake fragment folders
 (cmake/src, tests/cmake, fuzz/cmake) are read when the tree is configured, which every check does: after adding a
 file to one, configure again (cmake --preset <name>) before building by hand.
@@ -67,9 +74,11 @@ saying who is ahead. A check waits at most --wait-timeout seconds (default 1800)
 waiting for N-1 checks costs the sum of their run times. --no-wait skips the machine's lock (to overlap on
 purpose) but never the tree's. A static run takes no lock.
 
-Stopping. Every command runs in a process tree that dies with check.py (check_proc.py); WSL steps run in a process
-group inside WSL that check.py kills when it is interrupted, and whatever a check that was killed hard left there is
-killed when the next check of the checkout starts. Once a check is stopped no command starts any more.
+Stopping. Every command runs in a process tree that dies with check.py (check_proc.py). A remote step runs on the
+host in a systemd scope that its job runner stops when the step's ssh session ends, so killing the ssh command stops
+it; check.py also stops this checkout's remote work when it is interrupted, and whatever a check that was killed
+hard left there is stopped when the next check of the checkout starts. Once a check is stopped no command starts any
+more.
 
 Times and logs: every step and every phase is timed. The table has a time column and ends with the wall time and
 whether the build trees were new ("cold") or already there ("warm"). The run is written to build/check-times.json
@@ -81,25 +90,32 @@ build/check-logs/<step>.log; a failed step prints its last lines, the failed tes
 failed phase. The junit files of the test programs (<tree>/junit/*.xml) are deleted before every ctest run, so that
 the subjects check never reads one from an earlier run.
 
-Results: "ok"; "FAILED" (the step failed, or could not start because a variable or a tool is missing: the reason
-is given); "skipped" only when this kind of host cannot run the step at all (the MSVC presets and the WSL runs on
-Linux). The exit status is 1 when any step FAILED.
+Results: "ok"; "FAILED" (the step failed, or could not start because a variable or a tool is missing, or the
+remote host could not be reached or has no kp-run: the reason is given); "skipped" when this kind of host cannot run
+the step at all (the MSVC presets and the remote runs on Linux), and for a remote step when KPNP_REMOTE is not set,
+except in a full check, where that is a failure. The exit status is 1 when any step FAILED.
 
 How a preset is launched comes from CMakePresets.json: the host (the windows-base or linux-base condition it
 inherits), the architecture (architecture.value) and the C compiler (CMAKE_C_COMPILER):
   Windows-only preset                  inside the MSVC environment for its architecture
-  Linux-only preset                    natively on Linux; in WSL on Windows
-  preset for both hosts                natively on Linux, and in WSL on Windows (wsl-<name>); natively on Windows,
-                                       inside the MSVC environment (the host's architecture) unless its compiler is
-                                       gcc, which brings its own headers and libraries
+  Linux-only preset                    natively on Linux; on the remote Linux host on Windows
+  preset for both hosts                natively on Linux, and on the remote Linux host on Windows (remote-<name>);
+                                       natively on Windows, inside the MSVC environment (the host's architecture)
+                                       unless its compiler is gcc, which brings its own headers and libraries
 check.py does not look for compilers: CMake does, and a missing one fails the step's configure.
 
-Environment variables (the script names no path of its own):
+Environment variables (the script names no path, host or user of its own):
     KPNP_MSVC_ENV        the script that sets up the MSVC environment; run as "<script> [arch] && <command>", with
                          no argument for x86
     KPNP_CLANG           the clang to use on Windows; its folder is put on PATH for presets run inside the MSVC
                          environment with a compiler other than cl (the clang preset's toolchain file reads it too)
-    KPNP_WSL_DISTRO      the WSL distribution that runs the Linux presets and the fuzz binaries
+    KPNP_REMOTE          user@host of the Linux machine that runs the Linux steps of a check on Windows (for
+                         example user@linux-box): reached with ssh (BatchMode: the key must log in without a
+                         prompt, and the host's key must already be known), it needs bash, GNU tar and find, git,
+                         python3, CMake, Ninja, gcc and clang, and its job runner kp-run on PATH. When it is not set
+                         the remote steps are skipped, except in a full check, where they fail
+    KPNP_REMOTE_KEY      the private key ssh logs in to KPNP_REMOTE with
+    KPNP_REMOTE_DIR      the folder under the remote user's home that holds the trees (default .cache/kpnp-checks)
     KPNP_METRICS_SCRIPT  the function metrics script; run as "python <script> --tidy --exclude <fixtures> --exclude
                          <other host's files> --build-dir build/clang-<host>" (the fixture trees of tools/tests are
                          test data, not part of a build; files named <name>_win32.c or <name>_posix.c belong to one
@@ -128,7 +144,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 
 import check_lock
 import check_proc
-import check_wsl
+import check_remote
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TOOLS)
@@ -156,7 +172,8 @@ CTEST_JOBS = 8  # tests ctest runs at once in one preset step when one or two st
 CTEST_JOBS_MANY = 4  # ... when more run at once: they share the machine
 WAIT_TIMEOUT = 1800  # seconds a check waits for the machine's lock (--wait-timeout)
 LOCK_NAME = "check.lock"
-TOOLS_STEP, WSL_TOOLS_STEP = "tools", "wsl-tools"
+TOOLS_STEP, REMOTE_TOOLS_STEP = "tools", "remote-tools"
+REMOTE = "remote"  # the launch of a preset step on the remote Linux host
 TOOLS_TESTS = "tools/tests"
 LABEL_TOOLS, LABEL_SLOW = "tools", "slow"
 ONLY_TOOLS = f"^{LABEL_TOOLS}$"  # ctest -LE: anchored, so that no other label that holds the word is left out
@@ -173,9 +190,9 @@ DEFAULT_SECONDS = {
     "clang-fuzz": 90,
     "clang-asan": 60,
     "gcc-shared": 55,
-    "wsl-clang": 55,
-    "wsl-gcc": 55,
-    "wsl-tools": 55,
+    "remote-clang": 55,
+    "remote-gcc": 55,
+    "remote-tools": 55,
 }
 SLOW_COUNT = 5
 HISTORY_MEDIAN = 10  # "times" compares with the median of this many earlier runs
@@ -186,7 +203,7 @@ FAILED_LINE_RE = re.compile(r"^\s*\d+ - (\S+) \((.+?)\)\s*$", re.M)
 # phases: {"configure": seconds, ...} of a preset step; slowest: [[test, seconds], ...]; cold: its tree was new
 Step = namedtuple("Step", "name status detail seconds phases slowest cold", defaults=("", 0.0, None, None, None))
 Preset = namedtuple("Preset", "name host arch compiler")  # host: "Windows", "Linux" or None for both
-Run = namedtuple("Run", "step preset launch")  # launch: "msvc", "wsl", "native", "tools" or "wsl-tools"
+Run = namedtuple("Run", "step preset launch")  # launch: "msvc", "remote", "native", "tools" or "remote-tools"
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -236,20 +253,21 @@ def plan_runs(presets, host=None):
         if p.host == "Windows":
             runs.append(Run(p.name, p, "msvc"))
         elif p.host == "Linux":
-            runs.append(Run(p.name, p, "native" if host == "Linux" else "wsl"))
+            runs.append(Run(p.name, p, "native" if host == "Linux" else REMOTE))
         else:
             native = "native" if host == "Linux" or p.compiler == "gcc" else "msvc"
             runs.append(Run(p.name, p, native))
-            runs.append(Run("wsl-" + p.name, p, "wsl"))
+            runs.append(Run("remote-" + p.name, p, REMOTE))
     return runs
 
 
 def plan_tools(host=None):
     """The steps that run the tests of tools/tests: once with the host's Python (tools), and on a Windows host
-    once more with WSL's (wsl-tools). They are not part of any preset step's ctest run (see phase_args)."""
+    once more on the remote Linux host (remote-tools). They are not part of any preset step's ctest run (see
+    phase_args)."""
     runs = [Run(TOOLS_STEP, None, TOOLS_STEP)]
     if (host or HOST) == "Windows":
-        runs.append(Run(WSL_TOOLS_STEP, None, WSL_TOOLS_STEP))
+        runs.append(Run(REMOTE_TOOLS_STEP, None, REMOTE_TOOLS_STEP))
     return runs
 
 
@@ -265,8 +283,8 @@ def cannot_run(run, host=None):
         return ""
     if run.launch == "msvc":
         return "needs a Windows host"
-    if run.launch == "wsl":
-        return "WSL runs need a Windows host"
+    if run.launch == REMOTE:
+        return "remote runs are for a Windows host (on Linux the preset runs natively)"
     return ""
 
 
@@ -283,8 +301,8 @@ def missing_for(run, env=None):
         if clang and run.preset.compiler != "cl" and not os.path.isfile(clang):
             return f"KPNP_CLANG names no file: {clang}"
         return ""
-    if run.launch in ("wsl", WSL_TOOLS_STEP):
-        return check_wsl.missing(env)
+    if run.launch in (REMOTE, REMOTE_TOOLS_STEP):
+        return check_remote.missing(env)
     if run.launch == TOOLS_STEP:
         return ""
     if not shutil.which("cmake"):
@@ -319,17 +337,17 @@ def phase_args(preset, phase, ctest_jobs=CTEST_JOBS, skip_slow=False):
     }[phase]
 
 
-def wsl_commands(preset, ctest_jobs, skip_slow):
-    """The command line of each phase of a WSL step, for check_wsl.lane_lines: the tree is named, not the preset
-    (with a preset ctest runs the preset's own tree, and ignores --test-dir)."""
-    tree = [check_wsl.TREE]
+def remote_commands(preset, ctest_jobs, skip_slow):
+    """The command line of each phase of a remote step, for check_remote.lane_lines: the tree is named, not the
+    preset (with a preset ctest runs the preset's own tree, and ignores --test-dir)."""
+    tree = [check_remote.TREE]
     commands = {p: phase_args(preset, p, ctest_jobs, skip_slow) for p in (*PHASES, "prebuild")}
-    commands["configure"] = [*commands["configure"], "-B", check_wsl.TREE]
+    commands["configure"] = [*commands["configure"], "-B", check_remote.TREE]
     for phase in ("build", "prebuild"):
         commands[phase] = replace_preset(commands[phase], preset, tree)
     # the settings of the test presets: output on failure, an empty selection is an error
     commands["test"] = replace_preset(
-        commands["test"], preset, ["--test-dir", check_wsl.TREE, "--output-on-failure", "--no-tests=error"]
+        commands["test"], preset, ["--test-dir", check_remote.TREE, "--output-on-failure", "--no-tests=error"]
     )
     return commands
 
@@ -340,8 +358,8 @@ def cmd_quote(arg):
 
 
 def launch_command(run, argv, env=None):
-    """(command, shell) that runs ARGV (a cmake or ctest command line) of a step that is not launched in WSL (see
-    run_wsl_lane): in the MSVC environment, or as it is on the host."""
+    """(command, shell) that runs ARGV (a cmake or ctest command line) of a step that does not run on the remote
+    host (see run_remote_lane): in the MSVC environment, or as it is on the host."""
     env = os.environ if env is None else env
     if run.launch == "native":
         return argv, False
@@ -351,12 +369,6 @@ def launch_command(run, argv, env=None):
     if clang and run.preset.compiler != "cl":
         setup += f' && set "PATH={ntpath.dirname(clang)};%PATH%"'
     return f"{setup} && {' '.join(cmd_quote(a) for a in argv)}", True
-
-
-def wsl_command(env, name, lines):
-    """The wsl command that runs the bash script LINES (written as build/check-logs/<name>.sh) in a process group
-    of its own."""
-    return check_wsl.command(env, ROOT, check_wsl.script(ROOT, name, lines), own_group=True)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -559,31 +571,97 @@ def run_data_tests(first, log, env):
     return check_proc.Result(first.returncode, seconds, text)
 
 
-def run_tools(run, env=None):
-    """The tool tests of tools/tests, with the host's Python (tools) or WSL's (wsl-tools). KPNP_BUILD_DIR is not
-    set, so the case that reads a build tree skips: the subjects pass after each preset step runs the same command
-    on every tree."""
-    env = os.environ if env is None else env
+def remote_stop(run, env, opts, host=None):
+    """The step to report instead of running a remote step, or None when it can run: skipped on a Linux host (which
+    runs the presets natively) and when no remote host is set (but failed in a full check), failed when a setting is
+    wrong or the host could not be reached at the start of the check (opts.remote_problem)."""
+    if cannot_run(run, host):
+        return Step(run.step, "skipped", cannot_run(run, host))
     why = missing_for(run, env)
-    if why:
-        return Step(run.step, "FAILED", why)
+    if why and check_remote.unset(env):
+        if not opts.remote_required:
+            return Step(run.step, "skipped", f"{check_remote.NO_HOST} (KPNP_REMOTE)")
+        return Step(run.step, "FAILED", f"{why}: a full check runs the Linux steps on the remote host")
+    if why or opts.remote_problem:
+        return Step(run.step, "FAILED", why or opts.remote_problem)
+    return None
+
+
+def send_and_run(run, env, lines, tracked=False):
+    """Send the checkout and run LINES as the remote step RUN. Returns (result, None), or (None, the failed step)
+    when the checkout could not be packed, the command could not start or the host could not be reached. The tree's
+    test records are fetched once the files had arrived."""
     log = reset_log(run.step)
-    tmp = child_env = None
     try:
-        if run.launch == WSL_TOOLS_STEP:
-            lines = check_wsl.tools_lines(ROOT, run.step, tools_unittest_argv("python3"), data_test_commands("python3"))
-            command = wsl_command(env, run.step, lines)
-        else:
-            tmp = tempfile.mkdtemp(prefix="kpnp-tools-")
-            child_env = {k: v for k, v in os.environ.items() if k != "KPNP_BUILD_DIR"}
-            child_env.update(KPNP_TEST_TMP=tmp, PYTHONDONTWRITEBYTECODE="1")
-            command = tools_unittest_argv(sys.executable)
+        files, tracked_paths = check_remote.checkout_files(ROOT)
+    except check_remote.RemoteError as err:
+        return None, Step(run.step, "FAILED", f"the checkout could not be packed: {err}")
+    result = check_remote.run_step(env, ROOT, run.step, lines, log, files, tracked_paths if tracked else None)
+    if result.returncode is None:
+        return None, Step(run.step, "FAILED", result.text, result.seconds)
+    if "@@SENT" in result.text:
+        check_remote.fetch(env, ROOT, run.step, os.path.join(ROOT, LOG_DIR, run.step))
+    why = check_remote.failure(env, result)
+    if why:
+        return None, Step(run.step, "FAILED", f"{why}\n{check_proc.tail(result.text, 5)}", result.seconds)
+    return result, None
+
+
+def reproduce(run):
+    """The command that repeats a remote step (its script is build/check-logs/<step>.sh)."""
+    return f"python tools/check.py --presets {run.step} (script: {check_proc.LOG_DIR}/{run.step}.sh)"
+
+
+def phase_summary(times):
+    return ", ".join(f"{name} {seconds:.1f} s" for name, seconds in times.items())
+
+
+def run_remote_tools(run, env, opts):
+    """The tool tests on the remote host (remote-tools): one script runs the unittest discovery and the data tests
+    with its python3, as the phase test; its copy of the checkout has a git index of the tracked files."""
+    stop = remote_stop(run, env, opts)
+    if stop:
+        return stop
+    lines = check_remote.tools_lines(env, ROOT, run.step, tools_unittest_argv("python3"), data_test_commands("python3"))
+    result, failed = send_and_run(run, env, lines, tracked=True)
+    if failed:
+        return failed
+    phases = check_remote.lane_markers(result.text)[0]
+    moved = check_remote.transfer_times(result.text, result.seconds)
+    seconds = max(result.seconds - moved.get("wait", 0.0), 0.0)
+    shown = reproduce(run)
+    if "test" not in phases:
+        return Step(run.step, "FAILED", failure_detail("test", result, shown), seconds, moved)
+    status, test_seconds = phases["test"]
+    times = {**moved, "test": round(test_seconds, 2)}
+    output = check_remote.phase_output(result.text, "test")
+    if status != 0:
+        failed_run = check_proc.Result(status, test_seconds, output)
+        return Step(run.step, "FAILED", failure_detail("test", failed_run, shown), seconds, times)
+    problem = tools_ran(output)
+    if problem:
+        return Step(run.step, "FAILED", f"{problem}\nreproduce: {shown}", seconds, times)
+    return Step(run.step, "ok", phase_summary(times), seconds, times)
+
+
+def run_tools(run, env=None, opts=None):
+    """The tool tests of tools/tests, with the host's Python (tools) or on the remote host (remote-tools).
+    KPNP_BUILD_DIR is not set, so the case that reads a build tree skips: the subjects pass after each preset step
+    runs the same command on every tree."""
+    env = os.environ if env is None else env
+    if run.launch == REMOTE_TOOLS_STEP:
+        return run_remote_tools(run, env, opts or Options())
+    log = reset_log(run.step)
+    tmp = tempfile.mkdtemp(prefix="kpnp-tools-")
+    try:
+        child_env = {k: v for k, v in os.environ.items() if k != "KPNP_BUILD_DIR"}
+        child_env.update(KPNP_TEST_TMP=tmp, PYTHONDONTWRITEBYTECODE="1")
+        command = tools_unittest_argv(sys.executable)
         result = check_proc.run(command, log=log, cwd=ROOT, env=child_env)
-        if tmp and result.returncode == 0:
+        if result.returncode == 0:
             result = run_data_tests(result, log, child_env)
     finally:
-        if tmp:
-            remove_tree(tmp)
+        remove_tree(tmp)
     phases = {"test": round(result.seconds, 2)}
     shown = " ".join(command)
     if result.returncode is None:
@@ -596,26 +674,30 @@ def run_tools(run, env=None):
     return Step(run.step, "ok", "", result.seconds, phases)
 
 
-def wsl_lane_steps(run, result, shown):
-    """[the preset step, its subjects step (when the phases before it passed)] from one WSL step's run. The
-    seconds of the preset step are the whole command's less the subjects check; the phases are the script's own."""
-    phases, cold, _ = check_wsl.lane_markers(result.text)
+def remote_lane_steps(run, result, shown):
+    """[the preset step, its subjects step (when the phases before it passed)] from one remote step's run. The
+    seconds of the preset step are the whole command's less the wait for the host, the subjects check and the fuzz
+    run; its phases are the time to send the files, the wait and the script's own phases."""
+    phases, cold, _ = check_remote.lane_markers(result.text)
     times = {name: round(secs, 2) for name, (_, secs) in phases.items() if name in PHASES}
+    moved = check_remote.transfer_times(result.text, result.seconds)
     subjects_seconds = phases.get("subjects", (0, 0.0))[1]
-    total = max(result.seconds - subjects_seconds, sum(times.values()))
+    after = moved.get("wait", 0.0) + subjects_seconds + phases.get("fuzz", (0, 0.0))[1]
+    total = max(result.seconds - after, sum(times.values()))
+    times = {**moved, **times}
     for name in PHASES:
         if name not in phases or phases[name][0] != 0:
-            output = check_wsl.phase_output(result.text, name) if name in phases else result.text
+            output = check_remote.phase_output(result.text, name) if name in phases else result.text
             failed = check_proc.Result(phases[name][0] if name in phases else result.returncode, 0, output)
             return [Step(run.step, "FAILED", failure_detail(name, failed, shown), total, times, None, cold)]
-    slowest = slowest_tests(check_wsl.phase_output(result.text, "test"))
-    steps = [Step(run.step, "ok", "", total, times, slowest, cold)]
+    slowest = slowest_tests(check_remote.phase_output(result.text, "test"))
+    steps = [Step(run.step, "ok", phase_summary(times), total, times, slowest, cold)]
     name = "subjects " + run.step
     if "subjects" not in phases:
         steps.append(Step(name, "FAILED", failure_detail("subjects", result, shown)))
     elif phases["subjects"][0] != 0:
         out = check_proc.Result(
-            phases["subjects"][0], subjects_seconds, check_wsl.phase_output(result.text, "subjects")
+            phases["subjects"][0], subjects_seconds, check_remote.phase_output(result.text, "subjects")
         )
         steps.append(Step(name, "FAILED", failure_detail("subjects", out, shown), subjects_seconds))
     else:
@@ -623,25 +705,39 @@ def wsl_lane_steps(run, result, shown):
     return steps
 
 
-def run_wsl_lane(run, env=None, ctest_jobs=CTEST_JOBS, skip_slow=False):
-    """A preset step that runs in WSL, as one script (see check_wsl.lane_lines); returns (steps, fuzz binaries)."""
-    why = missing_for(run, env)
-    if why:
-        return [Step(run.step, "FAILED", why)], []
+def remote_fuzz(run, opts):
+    """[(binary, script lines)] the clang-fuzz lane runs at the end of its remote script: every registered target,
+    for opts.fuzz_seconds, saving what libFuzzer finds in the tree's fuzz-artifacts folder. Empty when the lane
+    does not fuzz, or when the targets cannot be read (the fuzz step then says why)."""
+    if run.step != "clang-fuzz" or not opts.fuzz:
+        return []
+    try:
+        targets = sorted(fuzz_targets())
+    except ValueError:
+        return []
+    return [(n, fuzz_lines(n, opts.fuzz_seconds, "$tree", artifacts='"$tree/fuzz-artifacts/"')) for n in targets]
+
+
+def run_remote_lane(run, env=None, opts=None):
+    """A preset step on the remote host, as one script (see check_remote.lane_lines). Returns (steps, the script's
+    output, or None when it did not run)."""
     env = os.environ if env is None else env
-    log = reset_log(run.step)
-    lines = check_wsl.lane_lines(
+    opts = opts or Options()
+    stop = remote_stop(run, env, opts)
+    if stop:
+        return [stop], None
+    lines = check_remote.lane_lines(
+        env,
         ROOT,
         run.step,
-        run.preset.name,
-        wsl_commands(run.preset.name, ctest_jobs, skip_slow),
-        ONLY_SLOW if skip_slow else None,
+        remote_commands(run.preset.name, opts.ctest_jobs, opts.skip_slow),
+        ONLY_SLOW if opts.skip_slow else None,
+        remote_fuzz(run, opts),
     )
-    command = wsl_command(env, run.step, lines)
-    result = check_proc.run(command, log=log, cwd=ROOT)
-    if result.returncode is None:
-        return [Step(run.step, "FAILED", result.text)], []
-    return wsl_lane_steps(run, result, " ".join(command)), check_wsl.lane_markers(result.text)[2]
+    result, failed = send_and_run(run, env, lines)
+    if failed:
+        return [failed], None
+    return remote_lane_steps(run, result, reproduce(run)), result.text
 
 
 def run_model():
@@ -665,8 +761,8 @@ def run_model():
 
 
 def build_dir(run, host=None):
-    """The build tree of a preset step on this host, relative to the root: build/<preset>-<host>. (A WSL step's
-    tree is in the WSL file system: check_wsl.tree_expr.)"""
+    """The build tree of a preset step on this host, relative to the root: build/<preset>-<host>. (A remote step's
+    tree is on the remote host: check_remote.shown_tree.)"""
     system = "Windows" if run.launch == "msvc" else host or HOST
     return os.path.join("build", f"{run.preset.name}-{system}")
 
@@ -762,10 +858,11 @@ def fuzz_targets():
     return names
 
 
-def fuzz_lines(name, seconds, tree, root=None, prefix=()):
+def fuzz_lines(name, seconds, tree, root=None, artifacts=None):
     """The bash script that fuzzes the binary `name` of the build tree TREE (a bash expression), run in the root:
     its smoke driver writes the seed corpus into the tree, then libFuzzer runs over that corpus (and the
-    dictionary, when the target has one). PREFIX lines come first."""
+    dictionary, when the target has one). ARTIFACTS (a bash expression) is where libFuzzer saves what it finds
+    (default: the working folder)."""
     root = root or ROOT
     target = name[len(FUZZ_PREFIX) :]
     corpus = f'"$tree/fuzz-corpus/{target}"'
@@ -773,8 +870,9 @@ def fuzz_lines(name, seconds, tree, root=None, prefix=()):
     dictionary = f"fuzz/dict/{target}.txt"
     if os.path.isfile(os.path.join(root, *dictionary.split("/"))):
         run += f" -dict={dictionary}"
+    if artifacts:
+        run += f" -artifact_prefix={artifacts}"
     return [
-        *prefix,
         "set -e",
         f'tree="{tree}"',
         f"mkdir -p {corpus}",
@@ -783,11 +881,27 @@ def fuzz_lines(name, seconds, tree, root=None, prefix=()):
     ]
 
 
-def run_fuzz(steps, seconds, host=None, env=None, binaries=None, tree=FUZZ_TREE):
-    """The fuzz step of every registered fuzz_<name> binary of the clang-fuzz tree TREE. BINARIES names them when the
-    step ran in WSL (the step's script listed them); on a Linux host they are read from the tree. A binary the tree
+def fuzz_outcome(name, outcome):
+    """The fuzz step of one binary that ran in a remote lane, from its (status, seconds, output), or None when the
+    lane did not run it; the output goes to the step's log."""
+    step = "fuzz " + name
+    log = reset_log(step)
+    if outcome is None:
+        return Step(step, "FAILED", "the clang-fuzz lane's script did not run it")
+    status, seconds, text = outcome
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    with open(log, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    if status == 0:
+        return Step(step, "ok", "", seconds)
+    return Step(step, "FAILED", f"exit {status}\n{check_proc.tail(text)}", seconds)
+
+
+def run_fuzz(steps, seconds, binaries=None, tree=FUZZ_TREE, outcomes=None):
+    """The fuzz step of every registered fuzz_<name> binary of the clang-fuzz tree TREE. On a Linux host the binaries
+    are read from the tree and run here; for a remote lane BINARIES names those its script listed and OUTCOMES gives
+    what each did ({binary: (status, seconds, output)}: they ran at the end of the lane's script). A binary the tree
     does not register (one left by another commit) is not run; a registered target with no binary fails the step."""
-    env = os.environ if env is None else env
     stop = gate(steps, "clang-fuzz", "fuzz")
     if stop:
         return [stop]
@@ -805,13 +919,11 @@ def run_fuzz(steps, seconds, host=None, env=None, binaries=None, tree=FUZZ_TREE)
         if fuzz_registered():
             return [Step("fuzz", "FAILED", f"fuzz targets are registered but the tree has no fuzz_* binary ({tree})")]
         return [Step("fuzz", "ok", "no fuzz target is registered yet (fuzz/cmake/ is empty)")]
+    if outcomes is not None:
+        return [fuzz_outcome(name, outcomes.get(name)) for name in binaries]
 
     def fuzz_one(name):
-        if (host or HOST) == "Windows":
-            prefix = [*check_wsl.group_lines(ROOT, "fuzz-" + name), "trap 'rm -f \"$pidfile\"' EXIT"]
-            command = wsl_command(env, "fuzz-" + name, fuzz_lines(name, seconds, tree, prefix=prefix))
-        else:
-            command = ["bash", check_wsl.script(ROOT, "fuzz-" + name, fuzz_lines(name, seconds, tree))]
+        command = ["bash", check_proc.script(ROOT, "fuzz-" + name, fuzz_lines(name, seconds, tree))]
         return execute(command, "fuzz " + name)
 
     with ThreadPoolExecutor(max_workers=len(binaries)) as pool:  # each binary is its own process, a fixed time
@@ -1046,7 +1158,9 @@ def print_table(steps):
 
 class Options:
     """What a run of the lanes is told: how many tests ctest runs at once, how long to fuzz, how many lanes run at
-    once (None: all), the tier, and how long each lane is expected to take (to start the longest first)."""
+    once (None: all), the tier, and how long each lane is expected to take (to start the longest first). A remote
+    step is skipped when no remote host is set unless remote_required (a full check); remote_problem, when set, is
+    why the remote host cannot be used (found at the start of the check), and every remote step fails with it."""
 
     def __init__(self, ctest_jobs=CTEST_JOBS, fuzz_seconds=FUZZ_SECONDS, jobs=None, tier="full", expected=None):
         self.ctest_jobs = ctest_jobs
@@ -1056,6 +1170,8 @@ class Options:
         self.expected = expected or {}
         self.skip_slow = tier == "quick"
         self.fuzz = tier != "quick"  # the quick tier builds the fuzz targets and runs their smoke tests, not libFuzzer
+        self.remote_required = False
+        self.remote_problem = ""
 
 
 def default_ctest_jobs(runs):
@@ -1067,12 +1183,16 @@ def run_lane(r, opts):
     """One lane: a preset step with its subjects check (and metrics after clang, fuzzing after clang-fuzz), or one
     of the tools steps. Returns its steps in the order the table shows them."""
     check_proc.raise_if_cancelled()
-    if r.launch in (TOOLS_STEP, WSL_TOOLS_STEP):
-        return [run_tools(r)]
+    if r.launch in (TOOLS_STEP, REMOTE_TOOLS_STEP):
+        return [run_tools(r, opts=opts)]
     fuzz = {}
-    if r.launch == "wsl":
-        steps, binaries = run_wsl_lane(r, None, opts.ctest_jobs, opts.skip_slow)
-        fuzz = {"binaries": binaries, "tree": check_wsl.tree_expr(r.preset.name, ROOT)}
+    if r.launch == REMOTE:
+        steps, text = run_remote_lane(r, None, opts)
+        fuzz = {
+            "binaries": check_remote.lane_markers(text or "")[2],
+            "tree": check_remote.shown_tree(os.environ, ROOT, r.step),
+            "outcomes": check_remote.fuzz_outcomes(text or ""),
+        }
     else:
         step, not_run = run_preset(r, ctest_jobs=opts.ctest_jobs, skip_slow=opts.skip_slow)
         steps = [step]
@@ -1178,24 +1298,37 @@ def lock_checks(root, wait, timeout, announce=print):
     return [tree, machine], waited, None, ""
 
 
+def prepare_remote(env):
+    """Before the lanes: stop what a check of this checkout that was killed hard left on the remote host, delete the
+    trees of this machine's checkouts that are gone, and have a stopped check stop this checkout's remote work.
+    Returns why the host cannot be used ('' when it can, or when its settings are missing: each step says so)."""
+    if check_remote.missing(env):
+        return ""
+    got = check_remote.kill_lanes(env, ROOT)
+    if got.returncode is None or got.returncode == check_remote.SSH_FAILED:
+        last = (got.text.strip().splitlines() or ["no answer"])[-1]
+        return f"cannot reach {env['KPNP_REMOTE']} over ssh: {last}"
+    check_remote.prune(env)
+    check_proc.on_kill(lambda: check_remote.kill_lanes(env, ROOT))
+    return ""
+
+
 def print_where(runs, env=None):
     """where: the build tree of every preset step."""
     env = os.environ if env is None else env
-    home = check_wsl.home(env, ROOT) if any(r.launch == "wsl" for r in runs) else "~"
     for r in runs:
-        if r.launch in (TOOLS_STEP, WSL_TOOLS_STEP):
+        if r.launch in (TOOLS_STEP, REMOTE_TOOLS_STEP):
             continue
-        if r.launch == "wsl":
-            shown = check_wsl.tree_expr(r.preset.name, ROOT).replace("$HOME", home)
-        else:
-            shown = os.path.join(ROOT, build_dir(r))
+        remote = r.launch == REMOTE
+        shown = check_remote.shown_tree(env, ROOT, r.step) if remote else os.path.join(ROOT, build_dir(r))
         print(f"{r.step:<16} {shown}")
     return 0
 
 
-def clean_wsl(env=None, everything=False):
-    """clean-wsl: delete this checkout's WSL build trees (and, with everything, those of checkouts that are gone)."""
-    status, lines = check_wsl.clean(os.environ if env is None else env, ROOT, everything)
+def clean_remote(env=None, everything=False):
+    """clean-remote: delete this checkout's trees on the remote host (and, with everything, those of this machine's
+    checkouts that are gone)."""
+    status, lines = check_remote.clean(os.environ if env is None else env, ROOT, everything)
     print("\n".join(lines))
     return status
 
@@ -1240,8 +1373,8 @@ def build_parser(runs):
     commands.add_parser("where", help="print the build tree of every preset step")
     stamp = commands.add_parser("stamp", help="say whether a full check passed on the tree of REV (exit 0 or 1)")
     stamp.add_argument("rev", nargs="?", default="HEAD")
-    clean = commands.add_parser("clean-wsl", help="delete this checkout's WSL build trees")
-    clean.add_argument("--all", action="store_true", help="also the trees of checkouts that are gone")
+    clean = commands.add_parser("clean-remote", help="delete this checkout's build trees on the remote Linux host")
+    clean.add_argument("--all", action="store_true", help="also the trees of this machine's checkouts that are gone")
     return parser
 
 
@@ -1255,8 +1388,8 @@ def main(argv=None):
         return print_stamp(args.rev)
     if args.command == "where":
         return print_where(runs)
-    if args.command == "clean-wsl":
-        return clean_wsl(everything=args.all)
+    if args.command == "clean-remote":
+        return clean_remote(everything=args.all)
     if args.presets:
         wanted = args.presets.split(",")
         unknown = [n for n in wanted if n not in {r.step for r in runs}]
@@ -1270,7 +1403,7 @@ def main(argv=None):
             tier = "full"
             print(f"check: the quick tier became full: {reason}")
     if tier == "quick" and not args.presets:
-        runs = [r for r in runs if r.launch not in (TOOLS_STEP, WSL_TOOLS_STEP)]  # a tools/ change would make it full
+        runs = [r for r in runs if r.launch not in (TOOLS_STEP, REMOTE_TOOLS_STEP)]  # a tools/ change makes it full
     label = "subset" if args.presets and tier != "static" else tier
     locks, waited = [], 0.0
     check_proc.reset()
@@ -1289,17 +1422,15 @@ def main(argv=None):
         tier,
         expected_seconds(read_history(), [r.step for r in runs]),
     )
+    opts.remote_required = label == "full"
     started, begin = time.time(), time.monotonic()
     before = checkout_state()
     try:
         steps = [run_model(), run_subjects()]
         if tier != "static":
             steps += run_ruff()
-            env = os.environ
-            if any(r.launch == "wsl" for r in runs) and not check_wsl.missing(env):
-                check_wsl.kill_lanes(env, ROOT)  # what a check of this checkout that was killed hard left
-                check_wsl.prune_cache(env, ROOT)  # the trees of checkouts that are gone
-                check_proc.on_kill(lambda: check_wsl.kill_lanes(env, ROOT))
+            if HOST == "Windows" and any(r.launch in (REMOTE, REMOTE_TOOLS_STEP) for r in runs):
+                opts.remote_problem = prepare_remote(os.environ)
             steps += run_all(runs, opts, report_lane)
     finally:
         check_proc.kill_all()  # nothing a step started outlives the check (an interrupt, an error)
