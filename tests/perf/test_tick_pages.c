@@ -21,7 +21,8 @@
 
 #define CONNS 64u
 #define LEAST 2048u                      /* the least entity numbers a store is made for */
-#define DEFAULT_2048 ((size_t)35127296u) /* 64 x 262144 + 2048 x 28 x 320 */
+/* 64 x (262144 + 2048 x 8 + 264) + 2048 x 28 x 320: each client slot's kept events (16) take 2048 x 8 + 264 */
+#define DEFAULT_2048 ((size_t)36192768u)
 #define BIG_CLASS 5u
 #define BIG_LEN 65535u
 #define BIG_ROWS 8u
