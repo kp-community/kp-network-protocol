@@ -695,7 +695,8 @@ class RemoteSteps(Case):
         text = check_remote.bootstrap(self.env, self.root, "remote-gcc")
         self.assertNotIn("\n", text)
         self.assertIn(f'd="{check_remote.step_expr(self.env, self.root, "remote-gcc")}"', text)
-        self.assertIn('tar -xzf - -C "$d"', text)
+        self.assertIn('cat > "$d/in.tar.gz"', text)  # kept, so that its member list is read before unpacking
+        self.assertIn('tar -xzf "$d/in.tar.gz" -C "$d"', text)
         self.assertIn("comm -z -23 ../meta/present -", text)  # files that are gone here are removed there
         self.assertIn(check_remote.NO_KP_RUN, text)
         self.assertIn("KPNP_SSH_PID=$PPID", text)
@@ -779,6 +780,7 @@ class RemoteSteps(Case):
         # a file replaced by a folder of the same name, and a folder by a file: neither breaks the send
         os.remove(os.path.join(self.root, "src", "a.c"))
         touch(os.path.join(self.root, "src", "a.c", "inner.c"), "int i;\n")  # was a file, is a folder
+        shutil.rmtree(os.path.join(self.root, "tools"))  # the folder run.sh left, empty but still here
         touch(os.path.join(self.root, "tools"), "now a file\n")  # was a folder, is a file
         done = send()
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -802,8 +804,12 @@ class RemoteSteps(Case):
         for n in names:
             touch(os.path.join(tree, "bin", n))
         count = os.path.join(home, "count")
-        body = [  # each binary adds a file to a folder, records how many there are, sleeps and removes its file
-            f'mkdir -p "{count}"; : > "{count}/$$"; ls "{count}" | wc -l >> "{home}/seen"; sleep 0.3; rm "{count}/$$"'
+        body = [  # each binary adds a file named by its own process ($$ would name the script's shell, the same for
+            # all), waits (at most 5 s) for a second one, records how many there are and removes its file: a block that
+            # runs them together shows an overlap however slow the machine
+            f'mkdir -p "{count}"; : > "{count}/$BASHPID"; i=0;'
+            f' while [ "$(ls "{count}" | wc -l)" -lt 2 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done;'
+            f' ls "{count}" | wc -l >> "{home}/seen"; sleep 0.1; rm "{count}/$BASHPID"'
         ]
         lines = [
             "elapsed() { echo 0; }",

@@ -314,7 +314,7 @@ static const value_row value_rows[] = {
 	{ KPNP_SPACE_CLASS_KIND, KPNP_KIND_ENTITY, "entity" }, { KPNP_SPACE_CLASS_KIND, KPNP_KIND_PLAYER, "player" },
 	{ KPNP_SPACE_CLASS_KIND, KPNP_KIND_EVENT, "event" }, { KPNP_SPACE_CLASS_KIND, KPNP_KIND_INPUT, "input" },
 	{ KPNP_SPACE_CLASS_KIND, KPNP_KIND_CLIENT_EVENT, "client event" },
-	{ KPNP_SPACE_FIELD_FLAG, 0, "exact" },
+	{ KPNP_SPACE_FIELD_FLAG, 0, "exact" }, { KPNP_SPACE_FIELD_FLAG, 1, "fresh" },
 	{ KPNP_SPACE_BUTTON_BIT, 0, "attack" }, { KPNP_SPACE_BUTTON_BIT, 1, "use" },
 	{ KPNP_SPACE_BUTTON_BIT, 7, "any key" },
 	{ KPNP_SPACE_PROTO_VERSION, 1, NULL },
@@ -647,6 +647,7 @@ static void name_lookup(void)
 static void class_kinds(void)
 {
 	TEST_CHECK(kpnp_reg_class_kind("kp.entity") == KPNP_KIND_ENTITY);
+	TEST_CHECK(kpnp_reg_class_kind("kp.beam") == KPNP_KIND_ENTITY);
 	TEST_CHECK(kpnp_reg_class_kind("kp.player") == KPNP_KIND_PLAYER);
 	TEST_CHECK(kpnp_reg_class_kind("kp.sound") == KPNP_KIND_EVENT);
 	TEST_CHECK(kpnp_reg_class_kind("kp.usercmd") == KPNP_KIND_INPUT);
@@ -838,7 +839,7 @@ static void names_counts(void)
 			other++;
 		}
 	}
-	TEST_CHECK(counts[KPNP_NAME_CLASS] == 4);
+	TEST_CHECK(counts[KPNP_NAME_CLASS] == 5);
 	TEST_CHECK(counts[KPNP_NAME_TABLE] == 11);
 	TEST_CHECK(counts[KPNP_NAME_FIELD] == 110);
 	TEST_CHECK(counts[KPNP_NAME_MOVEMENT] == 1);
@@ -981,10 +982,12 @@ static void recommended_orders(void)
 	bool rest = true;
 
 	check_order("kp.entity", order_entity, COUNT_OF(order_entity), false);
+	check_order("kp.beam", order_entity, COUNT_OF(order_entity), false); /* 16: "as kp.entity" */
 	check_order("kp.player", order_player, COUNT_OF(order_player), true);
 	check_order("kp.sound", order_sound, COUNT_OF(order_sound), false);
 	check_order("kp.usercmd", order_usercmd, COUNT_OF(order_usercmd), false);
 	check_order_complete("kp.entity");
+	check_order_complete("kp.beam");
 	check_order_complete("kp.sound");
 	check_order_complete("kp.usercmd");
 	TEST_CHECK(!name_in(order_player, COUNT_OF(order_player), "*"));

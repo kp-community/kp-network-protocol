@@ -563,10 +563,11 @@ def make_case(
     level_change=False,
 ):
     """One case of a suite. A case at other limits than the lab's is the scene's template under the name
-    `<scene>-<limits>` (`crowd-engine`), unless the limits are named after the scene (`twin` at the `twin` limits)."""
+    `<scene>-<limits>` (`crowd-engine`), unless the limits are named after the scene or its family (`twin` and
+    `twin-fresh` at the `twin` limits)."""
     if limits not in LIMITS:
         raise LabError(f"unknown limits {limits}: {', '.join(LIMITS)}")
-    named = scene if limits in ("lab", scene) else f"{scene}-{limits}"
+    named = scene if limits in ("lab", scene) or scene.startswith(f"{limits}-") else f"{scene}-{limits}"
     return {
         "scene": named,
         "template": scene,
@@ -582,6 +583,9 @@ def make_case(
     }
 
 
+TWIN_SCENES = ("twin", "twin-fresh", "twin-tight")  # the scene, with fresh fields, and with a tight count
+
+
 def suite_cases(suite):
     """The cases of a suite, in the order they run."""
     if suite in ("quick", "aa"):
@@ -593,7 +597,7 @@ def suite_cases(suite):
         engine = [("crowd", 8), ("crowd", 16), ("fight", 16)]
         return [make_case(s, n) for s, n in lab] + [make_case(s, n, limits="engine") for s, n in engine]
     if suite == "twin":
-        return [make_case("twin", n, limits="twin") for n in (16, 32)]
+        return [make_case(s, n, limits="twin") for s in TWIN_SCENES for n in (16, 32)]
     if suite == "cliff":
         return [
             make_case("crowd-level", 30, link, timed=False, limits="engine", level_change=True)
@@ -1336,6 +1340,7 @@ def make_tables(results):
                 "level starts in the window",
                 "to first snapshot ms (median)",
                 "to first based ms (median)",
+                "new to the client per snapshot (judge)",
             ],
             _row_loss,
         ),
@@ -1600,7 +1605,15 @@ def _row_loss(c, run=None):
         lv.get("starts"),
         ms(dig(lv, "time_us", "median")),
         ms(dig(lv, "to_based_us", "median")),
+        new_per_snapshot(c),
     ]
+
+
+def new_per_snapshot(c):
+    """The entities new to their client in each snapshot the judge judged in the steady window: the records with head
+    bit 1 of this library's server, which sends fresh values for no other (None without the judge's figures)."""
+    judged, new = dig(c, "judge", "judged"), dig(c, "judge", "new_entries")
+    return None if not judged or new is None else round(new / judged, 2)
 
 
 def _row_memory(c, run=None):

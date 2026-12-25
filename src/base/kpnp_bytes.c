@@ -341,6 +341,14 @@ void kpnp_bits_set(kpnp_bits *b, size_t i)
 }
 
 /* 6.1 */
+void kpnp_bits_clear(kpnp_bits *b, size_t i)
+{
+	if (i < KPNP_BITSTR_MAX_BITS) {
+		b->w[i / KPNP_BITS_WORD_BITS] &= ~(UINT64_C(1) << (i % KPNP_BITS_WORD_BITS));
+	}
+}
+
+/* 6.1 */
 size_t kpnp_bits_highest(const kpnp_bits *b)
 {
 	size_t word = KPNP_BITS_WORDS;

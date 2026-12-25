@@ -151,8 +151,7 @@ void kpnp_delivery_route_report(kpnp_delivery *d, const kpnp_ack_report *rep)
 
 /* 5.3: the peer's acknowledgement fields, called again while the window has more to report; an "ack" field the
    window refused, and one that named a datagram for the first time without a sample, are diagnostics. Bytes of a
-   stream acknowledged or lost while a stream has bytes to send or resend may let a poll send now (lost bytes go
-   again, the window or the history has room): the latest quiet poll then no longer stands. */
+   stream acknowledged or lost may let a poll send sooner, or now (kpnp_delivery_acks_moved). */
 static void take_acks(kpnp_delivery *d, const kpnp_header *h, kpnp_time_us now)
 {
 	kpnp_ack_report rep;
@@ -171,8 +170,8 @@ static void take_acks(kpnp_delivery *d, const kpnp_header *h, kpnp_time_us now)
 		moved = moved || rep.acked_n > 0u || rep.lost_n > 0u;
 		kpnp_delivery_route_report(d, &rep);
 	} while (rep.more);
-	if (moved && kpnp_delivery_streams_pending(d)) {
-		d->tx_quiet = 0u;
+	if (moved) {
+		kpnp_delivery_acks_moved(d, now);
 	}
 	if (refused) {
 		return;

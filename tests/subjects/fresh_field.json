@@ -1,0 +1,7 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.fresh_field", "case": "entry_while_moving", "level": "L2", "covers": ["REQ-RECORD-011", "record:entity", "api:kpnp_server_snapshot", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.fresh_field", "case": "recorder_gets_fresh_values", "level": "L2", "covers": ["REQ-RECORD-011", "api:kpnp_client_demo_start"], "presets": "all", "reference": null},
+  {"test": "unit.fresh_field", "case": "client_shows_the_flag", "level": "L2", "covers": ["REQ-RECORD-013", "api:kpnp_client_class_field"], "presets": "all", "reference": null},
+  {"test": "unit.fresh_field", "case": "stray_value_applied", "level": "L2", "covers": ["REQ-RECORD-012", "record:entity", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null}
+ ]}

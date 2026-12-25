@@ -43,7 +43,7 @@ typedef enum peer_role { PEER_SERVE = 1, PEER_CONNECT = 2, PEER_PAIR = 3 } peer_
 #define PEER_FILES_MAX 16u
 
 /* The class profiles a run can use (--classes): the classic level's, and the classes Community Kingpin's server
-   declares (tests/support/kpnp_test_kpclasses.h). */
+   declares (tests/support/kpnp_test_kpclasses.h), with a fresh old origin and a beam class. */
 typedef enum peer_classes_kind { PEER_CLASSES_CLASSIC = 0, PEER_CLASSES_KINGPIN = 1 } peer_classes_kind;
 
 /* The limits a client states when its command line names none (4.5). */
@@ -109,6 +109,10 @@ bool peer_judge_ok(const peer_judge *j, const char **why);
 /* What the judge held entities to: the entities shown as a base had them or left out as it had them, and the longest
    a visible entity went without its tick's row, in snapshots. */
 void peer_judge_stats(const peer_judge *j, uint64_t *held, uint64_t *wait_most);
+/* What the judge held the fresh old origin to (a profile that declares one): out[0] the base's value, out[1] the
+   world's for an entity new to the client, out[2] of those an entity the base holds in another class; out[3] the rows
+   read in the beam class. */
+void peer_judge_fresh_stats(const peer_judge *j, uint64_t out[4]);
 void peer_judge_destroy(peer_judge *j);
 
 /* 0: pass, 1: fail; 2 is a command line the program refuses and 3 a run that could not start (a socket, the log

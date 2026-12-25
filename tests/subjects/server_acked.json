@@ -1,0 +1,14 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.server_acked", "case": "command_names_the_snapshot_held", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_server_next_event", "type:kpnp_server_event"], "presets": "all", "reference": null},
+  {"test": "unit.server_acked", "case": "no_snapshot_named", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_server_next_event", "REQ-BASE-005"], "presets": "all", "reference": null},
+  {"test": "unit.server_acked", "case": "command_is_taken_from_the_first_input_that_arrives", "level": "L2", "covers": ["REQ-INPUT-019", "msg:INPUT", "api:kpnp_server_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.server_acked", "case": "repeated_command_is_given_once", "level": "L2", "covers": ["REQ-INPUT-019", "REQ-INPUT-003", "msg:INPUT"], "presets": "all", "reference": null},
+  {"test": "unit.server_acked", "case": "older_input_after_a_newer_one", "level": "L2", "covers": ["msg:INPUT", "api:kpnp_server_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.server_acked", "case": "level_change", "level": "L2", "covers": ["msg:INPUT", "msg:LEVEL", "api:kpnp_server_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.server_acked", "case": "snapshot_beyond_the_history", "level": "L2", "covers": ["msg:INPUT", "param:history", "api:kpnp_server_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.server_acked", "case": "snapshot_evicted_at_the_budget", "level": "L2", "covers": ["REQ-BASE-001", "msg:INPUT", "api:kpnp_server_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.server_acked", "case": "commands_that_waited_for_room", "level": "L2", "covers": ["msg:INPUT", "param:history", "api:kpnp_server_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.server_acked", "case": "older_caller_sizes", "level": "L2", "covers": ["type:kpnp_server_event", "api:kpnp_server_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.server_acked", "case": "other_kinds_are_zero", "level": "L2", "covers": ["type:kpnp_server_event", "api:kpnp_server_next_event"], "presets": "all", "reference": null}
+ ]}

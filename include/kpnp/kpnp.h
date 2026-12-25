@@ -64,15 +64,15 @@
 
    Layout. Members are fixed-width types, pointers and size_t, placed so that each starts where the one before it
    ends, and the struct ends where its last member ends, on 32-bit and 64-bit targets alike: the size, then 64-bit
-   members, then pointers and size_t, then 32-bit and smaller members. The room after size holds a 32-bit member
-   or pad. A pad fills room the layout needs, whatever its type: a uint32_t after the size or at the end, a size_t
-   where a struct with 64-bit members would otherwise have an odd count of pointer-wide members, a narrower one
-   beside a narrow member, or a byte array after checked text in an event. It has one of two names: pad for the
-   first pad of a struct (a struct inside an event counts as its own), pad_end for a second. The proof is the
-   generated tests/api/layout_asserts.h, which every build compiles; its generator refuses a pad of any other
-   name. The caller sets every pad of what it gives to zero, and the library refuses a struct whose pad is not
-   zero with KPNP_E_INVALID, so that a later version can give the room a meaning. The library writes zero into the
-   pads of what it fills.
+   members, then pointers and size_t, then 32-bit and smaller members; members added by a later revision follow
+   the first ones in the same order. The room after size holds a 32-bit member or pad. A pad fills room the layout
+   needs, whatever its type: a uint32_t after the size or at the end, a size_t where a struct with 64-bit members would
+   otherwise have an odd count of pointer-wide members, a narrower one beside a narrow member, or a byte array after
+   checked text in an event. It has one of two names: pad for the first pad of a struct (a struct inside an event counts
+   as its own), pad_end for a second. The proof is the generated tests/api/layout_asserts.h, which every build compiles;
+   its generator refuses a pad of any other name. The caller sets every pad of what it gives to zero, and the library
+   refuses a struct whose pad is not zero with KPNP_E_INVALID, so that a later version can give the room a meaning. The
+   library writes zero into the pads of what it fills.
 
    Flags and widths. A yes-or-no member of a struct is a uint32_t that is 0 or 1 (anything else is
    KPNP_E_INVALID), so the layout stays fixed; a yes-or-no parameter is a bool. A set of flag bits the RFC defines
@@ -349,6 +349,14 @@ typedef struct kpnp_outgoing {
    has not declared is a protocol error (7.3), and a member that its table's entries - 1 does not fit is a
    declaration the binding cannot hold (Narrow members, below).
 
+   Fresh fields. A field of an entity or player class declared with KPNP_FIELD_FRESH (8.2) is sent only in a record that
+   does not start from the base: for an entity new to the client, in a snapshot with no base, after a class change, or
+   when the server starts the record afresh. A record from the base leaves it out even when its value changed, so a
+   client holds the value its base holds. The flag means nothing in a class of another kind, nor on an entity class's
+   "event" (16), which every record starts from zero; the library sends it as declared, and kpnp_server_classes
+   accepts it on any field, as it accepts any flag bit. A client reads it in kpnp_field_info.flags and holds the
+   field as its records give it; what the value means for an entity that stays is the registry's (16).
+
    Narrow members. The following are judged when the class is declared, never as a protocol error on a later value
    (7.4 closes the values that are protocol errors):
      an index field (encoding 4) whose table's entries - 1 does not fit the member (a table is declared before a
@@ -384,7 +392,8 @@ typedef struct kpnp_field_bind {
 } kpnp_field_bind;
 
 /* 7.2, 7.3: a field as the server declares it: each of form, enc, param and flags is a varint on the wire (flags:
-   KPNP_FIELD_EXACT). bind is where the field lives in the server's rows, and gives the field its name. */
+   KPNP_FIELD_EXACT, KPNP_FIELD_FRESH). bind is where the field lives in the server's rows, and gives the field its
+   name. */
 typedef struct kpnp_field_desc {
 	uint32_t size;
 	uint32_t pad;
@@ -458,8 +467,9 @@ typedef struct kpnp_manifest_entry {
 /* 7.1: a level the server starts; the serial is the library's and the player is per connection
    (kpnp_server_level). flags: KPNP_LEVEL_DEMO, KPNP_LEVEL_OPEN; the open bit is also what kpnp_server_connect goes
    by (4.3). tick_len is from KPNP_TICK_USEC_MIN to KPNP_TICK_USEC_MAX microseconds.
-   entity_capacity, or 0: the capacity of the caller's entity array for the whole level. Stated, every tick of the
-   level gives exactly that count (kpnp_server_tick); 0 lets the level's first stored tick fix it.
+   entity_capacity, or 0: the capacity of the caller's entity array for the whole level. Stated, a tick of the level
+   gives at most that count (kpnp_server_tick), and the rows from its count on are absent; 0 lets the level's first
+   stored tick fix it. Before KPNP_API_REVISION 2 a stated capacity took that count only.
    vis_bytes, or 0: the longest "vis" any view of the level gives (8.1), at most KPNP_MTU_MAX. Stated,
    kpnp_server_level closes a connection whose snapshots could never carry that run (7.6), before LEVEL is queued,
    and kpnp_server_snapshot refuses a longer one; 0 leaves the judgement to the snapshot that carries it. */
@@ -477,9 +487,9 @@ typedef struct kpnp_level_desc {
 	size_t vis_bytes;
 } kpnp_level_desc;
 
-/* The tick's entity rows: entity i at base + i * stride, for i below count; class 0 means not present. count is the
-   capacity of the caller's entity array, the same for every tick of a level (the level's entity_capacity when it
-   states one), its unused rows given class 0. */
+/* The tick's entity rows: entity i at base + i * stride, for i below count; class 0 means not present, and so does
+   every entity number from count on. count is at most the capacity of the caller's entity array (the level's
+   entity_capacity when it states one), so a caller may give the rows up to its highest entity in use, plus one. */
 typedef struct kpnp_rows {
 	uint32_t size;
 	uint32_t pad;
@@ -1007,6 +1017,19 @@ typedef struct kpnp_server_event {
 		kpnp_ev_param param;
 		kpnp_ev_diag diagnostic;
 	} u;
+	/* Since KPNP_API_REVISION 2. For KPNP_SEV_INPUT, the snapshot the client held when it sent the command (10, 8.3):
+	   acked is the "snap" of the INPUT the command was taken from, the newest snapshot the client then held
+	   complete, or 0 when it named none (it held none of the level, or it asked for snapshots with no base). When
+	   acked_known is 1, acked_tick is the tick that snapshot describes; acked_known is 0 when acked is 0 or the
+	   server no longer keeps that snapshot (dropped below a newer acknowledgement; beyond the client's history or
+	   given up for memory, which can happen while the command waits for room in the event queue: 8.3). All three
+	   are zero for every other kind. A caller built before KPNP_API_REVISION 2 sets the size it was built with and is
+	   given none of them; sizes between that one and this struct's, in steps of 8, are given the members within them.
+	   These members follow u, so no later event kind may have a body larger than u has now. */
+	kpnp_snap_num acked;
+	kpnp_tick acked_tick;
+	uint32_t acked_known;
+	uint32_t pad_end;
 } kpnp_server_event;
 
 /* The client's events (kind), each with the section that gives it. */
@@ -1292,16 +1315,16 @@ KPNP_API kpnp_result kpnp_server_manifest(kpnp_server *s, const kpnp_manifest_en
 KPNP_API kpnp_result kpnp_server_level(kpnp_server *s, kpnp_conn_id c, kpnp_entity player);
 /* 8.1: the world at one tick, shared by every client. t is above the tick given before in this level (else
    KPNP_E_INVALID); ticks may be skipped. The library takes what it needs before it returns and keeps no pointer into
-   world. Row 0 is not read: entity number 0 is not used (8.2). world->count is the capacity of the caller's entity
-   array (kpnp_rows). When the level states entity_capacity, a count other than it is KPNP_E_INVALID; otherwise the
-   level's first stored tick fixes the count, and a present row at or beyond it in a later tick of the level is
-   KPNP_E_INVALID. A present row whose class the level does not declare, or whose class is not
-   of kind 1, is KPNP_E_INVALID. A value in a row that its field cannot carry (a float that is not a finite number, an
-   integer the field's 64 bits cannot hold, an index at or beyond its table's entries, a value outside the range the
-   registry states for its field, a BYTES length above its room or its field's greatest length) is KPNP_E_RANGE. A
-   tick refused is not stored, nothing of it is kept, and the tick before stays the newest. KPNP_E_STATE before the
-   first kpnp_server_level_begin. KPNP_E_NOMEM: the tick does not fit tick_store_budget with nothing else kept
-   (kpnp_server_config). */
+   world. Row 0 is not read: entity number 0 is not used (8.2). world->count rows are read (kpnp_rows). When the level
+   states entity_capacity, a count above it is KPNP_E_INVALID; otherwise the level's first stored tick fixes the
+   capacity, and a present row at or beyond it in a later tick of the level is KPNP_E_INVALID, so a caller whose highest
+   entity grows during a level states entity_capacity. A present row whose class the level does not declare, or whose
+   class is not of kind 1, is KPNP_E_INVALID. A value in a row that its field cannot carry (a float that is not a finite
+   number, an integer the field's 64 bits cannot hold, an index at or beyond its table's entries, a value outside the
+   range the registry states for its field, a BYTES length above its room or its field's greatest length) is
+   KPNP_E_RANGE. A tick refused is not stored, nothing of it is kept, and the tick before stays the newest. KPNP_E_STATE
+   before the first kpnp_server_level_begin. KPNP_E_NOMEM: the tick does not fit tick_store_budget with nothing else
+   kept (kpnp_server_config). */
 KPNP_API kpnp_result kpnp_server_tick(kpnp_server *s, kpnp_tick t, const kpnp_rows *world);
 /* 8.1: the snapshot one client sees of the newest tick. In this order: KPNP_E_INVALID for the arguments (v->visible in
    strictly rising order of entity number: a number given twice is not rising; v->vis no longer than the level's

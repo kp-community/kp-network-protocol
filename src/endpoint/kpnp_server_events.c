@@ -25,10 +25,22 @@
    A slot whose ending event the caller has taken keeps its memory, which that event pointed into, until the next
    non-const call on the server; that call gives it back first. */
 
+#include <stddef.h>
 #include <string.h>
 
 #include "base/kpnp_arith.h"
+#include "base/kpnp_diag.h"
 #include "endpoint/kpnp_server_impl.h"
+#include "sm/kpnp_tickstore.h"
+
+/* The first size of kpnp_server_event, up to u: the members after it are given only to a caller whose size holds
+   them. kpnp_server_next_event takes every size from it to the struct's own in steps of 8, as kpnp_conn_stats. */
+#define SEV_FIRST offsetof(kpnp_server_event, acked)
+#if UINTPTR_MAX == UINT64_MAX
+_Static_assert(SEV_FIRST == 64u, "the first size of kpnp_server_event does not move (64-bit target)");
+#else
+_Static_assert(SEV_FIRST == 48u, "the first size of kpnp_server_event does not move (32-bit target)");
+#endif
 
 /* ---- slots ---- */
 
@@ -141,6 +153,30 @@ kpnp_srv_event *kpnp_srv_push(kpnp_server *s, kpnp_srv_slot *x, uint32_t kind, b
 
 /* ---- the events of a record ---- */
 
+/* The snapshot an INPUT's client held (10): its number, and its tick when the store still keeps it. Unknown (the
+   tick and known left 0) for none named, no store for the level, or a snapshot dropped or never made. */
+static void input_acked(kpnp_server *s, const kpnp_srv_slot *x, kpnp_snap_num snap, kpnp_server_event *ev)
+{
+	kpnp_tickstore *ts = kpnp_srv_ticks(s);
+	kpnp_tickstore_snap k;
+
+	ev->acked = snap;
+	if (kpnp_snap_num_is_none(snap) || ts == NULL) {
+		return;
+	}
+	if (kpnp_tickstore_get(ts, (size_t)(x - s->slot), snap, &k) == KPNP_OK) {
+		ev->acked_tick = k.tick;
+		ev->acked_known = 1u;
+	}
+}
+
+/* The INPUT event's own members: the command, and the snapshot its client had acknowledged. */
+static void input_fill(kpnp_server *s, const kpnp_srv_slot *x, const kpnp_session_event *v, kpnp_server_event *ev)
+{
+	ev->u.input.cmd = v->cmd;
+	input_acked(s, x, v->snap, ev);
+}
+
 void kpnp_srv_record_in(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_event *v)
 {
 	kpnp_srv_event *e;
@@ -159,7 +195,7 @@ void kpnp_srv_record_in(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_eve
 	e->gen = s->level_gen;
 	e->bytes = bytes;
 	if (input) {
-		e->ev.u.input.cmd = v->cmd;
+		input_fill(s, x, v, &e->ev);
 	} else {
 		e->ev.u.cevent.after = v->after;
 	}
@@ -332,7 +368,7 @@ kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *ev)
 	if (s == NULL || ev == NULL) {
 		return KPNP_E_INVALID;
 	}
-	r = kpnp_check_size(ev->size, sizeof *ev, sizeof *ev);
+	r = kpnp_stats_size_ok(ev->size, SEV_FIRST, sizeof *ev);
 	if (r != KPNP_OK) {
 		return r;
 	}
@@ -349,7 +385,7 @@ kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *ev)
 		return KPNP_OK; /* the CLOSED event at the next call */
 	}
 	ring_pop(s, e);
-	*ev = e->ev;
+	memcpy(ev, &e->ev, size); /* exactly the caller's size: the members past it are not the caller's to hold */
 	ev->size = size;
 	s->handed = e->slot;
 	return KPNP_OK;

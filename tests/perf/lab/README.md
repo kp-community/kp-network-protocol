@@ -60,8 +60,15 @@ the template's clients state `rate 25000 mtu 1200 max_parts 32`, where the lab's
 of 1,000,000 B/s); `twin` is the scene shaped like an engine's scripted fight, `twin` at 16 and 32 clients, its clients
 stating the limits named `twin` (`rate 40000 mtu 1200 max_parts 32`): about 65 and 100 entities a client, sounds and
 temporary-entity units alternating (the table's "Events and units"), a snapshot of one part at 32 (fitted at 16 and
-32 clients only: other counts have no engine figure behind them); `cliff` runs `crowd-level-engine` untimed at 30
-clients on the links `loss1`, `loss5` and `loss10`
+32 clients only: other counts have no engine figure behind them); the suite also runs `twin-fresh` (`twin` with the entity
+class's old_origin fields declared fresh, 8.2, and every snapshot judged by this library's rule for them) and
+`twin-tight` (`twin` with the level stating its entity numbers as its capacity and each tick giving the rows up to the
+highest entity in use, plus one), each at 16 and 32 clients, to be read beside `twin`: the bytes a snapshot, the
+entities new to the client a snapshot (the "Snapshot loss" table's "new to the client per snapshot (judge)", counted
+by the judge in the untimed repeat: the records with head bit 1 by this library's rule, not counted on the wire), the
+server's time a tick; `twin-tight`'s world numbers at most 1,024 entities, so its rows skipped are fewer than an
+engine's at 2,048 entity numbers, and its saving scales with the rows a tick no longer walks; `cliff` runs
+`crowd-level-engine` untimed at 30 clients on the links `loss1`, `loss5` and `loss10`
 (a level change at 30 s in a 70 s run; the case fails if no level start falls inside the steady window) for the
 snapshot loss figures: made and completed in the window against what the link's loss alone leaves ((1-p)^parts), the
 parts, the records held back (and those made after a level start), the step-backs, and the time from a level start in

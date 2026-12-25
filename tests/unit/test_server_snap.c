@@ -1288,13 +1288,15 @@ static evict_run evict_at(size_t budget)
 /* 8.3, REQ-BASE-002: a store at its budget gives up the snapshot a client's acknowledgement named: that client's
    next snapshot has no base and counts KPNP_DIAG_BASE_EVICTED on its own connection, and the other client counts
    none. Budgets are tried from small to large, since the room each takes differs between 32 and 64 bits: at some
-   budget B's base alone is given up; at every one each client's count is its own diagnostics'. */
+   budget B's base alone is given up; at every one each client's count is its own diagnostics'. The store's fixed
+   part holds each client slot's kept events (16), so the budgets at which B's base alone goes span about 14 KB
+   from about 544000: they are tried in steps of 4000. */
 static void base_evicted_seen_by_its_client(void)
 {
 	bool seen = false;
 	size_t budget;
 
-	for (budget = 300000u; budget <= 700000u; budget += 20000u) {
+	for (budget = 500000u; budget <= 640000u; budget += 4000u) {
 		evict_run run = evict_at(budget);
 
 		if (!run.ran) {

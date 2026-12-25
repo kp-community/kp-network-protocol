@@ -111,6 +111,8 @@ bool esim_lab_pulls_idle(const esim_world *w);
 /* Whether a results file is written, so that the tick records (the oracle's digests of each tick) feed the scene's
    changes per frame even with the judge off. */
 bool esim_lab_records(const esim_world *w);
+/* Whether the steady window is open (the figures of the judge's that the results file gives count in it). */
+bool esim_lab_steady(const esim_world *w);
 /* The server made a snapshot for peer's connection (kpnp_server_snapshot returned KPNP_OK): the parts it has, the
    records it held back, and the client's stated max_parts (a snapshot with a base has at most the least of that and
    the encoder's four; one with no base, max_parts). In the steady window

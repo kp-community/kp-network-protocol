@@ -53,7 +53,7 @@ the same form.
       "link":      { "gap_max_ms", "gaps_over_250ms", "recover_ms": [..], "recover_based_ms": [..], "unrecovered",
                      "nobase", "nobase_bytes", "closes", "read_gone", "diag": {CODE: N},
                      "diag_server": {CODE: N} },
-      "judge":     { "on": true|false, "breaches", "stepbacks", "deep_stepbacks" } } ] }
+      "judge":     { "on": true|false, "breaches", "stepbacks", "deep_stepbacks", "judged", "new_entries" } } ] }
 WINDOW          = "level" | "steady" | "run"
 SUMMARY         = {"n", "sum", "min", "median", "p90", "p99", "max"}             (integers: ns, bytes, us)
                   plus, only when they apply, "dropped" (values not kept, > 0) and "stride" (every k-th value kept, k > 1;
@@ -209,6 +209,12 @@ What the members mean:
   a value above 0 means the summary lost its oldest values.
 - `judge.stepbacks` (written with the judge on, in the untimed repeat) counts the entities shown at an older version than
   a snapshot before showed and `deep_stepbacks` those deeper than the base distance allows (RFC 8.4), over the clients.
+  `judge.judged` is the snapshots the judge judged in the steady window and `judge.new_entries` the entities of them
+  that were new to their client (not in the snapshot's base, in it with another class, or in a snapshot with no base), over
+  the clients: a proxy for the records with head bit 1, equal to them by this library's server's rule (which sends
+  fresh values for no other entity), not counted on the wire (the runner's "Snapshot loss" table gives
+  `new_entries / judged` as "new to the client per snapshot (judge)"). Both are absent from files written before
+  they were counted.
 - `link` figures are scalars over the clients: `gap_max_ms` the longest virtual gap between two snapshots read by any
   client, from its first snapshot to the end (in a scene with `newlevel` that is usually the level change),
   `gaps_over_250ms` the sum over clients; `recover_ms` and `recover_based_ms` have one entry per outage that recovered

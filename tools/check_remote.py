@@ -214,7 +214,8 @@ def bootstrap(env, root, step, limit=LIMIT_MIN):
     """The command line (POSIX shell, one line) a remote step's ssh runs: unpack the tar from standard input into the
     step's folder, remove the files of src/ the list no longer names, build the git index when meta/tracked came,
     then hand the script to kp-run hold, under timeout(1) with LIMIT seconds. The unpacking first removes what is
-    in the way of a member (a file where a folder comes, a folder where a file comes)."""
+    in the way of a member: a file (or link) where a folder of a member's path comes, before tar runs, since tar
+    cannot unlink a path through a file; and a folder where a file comes, which tar removes itself."""
     parts = [
         "set -e",
         "export LC_ALL=C",
@@ -223,7 +224,12 @@ def bootstrap(env, root, step, limit=LIMIT_MIN):
         'mkdir -p "$d/src"',
         f"printf '%s\\t%s\\n' {shlex.quote(node())} {shlex.quote(root)} > \"$d/../ROOT\"",
         'rm -rf "$d/meta"',
-        'tar -xzf - -C "$d" --no-same-owner --warning=no-timestamp --unlink-first --recursive-unlink',
+        'cat > "$d/in.tar.gz"',
+        'tar -tzf "$d/in.tar.gz" | while IFS= read -r m; do p="${m%/}";'
+        ' while case "$p" in */*) true;; *) false;; esac; do p="${p%/*}";'
+        ' if [ -L "$d/$p" ] || { [ -e "$d/$p" ] && [ ! -d "$d/$p" ]; }; then rm -f "$d/$p"; fi; done; done',
+        'tar -xzf "$d/in.tar.gz" -C "$d" --no-same-owner --warning=no-timestamp --unlink-first --recursive-unlink',
+        'rm -f "$d/in.tar.gz"',
         'cd "$d/src"',
         "find . -path ./.git -prune -o \\( -type f -o -type l \\) -printf '%P\\0' | sort -z > ../meta/present",
         "sort -z ../meta/files | comm -z -23 ../meta/present - | xargs -0 -r rm -f --",

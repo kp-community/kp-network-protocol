@@ -308,6 +308,22 @@ static kpnp_result record_start(se_walk *w, const kpnp_snapenc_memo_key *k, cons
 	return KPNP_OK;
 }
 
+/* 8.2: a record from the base sends no fresh field of class c, even one whose value changed: the head bit of each
+   fresh field is cleared from head, the record's head bits as kpnp_record_diff found them. */
+static void leave_fresh(const kpnp_class *c, kpnp_bits *head)
+{
+	size_t i;
+
+	if (!c->has_fresh) {
+		return;
+	}
+	for (i = 0u; i < c->field_count; i++) {
+		if (c->fields[i].fresh) {
+			kpnp_bits_clear(head, KPNP_REC_BIT_FIRST_FIELD + i);
+		}
+	}
+}
+
 /* Computes the record of k for entity rows b (the base's) and n (the newest tick's) of class cls. */
 static kpnp_result encode(se_walk *w, const kpnp_snapenc_memo_key *k, const kpnp_class *cls, se_rec *out)
 {
@@ -341,11 +357,13 @@ static kpnp_result encode(se_walk *w, const kpnp_snapenc_memo_key *k, const kpnp
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (k->start == KPNP_START_BASE && kpnp_bits_highest(&found) == 0u) {
-		out->none = true;
-		return KPNP_OK;
-	}
-	if (k->start != KPNP_START_BASE) {
+	if (k->start == KPNP_START_BASE) {
+		leave_fresh(cls, &found);
+		if (kpnp_bits_highest(&found) == 0u) {
+			out->none = true;
+			return KPNP_OK;
+		}
+	} else {
 		kpnp_bits_set(&found, KPNP_REC_BIT_REF);
 	}
 	rec.head = found;
@@ -447,19 +465,18 @@ static bool class_acked(const kpnp_snapenc_in *in, kpnp_class_id id)
 	return d != 0u && d <= in->decl_acked;
 }
 
-/* 16: the "event" entity e carries: its newest, when given after the tick of the client's snapshot before (the
-   first snapshot of the level: at the newest tick); 0 for none. */
+/* 16: the "event" entity e carries in the client's snapshot, as the tick store gives it (kpnp_tickstore_event_due);
+   0 for none, and for a class without "event". */
 static uint64_t due_event(se_walk *w, kpnp_entity e, const kpnp_class *cls)
 {
 	uint64_t v = 0u;
-	kpnp_tick t;
-	bool due;
+	const kpnp_tick *last = w->in->has_last ? &w->in->last_tick : NULL;
 
-	if (event_index(w->enc, cls) == KPNP_ROWPACK_NONE || kpnp_tickstore_event(w->ts, e, &v, &t) != KPNP_OK) {
+	if (event_index(w->enc, cls) == KPNP_ROWPACK_NONE ||
+	    kpnp_tickstore_event_due(w->ts, w->in->client, e, last, &v) != KPNP_OK) {
 		return 0u;
 	}
-	due = w->in->has_last ? t.v > w->in->last_tick.v : t.v == w->newest.v;
-	return due ? v : 0u;
+	return v;
 }
 
 /* The base's entry k of the walk (entries[0] is the player), or none past the end. */
@@ -652,8 +669,10 @@ static kpnp_result take_direct(se_walk *w, kpnp_snapenc_note *t, const kpnp_clas
 
 /* Notes entity e for hold-back with a base: nothing to send (row n kept), held (cls NULL with a row n: its class
    not acknowledged), or a candidate with its rank key (a removal when n is none). No record is encoded: rows the
-   store holds as other bytes have one (canonical packing), unless the direct path takes it (take_direct). An entity
-   past the work array ends the notes. */
+   store holds as other bytes have one (canonical packing), unless their only change from the base is in fresh
+   fields (8.2), which a record from the base leaves out; such a candidate is found to have nothing to send when its
+   record is computed (KPNP_SNAPENC_NOTE_SAME), and until then, held, it ages as any other. The direct path computes
+   it at once (take_direct). An entity past the work array ends the notes. */
 static kpnp_result note_entity(se_walk *w, const se_ent *x, const kpnp_class *cls)
 {
 	kpnp_entity e = x->e;
@@ -920,6 +939,7 @@ static kpnp_result player_record(se_walk *w, kpnp_span *bytes)
 			w->enc->st.player_rows_unpacked++;
 			start = w->enc->row_base;
 			r = r == KPNP_OK ? kpnp_record_diff(&rec, cls, start, in->player.row, &rec.head) : r;
+			leave_fresh(cls, &rec.head);
 		}
 	} else {
 		kpnp_bits_set(&rec.head, KPNP_REC_BIT_REF);

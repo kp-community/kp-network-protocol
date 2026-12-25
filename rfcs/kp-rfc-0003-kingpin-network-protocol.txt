@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -15
+Category: Standards Track                                      Draft -16
 Updates: none                                              December 2026
 
 
@@ -1576,7 +1576,8 @@ Table of Contents
        form     varint   Section 7.3
        enc      varint   Section 7.3
        param    varint   Section 7.3
-       flags    varint   bit 0: the field is exact (Section 7.4)
+       flags    varint   bit 0: the field is exact (Section 7.4);
+                         bit 1: the field is fresh (Section 8.2)
 
    A receiver MUST ignore field flag bits it does not know, and the
    "rate" of a class that is not of kind 5.
@@ -1997,6 +1998,22 @@ Table of Contents
    there is no base, and when the entity's class has changed.  It MAY
    set it at other times; the record then replaces what the base
    holds for the entity.
+
+   A field whose flags have bit 1 set is fresh: a server sends its
+   value only in a record with head bit 1.  In a record without head
+   bit 1 a server MUST NOT set the head bit of a fresh field, even
+   when the value has changed since the base; the field keeps its
+   start value, the one the base holds.  A fresh field carries what a
+   client needs when an entity first appears to it, such as where the
+   entity was the tick before, which protocol 32 sends only for an
+   entity that is new to the client.  A client that finds the bit of a
+   fresh field set in a record without head bit 1 applies the value as
+   any other.  Bit 1 has no effect in a class of kind 3, 4 or 5, whose
+   records never start from a base, nor on the field "event" of an
+   entity class (Section 16).  A server SHOULD NOT set it on an exact
+   field (Section 7.4): movement code reads such a field from every
+   record, and a value held at its start would make the client's
+   prediction part from the server's.
 
    Entity records within a part are in rising order of entity number,
    so "step" is 1 or more in every record: entity number 0 is not
@@ -2506,6 +2523,14 @@ Table of Contents
    in an earlier INPUT is therefore not an error.  What a server does
    about commands that never arrive, and how much movement time it lets
    a client claim, are its own policy.
+
+   The "snap" of the INPUT from which a server takes a command names
+   the newest complete snapshot that the client held when it sent
+   that INPUT, or none, when it is 0.  A server that judges a shot
+   by what the player saw can rewind to the tick of that snapshot, as
+   protocol 32 servers use the frame that a move acknowledges.  A
+   command that a client repeats is taken from the first INPUT that
+   arrives with it.
 
    An INPUT with a count of zero acknowledges a snapshot and carries
    no command.  Before it has sent ENTER for a level (Section 11.1) a
@@ -3042,17 +3067,19 @@ Table of Contents
    game host is treated in the same way.
 
    For a level run by a classic module the server declares the classes
-   and tables of Section 16 that describe the state of [GAMEAPI]: one
-   entity class, one player class, one input class, the sound event
-   class, and one table for each range of configuration strings.  It
-   declares no class of kind 5.  The index of an entry in such a table
-   is the configuration string's index minus the first index of its
-   range, and its value is the text the game module set, not a wire form
-   of protocol 32.  A text that protocol 32 lays across several
-   consecutive configuration strings, as it does the status bar, is one
-   entry at the first of those indices.  Entity numbers 1 to the
-   server's client limit are the players, as in protocol 32, and entry N
-   of "kp.playerskins" belongs to the player with entity number N + 1.
+   and tables of Section 16 that describe the state of [GAMEAPI]: the
+   entity class "kp.entity", with "kp.beam" beside it when the old
+   origin of "kp.entity" is declared fresh (Section 16), one player
+   class, one input class, the sound event class, and one table for
+   each range of configuration strings.  It declares no class of
+   kind 5.  The index of an entry in such a table is the configuration
+   string's index minus the first index of its range, and its value is
+   the text the game module set, not a wire form of protocol 32.  A
+   text that protocol 32 lays across several consecutive configuration
+   strings, as it does the status bar, is one entry at the first of
+   those indices.  Entity numbers 1 to the server's client limit are
+   the players, as in protocol 32, and entry N of "kp.playerskins"
+   belongs to the player with entity number N + 1.
 
    So that a KPNP client predicts its player exactly as a protocol 32
    client does, the server names the movement code "kp.pmove" in the
@@ -3305,7 +3332,7 @@ Table of Contents
    o  Forms and encodings: the tables of Section 7.3.
 
    o  Class kinds: 1 to 5, as Section 7.2 lists them.  Field flags:
-      bit 0, exact.
+      bit 0, exact; bit 1, fresh.
 
    o  Movement names: "kp.pmove", the player movement of Kingpin 1.21
       as [GAMEAPI] gives it to a game module, with no identity bytes.
@@ -3317,9 +3344,12 @@ Table of Contents
 
    o  Names and stuffed-text words: the lists below.
 
-   Class names: "kp.entity" (kind 1), "kp.player" (kind 2), "kp.sound"
-   (kind 3), "kp.usercmd" (kind 4).  No class of kind 5 is registered;
-   those are for mods.
+   Class names: "kp.entity" (kind 1), "kp.beam" (kind 1), "kp.player"
+   (kind 2), "kp.sound" (kind 3), "kp.usercmd" (kind 4).  No class of
+   kind 5 is registered; those are for mods.  "kp.beam" is an entity
+   drawn as a beam (the beam bit of "renderfx" in [GAMEAPI]): it has
+   the field names of an entity class, and its old origin is the
+   beam's other end.
 
    Table names, each with the range of configuration strings of [P32]
    it stands for: "kp.level" (the first 32 strings), "kp.models",
@@ -3339,14 +3369,37 @@ Table of Contents
       index:    modelindex ("kp.models"), sound ("kp.sounds")
       bytes:    parts, lighting
 
+   A server SHOULD declare old_origin.x, old_origin.y and old_origin.z
+   of "kp.entity" as fresh fields (Section 8.2): only a client to
+   which the entity is new needs them, to start its movement there,
+   as protocol 32 sends the old origin only for an entity that is new
+   to the client.  For an entity that stays, in a class whose old
+   origin is fresh, a client takes as its old origin the origin that
+   its snapshot before shows for it, as a protocol 32 client does.
+   The old origin of an entity drawn as a beam is the beam's other
+   end, which changes while the entity stays: a server gives such an
+   entity the class "kp.beam", in which the old origin is not fresh.
+   A record of an entity whose class has changed has head bit 1, so
+   an entity that becomes a beam, or stops being one, starts afresh.
+
    The field "event" is not state.  Its start value is zero in every
    record, whatever the base holds, and an entity that has no record in
    a snapshot has the value zero in it.  A value in a snapshot means
    that the event happens once, when the client first uses that
    snapshot.  A server that sends a client fewer snapshots than ticks
-   sends in each snapshot the newest event since the one before.  A
-   server that holds back an entity's record (Section 8.4) holds back
-   no event: the event is lost, and a later snapshot does not carry it.
+   MUST give as an entity's event, in a record it sends that client,
+   the greatest of the events the entity had at the ticks after the
+   last snapshot it sent that client, up to the snapshot's own tick,
+   or zero when it had none; a value of zero at a tick is no event,
+   and events are compared as the field holds them (Section 7.3).  A
+   protocol 32 server that runs more frames than it sends a client
+   can keep, for each client and entity, the greatest event of the
+   frames it does not send that client, and send the greater of that
+   and the frame's own event in the client's next frame.  In a
+   client's first snapshot of a level the event is that of the
+   snapshot's tick.  A server that holds back an entity's record
+   (Section 8.4) holds back no event: the event is lost, and a later
+   snapshot does not carry it.
 
    Field names of a player class, likewise for the player state of
    [GAMEAPI]; the "pm." names are the members of its movement state.
@@ -3421,6 +3474,8 @@ Table of Contents
                    old_origin.z, angles.z, lighting, angles.x, event,
                    modelindex, parts, solid, renderfx, skinnum, sound,
                    scale
+
+      kp.beam:     as kp.entity
 
       kp.player:   gunframe, viewangles.y, viewoffset.z, pm.origin.x,
                    pm.velocity.x, pm.velocity.y, pm.origin.y,
@@ -5057,6 +5112,46 @@ Appendix B.  Open Issues
          field of entity classes now, because a name registered late
          is a name that mods have already chosen for themselves.
 
+   B.62. Fresh fields and an entity that returns.  A fresh field
+         (Section 8.2) is sent only in a record with head bit 1, and
+         a server sets head bit 1 for an entity that is not in the
+         base.  An entity that the base holds but that the client's
+         snapshot before did not hold (it left the client's view and
+         came back while the acknowledgement of the base was on its
+         way) gets a record without head bit 1, so the client starts
+         it from the old origin its base holds for it, which can be
+         far from where it is.  Protocol 32 does the same, from the
+         old origin of the state it deltas from.  A flag was chosen
+         over a rule on the name old_origin because a beam's old
+         origin changes while the entity stays: a class of its own
+         ("kp.beam") says so on the wire, where a rule on the name
+         would need the server's code to know what a beam is.  A
+         server can avoid the case by setting head bit 1 for such an
+         entity, which Section 8.2 allows, at the cost of a record
+         from zero or from its baseline; whether this document should
+         ask for that is open.
+         Affects Sections 8.2 and 16.
+         Recommendation: leave the case as it is in version 1,
+         because protocol 32 has the same case and a record from
+         zero for every returning entity costs more than one tick
+         of a stale old origin.
+
+   B.63. An entity seen only for its event.  Section 16 has a server
+         send the greatest event since a client's snapshot before.  A
+         server that decides which entities a client sees from the
+         state at the snapshot's tick does not see an entity whose
+         only reason to be shown was an event at a tick it skipped
+         for that client (one with no model, effect or sound), so the
+         event is not sent.  A protocol 32 server that keeps events
+         can count a kept event when it decides.  Whether this
+         document says how a server decides what a client sees is
+         open; a server can keep such an entity in the client's view
+         for the client's snapshot interval.
+         Affects Section 16.
+         Recommendation: leave the choice to the server, because
+         what a client sees is the game's decision in protocol 32
+         as well.
+
 Appendix C.  Change Log
 
    Draft -00 (2026-12-15): first draft for owner review.
@@ -5929,3 +6024,49 @@ Appendix C.  Change Log
       of Section 9.2 and a game's own configuration strings), B.60
       (registered layouts of "parts" and "lighting") and B.61 (a
       map-format extension and an owner field).
+
+   Draft -16 (2026-12-25): a field flag that lets a server send a
+   value only to the clients to which an entity is new, a beam class,
+   the greatest event for a client below the tick rate, and a word on
+   what an INPUT's "snap" tells a server.  B.62 and B.63 are opened.
+   No byte on the wire changes its meaning, and no vector's bytes or
+   outcome change.  A receiver built to Draft -15 ignores bit 1 of a
+   field's flags (Section 7.2) and decodes every record as before; one
+   that reads old_origin of an entity that stays sees the value its
+   base holds, which is the one the entity had when a record of that
+   chain last had head bit 1, where protocol 32's client takes the
+   origin of its frame before.  It reads "kp.beam" as any entity
+   class, from the field names it knows.  A server built to Draft -15
+   that sends the newest event where this draft asks for the greatest
+   differs only for a client sent fewer snapshots than ticks.
+
+   o  Section 7.2: field flag bit 1, "fresh".
+
+   o  Section 8.2: a fresh field is sent only in a record with head
+      bit 1; a server MUST NOT set its head bit in a record without
+      it, and the field then keeps the start value its base holds; a
+      client applies one it finds there; the bit has no effect in
+      kinds 3 to 5 or on an entity class's "event"; a server SHOULD
+      NOT set it on an exact field.
+
+   o  Section 10: the "snap" of the INPUT a command is taken from names
+      the newest complete snapshot the client held when it sent that
+      INPUT, or none, and a server can rewind to its tick; a repeated
+      command is taken from the first INPUT that arrives with it.
+
+   o  Section 14.3: a classic module's level declares "kp.beam" beside
+      "kp.entity" when the old origin of "kp.entity" is fresh.
+
+   o  Section 16: field flag bit 1 in the registry; the class name
+      "kp.beam" and its recommended order; a server SHOULD declare
+      old_origin of "kp.entity" fresh, and a client takes the origin
+      its snapshot before shows as the old origin of an entity that
+      stays in such a class; a server that sends a client fewer
+      snapshots than ticks MUST give as an entity's event, in a
+      record it sends that client, the greatest of its events since
+      the last snapshot it sent that client, or zero when it had none
+      (it was the newest, without a requirement); the event of the
+      snapshot's tick in the first snapshot of a level.
+
+   o  Appendix B: B.62 (fresh fields and an entity that returns) and
+      B.63 (an entity seen only for its event).

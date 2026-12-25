@@ -10,6 +10,8 @@
                        [--judge-shift N] [--rate N] [--max-entities N] [--max-classes N] [--history N]
                        [--max-parts N] [--link NAME] [--log FILE] [--demo FILE] [--level-change] [--restart]
                        [--starve]
+   --classes kingpin declares old_origin of "kp.entity" a fresh field and one entity in eight of the world's movers,
+   chosen by the seed, as the class "kp.beam"; classic (the default) declares neither.
    The limits a client states are refused outside the range 4.5 gives them: --max-entities and --max-classes 1 to
    4294967295, --history 16 to 1024, --max-parts 1 to 255.
    Exit status: 0 pass, 1 fail, 2 a command line refused, 3 a run that could not start (a socket, the log

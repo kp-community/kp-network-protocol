@@ -89,7 +89,8 @@ typedef struct kpnp_conn_stats {
 	                                   queued when their level ended, dropped untaken */
 	uint64_t entities_held;         /* entity records left out of the snapshots made for the client (8.4), each
 	                                   counted in every snapshot that leaves it out; a server's count, zero on a
-	                                   client */
+	                                   client. An entity whose only change is in fresh fields (8.2) is counted
+	                                   until a snapshot reaches it and finds nothing to send */
 	uint64_t events_peak;           /* the most events that waited for next_event at a moment when one of this
 	                                   connection's was queued, that one counted. A server keeps one queue for all
 	                                   its connections, so its figure counts their events too */

@@ -20,7 +20,6 @@
 #define TE_EXPLOSION 5u          /* ... and its explosion effect */
 
 static kc_profile g_profile;
-static bool g_profile_set;
 
 /* ---- setting up ---- */
 
@@ -100,6 +99,17 @@ static void peer_limits(const esim_world *w, const esim_peer_cfg *c, kpnp_limits
 	l->mtu = c->mtu != 0u ? c->mtu : l->mtu;
 	l->max_entities = c->max_entities != 0u ? c->max_entities : l->max_entities;
 	l->rate = c->rate != 0u ? kpnp_rate_of(c->rate) : l->rate;
+	l->snap_interval = c->snap_ticks != 0u ? kpnp_dur_of(c->snap_ticks * w->repl->tick_us) : l->snap_interval;
+}
+
+/* The slot's class and fresh-value arrays (the fresh values only where the entity class has fresh fields). */
+static bool slot_fresh_create(const esim_repl *r, esim_vslot *v)
+{
+	bool ok = true;
+
+	v->cls = zalloc(r->edicts, sizeof *v->cls, &ok);
+	v->fval = r->nfresh != 0u ? zalloc((size_t)r->edicts * r->nfresh, sizeof *v->fval, &ok) : NULL;
+	return ok;
 }
 
 static bool peer_create(esim_world *w, esim_repl *r, uint32_t i)
@@ -120,9 +130,40 @@ static bool peer_create(esim_world *w, esim_repl *r, uint32_t i)
 	for (k = 0u; k < ESIM_REPL_SLOTS; k++) {
 		rp->slot[k].ver = zalloc(r->edicts, sizeof *rp->slot[k].ver, &ok);
 		rp->slot[k].dig = zalloc(r->edicts, sizeof *rp->slot[k].dig, &ok);
+		ok = ok && slot_fresh_create(r, &rp->slot[k]);
 	}
 	for (k = 0u; k < ESIM_REPL_RING; k++) {
 		rp->made[k].vis = zalloc(bits, 1u, &ok);
+	}
+	return ok;
+}
+
+/* The fresh fields of the entity class, which the judge leaves out of its digests and follows apart (esim_fresh.h),
+   and what it keeps for them: false when the class has more than the judge follows or memory is short. */
+static bool fresh_create(esim_repl *r)
+{
+	const kref_class *c = &r->profile->ref[KC_ENTITY];
+	size_t cells;
+	bool ok = true;
+	uint32_t i;
+	uint32_t k;
+
+	for (i = 0u; i < c->field_count; i++) {
+		if ((c->field[i].flags & KPNP_FIELD_FRESH) == 0u) {
+			continue;
+		}
+		if (r->nfresh == ESIM_REPL_FRESH_MAX) {
+			return false;
+		}
+		r->fresh_ix[r->nfresh++] = i;
+	}
+	cells = (size_t)r->edicts * r->nfresh;
+	r->cn = zalloc(r->edicts, sizeof *r->cn, &ok);
+	r->cb = zalloc(r->edicts, sizeof *r->cb, &ok);
+	r->fvn = r->nfresh != 0u ? zalloc(cells, sizeof *r->fvn, &ok) : NULL;
+	r->fvb = r->nfresh != 0u ? zalloc(cells, sizeof *r->fvb, &ok) : NULL;
+	for (k = 0u; k < ESIM_REPL_RING; k++) {
+		r->rec[k].fresh = r->nfresh != 0u ? zalloc(cells, sizeof *r->rec[k].fresh, &ok) : NULL;
 	}
 	return ok;
 }
@@ -146,6 +187,7 @@ static bool oracle_create(esim_repl *r)
 		r->rec[k].event = zalloc(e, 1u, &ok);
 		r->rec[k].late = zalloc(e, 1u, &ok);
 	}
+	ok = ok && fresh_create(r);
 	r->map = kref_map_create(e, KC_MAX_FIELDS, e * 2u * GS_BYTES_CAP + 4096u);
 	r->one = kref_map_create(e, KC_MAX_FIELDS, 4u * GS_BYTES_CAP + 4096u);
 	return ok && r->map != NULL && r->one != NULL;
@@ -194,6 +236,14 @@ static bool frames_start(esim_world *w)
 	return ok;
 }
 
+/* The profile every world of the process plays: with the options of the world's keys, and the level stating its
+   entity numbers as its capacity for "count tight". */
+static void profile_init(const esim_world_cfg *c)
+{
+	kc_profile_init_opts(&g_profile, c->fresh != 0u ? KC_OPT_FRESH_OLD_ORIGIN : 0u);
+	g_profile.level.entity_capacity = c->tight != 0u ? c->edicts : 0u;
+}
+
 bool esim_repl_create(esim_world *w)
 {
 	esim_repl *r;
@@ -203,10 +253,7 @@ bool esim_repl_create(esim_world *w)
 	if (w->sc->world.on == 0u) {
 		return true;
 	}
-	if (!g_profile_set) {
-		kc_profile_init(&g_profile);
-		g_profile_set = true;
-	}
+	profile_init(&w->sc->world);
 	r = zalloc(1u, sizeof *r, &ok);
 	if (r == NULL) {
 		return false;
@@ -269,6 +316,8 @@ static void peer_free(esim_world *w, esim_rpeer *rp, const char *name)
 	for (k = 0u; k < ESIM_REPL_SLOTS; k++) {
 		free(rp->slot[k].ver);
 		free(rp->slot[k].dig);
+		free(rp->slot[k].cls);
+		free(rp->slot[k].fval);
 	}
 	for (k = 0u; k < ESIM_REPL_RING; k++) {
 		free(rp->made[k].vis);
@@ -284,6 +333,10 @@ static void oracle_free(esim_repl *r)
 	free(r->dn);
 	free(r->db);
 	free(r->evn);
+	free(r->cn);
+	free(r->cb);
+	free(r->fvn);
+	free(r->fvb);
 	free(r->rb.rows);
 	free(r->rb.ents);
 	free(r->rb.cls);
@@ -291,6 +344,7 @@ static void oracle_free(esim_repl *r)
 		free(r->rec[k].digest);
 		free(r->rec[k].event);
 		free(r->rec[k].late);
+		free(r->rec[k].fresh);
 	}
 	kref_map_destroy(r->map);
 	kref_map_destroy(r->one);
@@ -744,6 +798,17 @@ static tick_stamp tick_begin(const esim_world *w)
 	return s;
 }
 
+/* The tick's rows as the server's engine gives them: every entity number, or with "count tight" the numbers up to
+   the highest entity in use, plus one (a level that states its capacity takes any count up to it). */
+static void tick_rows(const esim_repl *r, kpnp_rows *rows)
+{
+	kc_world_rows(r->world, rows);
+	rows->class_of = r->cls;
+	while (r->cfg->tight != 0u && rows->count > 1u && r->cls[rows->count - 1u].v == 0u) {
+		rows->count--;
+	}
+}
+
 void esim_repl_tick(esim_world *w)
 {
 	esim_repl *r = w->repl;
@@ -761,8 +826,7 @@ void esim_repl_tick(esim_world *w)
 	kc_world_step(r->world);
 	r->tick++;
 	classes_of_tick(r);
-	kc_world_rows(r->world, &rows);
-	rows.class_of = r->cls;
+	tick_rows(r, &rows);
 	ESIM_TIMED(w, ESIM_PH_S_TICK, ESIM_LAB_SERVER, res = kpnp_server_tick(w->s, kpnp_tick_of(r->tick), &rows));
 	esim_line(w, "s tick %" PRIu64 " r=%d", r->tick, (int)res);
 	if (res != KPNP_OK) {

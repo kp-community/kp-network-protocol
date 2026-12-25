@@ -1177,3 +1177,10 @@ provisional function kpnp_demo_player_peek_time(kpnp_demo_player *, kpnp_time_us
 member kpnp_conn_stats.entities_held uint64_t
 member kpnp_conn_stats.events_peak uint64_t
 constant KPNP_DIAG_DEMO_ORDER = 74 (enum KPNP_DIAG_SHORT_HEADER)
+
+KPNP_API_REVISION 2
+member kpnp_server_event.acked kpnp_snap_num
+member kpnp_server_event.acked_tick kpnp_tick
+member kpnp_server_event.acked_known uint32_t
+member kpnp_server_event.pad_end uint32_t
+constant KPNP_FIELD_FRESH = 2u

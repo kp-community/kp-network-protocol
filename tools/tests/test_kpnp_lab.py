@@ -414,6 +414,20 @@ class Scenes(unittest.TestCase):
                 self.assertNotIn("{", re.sub(r"(?m)^#.*$", "", filled))
                 self.assertIn(kl.LIMITS[limits], filled)
 
+    def test_every_scene_template_fills_lines_the_simulator_reads(self):
+        # kpnp-esim reads a line of at most 511 bytes and 48 words (esim_scenario.c), its comment left out
+        for name in sorted(os.listdir(kl.SCENES_DIR)):
+            if not name.endswith(".txt"):
+                continue
+            with open(os.path.join(kl.SCENES_DIR, name), encoding="utf-8") as f:
+                text = f.read()
+            limits = "twin" if name.startswith("twin") else "lab"
+            for clients in (1, 16, 32, 64):
+                for line in kl.fill_template(text, clients, "clean", limits).splitlines():
+                    body = line.split("#", 1)[0]
+                    self.assertLessEqual(len(line.encode("utf-8")), 511, f"{name} at {clients}: {line[:40]}")
+                    self.assertLessEqual(len(body.split()), 48, f"{name} at {clients}: {line[:40]}")
+
     def test_the_suites(self):
         quick = [(c["scene"], c["clients"]) for c in kl.suite_cases("quick")]
         self.assertEqual(quick, [("normal", 8), ("normal", 64), ("fight", 16), ("level", 8)])
@@ -1555,10 +1569,17 @@ class Twin(Temp):
         self.assertEqual(kl.LIMITS["twin"], "rate 40000 mtu 1200 max_parts 32")
         twin = kl.suite_cases("twin")
         self.assertEqual(
-            [(c["scene"], c["clients"], c["link"]) for c in twin], [("twin", 16, "clean"), ("twin", 32, "clean")]
+            [(c["scene"], c["clients"], c["link"]) for c in twin],
+            [(s, n, "clean") for s in ("twin", "twin-fresh", "twin-tight") for n in (16, 32)],
         )
-        self.assertEqual({(c["template"], c["limits"], c["timed"]) for c in twin}, {("twin", "twin", True)})
-        self.assertEqual([c["name"] for c in twin], ["twin-16-clean", "twin-32-clean"])
+        self.assertEqual(
+            {(c["template"], c["limits"], c["timed"]) for c in twin},
+            {(s, "twin", True) for s in ("twin", "twin-fresh", "twin-tight")},
+        )
+        self.assertEqual(
+            [c["name"] for c in twin],
+            [f"{s}-{n}-clean" for s in ("twin", "twin-fresh", "twin-tight") for n in (16, 32)],
+        )
         self.assertEqual(kl.make_case("crowd", 8, limits="twin")["scene"], "crowd-twin")  # named after another scene
 
     def test_numbers_made_from_the_client_count(self):
@@ -1585,6 +1606,27 @@ class Twin(Temp):
             self.assertTrue(world.endswith(f" sounds {sounds} units {units} unreliable 1"), world)
             self.assertIn(f"clients c {clients}: host 1 retry 3s fps 60 {kl.LIMITS['twin']}\n", filled)
             self.assertEqual(len(re.findall(r"(?m)^at \d+ms connect c\d+$", filled)), clients)
+
+    def test_the_fresh_and_tight_scenes_are_twin_with_one_key_each(self):
+        def filled(scene):
+            with open(os.path.join(kl.SCENES_DIR, f"{scene}.txt"), encoding="utf-8") as f:
+                text = f.read()
+            self.assertEqual(kl.template_source(text, scene), "provisional")
+            body = re.sub(r"(?m)^#.*\n", "", kl.fill_template(text, 16, "clean", "twin"))
+            return body.replace(f"lab-{scene}", "lab-twin")
+
+        twin = filled("twin")
+        self.assertEqual(filled("twin-fresh"), twin.replace("unreliable 1\n", "unreliable 1 fresh 1\n"))
+        self.assertEqual(filled("twin-tight"), twin.replace("unreliable 1\n", "unreliable 1 count tight\n"))
+        self.assertNotEqual(filled("twin-fresh"), twin)
+
+    def test_the_loss_table_gives_the_records_with_head_bit_1_a_snapshot(self):
+        case = twin_case()
+        self.assertEqual(kl.new_per_snapshot(case), None)  # no judge figures: none
+        case["judge"] = {"on": True, "breaches": 0, "judged": 400, "new_entries": 1000}
+        self.assertEqual(kl.new_per_snapshot(case), 2.5)
+        case["judge"]["judged"] = 0
+        self.assertEqual(kl.new_per_snapshot(case), None)
 
     def test_fill_writes_the_twin_scene_at_its_limits(self):
         target = self.path("twin-16.txt")

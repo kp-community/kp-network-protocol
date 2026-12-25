@@ -3,12 +3,16 @@
    datagrams it takes, with the oracles that follow from them (4.2, 5.2, 5.6). */
 
 #include <inttypes.h>
+#include <stdbool.h>
 #include <string.h>
 
+#include "conn/kpnp_session_snap_tx.h"
+#include "endpoint/kpnp_server_impl.h"
 #include "esim_lab.h"
 #include "esim_repl.h"
 #include "esim_world.h"
 #include "sim_dg.h"
+#include "sm/kpnp_tickstore.h"
 
 /* The most connections the server's due list may name: more than a scenario's peers can hold live. */
 
@@ -75,6 +79,60 @@ static const char *const SEV_NAMES[] = {"?", "CONNECTED", "CLOSED", "REPLACED", 
 
 _Static_assert(SEV_KINDS == (size_t)KPNP_SEV_DIAGNOSTIC + 1u, "a name for every server event kind");
 
+/* The snapshot an INPUT's client held (10): none newer than the newest made for the connection, and a tick that is
+   one the store made: where the store still keeps the snapshot, the tick it gives, and never unknown. A snapshot
+   the store still keeps when the event is taken was kept when it was recorded: snapshots never come back once
+   dropped, and their numbers are not given again in a later level. A snapshot the store gave up or dropped since is
+   not judged further. */
+/* The members' own shape: known is 0 or 1, and none is known or has a tick when acked is 0. */
+static void server_input_acked_shape(esim_world *w, const esim_peer *p, const kpnp_server_event *ev)
+{
+	if (ev->acked_known > 1u || (ev->acked_known == 1u && ev->acked.v == 0u) ||
+	    (ev->acked.v == 0u && ev->acked_tick.v != 0u)) {
+		esim_breach(w, "%s: an INPUT event with acked %" PRIu64 " known %u tick %" PRIu64, p->cfg->name, ev->acked.v,
+			ev->acked_known, ev->acked_tick.v);
+	}
+}
+
+static void server_input_acked(esim_world *w, const esim_peer *p, const kpnp_server_event *ev)
+{
+	const kpnp_srv_slot *x = kpnp_srv_find(w->s, ev->conn);
+	kpnp_session_snap_counts made;
+	kpnp_tickstore_snap k;
+	kpnp_tickstore *ts = kpnp_srv_ticks(w->s);
+	kpnp_tick newest;
+	bool kept;
+
+	server_input_acked_shape(w, p, ev);
+	if (x == NULL || x->conn.sess == NULL) {
+		return;
+	}
+	kpnp_session_snap_tx_counts(x->conn.sess, &made);
+	if (ev->acked.v > made.made) {
+		esim_breach(w, "%s: an INPUT event with acked %" PRIu64 " above the %" PRIu64
+			" snapshots made for the connection", p->cfg->name, ev->acked.v, made.made);
+	}
+	if (ts == NULL || ev->acked.v == 0u) {
+		return;
+	}
+	kept = kpnp_tickstore_get(ts, (size_t)(x - w->s->slot), ev->acked, &k) == KPNP_OK;
+	if (kept && ev->acked_known == 0u) {
+		esim_breach(w, "%s: an INPUT event with acked %" PRIu64 " unknown, which the store keeps at tick %" PRIu64,
+			p->cfg->name, ev->acked.v, k.tick.v);
+	}
+	if (ev->acked_known != 1u) {
+		return;
+	}
+	if (kpnp_tickstore_newest(ts, &newest) == KPNP_OK && ev->acked_tick.v > newest.v) {
+		esim_breach(w, "%s: an INPUT event with acked_tick %" PRIu64 " after the newest tick %" PRIu64, p->cfg->name,
+			ev->acked_tick.v, newest.v);
+	}
+	if (kept && k.tick.v != ev->acked_tick.v) {
+		esim_breach(w, "%s: an INPUT event with acked_tick %" PRIu64 " for snapshot %" PRIu64 " made at tick %" PRIu64,
+			p->cfg->name, ev->acked_tick.v, ev->acked.v, k.tick.v);
+	}
+}
+
 static void server_simple(esim_world *w, esim_peer *p, const kpnp_server_event *ev)
 {
 	uint64_t *count[SEV_KINDS] = {NULL};
@@ -87,6 +145,9 @@ static void server_simple(esim_world *w, esim_peer *p, const kpnp_server_event *
 	count[KPNP_SEV_DIAGNOSTIC] = &p->res.s_diag;
 	if (ev->kind < SEV_KINDS && count[ev->kind] != NULL) {
 		(*count[ev->kind])++;
+	}
+	if (ev->kind == KPNP_SEV_INPUT) {
+		server_input_acked(w, p, ev);
 	}
 	if (ev->kind == KPNP_SEV_DIAGNOSTIC) {
 		esim_line(w, "s ev DIAGNOSTIC %s diag=%u code=%d", p->cfg->name, ev->u.diagnostic.diag, (int)ev->u.diagnostic.code);
