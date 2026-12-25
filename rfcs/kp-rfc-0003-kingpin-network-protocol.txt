@@ -2009,11 +2009,11 @@ Table of Contents
    entity that is new to the client.  A client that finds the bit of a
    fresh field set in a record without head bit 1 applies the value as
    any other.  Bit 1 has no effect in a class of kind 3, 4 or 5, whose
-   records never start from a base, nor on the field "event"
-   (Section 16).  A server SHOULD NOT set it on an exact field
-   (Section 7.4): movement code reads such a field from every record,
-   and a value held at its start would make the client's prediction
-   part from the server's.
+   records never start from a base, nor on the field "event" of an
+   entity class (Section 16).  A server SHOULD NOT set it on an exact
+   field (Section 7.4): movement code reads such a field from every
+   record, and a value held at its start would make the client's
+   prediction part from the server's.
 
    Entity records within a part are in rising order of entity number,
    so "step" is 1 or more in every record: entity number 0 is not
@@ -6046,8 +6046,8 @@ Appendix C.  Change Log
       bit 1; a server MUST NOT set its head bit in a record without
       it, and the field then keeps the start value its base holds; a
       client applies one it finds there; the bit has no effect in
-      kinds 3 to 5 or on "event"; a server SHOULD NOT set it on an
-      exact field.
+      kinds 3 to 5 or on an entity class's "event"; a server SHOULD
+      NOT set it on an exact field.
 
    o  Section 10: the "snap" of the INPUT a command is taken from names
       the newest complete snapshot the client held when it sent that

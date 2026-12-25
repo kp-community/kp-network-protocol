@@ -2,7 +2,7 @@
  "schema": 1,
  "rfc": "KP-RFC 0003",
  "draft": "-16",
- "source_sha256": "663df1ab3ba22fb295bd7c507cbeb95746306e8371fa00a1071aafa0352f247a",
+ "source_sha256": "ac217833c0404447cea7a6c34ba304a34fd120eea5623d29fc8a0abcce7d7060",
  "requirements": [
   {
    "id": "REQ-TERM-001",
@@ -4157,8 +4157,8 @@
    "kind": "RULE",
    "actor": "either",
    "context": null,
-   "text": "Bit 1 has no effect in a class of kind 3, 4 or 5, whose records never start from a base, nor on the field \"event\" (Section 16).",
-   "fingerprint": "f648454b7f252c1650a855ca0fa22513222d9c797236c9498bd1d1c022312b2d",
+   "text": "Bit 1 has no effect in a class of kind 3, 4 or 5, whose records never start from a base, nor on the field \"event\" of an entity class (Section 16).",
+   "fingerprint": "3c303dbab37f97455cfa6cf0fe9763fea156df17b98b63e72e3a150492bc5c99",
    "status": "active",
    "since": "-16",
    "retired_in": null,
