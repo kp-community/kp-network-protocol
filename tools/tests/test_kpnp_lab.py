@@ -16,6 +16,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -25,7 +26,7 @@ import kpnp_lab as kl  # noqa: E402  (the module under test)
 FIXTURES = os.path.join(HERE, "fixtures", "lab")
 TICK_HEAD = " ".join(["kpnp-lab-ticks/1", *kl.SERVER_PHASES, *kl.CLIENT_PHASES])
 # a perf preset of the host the tests run on, and the folder build/<preset>-<host> find_build looks for first
-HOST_PRESET = "perf-msvc-x86" if os.name == "nt" else "perf-wsl-clang"
+HOST_PRESET = "perf-msvc-x86" if os.name == "nt" else "perf-linux-profile"
 HOST_FOLDER = HOST_PRESET + "-" + {"nt": "Windows"}.get(os.name, platform.system())
 
 
@@ -656,6 +657,9 @@ class Merge(Temp):
         host = FakeHost()
         args = kl.make_parser().parse_args(["ab", "A", "B", "--benches", "--out", self.path("out"), "--no-lock"])
         out = io.StringIO()
+        held = mock.patch.object(kl, "refuse_unheld_run")  # the host this runs on may share its processors
+        held.start()
+        self.addCleanup(held.stop)
         with contextlib.redirect_stdout(out):
             self.assertEqual(kl.run_benches(args, [a, b], host), 0)
         self.assertEqual(host.bench_runs, ["A", "B", "B", "A", "A", "B", "B", "A", "A", "B"])
@@ -1383,7 +1387,7 @@ class Profiles(Temp):
         message = str(ctx.exception)
         self.assertIn("Windows Performance Toolkit", message)
         self.assertIn("administrator", message)
-        self.assertIn("perf-wsl-clang", message)
+        self.assertIn("perf-linux-profile", message)
         self.assertEqual(host.calls, [])  # nothing was started
 
     def test_a_recording_already_running_is_never_stopped(self):
@@ -1409,18 +1413,13 @@ class Profiles(Temp):
         text = kl.summarise_profile(rows, {"kpnp_version.c": "version"}, functions=files)
         self.assertRegex(text, r"\| version \| 75\.0 \|")
 
-    def test_wsl_paths(self):
-        self.assertEqual(kl.to_wsl_path("C:\\work\\build\\x"), "/mnt/c/work/build/x")
-        self.assertEqual(kl.to_wsl_path("C:/work/build/x"), "/mnt/c/work/build/x")
-        self.assertEqual(kl.to_wsl_path("/already/here"), "/already/here")
-
-    def wsl_host(self, report):
+    def perf_host(self, report):
         host = FakeHost()
 
         def run(argv, timeout, env=None):
             host.calls.append(argv)
             if "command" in " ".join(argv):
-                return 0, "/usr/lib/linux-tools/x/perf\n", ""
+                return 0, "/usr/bin/perf\n", ""
             if "report" in argv:
                 return 0, report, ""
             return 0, "", ""
@@ -1428,50 +1427,40 @@ class Profiles(Temp):
         host.run = run
         return host
 
-    def test_the_wsl_recipe_records_in_the_distributions_tmp_and_copies_out(self):
-        build = self.build("perf-wsl-clang-Linux")
-        host = self.wsl_host(fixture("perf_report.txt"))
-        saved = os.environ.get("KPNP_WSL_DISTRO")
-        os.environ["KPNP_WSL_DISTRO"] = "Test-Distro"
-        self.addCleanup(lambda: os.environ.pop("KPNP_WSL_DISTRO", None) if saved is None else None)
-        try:
+    def test_the_linux_recipe_records_into_the_output_folder(self):
+        build = self.build("perf-linux-profile-Linux")
+        host = self.perf_host(fixture("perf_report.txt"))
+        with mock.patch.object(kl, "on_windows", return_value=False):
             data, rep, used = kl.profile_with_perf(
                 host, build, os.path.join(self.tmp, "s.txt"), self.tmp, "n", {"case_timeout": 5}
             )
-        finally:
-            if saved is None:
-                os.environ.pop("KPNP_WSL_DISTRO", None)
-            else:
-                os.environ["KPNP_WSL_DISTRO"] = saved
         self.assertEqual(used, "perf")
-        if os.name == "nt":
-            for call in host.calls:
-                self.assertEqual(call[:4], ["wsl", "-d", "Test-Distro", "-e"])
         recorded = next(c for c in host.calls if "record" in c)
+        self.assertEqual(recorded[0], "/usr/bin/perf")
         self.assertIn("4999", recorded)
-        target = recorded[recorded.index("-o") + 1]
-        self.assertTrue(target.startswith("/tmp/kpnp-lab-"), target)  # never a Windows drive
+        self.assertEqual(recorded[recorded.index("-o") + 1], data)
         self.assertIn("--no-children", next(c for c in host.calls if "report" in c))
-        copy = next(c for c in host.calls if "cp" in c)
-        self.assertEqual(copy[copy.index("cp") + 1], target)
-        self.assertTrue(any("rm" in c for c in host.calls))  # the scratch folder goes
         with open(rep, encoding="utf-8") as f:
             self.assertIn("kpnp_snapenc_encode", f.read())
-        self.assertTrue(data.endswith("profile-n.perf"))
-        self.assertEqual(os.path.dirname(data), self.tmp)
+        self.assertEqual(os.path.join(self.tmp, "profile-n.perf"), data)
 
-    @unittest.skipUnless(os.name == "nt", "WSL is reached through wsl.exe on Windows only")
-    def test_without_a_named_distribution_a_wsl_profile_is_refused(self):
-        saved = os.environ.pop("KPNP_WSL_DISTRO", None)
-        try:
+    def test_on_windows_a_linux_profile_is_refused(self):
+        host = self.perf_host("")
+        with mock.patch.object(kl, "on_windows", return_value=True), self.assertRaises(kl.LabError) as ctx:
+            kl.profile_with_perf(host, self.build("perf-linux-profile-Linux"), "s.txt", self.tmp, "n", {})
+        self.assertIn("taken on a Linux host", str(ctx.exception))
+        self.assertIn(kl.HOLD_COMMAND, str(ctx.exception))
+        self.assertEqual(host.calls, [])
+
+    def test_on_a_host_shared_through_kp_run_timed_work_runs_held(self):
+        with mock.patch.object(kl, "on_windows", return_value=False):
+            kl.refuse_unheld_run({}, which=lambda name: None)  # no job runner: nothing to wait for
+            kl.refuse_unheld_run({"KP_CG": "/sys/fs/cgroup/x.scope"}, which=lambda name: "/usr/local/bin/kp-run")
             with self.assertRaises(kl.LabError) as ctx:
-                kl.profile_with_perf(
-                    self.wsl_host(""), self.build("perf-wsl-clang-Linux"), "s.txt", self.tmp, "n", {"case_timeout": 5}
-                )
-        finally:
-            if saved is not None:
-                os.environ["KPNP_WSL_DISTRO"] = saved
-        self.assertIn("KPNP_WSL_DISTRO", str(ctx.exception))
+                kl.refuse_unheld_run({}, which=lambda name: "/usr/local/bin/kp-run")
+        self.assertIn("kp-run hold --weight quiet", str(ctx.exception))
+        with mock.patch.object(kl, "on_windows", return_value=True):
+            kl.refuse_unheld_run({}, which=lambda name: "kp-run")
 
 
 class Builds(Temp):

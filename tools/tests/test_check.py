@@ -3,8 +3,9 @@
 becomes full, the timing records, the lanes that run at once, the locks, and the process trees that die with a check.
 
 The host kind, the environment and the repository root are patched where a test needs them; nothing here runs a
-build. Scratch folders are made under KPNP_TEST_TMP (the system temp folder when the variable is not set). The tests
-that need a WSL distribution (KPNP_WSL_DISTRO) skip without one.
+build or reaches the network (the remote steps' ssh commands are checked as command lines, and their remote side,
+where a POSIX shell is at hand, against a stand-in for the job runner). Scratch folders are made under KPNP_TEST_TMP
+(the system temp folder when the variable is not set).
 """
 
 import _thread
@@ -18,6 +19,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -30,11 +32,12 @@ sys.path.insert(0, TOOLS)
 import check  # noqa: E402  (the module under test)
 import check_lock  # noqa: E402
 import check_proc  # noqa: E402
-import check_wsl  # noqa: E402
+import check_remote  # noqa: E402
 
 PRESETS = os.path.join(HERE, "fixtures", "presets", "CMakePresets.json")
 Preset, Run, Step = check.Preset, check.Run, check.Step
-ENV = {"KPNP_MSVC_ENV": "E:\\vc\\env.cmd", "KPNP_WSL_DISTRO": "Distro", "KPNP_CLANG": "E:\\llvm\\bin\\clang.exe"}
+ENV = {"KPNP_MSVC_ENV": "E:\\vc\\env.cmd", "KPNP_CLANG": "E:\\llvm\\bin\\clang.exe"}
+HOST = "user@linux-box"  # a remote host for the command lines; nothing is ever sent to it
 CTEST_OUTPUT = """Test project /b
       Start  1: unit.bytes
  1/4 Test  #1: unit.bytes .........................   Passed    0.02 sec
@@ -103,16 +106,16 @@ class Discovery(unittest.TestCase):
                 ("win32", "msvc"),
                 ("win64-dll", "msvc"),
                 ("cc", "msvc"),
-                ("wsl-cc", "wsl"),
+                ("remote-cc", "remote"),
                 ("gnu", "native"),
-                ("wsl-gnu", "wsl"),
-                ("sanitise", "wsl"),
+                ("remote-gnu", "remote"),
+                ("sanitise", "remote"),
             ],
         )
         self.assertEqual([s for s in linux if s[0] in ("cc", "sanitise")], [("cc", "native"), ("sanitise", "native")])
 
     def test_the_tool_tests_run_once_per_operating_system(self):
-        self.assertEqual([r.step for r in check.plan_tools("Windows")], ["tools", "wsl-tools"])
+        self.assertEqual([r.step for r in check.plan_tools("Windows")], ["tools", "remote-tools"])
         self.assertEqual([r.step for r in check.plan_tools("Linux")], ["tools"])
 
     def test_the_real_presets(self):
@@ -129,14 +132,14 @@ class Discovery(unittest.TestCase):
 class Requirements(Case):
     msvc = Run("win64", Preset("win64", "Windows", "x64", "cl"), "msvc")
     clang = Run("cc", Preset("cc", None, None, None), "msvc")
-    wsl = Run("sanitise", Preset("sanitise", "Linux", None, "clang"), "wsl")
+    remote = Run("sanitise", Preset("sanitise", "Linux", None, "clang"), "remote")
     native = Run("gnu", Preset("gnu", None, None, "gcc"), "native")
 
     def test_a_linux_host_cannot_run_what_needs_windows(self):
         self.assertEqual(check.cannot_run(self.msvc, "Linux"), "needs a Windows host")
-        self.assertEqual(check.cannot_run(self.wsl, "Linux"), "WSL runs need a Windows host")
+        self.assertIn("remote runs are for a Windows host", check.cannot_run(self.remote, "Linux"))
         self.assertEqual(check.cannot_run(self.native, "Linux"), "")
-        for run in (self.msvc, self.wsl, self.native):
+        for run in (self.msvc, self.remote, self.native):
             self.assertEqual(check.cannot_run(run, "Windows"), "")
 
     def test_what_a_step_needs(self):
@@ -148,9 +151,12 @@ class Requirements(Case):
         env = {"KPNP_MSVC_ENV": script, "KPNP_CLANG": os.path.join(self.root, "clang.exe")}
         self.assertIn("KPNP_CLANG names no file", check.missing_for(self.clang, env))
         self.assertEqual(check.missing_for(self.msvc, env), "")  # cl presets do not use it
-        self.assertEqual(check.missing_for(self.wsl, {}), "KPNP_WSL_DISTRO is not set")
-        with mock.patch.object(check_wsl.shutil, "which", return_value=None):
-            self.assertEqual(check.missing_for(self.wsl, {"KPNP_WSL_DISTRO": "D"}), "wsl is not on PATH")
+        self.assertEqual(check.missing_for(self.remote, {}), "KPNP_REMOTE is not set")
+        key = os.path.join(self.root, "id_test")
+        touch(key)
+        with mock.patch.object(check_remote.shutil, "which", return_value=None):
+            remote_env = {"KPNP_REMOTE": HOST, "KPNP_REMOTE_KEY": key}
+            self.assertEqual(check.missing_for(self.remote, remote_env), "ssh is not on PATH")
         with mock.patch.object(check.shutil, "which", return_value=None):
             self.assertEqual(check.missing_for(self.native, {}), "cmake is not on PATH")
         self.assertEqual(check.missing_for(Run("tools", None, "tools"), {}), "")
@@ -159,7 +165,27 @@ class Requirements(Case):
         self.assertEqual(check.run_preset(self.msvc, "Linux", {})[0].status, "skipped")
         failed = check.run_preset(self.msvc, "Windows", {})[0]
         self.assertEqual((failed.status, failed.detail), ("FAILED", "KPNP_MSVC_ENV is not set"))
-        self.assertEqual(check.run_tools(Run("wsl-tools", None, "wsl-tools"), {}).detail, "KPNP_WSL_DISTRO is not set")
+
+    @mock.patch.object(check, "HOST", "Windows")
+    def test_with_no_remote_host_a_remote_step_is_skipped_but_a_full_check_fails(self):
+        by_hand, full = check.Options(tier="quick"), check.Options()
+        full.remote_required = True
+        tools = Run("remote-tools", None, "remote-tools")
+        with mock.patch.object(check_proc, "run", side_effect=AssertionError("nothing may run")):
+            for run_step in (
+                lambda opts: check.run_tools(tools, {}, opts),
+                lambda opts: check.run_remote_lane(self.remote, {}, opts)[0][0],
+            ):
+                skipped, failed = run_step(by_hand), run_step(full)
+                self.assertEqual((skipped.status, skipped.detail), ("skipped", "no remote host set (KPNP_REMOTE)"))
+                self.assertEqual(failed.status, "FAILED")
+                self.assertIn("KPNP_REMOTE is not set: a full check runs the Linux steps", failed.detail)
+            with mock.patch.object(check, "HOST", "Linux"):  # a Linux host runs the preset natively instead
+                on_linux = check.run_remote_lane(self.remote, {"KPNP_REMOTE": HOST}, full)[0][0]
+            self.assertEqual(on_linux.status, "skipped")
+            # a host that is set but not usable fails whatever the tier
+            broken = check.run_remote_lane(self.remote, {"KPNP_REMOTE": HOST}, by_hand)[0][0]
+            self.assertEqual((broken.status, broken.detail), ("FAILED", "KPNP_REMOTE_KEY is not set"))
 
 
 class Commands(unittest.TestCase):
@@ -197,10 +223,10 @@ class Commands(unittest.TestCase):
         self.assertEqual(check.phase_args("p", "prebuild")[3:], ["p", "--target", "kpnp_prebuild", "--", "-k", "0"])
         self.assertNotIn("--parallel", check.phase_args("p", "build"))
 
-    def test_a_wsl_step_names_its_tree_not_its_preset(self):
+    def test_a_remote_step_names_its_tree_not_its_preset(self):
         """With a preset ctest runs the preset's own tree and ignores --test-dir."""
-        commands = check.wsl_commands("gcc", 8, False)
-        tree = check_wsl.TREE
+        commands = check.remote_commands("gcc", 8, False)
+        tree = check_remote.TREE
         self.assertEqual(commands["configure"], ["cmake", "--preset", "gcc", "-B", tree])
         self.assertEqual(commands["build"], ["cmake", "--build", tree])
         self.assertEqual(commands["prebuild"], ["cmake", "--build", tree, "--target", "kpnp_prebuild", "--", "-k", "0"])
@@ -224,11 +250,6 @@ class Commands(unittest.TestCase):
         self.assertEqual(check.cmd_quote("--preset"), "--preset")
         self.assertEqual(check.cmd_quote("^tools$"), '"^tools$"')
         self.assertEqual(check.cmd_quote("a b"), '"a b"')
-
-    def test_wsl_root(self):
-        self.assertEqual(check_wsl.wsl_root("E:\\work\\kpnp"), "/mnt/e/work/kpnp")
-        self.assertEqual(check_wsl.wsl_root("e:\\Work Tree\\a"), "/mnt/e/Work Tree/a")
-        self.assertEqual(check_wsl.wsl_root("/home/kpnp"), "/home/kpnp")
 
 
 class Timing(Case):
@@ -269,7 +290,7 @@ class Timing(Case):
         check.clear_junit(os.path.join(self.root, "no-tree"))  # nothing to delete is no error
 
     def test_log_paths(self):
-        self.assertEqual(check.lane_log("wsl-gcc"), os.path.join(self.root, "build", "check-logs", "wsl-gcc.log"))
+        self.assertEqual(check.lane_log("remote-gcc"), os.path.join(self.root, "build", "check-logs", "remote-gcc.log"))
         self.assertEqual(
             check.lane_log("fuzz fuzz_a"), os.path.join(self.root, "build", "check-logs", "fuzz-fuzz_a.log")
         )
@@ -467,17 +488,6 @@ class ToolSteps(Case):
         self.assertEqual(failed.status, "FAILED")
         self.assertIn("data test vectors.x09 failed", failed.detail)
 
-    def test_the_wsl_script_runs_every_data_test_and_fails_when_one_fails(self):
-        with mock.patch.object(check_wsl, "worktree_git_dir", return_value=None):
-            lines = check_wsl.tools_lines(
-                self.root, "wsl-tools", check.tools_unittest_argv("python3"), check.data_test_commands("python3")
-            )
-        text = "\n".join(lines)
-        for name in check.DATA_TESTS:
-            self.assertIn(f"== data test {name}", text)
-        self.assertEqual(text.count("|| rc=1"), 1 + len(check.DATA_TESTS))
-        self.assertEqual(lines[-1], "exit $rc")
-
     def test_the_data_tests_are_the_tools_tests_that_wrap_no_module_of_tools_tests(self):
         """Every ctest test labelled tools that is not a module of tools/tests is in DATA_TESTS with the script and
         arguments of its registration, and the other way round."""
@@ -505,56 +515,267 @@ class ToolSteps(Case):
         self.assertIn("reproduce: ", step.detail)
         self.assertIn("no test of test_a, test_b passed", self.host_run((0, 1.0, "Ran 1 test in 0s\n\nOK\n"))[0].detail)
 
-    def test_the_wsl_script_runs_python3_in_a_temp_folder(self):
-        with mock.patch.object(check_wsl, "worktree_git_dir", return_value=None):
-            lines = check_wsl.tools_lines(self.root, "wsl-tools", check.tools_unittest_argv("python3"))
+    def remote_lines(self, data_tests=()):
+        env = {"KPNP_REMOTE": HOST, "KPNP_REMOTE_KEY": "k"}
+        return check_remote.tools_lines(
+            env, self.root, "remote-tools", check.tools_unittest_argv("python3"), data_tests
+        )
+
+    def test_the_remote_script_runs_python3_in_a_temp_folder_as_one_phase(self):
+        lines = self.remote_lines()
         text = "\n".join(lines)
         self.assertIn("mktemp -d /tmp/kpnp-tools.", text)
-        self.assertIn("rm -rf", text)
-        self.assertEqual(lines[-1], "python3 -m unittest discover -v -s tools/tests -p 'test_*.py'")
+        self.assertIn('rm -rf "$KPNP_TEST_TMP"', text)
+        self.assertIn("  python3 -m unittest discover -v -s tools/tests -p 'test_*.py' || rc=1", lines)
+        self.assertEqual(lines[-1], "phase test tools_all")
         self.assertNotIn("KPNP_GIT_DIR", text)
 
-    def test_a_worktree_tells_the_real_tree_tests_where_git_is(self):
-        pointers = ("/mnt/e/main/.git/worktrees/w", "/mnt/e/main/trees/w")
-        with mock.patch.object(check_wsl, "worktree_git_dir", return_value=pointers):
-            lines = check_wsl.tools_lines(self.root, "wsl-tools", ["true"])
-        self.assertIn("export KPNP_GIT_DIR=/mnt/e/main/.git/worktrees/w", lines)
-        self.assertIn("export KPNP_GIT_WORK_TREE=/mnt/e/main/trees/w", lines)
+    def test_the_remote_script_runs_every_data_test_and_fails_when_one_fails(self):
+        text = "\n".join(self.remote_lines(check.data_test_commands("python3")))
+        for name in check.DATA_TESTS:
+            self.assertIn(f"== data test {name}", text)
+        self.assertEqual(text.count("|| rc=1"), 1 + len(check.DATA_TESTS))
+        self.assertIn("  return $rc", text)
 
-    def test_the_git_directory_of_a_worktree_comes_from_its_dot_git_file(self):
-        self.assertIsNone(check_wsl.worktree_git_dir(self.root))  # no .git
-        os.makedirs(os.path.join(self.root, ".git"))
-        self.assertIsNone(check_wsl.worktree_git_dir(self.root))  # a folder: git finds it by itself
-        shutil.rmtree(os.path.join(self.root, ".git"))
-        touch(os.path.join(self.root, ".git"), "gitdir: E:/main/.git/worktrees/w\n")
-        with mock.patch.object(check_wsl.os.path, "isabs", return_value=True):
-            git_dir, work_tree = check_wsl.worktree_git_dir(self.root)
-        self.assertEqual((git_dir, work_tree), ("/mnt/e/main/.git/worktrees/w", check_wsl.wsl_root(self.root)))
+    def remote_run(self, output, seconds=9.0):
+        """run_tools of remote-tools with the send stubbed to answer OUTPUT: (step, what run_step was given)."""
+        given = {}
+
+        def run_step(env, root, step, lines, log, files, tracked=None):
+            given.update(step=step, lines=lines, tracked=tracked)
+            return check_proc.Result(0, seconds, output)
+
+        env = {"KPNP_REMOTE": HOST, "KPNP_REMOTE_KEY": "k"}
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(check_remote, "missing", return_value=""))
+            stack.enter_context(mock.patch.object(check_remote, "checkout_files", return_value=([], {"t.py"})))
+            stack.enter_context(mock.patch.object(check_remote, "run_step", side_effect=run_step))
+            stack.enter_context(mock.patch.object(check_remote, "fetch", return_value=True))
+            return check.run_tools(Run("remote-tools", None, "remote-tools"), env), given
+
+    def test_the_remote_tool_tests_pass_and_fail_by_their_phase(self):
+        out = f"@@SENT 10.0\n@@START 12.0\n@@BEGIN test\n{self.OUTPUT}@@PHASE test 0 5.00\n@@END 17.5\n"
+        step, given = self.remote_run(out)
+        self.assertEqual((step.status, given["step"], given["tracked"]), ("ok", "remote-tools", {"t.py"}))
+        self.assertEqual(step.phases, {"wait": 2.0, "send": 1.5, "test": 5.0})
+        self.assertEqual(step.seconds, 7.0)  # the whole command less the wait for the host
+        failing = out.replace("@@PHASE test 0", "@@PHASE test 1").replace("OK\n", "FAILED (failures=1)\n")
+        failed, _ = self.remote_run(failing)
+        self.assertEqual(failed.status, "FAILED")
+        self.assertIn("reproduce: python tools/check.py --presets remote-tools", failed.detail)
+        partial = out.replace("test_two (test_b.B.test_two) ... ok\n", "")
+        self.assertIn("no test of test_b passed", self.remote_run(partial)[0].detail)
+        self.assertEqual(self.remote_run("@@SENT 1.0\nkilled\n")[0].status, "FAILED")  # the phase never ended
 
 
-class WslSteps(Case):
-    """A WSL step is one script on a build tree in the WSL file system, one tree per checkout."""
+class RemoteSteps(Case):
+    """A remote step is one ssh command: the checkout goes as a tar on its input, and one script runs on the host
+    under its job runner, on a tree kept there for the checkout and the step."""
 
-    run_gcc = Run("wsl-gcc", Preset("gcc", None, None, "gcc"), "wsl")
+    run_gcc = Run("remote-gcc", Preset("gcc", None, None, "gcc"), "remote")
+    OUT = (
+        "@@SENT 100.0\n@@START 130.0\n@@COLD 1\n@@BEGIN configure\nconfigured\n@@PHASE configure 0 1.50\n"
+        "@@BEGIN build\nbuilt\n@@PHASE build 0 2.25\n@@BEGIN test\n 1/2 Test  #1: a ....   Passed    0.50 sec\n"
+        " 2/2 Test  #2: b ....   Passed    3.50 sec\n@@PHASE test 0 4.00\n@@BEGIN subjects\nok\n"
+        "@@PHASE subjects 0 0.75\n@@FUZZ fuzz_reader\n@@FUZZ fuzz_header\n@@END 140.0\n"
+    )
 
-    def lines(self, skip_slow=False):
-        commands = check.wsl_commands("gcc", 8, skip_slow)
-        return check_wsl.lane_lines(self.root, "wsl-gcc", "gcc", commands, check.ONLY_SLOW if skip_slow else None)
+    def setUp(self):
+        super().setUp()
+        windows = mock.patch.object(check, "HOST", "Windows")  # remote steps are a Windows host's
+        windows.start()
+        self.addCleanup(windows.stop)
+        self.key = os.path.join(scratch(self), "id_test")  # outside the root: it must not be sent
+        touch(self.key)
+        self.env = {"KPNP_REMOTE": HOST, "KPNP_REMOTE_KEY": self.key}
 
-    def test_the_key_is_stable_for_one_checkout(self):
-        key = check_wsl.key(self.root)
+    def lines(self, skip_slow=False, fuzz=()):
+        commands = check.remote_commands("gcc", 8, skip_slow)
+        slow = check.ONLY_SLOW if skip_slow else None
+        return check_remote.lane_lines(self.env, self.root, "remote-gcc", commands, slow, fuzz)
+
+    def test_the_settings(self):
+        self.assertTrue(check_remote.unset({}))
+        self.assertFalse(check_remote.unset(self.env))
+        self.assertEqual(check_remote.missing({}), "KPNP_REMOTE is not set")
+        self.assertIn("not user@host", check_remote.missing({"KPNP_REMOTE": "-oProxyCommand=x"}))
+        self.assertEqual(check_remote.missing({"KPNP_REMOTE": HOST}), "KPNP_REMOTE_KEY is not set")
+        gone = {**self.env, "KPNP_REMOTE_KEY": os.path.join(self.root, "none")}
+        self.assertIn("KPNP_REMOTE_KEY names no file", check_remote.missing(gone))
+        with mock.patch.object(check_remote.shutil, "which", return_value="ssh"):
+            self.assertEqual(check_remote.missing(self.env), "")
+            self.assertEqual(check_remote.missing({**self.env, "KPNP_REMOTE_DIR": "work/kpnp-checks"}), "")
+            for bad in ("../elsewhere", "a b", "/abs", "x/../y", "$(id)"):
+                self.assertIn("KPNP_REMOTE_DIR", check_remote.missing({**self.env, "KPNP_REMOTE_DIR": bad}), bad)
+        with mock.patch.object(check_remote.shutil, "which", return_value=None):
+            self.assertEqual(check_remote.missing(self.env), "ssh is not on PATH")
+
+    def test_the_ssh_command(self):
+        argv = check_remote.ssh_argv(self.env, "true")
+        self.assertEqual(argv[:3], ["ssh", "-i", self.key])
+        self.assertIn("BatchMode=yes", argv)  # never a prompt: a key that needs one fails the step
+        self.assertEqual(argv[-2:], [HOST, "true"])
+
+    def test_the_key_is_stable_for_one_checkout_on_one_machine(self):
+        key = check_remote.key(self.root)
         self.assertRegex(key, r"^[0-9a-f]{12}$")
-        self.assertEqual(check_wsl.key(self.root.replace("\\", "/")), key)
-        self.assertEqual(check_wsl.key(os.path.join(self.root, "sub", "..")), key)
-        self.assertNotEqual(check_wsl.key(os.path.join(self.root, "other")), key)
+        self.assertEqual(check_remote.key(self.root.replace("\\", "/")), key)
+        self.assertEqual(check_remote.key(os.path.join(self.root, "sub", "..")), key)
+        self.assertNotEqual(check_remote.key(os.path.join(self.root, "other")), key)
         if os.name == "nt":
-            self.assertEqual(check_wsl.key(self.root.upper()), key)  # drive letter and folder case do not matter
-        self.assertEqual(check_wsl.tree_expr("gcc", self.root), f"$HOME/.cache/kpnp-build/{key}/gcc-Linux")
+            self.assertEqual(check_remote.key(self.root.upper()), key)  # drive letter and folder case do not matter
+        with mock.patch.object(check_remote.platform, "node", return_value="another-machine"):
+            self.assertNotEqual(check_remote.key(self.root), key)
+        self.assertEqual(
+            check_remote.step_expr(self.env, self.root, "remote-gcc"), f"$HOME/.cache/kpnp-checks/{key}/remote-gcc"
+        )
+        env = {**self.env, "KPNP_REMOTE_DIR": "work/checks"}
+        self.assertEqual(
+            check_remote.shown_tree(env, self.root, "gcc-shared"), f"{HOST}:~/work/checks/{key}/gcc-shared/tree"
+        )
 
-    def test_the_script_runs_the_phases_on_the_native_tree(self):
+    def git(self, *args):
+        subprocess.run(["git", "-C", self.root, "-c", "core.autocrlf=false", *args], capture_output=True, check=True)
+
+    def checkout(self):
+        """The root as a git checkout: tracked files (one executable, one deleted here), an untracked file and ignored
+        ones. Skips without git."""
+        if not shutil.which("git"):
+            self.skipTest("no git on this host")
+        self.git("init", "-q")
+        for name, text in ((".gitignore", "build/\n*.log\n"), ("src/a.c", "int a;\n"), ("tools/run.sh", "true\n")):
+            touch(os.path.join(self.root, *name.split("/")), text)
+        touch(os.path.join(self.root, "gone.c"))
+        self.git("add", "-A")
+        self.git("update-index", "--chmod=+x", "tools/run.sh")
+        os.remove(os.path.join(self.root, "gone.c"))  # still tracked, deleted here: not sent
+        touch(os.path.join(self.root, "new.c"))  # untracked, not ignored: sent
+        touch(os.path.join(self.root, "build", "x.o"))  # ignored: not sent
+        touch(os.path.join(self.root, "notes.log"))
+
+    def test_the_files_sent_are_the_checkout_as_git_sees_it(self):
+        self.checkout()
+        files, tracked = check_remote.checkout_files(self.root)
+        self.assertEqual(
+            files,
+            [
+                (".gitignore", False),
+                ("CMakePresets.json", False),
+                ("new.c", False),
+                ("src/a.c", False),
+                ("tools/run.sh", True),
+            ],
+        )
+        self.assertEqual(tracked, {".gitignore", "CMakePresets.json", "src/a.c", "tools/run.sh"})
+        with self.assertRaises(check_remote.RemoteError):
+            check_remote.checkout_files(scratch(self))  # not a git checkout
+
+    def test_the_tar_carries_the_files_their_list_and_the_script(self):
+        self.checkout()
+        files, tracked = check_remote.checkout_files(self.root)
+        path = os.path.join(self.root, "build", "step.tar.gz")
+        self.assertEqual(check_remote.bundle(self.root, path, ["echo hi"], files, tracked), len(files))
+        with tarfile.open(path) as tar:
+            names = tar.getnames()
+            self.assertEqual(sorted(n for n in names if n.startswith("src/")), ["src/" + p for p, _ in files])
+            self.assertEqual(tar.extractfile("meta/files").read().decode().split("\0"), [p for p, _ in files])
+            self.assertEqual(set(tar.extractfile("meta/tracked").read().decode().split("\0")), tracked)
+            self.assertEqual(tar.extractfile("meta/run.sh").read(), b"echo hi\n")
+            self.assertEqual(tar.getmember("src/tools/run.sh").mode, 0o755)
+            self.assertEqual(tar.getmember("src/src/a.c").mode, 0o644)
+            stat = os.stat(os.path.join(self.root, "src", "a.c"))
+            self.assertEqual(
+                int(tar.getmember("src/src/a.c").mtime), int(stat.st_mtime)
+            )  # an unchanged file is not rebuilt
+        check_remote.bundle(self.root, path, ["true"], files)
+        with tarfile.open(path) as tar:
+            self.assertNotIn("meta/tracked", tar.getnames())  # only the tool tests' step builds a git index
+
+    def test_the_remote_command_unpacks_removes_what_is_gone_and_holds(self):
+        text = check_remote.bootstrap(self.env, self.root, "remote-gcc")
+        self.assertNotIn("\n", text)
+        self.assertIn(f'd="{check_remote.step_expr(self.env, self.root, "remote-gcc")}"', text)
+        self.assertIn('tar -xzf - -C "$d"', text)
+        self.assertIn("comm -z -23 ../meta/present -", text)  # files that are gone here are removed there
+        self.assertIn(check_remote.NO_KP_RUN, text)
+        self.assertIn("KPNP_SSH_PID=$PPID", text)
+        self.assertLess(text.index("@@SENT"), text.index("exec kp-run"))
+        hold = "exec kp-run hold --weight light --name kpnp-remote-gcc --memory 3G --"
+        self.assertTrue(text.endswith(f'{hold} bash "$d/meta/run.sh" < /dev/null'), text)
+
+    @unittest.skipUnless(
+        os.name == "posix" and all(shutil.which(t) for t in ("sh", "bash", "git", "tar", "comm", "find")),
+        "the remote side needs a POSIX shell with GNU tools",
+    )
+    def test_the_remote_side_on_a_real_shell(self):
+        """The remote command and a script, run here against a stand-in for kp-run that runs the command it holds:
+        the files arrive, a file that is gone here goes there, the tool tests' git index lists the tracked files."""
+        self.checkout()
+        home = scratch(self)
+        tools = os.path.join(home, "bin")
+        touch(os.path.join(tools, "kp-run"), '#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done; shift; exec "$@"\n')
+        os.chmod(os.path.join(tools, "kp-run"), 0o755)
+        env = {**os.environ, "HOME": home, "PATH": tools + os.pathsep + os.environ.get("PATH", "")}
+        lines = [*check_remote.header(self.env, self.root, "s"), "ls tools", "git ls-files"]
+        folder = os.path.join(home, ".cache", "kpnp-checks", check_remote.key(self.root), "s")
+
+        def send():
+            files, tracked = check_remote.checkout_files(self.root)
+            path = os.path.join(scratch(self), "s.tar.gz")
+            check_remote.bundle(self.root, path, lines, files, tracked)
+            with open(path, "rb") as f:
+                return subprocess.run(
+                    ["sh", "-c", check_remote.bootstrap(self.env, self.root, "s")],
+                    stdin=f,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    check=False,
+                )
+
+        done = send()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(sorted(check_remote.stamps(done.stdout)), ["END", "SENT", "START"])
+        self.assertIn("run.sh", done.stdout)
+        self.assertTrue(os.path.isfile(os.path.join(folder, "src", "new.c")))
+        self.assertFalse(os.path.exists(os.path.join(folder, "src", "build")))
+        with open(os.path.join(folder, "..", "ROOT"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), f"{check_remote.node()}\t{self.root}\n")
+        os.remove(os.path.join(self.root, "new.c"))
+        os.remove(os.path.join(self.root, "tools", "run.sh"))
+        self.git("rm", "-q", "--cached", "tools/run.sh")
+        done = send()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(os.path.exists(os.path.join(folder, "src", "new.c")))
+        self.assertFalse(os.path.exists(os.path.join(folder, "src", "tools")))  # the folder it left empty too
+        listed = done.stdout.split("@@START", 1)[1]
+        self.assertIn("src/a.c", listed)
+        self.assertNotIn("tools/run.sh", listed)
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash")
+    def test_the_scripts_are_valid_bash(self):
+        fuzz = [("fuzz_reader", check.fuzz_lines("fuzz_reader", 5, "$tree", self.root, '"$tree/fuzz-artifacts/"'))]
+        tools = check_remote.tools_lines(self.env, self.root, "t", ["python3", "-V"], [("d", ["true"])])
+        for lines in (self.lines(), self.lines(skip_slow=True, fuzz=fuzz), tools):
+            done = subprocess.run(["bash", "-n"], input="\n".join(lines), capture_output=True, text=True, check=False)
+            self.assertEqual(done.returncode, 0, done.stderr)
+        one_line = (  # the commands sent as one line, run by the remote user's shell
+            check_remote.bootstrap(self.env, self.root, "s"),
+            check_remote.fetch_command(self.env, self.root, "s"),
+            "; ".join(check_remote.kill_lines(self.env, self.root)),
+        )
+        for text in one_line:
+            done = subprocess.run(["sh", "-n", "-c", text], capture_output=True, text=True, check=False)
+            self.assertEqual(done.returncode, 0, f"{text}\n{done.stderr}")
+
+    def test_the_script_runs_the_phases_on_the_steps_tree(self):
         lines = self.lines()
         text = "\n".join(lines)
-        self.assertIn(f'tree="$HOME/.cache/kpnp-build/{check_wsl.key(self.root)}/gcc-Linux"', lines)
+        self.assertIn('d="' + check_remote.step_expr(self.env, self.root, "remote-gcc") + '"', lines)
+        self.assertIn('tree="$d/tree"', lines)
+        self.assertIn('cd "$d/src" || exit 1', lines)
+        self.assertIn("CMAKE_BUILD_PARALLEL_LEVEL=8", text)
         self.assertIn('phase configure cmake --preset gcc -B "$tree" || exit $?', lines)
         self.assertIn("phase build build_all || exit $?", lines)
         self.assertIn(
@@ -564,10 +785,13 @@ class WslSteps(Case):
         )
         test = "phase test ctest --test-dir \"$tree\" --output-on-failure --no-tests=error --parallel 8 -LE '^tools$'"
         self.assertIn(test + " || exit $?", lines)
-        self.assertIn('phase subjects python3 tools/check_subjects.py --build "$tree"$not_run || exit $?', lines)
+        self.assertIn('phase subjects python3 tools/check_subjects.py --build "$tree"$not_run; subjects=$?', lines)
         self.assertLess(text.index('rm -f "$tree"/junit/*.xml'), text.index("phase test"))
-        self.assertIn(check_wsl.wsl_root(self.root), text)  # the key folder says whose it is
+        self.assertLess(text.index("@@START"), text.index('cd "$d/src"'))
+        self.assertIn("KPNP_SSH_PID", text)  # a script that only starts after its session ended exits at once
         self.assertNotIn("-N -L", text)
+        self.assertNotIn("fuzz_all", text)
+        self.assertEqual(lines[-1], "exit $subjects")
 
     def test_the_quick_tier_names_the_slow_tests_to_the_subjects_check(self):
         text = "\n".join(self.lines(skip_slow=True))
@@ -579,7 +803,7 @@ class WslSteps(Case):
         """ctest -N lists a disabled test as "Test #12: name (Disabled)": the lane keeps the name alone, so the
         subjects check is not given "(Disabled)" as a word of its own."""
         text = "\n".join(self.lines(skip_slow=True))
-        self.assertIn(shlex.quote(check_wsl.SLOW_NAME_SED), text)
+        self.assertIn(shlex.quote(check_remote.SLOW_NAME_SED), text)
         sed = shutil.which("sed")
         if sed is None:
             self.skipTest("no sed on this host")
@@ -588,186 +812,221 @@ class WslSteps(Case):
             "  Test #13: peer.pair.restart\n\nTotal Tests: 3\n"
         )
         out = subprocess.run(
-            [sed, "-n", check_wsl.SLOW_NAME_SED], input=listing, capture_output=True, text=True, check=True
+            [sed, "-n", check_remote.SLOW_NAME_SED], input=listing, capture_output=True, text=True, check=True
         ).stdout
         self.assertEqual(out.splitlines(), ["peer.loop", "peer.pair.demo", "peer.pair.restart"])
 
-    def test_the_step_records_its_process_group(self):
-        text = "\n".join(self.lines())
-        self.assertIn('pidfile="$base/wsl-gcc.pid"', text)
-        self.assertIn("/proc/$$/stat", text)
-        self.assertIn('rm -f "$pidfile"', text)
-        shell = check_wsl.command({"KPNP_WSL_DISTRO": "D"}, self.root, "build/check-logs/x.sh", own_group=True)
-        self.assertEqual(shell[-4:], ["setsid", "-w", "bash", "build/check-logs/x.sh"])
-
-    OUT = (
-        "@@COLD 1\n@@BEGIN configure\nconfigured\n@@PHASE configure 0 1.50\n@@BEGIN build\nbuilt\n"
-        "@@PHASE build 0 2.25\n@@BEGIN test\n 1/2 Test  #1: a ....   Passed    0.50 sec\n"
-        " 2/2 Test  #2: b ....   Passed    3.50 sec\n@@PHASE test 0 4.00\n@@BEGIN subjects\nok\n"
-        "@@PHASE subjects 0 0.75\n@@FUZZ fuzz_reader\n@@FUZZ fuzz_header\n"
-    )
+    def test_the_fuzz_binaries_run_at_the_end_of_the_clang_fuzz_script(self):
+        fuzz = [(n, ["true"]) for n in ("fuzz_a", "fuzz_b")]
+        text = "\n".join(self.lines(fuzz=fuzz))
+        self.assertLess(text.index("phase subjects"), text.index("phase fuzz fuzz_all"))
+        self.assertIn('if [ -f "$tree/bin/fuzz_a" ]; then (', text)
+        self.assertIn(') > "$fz/fuzz_b.log" 2>&1 & fi', text)
+        self.assertIn("for n in fuzz_a fuzz_b; do", text)
+        run = check.Run("clang-fuzz", Preset("clang-fuzz", "Linux", None, "clang"), "remote")
+        touch(os.path.join(self.root, "fuzz", "cmake", "a.cmake"), "kpnp_add_fuzz(NAME a SOURCES a.c)\n")
+        self.assertEqual(check.remote_fuzz(run, check.Options(tier="quick")), [])
+        self.assertEqual(check.remote_fuzz(self.run_gcc, check.Options()), [])
+        [(name, body)] = check.remote_fuzz(run, check.Options(fuzz_seconds=7))
+        self.assertEqual(name, "fuzz_a")
+        self.assertIn('-max_total_time=7 -max_len=4096 -artifact_prefix="$tree/fuzz-artifacts/"', body[-1])
 
     def test_markers_are_read_back(self):
-        phases, cold, fuzz = check_wsl.lane_markers(self.OUT)
+        phases, cold, fuzz = check_remote.lane_markers(self.OUT)
         self.assertEqual((phases["build"], cold, fuzz), ((0, 2.25), True, ["fuzz_reader", "fuzz_header"]))
-        self.assertEqual(check_wsl.lane_markers("nothing")[1:], (None, []))
-        self.assertEqual(check_wsl.phase_output(self.OUT, "build"), "built\n")
+        self.assertEqual(check_remote.lane_markers("nothing")[1:], (None, []))
+        self.assertEqual(check_remote.phase_output(self.OUT, "build"), "built\n")
+        self.assertEqual(check_remote.transfer_times(self.OUT, 42.0), {"wait": 30.0, "send": 2.0})
+        self.assertEqual(check_remote.transfer_times("@@SENT 1.0\n", 5.0), {})
+        out = (
+            "@@FUZZBEGIN fuzz_a\nINFO: Done\n@@FUZZEND fuzz_a 0 30.10\n"
+            "@@FUZZBEGIN fuzz_b\ncrash\n@@FUZZEND fuzz_b 77 3.00\n"
+        )
+        self.assertEqual(
+            check_remote.fuzz_outcomes(out), {"fuzz_a": (0, 30.1, "INFO: Done\n"), "fuzz_b": (77, 3.0, "crash\n")}
+        )
 
-    def test_a_passing_step_gives_the_preset_and_subjects_steps(self):
-        steps = check.wsl_lane_steps(self.run_gcc, check_proc.Result(0, 12.0, self.OUT), "wsl ...")
-        self.assertEqual([(s.name, s.status) for s in steps], [("wsl-gcc", "ok"), ("subjects wsl-gcc", "ok")])
-        self.assertEqual(steps[0].phases, {"configure": 1.5, "build": 2.25, "test": 4.0})
-        self.assertEqual((steps[0].seconds, steps[0].cold, steps[0].slowest[0]), (12.0 - 0.75, True, ["b", 3.5]))
+    def test_a_passing_step_gives_the_preset_and_subjects_steps_with_the_send_and_the_wait(self):
+        steps = check.remote_lane_steps(self.run_gcc, check_proc.Result(0, 42.0, self.OUT), "repeat")
+        self.assertEqual([(s.name, s.status) for s in steps], [("remote-gcc", "ok"), ("subjects remote-gcc", "ok")])
+        phases = {"send": 2.0, "wait": 30.0, "configure": 1.5, "build": 2.25, "test": 4.0}
+        self.assertEqual(steps[0].phases, phases)
+        self.assertEqual((steps[0].seconds, steps[0].cold, steps[0].slowest[0]), (42.0 - 30.0 - 0.75, True, ["b", 3.5]))
+        self.assertIn("wait 30.0 s", steps[0].detail)
         self.assertEqual((steps[1].seconds, steps[1].phases), (0.75, {"subjects": 0.75}))
 
     def test_a_failing_phase_stops_the_step_with_its_own_output(self):
         out = (
-            "@@COLD 0\n@@BEGIN configure\nok\n@@PHASE configure 0 1.0\n@@BEGIN build\nerror: x.c\n@@PHASE build 2 3.0\n"
+            "@@SENT 1\n@@START 1\n@@COLD 0\n@@BEGIN configure\nok\n@@PHASE configure 0 1.0\n@@BEGIN build\nerror: x.c\n"
         )
-        steps = check.wsl_lane_steps(self.run_gcc, check_proc.Result(2, 5.0, out), "wsl cmd")
-        self.assertEqual([(s.name, s.status) for s in steps], [("wsl-gcc", "FAILED")])
-        for text in ("build exit 2", "error: x.c", "reproduce: wsl cmd"):
+        steps = check.remote_lane_steps(self.run_gcc, check_proc.Result(2, 5.0, out + "@@PHASE build 2 3.0\n"), "again")
+        self.assertEqual([(s.name, s.status) for s in steps], [("remote-gcc", "FAILED")])
+        for text in ("build exit 2", "error: x.c", "reproduce: again"):
             self.assertIn(text, steps[0].detail)
-        self.assertEqual((steps[0].phases, steps[0].cold), ({"configure": 1.0, "build": 3.0}, False))
+        self.assertEqual((steps[0].phases["build"], steps[0].cold), (3.0, False))
 
     def test_a_failing_subjects_check_fails_its_own_step_only(self):
         out = self.OUT.replace("@@BEGIN subjects\nok\n@@PHASE subjects 0", "@@BEGIN subjects\nbad\n@@PHASE subjects 1")
-        steps = check.wsl_lane_steps(self.run_gcc, check_proc.Result(1, 12.0, out), "cmd")
-        self.assertEqual([(s.name, s.status) for s in steps], [("wsl-gcc", "ok"), ("subjects wsl-gcc", "FAILED")])
+        steps = check.remote_lane_steps(self.run_gcc, check_proc.Result(1, 12.0, out), "cmd")
+        self.assertEqual([(s.name, s.status) for s in steps], [("remote-gcc", "ok"), ("subjects remote-gcc", "FAILED")])
         self.assertIn("bad", steps[1].detail)
 
-    def test_a_step_that_never_started_fails_with_the_output(self):
-        steps = check.wsl_lane_steps(self.run_gcc, check_proc.Result(1, 1.0, "wsl: no such distribution\n"), "cmd")
-        self.assertEqual(steps[0].status, "FAILED")
-        self.assertIn("no such distribution", steps[0].detail)
-
-    def test_one_wsl_command_runs_the_step(self):
+    def remote_lane(self, result, opts=None):
+        """run_remote_lane with check_proc.run answering RESULT: (steps, output, the calls, the fetch mock)."""
         calls = []
 
         def run(command, **kwargs):
-            calls.append(command)
-            return check_proc.Result(0, 9.0, self.OUT)
+            calls.append((command, kwargs))
+            return check_proc.Result(*result)
 
-        with (
-            mock.patch.object(check_proc, "run", side_effect=run),
-            mock.patch.object(check_wsl.shutil, "which", return_value="wsl"),
-        ):
-            steps, fuzz = check.run_wsl_lane(self.run_gcc, {"KPNP_WSL_DISTRO": "D"}, 8)
+        touch(os.path.join(self.root, "a.c"))
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(check_proc, "run", side_effect=run))
+            stack.enter_context(mock.patch.object(check_remote.shutil, "which", return_value="ssh"))
+            stack.enter_context(
+                mock.patch.object(check_remote, "checkout_files", return_value=([("a.c", False)], set()))
+            )
+            fetch = stack.enter_context(mock.patch.object(check_remote, "fetch", return_value=True))
+            steps, text = check.run_remote_lane(self.run_gcc, self.env, opts or check.Options())
+        return steps, text, calls, fetch
+
+    def test_one_ssh_command_sends_the_checkout_and_runs_the_step(self):
+        steps, text, calls, fetch = self.remote_lane((0, 42.0, self.OUT))
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0][:3], ["wsl", "-d", "D"])
-        self.assertEqual(calls[0][-4:], ["setsid", "-w", "bash", "build/check-logs/wsl-gcc.sh"])
-        self.assertEqual((len(steps), fuzz), (2, ["fuzz_reader", "fuzz_header"]))
+        command, kwargs = calls[0]
+        self.assertEqual(command[:3], ["ssh", "-i", self.key])
+        self.assertEqual(command[-2:], [HOST, check_remote.bootstrap(self.env, self.root, "remote-gcc")])
+        self.assertEqual(kwargs["stdin"], os.path.join(self.root, "build", "check-logs", "remote-gcc.tar.gz"))
+        with tarfile.open(kwargs["stdin"]) as tar:
+            self.assertIn("src/a.c", tar.getnames())
+            script = tar.extractfile("meta/run.sh").read().decode()
+        with open(os.path.join(self.root, "build", "check-logs", "remote-gcc.sh"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), script)  # the script sent is kept beside the log
+        self.assertEqual([(s.name, s.status) for s in steps], [("remote-gcc", "ok"), ("subjects remote-gcc", "ok")])
+        self.assertEqual(text, self.OUT)
+        self.assertEqual(
+            fetch.call_args[0][2:], ("remote-gcc", os.path.join(self.root, "build", "check-logs", "remote-gcc"))
+        )
+
+    def test_an_unreachable_host_or_a_missing_job_runner_fails_the_step_with_a_clear_line(self):
+        refused = (255, 20.0, "ssh: connect to host linux-box port 22: Connection timed out\n")
+        steps, text, _, fetch = self.remote_lane(refused)
+        self.assertEqual((steps[0].status, text, fetch.call_count), ("FAILED", None, 0))
+        self.assertTrue(
+            steps[0].detail.startswith(f"cannot reach {HOST} over ssh: ssh: connect to host"), steps[0].detail
+        )
+        steps, _, _, _ = self.remote_lane((127, 1.0, f"{check_remote.NO_KP_RUN}\n"))
+        self.assertTrue(steps[0].detail.startswith(f"kp-run is not installed on {HOST}"), steps[0].detail)
+        steps, _, _, _ = self.remote_lane((None, 0.0, "cannot start ssh"))
+        self.assertEqual((steps[0].status, steps[0].detail), ("FAILED", "cannot start ssh"))
+
+    def test_a_host_found_unreachable_at_the_start_fails_every_remote_step_at_once(self):
+        opts = check.Options()
+        opts.remote_problem = f"cannot reach {HOST} over ssh: no route"
+        steps, _, calls, _ = self.remote_lane((0, 1.0, ""), opts)
+        self.assertEqual((steps[0].status, steps[0].detail, calls), ("FAILED", opts.remote_problem, []))
+
+    def test_the_start_of_a_check_stops_leftovers_prunes_and_arms_the_stop(self):
+        with mock.patch.object(check_remote.shutil, "which", return_value="ssh"):
+            for answer, problem, pruned in (
+                (check_proc.Result(0, 0.0, ""), "", 1),
+                (check_proc.Result(255, 0.0, "ssh: Could not resolve hostname linux-box\n"), "cannot reach", 0),
+                (check_proc.Result(None, 0.0, "timed out"), "cannot reach", 0),
+            ):
+                check_proc.reset()
+                with (
+                    mock.patch.object(check_remote, "kill_lanes", return_value=answer) as kill,
+                    mock.patch.object(check_remote, "prune", return_value=[]) as prune,
+                ):
+                    got = check.prepare_remote(self.env)
+                    self.assertIn(problem, got)
+                    self.assertEqual((kill.call_count, prune.call_count), (1, pruned))
+                    check_proc.kill_all()  # the stop registered when the host answered
+                    self.assertEqual(kill.call_count, 1 + pruned)
+        with mock.patch.object(check_remote, "kill_lanes", side_effect=AssertionError("no host")):
+            self.assertEqual(check.prepare_remote({}), "")  # each step says what is missing
+
+    def test_the_stop_names_this_checkouts_folder_and_never_its_own_shell(self):
+        lines = check_remote.kill_lines(self.env, self.root)
+        text = "; ".join(lines)
+        key = check_remote.key(self.root)
+        pattern = f".cache/kpnp-checks/[{key[0]}]{key[1:]}/"
+        self.assertIn(shlex.quote(pattern), text)
+        self.assertIn('systemctl --user stop "$unit"', text)  # the job runner's scope: all a step started
+        self.assertIn('pkill -KILL -u "$(id -u)" -f', text)  # this user's processes only
+        self.assertIsNone(re.search(pattern, text))
+        self.assertIsNotNone(re.search(pattern, f"bash /home/u/.cache/kpnp-checks/{key}/remote-gcc/meta/run.sh"))
 
     LISTING = (
-        "aaaaaaaaaaaa\t/mnt/e/work/kept\nbbbbbbbbbbbb\t/mnt/e/work/gone\ncccccccccccc\t/mnt/z/offline\n"
-        "dddddddddddd\t/home/user/src\nnot-a-key\t/mnt/e/work/gone\n"
+        "aaaaaaaaaaaa\tthis-pc\tE:\\work\\kept\nbbbbbbbbbbbb\tthis-pc\tE:\\work\\gone\n"
+        "cccccccccccc\tthis-pc\tZ:\\offline\ndddddddddddd\tother-pc\tE:\\work\\gone\n"
+        "eeeeeeeeeeee\tTHIS-PC\t/home/u/gone\nnot-a-key\tthis-pc\tE:\\work\\gone\n"
     )
 
-    def test_the_trees_of_checkouts_that_are_gone_are_stale(self):
+    def test_the_trees_of_this_machines_checkouts_that_are_gone_are_stale(self):
         folders = {"E:\\", "E:\\work\\kept"}
-        # z: is not mounted and /home is no Windows path: both are kept
-        self.assertEqual(check_wsl.stale_keys(self.LISTING, isdir=lambda p: p in folders), ["bbbbbbbbbbbb"])
-        self.assertEqual(check_wsl.stale_keys(self.LISTING, isdir=lambda p: False), [])  # no drive, no proof
+        # z: is not there and the other machine's checkouts are not this one's to judge: all kept
+        stale = check_remote.stale_keys(self.LISTING, "this-pc", isdir=lambda p: p in folders)
+        self.assertEqual(stale, ["bbbbbbbbbbbb", "eeeeeeeeeeee"])
+        self.assertEqual(check_remote.stale_keys(self.LISTING, "this-pc", isdir=lambda p: True), [])
 
     def test_pruning_removes_only_the_stale_keys(self):
         calls = []
 
-        def cache_call(env, root, name, lines):
-            calls.append((name, lines))
+        def call(env, lines, timeout=90):
+            calls.append(lines)
             return check_proc.Result(0, 0.1, self.LISTING)
 
-        folders = {"E:\\", "E:\\work\\kept"}
-        with mock.patch.object(check_wsl, "cache_call", side_effect=cache_call):
-            removed = check_wsl.prune_cache({}, self.root, isdir=lambda p: p in folders)
-            self.assertEqual(removed, ["bbbbbbbbbbbb"])
-            self.assertEqual([c[0] for c in calls], ["wsl-prune", "wsl-prune-rm"])
-            self.assertEqual(calls[1][1], ['rm -rf "$HOME/.cache/kpnp-build/bbbbbbbbbbbb"'])
+        folders = {"E:\\", "E:\\work\\kept", "/home/u/gone"}
+        with (
+            mock.patch.object(check_remote, "call", side_effect=call),
+            mock.patch.object(check_remote, "node", return_value="this-pc"),
+        ):
+            self.assertEqual(check_remote.prune(self.env, isdir=lambda p: p in folders), ["bbbbbbbbbbbb"])
+            self.assertEqual(calls[1], ['rm -rf "$HOME/.cache/kpnp-checks/bbbbbbbbbbbb"'])
             calls.clear()
-            check_wsl.prune_cache({}, self.root, isdir=lambda p: True)
+            check_remote.prune(self.env, isdir=lambda p: True)
         self.assertEqual(len(calls), 1)  # nothing stale: nothing removed
 
     def test_clean_removes_this_checkouts_folder(self):
         calls = []
 
-        def cache_call(env, root, name, lines):
+        def call(env, lines, timeout=90):
             calls.append(lines)
             return check_proc.Result(0, 0.1, "")
 
         with (
-            mock.patch.object(check_wsl, "cache_call", side_effect=cache_call),
-            mock.patch.object(check_wsl.shutil, "which", return_value="wsl"),
+            mock.patch.object(check_remote, "call", side_effect=call),
+            mock.patch.object(check_remote.shutil, "which", return_value="ssh"),
         ):
-            status, lines = check_wsl.clean({"KPNP_WSL_DISTRO": "D"}, self.root)
-        self.assertEqual((status, calls), (0, [[f'rm -rf "$HOME/.cache/kpnp-build/{check_wsl.key(self.root)}"']]))
-        self.assertIn("removed the WSL build trees of this checkout", lines[0])
-        self.assertEqual(check_wsl.clean({}, self.root)[0], 1)
+            status, lines = check_remote.clean(self.env, self.root)
+        self.assertEqual((status, calls), (0, [[f'rm -rf "{check_remote.checkout_expr(self.env, self.root)}"']]))
+        self.assertIn("removed the remote trees of this checkout", lines[0])
+        self.assertEqual(check_remote.clean({}, self.root), (1, ["check: KPNP_REMOTE is not set"]))
 
     def test_where_names_every_tree(self):
         runs = [*check.plan_tools("Windows"), *check.plan_runs([Preset("gnu", None, None, "gcc")], "Windows")]
         out = io.StringIO()
         with contextlib.redirect_stdout(out), mock.patch.object(check, "HOST", "Windows"):
-            check.print_where(runs, {})
+            check.print_where(runs, self.env)
         lines = out.getvalue().splitlines()
         self.assertEqual(len(lines), 2)
         self.assertIn(os.path.join("build", "gnu-Windows"), lines[0])
-        self.assertIn(f"~/.cache/kpnp-build/{check_wsl.key(self.root)}/gnu-Linux", lines[1])
+        self.assertIn(f"{HOST}:~/.cache/kpnp-checks/{check_remote.key(self.root)}/remote-gnu/tree", lines[1])
 
-    def test_leftover_groups_are_killed_only_while_they_are_the_same_process(self):
-        text = "\n".join(check_wsl.kill_lines(self.root))
-        self.assertIn("/*.pid", text)
-        self.assertIn('[ "$cur" = "$st" ]', text)  # the start time recorded with the group must match
-        self.assertIn('kill -s KILL -- "-$pg"', text)
-
-    def distro(self):
-        distro = os.environ.get("KPNP_WSL_DISTRO")
-        if not distro or not shutil.which("wsl"):
-            self.skipTest("no WSL distribution (KPNP_WSL_DISTRO)")
-        return {"KPNP_WSL_DISTRO": distro}
-
-    def survivors(self, env, marker):
-        got = subprocess.run(
-            ["wsl", "-d", env["KPNP_WSL_DISTRO"], "--", "pgrep", "-f", marker],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        return got.stdout.split()
-
-    def start_sleeper(self, env, marker):
-        """A step script that starts two long sleeps, as a lane starts cmake and ctest, in its own group."""
-        lines = [
-            *check_wsl.group_lines(self.root, "sleeper"),
-            "trap 'rm -f \"$pidfile\"' EXIT",
-            f"sleep {marker} & sleep {marker} & wait",
-        ]
-        relative = check_wsl.script(self.root, "sleeper", lines)
-        log = self.enterContext(open(os.path.join(self.root, "sleeper.log"), "wb"))
-        proc = check_proc.start(check_wsl.command(env, self.root, relative, own_group=True), out=log, cwd=self.root)
-        self.addCleanup(proc.wait, 30)
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline and len(self.survivors(env, f"sleep {marker}")) < 2:
-            time.sleep(0.5)
-        self.assertEqual(len(self.survivors(env, f"sleep {marker}")), 2)
-        return proc
-
-    def test_stopping_a_check_kills_what_a_wsl_step_started(self):
-        env, marker = self.distro(), "7301"
-        self.addCleanup(subprocess.run, ["wsl", "-d", env["KPNP_WSL_DISTRO"], "--", "pkill", "-f", f"sleep {marker}"])
-        check_proc.on_kill(lambda: check_wsl.kill_lanes(env, self.root))
-        self.start_sleeper(env, marker)
-        check_proc.kill_all()
-        time.sleep(2)
-        self.assertEqual(self.survivors(env, f"sleep {marker}"), [])
-
-    def test_the_next_check_kills_what_a_killed_one_left_behind(self):
-        env, marker = self.distro(), "7302"
-        self.addCleanup(subprocess.run, ["wsl", "-d", env["KPNP_WSL_DISTRO"], "--", "pkill", "-f", f"sleep {marker}"])
-        proc = self.start_sleeper(env, marker)
-        check_proc.kill_tree(proc)  # what the Windows job does to wsl.exe when check.py is killed: no cleanup runs
-        time.sleep(2)
-        check_wsl.kill_lanes(env, self.root)  # the start of the next check
-        time.sleep(2)
-        self.assertEqual(self.survivors(env, f"sleep {marker}"), [])
+    def test_a_remote_lanes_fuzz_steps_come_from_its_output(self):
+        touch(os.path.join(self.root, "fuzz", "cmake", "ab.cmake"), "kpnp_add_fuzz(NAME a)\nkpnp_add_fuzz(NAME b)\n")
+        passed = [Step("clang-fuzz", "ok")]
+        outcomes = {"fuzz_a": (0, 30.0, "INFO: Done\n"), "fuzz_b": (1, 2.0, "==1==ERROR: AddressSanitizer\n")}
+        with mock.patch.object(check, "execute", side_effect=AssertionError("nothing runs here")):
+            steps = check.run_fuzz(passed, 30, ["fuzz_a", "fuzz_b"], "t", outcomes)
+            self.assertEqual((steps[0].name, steps[0].status, steps[0].seconds), ("fuzz fuzz_a", "ok", 30.0))
+            self.assertEqual(steps[1].status, "FAILED")
+            self.assertIn("AddressSanitizer", steps[1].detail)
+            with open(check.lane_log("fuzz fuzz_b"), encoding="utf-8") as f:
+                self.assertIn("AddressSanitizer", f.read())
+            lost = check.run_fuzz(passed, 30, ["fuzz_a", "fuzz_b"], "t", {"fuzz_a": outcomes["fuzz_a"]})
+        self.assertEqual((lost[1].status, lost[1].detail), ("FAILED", "the clang-fuzz lane's script did not run it"))
 
 
 class Locks(Case):
@@ -1006,12 +1265,12 @@ class Tiers(Case):
             )
 
     def test_fuzzing_waits_for_its_preset_and_runs_the_binaries_at_once(self):
-        self.assertEqual(check.run_fuzz([], 5, "Linux", {})[0].status, "FAILED")
-        self.assertEqual(check.run_fuzz([Step("clang-fuzz", "skipped", "x")], 5, "Linux", {})[0].status, "skipped")
+        self.assertEqual(check.run_fuzz([], 5)[0].status, "FAILED")
+        self.assertEqual(check.run_fuzz([Step("clang-fuzz", "skipped", "x")], 5)[0].status, "skipped")
         passed = [Step("clang-fuzz", "ok")]
-        self.assertEqual(check.run_fuzz(passed, 5, "Linux", {})[0].status, "ok")  # nothing registered yet
+        self.assertEqual(check.run_fuzz(passed, 5)[0].status, "ok")  # nothing registered yet
         touch(os.path.join(self.root, "fuzz", "cmake", "reader.cmake"))
-        self.assertEqual(check.run_fuzz(passed, 5, "Linux", {})[0].status, "FAILED")  # registered, not built
+        self.assertEqual(check.run_fuzz(passed, 5)[0].status, "FAILED")  # registered, not built
         touch(
             os.path.join(self.root, "fuzz", "cmake", "ab.cmake"),
             "kpnp_add_fuzz(NAME a SOURCES a.c)\nkpnp_add_fuzz(\n\tNAME b SOURCES b.c)\n",
@@ -1023,7 +1282,7 @@ class Tiers(Case):
             return Step(name, "ok")
 
         with mock.patch.object(check, "execute", side_effect=execute):
-            steps = check.run_fuzz(passed, 5, "Linux", {}, ["fuzz_a", "fuzz_b"], "t")
+            steps = check.run_fuzz(passed, 5, ["fuzz_a", "fuzz_b"], "t")
         self.assertEqual([s.name for s in steps], ["fuzz fuzz_a", "fuzz fuzz_b"])
 
     def test_fuzzing_runs_only_the_targets_the_tree_registers(self):
@@ -1043,8 +1302,8 @@ class Tiers(Case):
         for name in ("fuzz_a", "fuzz_later", "fuzz_a.o"):
             touch(os.path.join(folder, name))
         with mock.patch.object(check, "execute", side_effect=execute):
-            from_tree = check.run_fuzz(passed, 5, "Linux", {})
-            from_list = check.run_fuzz(passed, 5, "Linux", {}, ["fuzz_later", "fuzz_a"], "t")
+            from_tree = check.run_fuzz(passed, 5)
+            from_list = check.run_fuzz(passed, 5, ["fuzz_later", "fuzz_a"], "t")
         self.assertEqual([s.name for s in from_tree], ["fuzz fuzz_a"])
         self.assertEqual([s.name for s in from_list], ["fuzz fuzz_a"])
         self.assertEqual(ran, ["fuzz fuzz_a", "fuzz fuzz_a"])
@@ -1062,10 +1321,10 @@ class Tiers(Case):
         touch(os.path.join(cmake, "nameless.cmake"), "kpnp_add_fuzz(SOURCES n.c)\n")
         with self.assertRaises(ValueError):
             check.fuzz_targets()
-        step = check.run_fuzz([Step("clang-fuzz", "ok")], 5, "Linux", {})[0]
+        step = check.run_fuzz([Step("clang-fuzz", "ok")], 5)[0]
         self.assertEqual(step.status, "FAILED")
         os.remove(os.path.join(cmake, "nameless.cmake"))
-        step = check.run_fuzz([Step("clang-fuzz", "ok")], 5, "Linux", {}, ["fuzz_quoted"], "t")[0]
+        step = check.run_fuzz([Step("clang-fuzz", "ok")], 5, ["fuzz_quoted"], "t")[0]
         self.assertEqual(step.status, "FAILED")  # registered targets with no binary
         self.assertIn("fuzz_single", step.detail)
 
@@ -1157,7 +1416,7 @@ class Tiers(Case):
         out, seen, records = io.StringIO(), {}, []
 
         def run_all(runs, opts, report=None):
-            seen.update(runs=[r.step for r in runs], tier=opts.tier)
+            seen.update(runs=[r.step for r in runs], tier=opts.tier, remote_required=opts.remote_required)
             return []
 
         with contextlib.ExitStack() as stack:
@@ -1172,8 +1431,7 @@ class Tiers(Case):
             stack.enter_context(mock.patch.object(check, "write_record", side_effect=records.append))
             stack.enter_context(mock.patch.object(check, "checkout_state", return_value=self.state()))
             stack.enter_context(mock.patch.object(check, "lock_checks", return_value=([], 0.0, None, "")))
-            stack.enter_context(mock.patch.object(check_wsl, "kill_lanes"))
-            stack.enter_context(mock.patch.object(check_wsl, "prune_cache"))
+            stack.enter_context(mock.patch.object(check, "prepare_remote", return_value=""))
             stack.enter_context(contextlib.redirect_stdout(out))
             code = check.main(args)
         return code, out.getvalue(), seen, records[0] if records else None
@@ -1182,7 +1440,7 @@ class Tiers(Case):
         code, out, seen, record = self.run_main(["--tier", "quick"], ["src/codec/frame.c"])
         self.assertEqual((code, seen["tier"], record["tier"]), (0, "quick", "quick"))
         self.assertNotIn("tools", seen["runs"])
-        self.assertNotIn("wsl-tools", seen["runs"])
+        self.assertNotIn("remote-tools", seen["runs"])
         self.assertIn("tier quick: not a merge check", out)
 
     def test_quick_becomes_full_when_a_build_file_changed_or_git_failed(self):
@@ -1209,6 +1467,11 @@ class Tiers(Case):
                 _, out, _, _ = self.run_main(args)
                 self.assertIn(f"tier {label}: not a merge check", out)
         self.assertNotIn("not a merge check", self.run_main([])[1])
+
+    def test_only_a_full_check_requires_the_remote_host(self):
+        self.assertTrue(self.run_main([])[2]["remote_required"])
+        for args in (["--tier", "quick", "--no-escalate"], ["--presets", "gcc"]):
+            self.assertFalse(self.run_main(args)[2]["remote_required"], args)
 
     def test_static_runs_no_lanes_and_writes_no_record(self):
         _, _, seen, record = self.run_main(["--tier", "static"])
@@ -1462,8 +1725,7 @@ class ExitStatus(Case):
             stack.enter_context(mock.patch.object(check, "run_all", return_value=steps))
             stack.enter_context(mock.patch.object(check, "write_record"))
             stack.enter_context(mock.patch.object(check, "lock_checks", return_value=([], 0.0, None, "")))
-            stack.enter_context(mock.patch.object(check_wsl, "kill_lanes"))
-            stack.enter_context(mock.patch.object(check_wsl, "prune_cache"))
+            stack.enter_context(mock.patch.object(check, "prepare_remote", return_value=""))
             stack.enter_context(contextlib.redirect_stdout(out))
             code = check.main(list(args))
         return code, out.getvalue()
@@ -1472,9 +1734,9 @@ class ExitStatus(Case):
         code, out = self.main([Step("msvc-x64", "skipped", "needs a Windows host"), Step("gcc", "ok")])
         self.assertEqual(code, 0, out)
         self.assertIn("needs a Windows host", out)
-        code, out = self.main([Step("gcc", "ok"), Step("wsl-gcc", "FAILED", "KPNP_WSL_DISTRO is not set")])
+        code, out = self.main([Step("gcc", "ok"), Step("remote-gcc", "FAILED", "KPNP_REMOTE_KEY is not set")])
         self.assertEqual(code, 1, out)
-        self.assertIn("KPNP_WSL_DISTRO is not set", out)
+        self.assertIn("KPNP_REMOTE_KEY is not set", out)
 
     def test_the_model_counts_and_the_subjects_step_are_always_printed(self):
         code, out = self.main([])
@@ -1487,13 +1749,13 @@ class ExitStatus(Case):
             (["where"], "print_where"),
             (["times"], "print_times"),
             (["stamp", "v1"], "print_stamp"),
-            (["clean-wsl", "--all"], "clean_wsl"),
+            (["clean-remote", "--all"], "clean_remote"),
         ):
             with self.subTest(args), mock.patch.object(check, function, return_value=0) as called:
                 self.assertEqual(check.main(args), 0)
             self.assertEqual(called.call_count, 1)
-        with mock.patch.object(check, "clean_wsl", return_value=0) as clean:
-            check.main(["clean-wsl", "--all"])
+        with mock.patch.object(check, "clean_remote", return_value=0) as clean:
+            check.main(["clean-remote", "--all"])
         self.assertTrue(clean.call_args[1]["everything"])
         with mock.patch.object(check, "print_stamp", return_value=0) as stamp:
             check.main(["stamp"])
@@ -1503,6 +1765,8 @@ class ExitStatus(Case):
         for flag in ("--quick", "--times", "--stamp", "--where", "--clean-wsl", "--wsl-tree-on-mnt"):
             with self.subTest(flag), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 check.main([flag])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            check.main(["clean-wsl"])  # the remote host replaced WSL
 
     def test_the_locks_have_their_own_exit_statuses(self):
         for status in (check_lock.LOCK_TIMEOUT_EXIT, check_lock.TREE_BUSY_EXIT):
@@ -1521,10 +1785,10 @@ class ExitStatus(Case):
         with mock.patch.object(check, "execute", return_value=Step("subjects", "ok")) as execute:
             check.run_subjects()
             self.assertEqual(execute.call_args[0][0], [sys.executable, check.SUBJECTS])
-            check.run_subjects(os.path.join("build", "gcc-Linux"), "subjects wsl-gcc")
+            check.run_subjects(os.path.join("build", "gcc-Linux"), "subjects remote-gcc")
             argv, name = execute.call_args[0]
         self.assertEqual(argv[-2:], ["--build", os.path.join(check.ROOT, "build", "gcc-Linux")])
-        self.assertEqual(name, "subjects wsl-gcc")
+        self.assertEqual(name, "subjects remote-gcc")
 
     def test_a_missing_ruff_fails(self):
         with mock.patch.object(check.shutil, "which", return_value=None):
