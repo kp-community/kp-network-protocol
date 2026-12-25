@@ -11,18 +11,33 @@ Sockets are bound and connected on 127.0.0.1 only; any other address is refused.
 
 | Command | What it does |
 |---|---|
-| `kpnp-peer serve --port P [--files N] [--seconds S]` | A server for an engine's client. It answers the connect exchange (KPNP clients only: its level is not open), sends the classic level and the seeded world, a snapshot of every tick when one is due, and N in-band files. |
-| `kpnp-peer connect --port P --judge connection [--seconds S]` | A client for an engine's server started with `+set ip 127.0.0.1`. It enters each level, fetches the files it is offered and ends the connection after S seconds. It judges the connection only: the sign-on, a level entered and a snapshot after each, every file offered done, and a clean end. |
+| `kpnp-peer serve --port P [--files N] [--seconds S] [--classes C]` | A server for an engine's client. It answers the connect exchange (KPNP clients only: its level is not open), sends the level of its class profile and the seeded world, a snapshot of every tick when one is due (each client's view cut to the entities below the `max_entities` its HELLO stated), and N in-band files. |
+| `kpnp-peer connect --port P --judge connection [--seconds S]` | A client for an engine's server started with `+set ip 127.0.0.1`. It enters each level, fetches the files it is offered and ends the connection after S seconds. It judges the connection only: the sign-on, a level entered and a snapshot after each, every file offered done or still moving (below), and a clean end. |
 | `kpnp-peer connect --port P [--files N] [--demo F] [--seconds S]` | The same client judging the world (the default, `--judge world`): every row it reads must equal the classic world of `--seed`, and the bytes of N files those of the seed. Only a server that serves the classic level and the seeded world passes it: `kpnp-peer serve` with the same `--seed`. `--demo F` records the run. |
 | `kpnp-peer pair [--clients N] [--link NAME] [--seconds S] [--seed X]` | A server and N clients in one process, the clients judging the world. With a link profile each client reaches the server through a relay that applies the profile in both directions. |
 
-Other options: `--files N` (files of the level, in-band, their bytes a function of the seed; at most 16),
+Other options: `--classes classic|kingpin` (below; `classic` when not given), `--files N` (files of the level,
+in-band, their bytes a function of the seed; at most 16),
 `--level-change` (a second level halfway through), `--restart` (the server closes with reason 6 halfway and the
 clients connect again), `--judge-seed X` (the clients judge against the world of X, not of `--seed`: a run that
 must fail), `--judge-shift N`, `--rate N` and `--starve` (below), `--log F` (JSON lines, standard output if not
 given). A server takes at most 8 connections and a pair
-runs at most 8 clients. Exit status 0 passes, 1 fails, 2 is a command line the program refuses and 3 a run that
+runs at most 8 clients.
+
+The limits a client states in its HELLO (`connect` and `pair`): `--max-entities N` and `--max-classes N` (1 to
+4294967295; 2048 and 256 when not given), `--history N` (16 to 1024; 32) and `--max-parts N` (1 to 255; 32). A value
+outside the range 4.5 gives it is refused. The world numbers its entities up to 127, so a client stating
+`--max-entities 64` or fewer sees the server cut its view, and the judge expects that cut. Exit status 0 passes, 1 fails, 2 is a command line the program refuses and 3 a run that
 could not start (a socket, the log file or memory).
+
+## Class profiles
+
+`classic` is the classic level of `tests/support/kpnp_test_classic.h`. `kingpin` declares the classes Community
+Kingpin's server declares (`tests/support/kpnp_test_kpclasses.h`): the same field names, forms, encodings and
+parameters, the class numbers and declaration order, and the tables; its "parts" and "lighting" runs are made from
+the seeded world's bytes in the form that engine's client reads. A client of that engine can hold it, so
+`kpnp-peer serve --classes kingpin` lets it play the level and fetch its files. `connect --classes kingpin` binds the
+same profile, so the peer runs against itself.
 
 ## Link profiles
 
@@ -45,14 +60,24 @@ second), which is what makes a server hold entities back; `--judge-shift N` make
 snapshots too old, and `--starve` makes the server leave one entity that is not a player out of each client's views:
 runs that must fail.
 Both modes also require: no protocol error or fault of either side, a level entered on every connection and a
-snapshot after each level entered, each file done (with the bytes its seed gives, when the world is judged), and an
-end that is clean (its own close, or the peer's with reason 0 or 6). No hash is pinned: the run is judged by the
-world and the connection.
+snapshot after each level entered, the files (below; their bytes those its seed gives, when the world is judged),
+and an end that is clean (its own close, or the peer's with reason 0 or 6). No hash is pinned: the run is judged by
+the world and the connection.
+
+Files are judged by progress, not by a deadline: every file asked for is done, or at the end of the connection its
+transfer is still moving. Moving means both: stream 1, which carries the files, delivered bytes within the last 3
+seconds (a transfer that stops for longer fails: "a file stopped making progress"), and the stream 1 bytes since the
+level's first file was asked for are at least a quarter of what the stated rate allows over that time less the other
+bytes received meanwhile, the snapshots and events among them ("a file fell behind the rate"). Over the run, the
+files done and those still moving must number at least `--files`. Each client logs its figures in a "files" line.
 
 ## Tests
 
 `peer.pair.clean`, `.loss`, `.loss20`, `.files`, `.level_change`, `.restart`, `.demo` (the run recorded and
-played back, every snapshot judged), `.held` (entities held back, judged by their base: it must have held some), and
+played back, every snapshot judged), `.held` (entities held back, judged by their base: it must have held some),
+`.kingpin` (the `kingpin` class profile on both sides, with files and a recording), `.cut` (clients stating 64
+entities: the server must have cut some from their views), `.slow_files` (files at 4000 bytes a second, judged by
+progress), and
 `.wrong_seed`, `.wrong_files`, `.wrong_base` and `.starved` (which must fail for the reason they name),
 and `peer.connect` (a server and a client as two processes, in both judge modes) are labelled `peer;slow` and run
 one at a time. `ctest -L peer` runs them with `peer.usage` and `peer.loop`.

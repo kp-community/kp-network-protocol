@@ -11,10 +11,12 @@
 #include <stdint.h>
 
 #include "kpnp_test_classic.h"
+#include "kpnp_test_kpclasses.h"
 #include "lab_clock.h"
 #include "peer.h"
 
-/* The world every role knows by its seed: the players are entities 1 to PEER_SLOTS (peer.h). */
+/* The world every role knows by its seed: the players are entities 1 to PEER_SLOTS (peer.h), and the entity numbers
+   run to 127, so that a client stating 64 entities or fewer sees a server cut its view. */
 #define PEER_TICK_US 50000u
 #define PEER_FILE_CHUNK 16384u
 
@@ -24,18 +26,46 @@ static inline uint64_t peer_clock_us(void)
 	return lab_wall_ns() / UINT64_C(1000);
 }
 
-/* The classic profile every role uses (its classes, tables and level), made on first use. */
-static inline const kc_profile *peer_profile(void)
-{
-	static kc_profile profile;
-	static bool made;
+/* A row of any class of either profile: the size the judge reads rows at, and a slot that holds any of them. */
+typedef union peer_row {
+	gs_entity classic_entity;
+	gs_player classic_player;
+	kk_entity kingpin_entity;
+	kk_player kingpin_player;
+} peer_row;
 
-	if (!made) {
-		kc_profile_init(&profile);
-		made = true;
-	}
-	return &profile;
-}
+/* A class profile as the roles use it (peer_classes.c): the server's declarations, the client's bindings, the
+   classes of the world's rows, the fields the judge compares, and the world's rows made in its shapes. */
+typedef struct peer_classes {
+	const kpnp_class_desc *cls; /* in the order they are declared */
+	const kpnp_class_bind *cbind;
+	size_t class_count;
+	const kpnp_table_desc *table;
+	size_t table_count;
+	const kpnp_level_desc *level;
+	kpnp_class_id entity_class;
+	kpnp_class_id player_class;
+	size_t entity_size; /* the size of a row of the entity class */
+	const kc_field *(*fields)(size_t k, size_t *count); /* class k by the classic index (KC_ENTITY ...) */
+	void (*entity_row)(const gs_entity *s, void *out);   /* the world's entity row in this profile's shape */
+	void (*player_row)(const gs_player *p, void *out);   /* the world's player row in this profile's shape */
+} peer_classes;
+
+/* The profile, made on first use. */
+const peer_classes *peer_classes_of(peer_classes_kind kind);
+
+/* The rows of one tick as a server hands them to the library: the classic profile's are the world's own rows; the
+   kingpin profile's are made here from them. */
+typedef struct peer_stage {
+	peer_row player[PEER_SLOTS];
+	kpnp_class_id class_of[KC_MAX_EDICTS];
+	kk_entity entity[KC_MAX_EDICTS];
+} peer_stage;
+
+/* The tick's rows, and what client i sees, in the profile's shapes; the pointers are into the stage or the world,
+   valid until the world's next step or the next call. */
+void peer_stage_rows(peer_stage *st, const peer_classes *pc, const kc_world *w, kpnp_rows *out);
+void peer_stage_view(peer_stage *st, const peer_classes *pc, const kc_world *w, uint32_t i, kpnp_view *out);
 
 /* The world's configuration: the same for the server and for the judge of each client. */
 static inline void peer_world_config(uint64_t seed, kc_world_config *cfg)
@@ -44,7 +74,7 @@ static inline void peer_world_config(uint64_t seed, kc_world_config *cfg)
 	cfg->clients = PEER_SLOTS;
 	cfg->present = 24u;
 	cfg->visible = 10u;
-	cfg->edicts = 64u;
+	cfg->edicts = 128u;
 }
 
 /* The in-band files of a level: file i has the bytes kpnp_test_file_bytes gives for (peer_file_seed, i). */
