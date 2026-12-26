@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -16
+Category: Standards Track                                      Draft -17
 Updates: none                                              December 2026
 
 
@@ -242,6 +242,8 @@ Table of Contents
       state that the layouts of [P32] cannot hold, because an
       extension of the game interface [KPRFC2] has given it that state.
       The definition of such an extension says when a level is one.
+      A level whose resource tables hold more entries than the ranges
+      of [P32] is such a level (Section 7.5).
 
    Game host:  The separate process in which a 64-bit Community
       Kingpin server runs a 32-bit classic module.
@@ -1916,6 +1918,24 @@ Table of Contents
    A table can have no entries, and two tables of one level can have
    the same name, since a field refers to a table by its number.
 
+   A table MAY have more entries than the range of configuration
+   strings of [P32] that it stands for, when an extension of the game
+   interface [KPRFC2] has given the module tables of that size.  A
+   level with such a table is a level beyond protocol 32, so that it is
+   not open (Section 7.1) and a server serves it to KPNP clients only
+   (Section 4.3).  Section 7.6 bounds the entries as it does for any
+   level.  On such a level the entries of "kp.models", "kp.sounds" and
+   "kp.images" continue the numbering of [P32], and "kp.modelskins" has
+   as many entries as "kp.models".  Protocol 32 names a player drawn
+   with the player's own model by the model index 255, which a client
+   reads before it reads any table.  On a level whose "kp.models" has
+   more than 256 entries, entry 255 of "kp.models" and of
+   "kp.modelskins" MUST be empty, and the server MUST NOT use model
+   index 255 for anything but that player; an index field that holds
+   255 names no model.  A client MUST NOT draw a model from entry 255
+   of either table.  The tables of a level of 256 entries or fewer are
+   as in [P32].
+
    The following are protocol errors: a table number declared twice
    in one level, or zero; a TABLESET for a table that was not
    declared; an index at or beyond "entries"; a value longer than
@@ -1933,7 +1953,9 @@ Table of Contents
    o  declare more than "max_classes" classes in a level;
 
    o  declare more than "max_tables" tables in a level, or tables
-      whose "entries" add up to more than "max_table_entries";
+      whose "entries" add up to more than "max_table_entries" (the
+      tables of a level beyond protocol 32 that are larger than the
+      ranges of [P32] count in the same sum);
 
    o  let the bytes of all the table values that are set at one time
       pass "max_table_bytes".
@@ -3161,12 +3183,13 @@ Table of Contents
    present a classic module with values outside those ranges unless
    the module has asked the server for an extension of the game
    interface [KPRFC2] that gives it such state.  A level on which a
-   module has been given state in that way is a level beyond
-   protocol 32, and is not an open level (Section 7.1).  The server
-   then serves it to KPNP clients only (Section 4.3), and sends what
-   the module writes as GAMEDATA (Section 9.2).  On a level that is
-   not open only because of its map, the module is still within those
-   ranges.
+   module has been given state in that way, among it resource tables
+   larger than the ranges of protocol 32 (Section 7.5), is a level
+   beyond protocol 32, and is not an open level (Section 7.1).  The
+   server then serves it to KPNP clients only (Section 4.3), and sends
+   what the module writes as GAMEDATA (Section 9.2).  On a level that
+   is not open only because of its map, the module is still within
+   those ranges.
 
 14.4.  Other Protocol Numbers and Connect Words
 
@@ -3419,7 +3442,7 @@ Table of Contents
       integer:  frame, skinnum, solid, event, and the sets of flags
                 effects, renderfx, renderfx2
       index:    modelindex ("kp.models"), sound ("kp.sounds")
-      bytes:    parts, lighting
+      bytes:    parts, parts.wide, lighting
 
    The field "event" is not state.  Its start value is zero in every
    record, whatever the base holds, and an entity that has no record in
@@ -3446,7 +3469,7 @@ Table of Contents
       integer:  pm.type, pm.time, pm.gravity, gunframe, stats.0 to
                 stats.31, and the sets of flags pm.flags, rdflags
       index:    gunindex ("kp.models")
-      bytes:    parts
+      bytes:    parts, parts.wide
 
    Field names of an input class, likewise for the user command of
    [GAMEAPI].
@@ -3492,6 +3515,25 @@ Table of Contents
    (Section 7.3) and nothing else; what the bytes mean is as [P32] gives
    it.  Those layouts are not yet written out in the registry (Appendix
    B).
+
+   The field "parts.wide" holds the same run as "parts", except that
+   each part's model index is a varint (Section 6.1) where [P32] sends
+   one byte.  It exists because a byte cannot name a model of a level
+   whose "kp.models" has more than 256 entries (Section 7.5).  A
+   receiver checks its value against its greatest length and then
+   reads the run: an index that is at or beyond the entries of
+   "kp.models", a varint of more than five bytes or a value that does
+   not fit a signed 32-bit integer is a protocol error.  A server
+   declares "parts.wide" in place of "parts", in the entity class and
+   in the player class, when and only when the "kp.models" of the
+   level has more than 256 entries; every other level declares "parts"
+   and never "parts.wide".  A server MUST NOT declare both in one
+   class.  A client that holds a "kp.models" of more than 256 entries
+   MUST read the field "parts.wide" of the classes it is declared in,
+   and a client that does not implement it MUST NOT play such a level:
+   it closes the connection with reason 2 (Section 7.6) and says in
+   the text that it cannot read the field.  A client that knows the
+   field reads it on any level that declares it.
 
    Recommended field order (Section 7.2).  The orders for the entity
    and player classes are those in which the fields were most often
@@ -4087,7 +4129,7 @@ Appendix B.  Open Issues
 
    B.32 to B.49 were resolved on 2026-12-20 by the editor on the
    owner's delegation; the owner may reverse any of them.  B.45 has a
-   second resolution of 2026-12-23 by the owner.  B.50 to B.63 are
+   second resolution of 2026-12-23 by the owner.  B.50 to B.64 are
    open; B.54 asks again the question that B.31 settled, and B.57 has
    been put to the owner.
 
@@ -5194,6 +5236,23 @@ Appendix B.  Open Issues
          and a change of the draft shows in the identity, which a
          client compares before it predicts.
 
+   B.64. Registered layout of "parts" and "parts.wide".  Section 16
+         registers "parts.wide", the run of "parts" with a varint
+         model index for each part, and refers to [P32] for both
+         layouts, as it does for "parts" alone (B.60).  Should the
+         registry write the two layouts out?  The options: leave both
+         to [P32], as written, so that the registry has one place to
+         look for "parts" and none to keep in step; or write the run
+         out once, with the width of the index as the only difference
+         of the two names.  A client that holds a "kp.models" of more
+         than 256 entries has to read "parts.wide", and a third-party
+         client has no document of its own to read the layout from but
+         a description of protocol 32.  Affects Section 16.
+         Recommendation: write the layout out once, in the entry for
+         "parts", with "parts.wide" as the same run with a varint
+         index, when B.60 is settled; an implementer of "parts.wide"
+         then needs no other document than this one.
+
 Appendix C.  Change Log
 
    Draft -00 (2026-12-15): first draft for owner review.
@@ -6115,3 +6174,34 @@ Appendix C.  Change Log
 
    o  Appendix B: B.62 (one name for the game interface and for KPNP)
       and B.63 (a movement name of a draft extension) are opened.
+
+   Draft -17 (2026-12-26): resource tables larger than the ranges of
+   protocol 32, which the extension "KP_DRAFT_WIDE_TABLES_1" of
+   KP-RFC 0002 gives a module.  Between two peers that keep the rules
+   of Draft -16 on a level of 256 models or fewer no byte on the wire
+   changes.  The text for the new field name and for a level beyond
+   protocol 32 is a draft for the owner to approve (Appendix B).
+
+   o  Section 2: a level whose resource tables hold more entries than
+      the ranges of protocol 32 is a level beyond protocol 32.
+
+   o  Section 7.5: a table can have more entries than its range of
+      configuration strings; the entries continue protocol 32's
+      numbering; "kp.modelskins" has as many entries as "kp.models";
+      model index 255 is never an entry of the tables of a level whose
+      "kp.models" has more than 256 entries.
+
+   o  Section 7.6: the entries of such tables count in the sum of
+      "max_table_entries".
+
+   o  Section 14.3: resource tables larger than protocol 32's make a
+      level beyond protocol 32.
+
+   o  Section 16: the field name "parts.wide" is registered for entity
+      and player classes: the run of "parts" with a varint model
+      index; a server declares it in place of "parts" when "kp.models"
+      has more than 256 entries; a client that holds more than 256
+      entries MUST read it.
+
+   o  Appendix B: B.64 (the registered layout of "parts" and
+      "parts.wide") is opened.
