@@ -4,7 +4,9 @@
    Input layout:
      byte 0: config (bit 0: side 0=client, 1=server; bit 1: grease; bit 2: ignore_rate;
                      bits 3..4: own window index; bits 5..6: history index)
-     byte 1: own max_message index (bits 0..1), own ack_delay index (bits 2..3), start time index (bits 4..5)
+     byte 1: own max_message index (bits 0..1), own ack_delay index (bits 2..3), start time index (bits 4..5),
+             extension blocks (bits 6..7: 0 none; 1 pending, a client that offered a block; 2 the block 64; 3 the
+             blocks 96 and 128)
      rest:   a sequence of operations: receive crafted/raw datagrams, cut, queue stream/direct messages,
              peer_hello, peer_rate, advance time, backwards time, poll, short-buffer poll, wake-and-poll, close.
 
@@ -103,6 +105,9 @@ typedef struct msg_spec {
 
 typedef struct deliv_state {
 	kpnp_delivery *d;
+	uint64_t base[2];            /* the bases of the extension blocks given to the object, nbase of them */
+	size_t nbase;
+	bool pending;                /* the blocks are pending: every type of 64 and above is read */
 	kpnp_reg_from side;
 	kpnp_reg_from peer_side;
 	uint64_t own_window;
@@ -130,6 +135,42 @@ typedef struct deliv_state {
 	uint64_t first_close_at;
 	bool last_poll_quiet;
 } deliv_state;
+
+/* What a receiver does with type t in place from side from, as the model of 4.7 and 6.3 has it: a type in a block the
+   object was given is read (not on stream 1 from a client), while the blocks are pending every type of 64 and above
+   is read, and any other is the frame rule's. */
+static kpnp_result model_rule(const deliv_state *st, uint64_t t, kpnp_reg_place place, kpnp_reg_from from,
+	uint32_t *rule)
+{
+	bool placed = place != KPNP_PLACE_S1 || from == KPNP_FROM_SERVER;
+	size_t i;
+
+	for (i = 0u; i < st->nbase; i++) {
+		if (placed && t >= st->base[i] && t - st->base[i] < KPNP_EXT_BLOCK) {
+			*rule = KPNP_MSG_READ;
+			return KPNP_OK;
+		}
+	}
+	if (placed && st->pending && t >= KPNP_EXT_BASE_MIN) {
+		*rule = KPNP_MSG_READ;
+		return KPNP_OK;
+	}
+	return kpnp_frame_rule(kpnp_msg_type_of(t), place, from, rule);
+}
+
+/* The extension blocks of mode (byte 1, bits 6..7): none or pending give none; 2 gives the block 64, 3 the blocks 96
+   and 128; a second call is refused. */
+static void give_blocks(deliv_state *st, uint8_t mode)
+{
+	if (mode < 2u) {
+		return;
+	}
+	st->nbase = mode == 2u ? 1u : 2u;
+	st->base[0] = mode == 2u ? 64u : 96u;
+	st->base[1] = 128u;
+	CHECK(kpnp_delivery_ext_blocks(st->d, st->base, st->nbase) == KPNP_OK);
+	CHECK(kpnp_delivery_ext_blocks(st->d, st->base, st->nbase) == KPNP_E_STATE);
+}
 
 static bool side_sends_stream(const deliv_state *st, uint64_t sid)
 {
@@ -222,7 +263,7 @@ static void check_emitted_msg(deliv_state *st, uint64_t mtype, const uint8_t *bu
 	if (mtype == KPNP_MSG_CLOSE) {
 		return;
 	}
-	CHECK(kpnp_frame_rule(kpnp_msg_type_of(mtype), KPNP_PLACE_D, st->side, &rule) == KPNP_OK);
+	CHECK(model_rule(st, mtype, KPNP_PLACE_D, st->side, &rule) == KPNP_OK);
 	CHECK(rule != KPNP_MSG_REFUSE);
 	check_emitted_direct(st, mtype, buf + pos, mlen, grease_t);
 	if (st->grease_on != 0u && mtype == grease_t) {
@@ -351,7 +392,7 @@ static void record_first_copy_bytes(deliv_state *st, const uint8_t *buf, size_t 
 		body_pos = pos;
 		body_end = pos + (size_t)mlen;
 		pos = body_end;
-		if (kpnp_frame_rule(kpnp_msg_type_of(mtype), KPNP_PLACE_D, st->peer_side, &rule) != KPNP_OK ||
+		if (model_rule(st, mtype, KPNP_PLACE_D, st->peer_side, &rule) != KPNP_OK ||
 			rule == KPNP_MSG_REFUSE || mtype == KPNP_MSG_CLOSE) {
 			return;
 		}
@@ -379,7 +420,7 @@ static void skip_ignored_stream_msgs(deliv_state *st, uint32_t s)
 			!fz_get_varint(g_rx_bytes[s], (size_t)st->rx_d_model[s], &pos, &mlen)) {
 			return;
 		}
-		if (kpnp_frame_rule(kpnp_msg_type_of(mtype), place, st->peer_side, &rule) != KPNP_OK ||
+		if (model_rule(st, mtype, place, st->peer_side, &rule) != KPNP_OK ||
 			rule != KPNP_MSG_SKIP) {
 			return;
 		}
@@ -470,7 +511,7 @@ static bool dg_has_direct_read(const deliv_state *st, const uint8_t *buf, size_t
 		if (!fz_get_varint(buf, n, &pos, &mt) || !fz_get_varint(buf, n, &pos, &ml) || ml > n - pos) {
 			return false;
 		}
-		if (kpnp_frame_rule(kpnp_msg_type_of(mt), KPNP_PLACE_D, st->peer_side, &rule) != KPNP_OK ||
+		if (model_rule(st, mt, KPNP_PLACE_D, st->peer_side, &rule) != KPNP_OK ||
 			rule == KPNP_MSG_REFUSE || mt == KPNP_MSG_CLOSE) {
 			return false;
 		}
@@ -983,7 +1024,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	cfg.pacing.close_gap = kpnp_dur_of(50000u);
 	cfg.pacing.ignore_rate = (data[0] >> 2) & 1u;
 	cfg.grease = st.grease_on;
+	st.pending = (data[1] >> 6) == 1u;
+	cfg.ext_pending = st.pending;
 	CHECK(kpnp_delivery_create(&arena, &cfg, kpnp_time_of(st.now), &st.d) == KPNP_OK);
+	give_blocks(&st, data[1] >> 6);
 	memset(g_rx_seen, 0, sizeof g_rx_seen);
 	memset(g_rx_bytes, 0, sizeof g_rx_bytes);
 

@@ -5,7 +5,9 @@
    Input layout:
      byte 0: config (bits 0..1: the client's max_classes, 256, 2, 3 or 8; bit 2: the client's max_entities 4;
                      bit 3: the sessions are started by an operation, not at once; bit 4: the client's
-                     max_message 4096; bit 5: the client is given its bindings before its start)
+                     max_message 4096; bit 5: the client is given its bindings before its start; bit 6: both sides
+                     list an extension with a block, which the server's HELLO gives the base 64, and operation 15
+                     sends one of its messages instead of injecting a fuzzed one)
      rest:   operations, one byte each with its arguments after it: deliver, mutate or drop a queued message,
              hand a fuzzed or a built message (place, type, body) to either side, the server's send_level with a
              set that is well formed or not (a set that changes while it is read included), the client's ENTER,
@@ -34,6 +36,9 @@
        KPNP_E_INVALID for a set of another size, a NULL level or class_at; a refusal of send_level, and any call
        refused with KPNP_E_STATE or KPNP_E_INVALID (recv aside), queues nothing; send_level's KPNP_OK queues
        LEVEL first;
+     - an extension's message sent (kpnp_session_ext_send) is KPNP_OK exactly when its side is alive and started, its
+       type lies in an active block and its place is D, S0 or (a server's) S1, and then it is one action of the
+       kind of its place with that type; an EXT_MESSAGE event is given only for a type in an active block;
      - the connection arena, given more than kpnp_session_need, never holds more than that;
      - the statistics count the LEVEL messages sent or taken and the serial in force. */
 
@@ -46,6 +51,7 @@
 #include "base/kpnp_count.h"
 #include "base/kpnp_names.h"
 #include "conn/kpnp_session.h"
+#include "conn/kpnp_session_ext.h"
 #include "fuzz_check.h"
 #include "fuzz_delivery_oracle.h"
 #include "kpnp/diag.h"
@@ -65,6 +71,10 @@
 #define CLIENT 0u
 #define SERVER 1u
 #define N_LEVELS 12u
+#define EXT_NAME_TEXT "KP_SEA_V1"
+
+static bool g_ext_on;                 /* both sides list an extension with a block */
+static kpnp_param_ext g_ext[1];
 
 /* 6.5: who sends each core message type, and where (D, S0, S1 as kpnp_reg_place bits). PAD, STREAM and CLOSE
    are delivery's own and never a session's. */
@@ -377,8 +387,10 @@ static void check_send(side *x, const kpnp_session_action *a)
 		: (a->kind == KPNP_SACT_SEND_S1 ? KPNP_PLACE_S1 : KPNP_PLACE_D);
 	const msg_rule *r = rule_of(a->msg_type.v);
 	uint8_t head[20];
+	bool ext = kpnp_params_ext_owns(kpnp_session_params(x->s), a->msg_type.v);
 
-	CHECK(r != NULL && (r->from & from) != 0u && (r->places & place) != 0u);
+	CHECK(ext ? (place != KPNP_PLACE_S1 || x->id == SERVER)
+	          : (r != NULL && (r->from & from) != 0u && (r->places & place) != 0u));
 	x->framed += fz_put_varint(head, a->msg_type.v) + fz_put_varint(head, a->body.n) + a->body.n;
 	if (a->msg_type.v == KPNP_MSG_LEVEL) {
 		level_sent(x, a->body);
@@ -430,13 +442,25 @@ static void check_action(side *x, const kpnp_session_action *a)
 	}
 }
 
-/* 12: the file events: six a client's after a LEVEL, FILE_NEED a server's. Any other kind is no event. */
+/* 4.7: an extension's message, given once the HELLOs are read, for a type in an active block that came in a place a
+   side has. */
+static bool ext_event_ok(const side *x, const kpnp_session_event *e)
+{
+	return x->connected && kpnp_params_ext_owns(kpnp_session_params(x->s), e->type.v) &&
+	       (e->place == KPNP_PLACE_D || e->place == KPNP_PLACE_S0 || (e->place == KPNP_PLACE_S1 && x->id == CLIENT));
+}
+
+/* 12: the file events: six a client's after a LEVEL, FILE_NEED a server's. 4.7: EXT_MESSAGE. Any other kind is no
+   event. */
 static bool file_event_ok(const side *x, const kpnp_session_event *e)
 {
 	bool client = x->id == CLIENT;
 
 	if (e->kind >= KPNP_SESEV_FILE_WANT && e->kind <= KPNP_SESEV_FILE_FAILED) {
 		return client && x->level_serial != 0u;
+	}
+	if (e->kind == KPNP_SESEV_EXT_MESSAGE) {
+		return ext_event_ok(x, e);
 	}
 	return e->kind == KPNP_SESEV_FILE_NEED && !client;
 }
@@ -486,6 +510,7 @@ static void check_event(side *x, const kpnp_session_event *e)
 	case KPNP_SESEV_GAME_BYTES:
 		CHECK(client && x->level_serial != 0u);
 		break;
+
 	default:
 		CHECK(file_event_ok(x, e));
 		break;
@@ -1032,11 +1057,53 @@ static void op_undrained(fz_cursor *cur, uint8_t op)
 	CHECK(x->dead || taken + x->acts == (x->id == CLIENT ? 1u : 4u));
 }
 
+/* 4.7: one message of the extension's block sent by either side, at an offset of 0 to 39 (a few beyond the block),
+   in a place of the table, with a body of the bytes that follow. */
+static void op_ext(fz_cursor *cur, uint8_t op)
+{
+	side *x = &g_side[(op >> 4) & 1u];
+	bool was = x->dead;
+	uint8_t a = 0u;
+	uint8_t b = 0u;
+	size_t len;
+	uint32_t place;
+	kpnp_msg_type t;
+	bool expect;
+	kpnp_result r;
+
+	if (!fz_cur_u8(cur, &a) || !fz_cur_u8(cur, &b)) {
+		return;
+	}
+	len = (size_t)(b >> 4) <= cur->n - cur->at ? (size_t)(b >> 4) : cur->n - cur->at;
+	place = g_places[b % COUNT_OF(g_places)];
+	t = kpnp_msg_type_of(KPNP_EXT_BASE_MIN + (uint64_t)(a % 40u));
+	expect = !was && x->started && kpnp_params_ext_owns(kpnp_session_params(x->s), t.v) &&
+	         (place == KPNP_PLACE_D || place == KPNP_PLACE_S0 || (place == KPNP_PLACE_S1 && x->id == SERVER));
+	/* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): a place the call must refuse is one of the table */
+	r = kpnp_session_ext_send(x->s, t, (kpnp_reg_place)place, kpnp_span_of(cur->p + cur->at, len), g_now);
+	cur->at += len;
+	CHECK((r == KPNP_OK) == expect);
+	after_call(x, was, r, CALL_OTHER);
+	if (r == KPNP_OK) {
+		CHECK(x->acts == 1u && x->first_type == t.v);
+	}
+}
+
+/* Operation 15: an extension's message when the run lists one, else a fuzzed message as operation 2. */
+static void op_ext_or_inject(fz_cursor *cur, uint8_t op)
+{
+	if (g_ext_on) {
+		op_ext(cur, op);
+	} else {
+		op_inject(cur, op);
+	}
+}
+
 typedef void (*op_fn)(fz_cursor *cur, uint8_t op);
 
 static const op_fn g_ops[16] = {
 	op_deliver, op_past, op_inject, op_built, op_level, op_level, op_send, op_send,
-	op_param, op_tick, op_time, op_binds, op_pump, op_undrained, op_query, op_inject,
+	op_param, op_tick, op_time, op_binds, op_pump, op_undrained, op_query, op_ext_or_inject,
 };
 
 /* ---- one run ---- */
@@ -1054,6 +1121,18 @@ static void init_binds(void)
 	g_binds[1].row_size = 4u;
 }
 
+/* Both sides list EXT_NAME_TEXT with a block; the server's HELLO then gives it base 64. */
+static void ext_config(kpnp_params_config *c, kpnp_params_config *s)
+{
+	memset(g_ext, 0, sizeof g_ext);
+	CHECK(kpnp_ext_name_parse(kpnp_span_of(EXT_NAME_TEXT, sizeof EXT_NAME_TEXT - 1u), &g_ext[0].name) == KPNP_OK);
+	g_ext[0].needs_block = true;
+	c->ext = g_ext;
+	c->ext_count = 1u;
+	s->ext = g_ext;
+	s->ext_count = 1u;
+}
+
 static void init_run(uint8_t cfg)
 {
 	static const uint32_t classes[] = {256u, 2u, 3u, 8u};
@@ -1069,6 +1148,10 @@ static void init_run(uint8_t cfg)
 	init_binds();
 	c.own.max_classes = classes[cfg & 3u];
 	c.own.max_entities = (cfg & 4u) != 0u ? 4u : c.own.max_entities;
+	g_ext_on = (cfg & 0x40u) != 0u;
+	if (g_ext_on) {
+		ext_config(&c, &s);
+	}
 	g_max_classes = c.own.max_classes;
 	g_max_entities = c.own.max_entities;
 	c.own.max_message = (cfg & 0x10u) != 0u ? 4096u : c.own.max_message;

@@ -44,7 +44,13 @@ typedef struct kpnp_delivery_config {
 	size_t history;                     /* the acknowledgement window's history */
 	kpnp_pacing_config pacing;
 	uint32_t grease;                    /* 1: send one reserved type 48 to 62 after the HELLO (6.3, REQ-UNKNOWN-006) */
+	bool ext_pending;                   /* a client that offered an extension with a block: the blocks are known once the
+	                                       server's HELLO is read (kpnp_delivery_ext_blocks), and until then a type of
+	                                       64 and above is left to the session to judge (4.7, 6.3) */
 } kpnp_delivery_config;
+
+/* The most extension blocks one connection has (4.7): kpnp_params's KPNP_PARAMS_MAX_EXT. */
+#define KPNP_DELIVERY_EXT_MAX 32u
 
 /* How a connection ended: the values of kpnp.h's KPNP_CAUSE_PEER, _CALLER, _PROTOCOL and _TIMEOUT. */
 typedef enum kpnp_delivery_cause {
@@ -139,6 +145,15 @@ kpnp_result kpnp_delivery_cut(kpnp_delivery *d, kpnp_time_us now);
    found by kpnp_delivery_datagram, not here. */
 kpnp_result kpnp_delivery_next(kpnp_delivery *d, kpnp_delivery_msg *m);
 
+/* 4.7: the blocks of the extensions active on the connection, as the bases of their 32 numbers: n of them (at most
+   KPNP_DELIVERY_EXT_MAX), each a multiple of 32 and at least 64, else KPNP_E_INVALID with nothing changed. From then
+   on a message whose type lies in a block is a message for the session in D, S0 and (from a server) S1, odd or
+   even, and a type of 64 and above in none follows 6.3: skipped when even, a protocol error when odd; the sender's
+   side takes the same blocks (kpnp_delivery_direct, kpnp_delivery_stream). It ends the pending state of
+   kpnp_delivery_config.ext_pending, during which every type of 64 and above is left to the session, which judges
+   it by 6.3 after the messages before it. Called once: KPNP_E_STATE the second time. KPNP_E_INVALID for NULL. */
+kpnp_result kpnp_delivery_ext_blocks(kpnp_delivery *d, const uint64_t *bases, size_t n);
+
 /* Whether kpnp_delivery_next may still give a message of the datagrams received: false once every message it
    reached has been taken (true can still end in KPNP_EMPTY, for messages the rules skip). Changes nothing. */
 bool kpnp_delivery_has_untaken(const kpnp_delivery *d);
@@ -175,6 +190,11 @@ kpnp_result kpnp_delivery_direct_part(kpnp_delivery *d, kpnp_msg_type t, kpnp_sp
    peer's mtu as it holds now (576 before its HELLO): a larger one is too large for it. A type of a longer varint
    takes that many bytes less. Zero for NULL. */
 size_t kpnp_delivery_direct_max(const kpnp_delivery *d);
+
+/* 5.5, 4.7: the largest body of a message of type t that kpnp_delivery_direct queues at the peer's mtu as it holds now
+   (kpnp_delivery_direct_max is the figure for a type of one byte); a type of a longer varint takes that many bytes
+   less. Zero for NULL. */
+size_t kpnp_delivery_direct_max_for(const kpnp_delivery *d, kpnp_msg_type t);
 
 /* The bytes the direct queue takes now for messages of a group above every waiting one: its free bytes and those
    of the waiting messages of non-zero groups, which give way. Each message takes its body and
@@ -231,6 +251,11 @@ kpnp_result kpnp_delivery_end(const kpnp_delivery *d, kpnp_delivery_end_info *e)
 
 /* U of stream s this side sends, for the baselines of Section 8.5. */
 kpnp_stream_off kpnp_delivery_unacked(const kpnp_delivery *d, kpnp_stream_id s);
+
+/* 4.7: every byte of this side's HELLO, the first message of stream 0, has been acknowledged: kpnp_delivery_unacked of
+   stream 0 is at or past its end. False before a HELLO is queued. (The send of the datagram that holds its last byte
+   is a lesser fact: the peer has not necessarily read it.) */
+bool kpnp_delivery_hello_acked(const kpnp_delivery *d);
 
 /* D of stream s this side receives (Section 2, "delivered"); zero for a stream it does not receive. */
 kpnp_stream_off kpnp_delivery_delivered(const kpnp_delivery *d, kpnp_stream_id s);

@@ -12,6 +12,7 @@
 #include "codec/kpnp_frame.h"
 #include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_events.h"
+#include "conn/kpnp_session_ext.h"
 #include "conn/kpnp_session_files.h"
 #include "conn/kpnp_session_gamebytes.h"
 #include "conn/kpnp_session_hold.h"
@@ -234,8 +235,8 @@ static bool place_ok(kpnp_reg_place place, kpnp_msg_type t)
 	return known && t.v != KPNP_MSG_STREAM && t.v != KPNP_MSG_CLOSE;
 }
 
-/* 6.3, 6.5, 4.5: the frame rule, then the HELLO order of stream 0. A type skipped here is absent, so it does not
-   count as a first message (REQ-HELLO-017). */
+/* 6.3, 6.5, 4.5, 4.7: the frame rule, a type of an active extension's block read, then the HELLO order of stream 0.
+   A type skipped here is absent, so it does not count as a first message (REQ-HELLO-017). */
 static kpnp_result judge(kpnp_session *s, kpnp_reg_place place, kpnp_msg_type t)
 {
 	kpnp_reg_from from = kpnp_reg_peer_of(s->side);
@@ -243,6 +244,7 @@ static kpnp_result judge(kpnp_session *s, kpnp_reg_place place, kpnp_msg_type t)
 	uint32_t diag = 0u;
 
 	(void)kpnp_frame_rule(t, place, from, &rule);
+	rule = kpnp_session_ext_owns(s, place, t) ? KPNP_MSG_READ : rule; /* 4.7: a block's, odd or even */
 	if (rule == KPNP_MSG_REFUSE) {
 		return kpnp_session_fail(s, kpnp_frame_refusal_diag(t, from), t);
 	}
@@ -271,7 +273,8 @@ kpnp_result kpnp_session_recv(kpnp_session *s, kpnp_reg_place place, kpnp_msg_ty
 	s->now = now;
 	r = judge(s, place, type);
 	if (r == KPNP_OK) {
-		r = handler_of(type)(s, type, body);
+		r = kpnp_session_ext_owns(s, place, type) ? kpnp_session_ext_rx(s, type, place, body)
+		                                           : handler_of(type)(s, type, body);
 	}
 	if (r == KPNP_E_NOMEM) {
 		s->now = before; /* the message was not taken: the call took no time */

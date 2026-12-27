@@ -18,6 +18,7 @@
 #include "base/kpnp_arith.h"
 #include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_events.h"
+#include "conn/kpnp_session_ext.h"
 #include "conn/kpnp_session_snap_rx.h"
 #include "endpoint/kpnp_client_impl.h"
 
@@ -158,6 +159,31 @@ static void game_bytes_event(kpnp_client *c, const kpnp_session_event *v)
 	}
 }
 
+/* 4.7: the blocks of the extensions active on the connection into its delivery, now that its session has read the
+   server's HELLO: a message of a block is then read, and a type of 64 and above in none is judged as 6.3 says. */
+static void ext_blocks_to_delivery(kpnp_client *c)
+{
+	uint64_t bases[KPNP_PARAMS_MAX_EXT];
+	size_t n = kpnp_session_ext_bases(c->conn.sess, bases, KPNP_PARAMS_MAX_EXT);
+
+	(void)kpnp_delivery_ext_blocks(c->conn.d, bases, n);
+}
+
+/* 4.7: a message of an extension's block: its body into the store, the extension's name (in the connection's
+   memory), the offset and the place. Dropped, and counted, when the body does not fit. */
+static void ext_message_event(kpnp_client *c, const kpnp_session_event *v)
+{
+	uint32_t offset = 0u;
+	const kpnp_ext_name *name = kpnp_session_ext_name(c->conn.sess, v->type, &offset);
+	kpnp_cli_event *e = name != NULL ? kpnp_cli_push_bytes(c, KPNP_CEV_EXT_MESSAGE, v->record) : NULL;
+
+	if (e != NULL) {
+		e->ev.u.ext_message.ext = name;
+		e->ev.u.ext_message.offset = offset;
+		e->ev.u.ext_message.place = (uint32_t)v->place; /* the values of KPNP_EXT_* (kpnp_endargs.h) */
+	}
+}
+
 /* 7.5: a table, read from its declaration as the session took it; one that does not read is dropped and counted. */
 static void table_event(kpnp_client *c, const kpnp_session_event *v)
 {
@@ -259,6 +285,7 @@ void kpnp_cli_sink(void *owner, const kpnp_session_event *v)
 	case KPNP_SESEV_CONNECTED:
 		e = kpnp_cli_push(c, KPNP_CEV_CONNECTED, false);
 		kpnp_endpump_hello(&c->conn, &e->ev.u.connected);
+		ext_blocks_to_delivery(c);
 		c->connected = true;
 		break;
 	case KPNP_SESEV_PARAM:
@@ -294,6 +321,9 @@ void kpnp_cli_sink(void *owner, const kpnp_session_event *v)
 		break;
 	case KPNP_SESEV_EVENT:
 		record_event(c, v);
+		break;
+	case KPNP_SESEV_EXT_MESSAGE:
+		ext_message_event(c, v);
 		break;
 	default:
 		/* ENTER, COMMAND, USERINFO, INPUT, CEVENT and FILE_NEED are a server's */
@@ -376,7 +406,7 @@ static kpnp_cli_event *front_given(kpnp_client *c)
 	return NULL;
 }
 
-/* The bytes an event of a unit, a table entry or a snapshot gives, where its kind puts them. */
+/* The bytes an event of a unit, a table entry, a snapshot, a file or an extension gives, where its kind puts them. */
 static void bytes_into(const kpnp_client *c, const kpnp_cli_event *e, kpnp_client_event *ev)
 {
 	kpnp_span b = kpnp_endevents_at(&c->store, e->bytes);
@@ -387,6 +417,8 @@ static void bytes_into(const kpnp_client *c, const kpnp_cli_event *e, kpnp_clien
 		ev->u.snapshot.vis = b;
 	} else if (ev->kind == KPNP_CEV_FILE_DATA) {
 		ev->u.file_data.data = b;
+	} else if (ev->kind == KPNP_CEV_EXT_MESSAGE) {
+		ev->u.ext_message.body = b;
 	} else {
 		ev->u.game_bytes.unit = b;
 	}
