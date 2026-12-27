@@ -270,6 +270,10 @@ kpnp_stream_off kpnp_delivery_delivered(const kpnp_delivery *d, kpnp_stream_id s
    max_message (KPNP_E_LIMIT). */
 size_t kpnp_delivery_stream_room(const kpnp_delivery *d, kpnp_stream_id s);
 
+/* The size of stream s's send queue: the bytes of whole messages it takes when it holds none, so a message longer
+   than that is never taken; zero for a stream this side does not send. */
+size_t kpnp_delivery_stream_queue(const kpnp_delivery *d, kpnp_stream_id s);
+
 /* 5.6: the connection has ended and has nothing more to send: the peer's CLOSE was received, it was given up, or
    this side's CLOSE datagrams have all been given by kpnp_delivery_poll (or their five seconds have passed). False
    while it is open or still sending CLOSE. */

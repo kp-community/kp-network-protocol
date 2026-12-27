@@ -298,7 +298,8 @@ uint64_t kpnp_endpump_ungrouped_room(const kpnp_endconn *c);
 
 /* 4.7: a message of an extension's block of type t to send in place (D, S0 or S1), whose body is len bytes, within
    the peer's limits: on a stream its max_message, directly what one datagram at its mtu carries (no move to stream
-   0); KPNP_E_LIMIT otherwise. */
+   0); KPNP_E_LIMIT otherwise. Inside stream 0, a message its send queue cannot take even when empty is
+   KPNP_E_INVALID: no wait would let it go. */
 kpnp_result kpnp_endpump_ext_limit(const kpnp_endconn *c, kpnp_msg_type t, kpnp_reg_place place, size_t len);
 
 /* 4.7: whether the queue that message goes in has room for it now, by the figures above: the direct queue's room for

@@ -55,6 +55,7 @@ static kpnp_conn_id cid;
 static side_log srv_log;
 static side_log cli_log;
 static bool take;
+static size_t s_budget; /* the server's conn_arena_budget in open_pair (0, the default) */
 
 /* A body of n bytes of a pattern that the index n and the offset seed. */
 static void fill(uint8_t *b, size_t n, uint8_t seed)
@@ -158,6 +159,7 @@ static void open_pair(uint64_t max_message)
 	sh_config(&S, 1u);
 	ch_config(&C);
 	offers(max_message);
+	S.cfg.conn_arena_budget = s_budget;
 	TEST_ASSERT(sh_create(&S, KPNP_LEVEL_OPEN) == KPNP_OK);
 	TEST_ASSERT(ch_create(&C) == KPNP_OK);
 	from = sh_addr(1u, 27901u);
@@ -886,7 +888,8 @@ static bool arrives_whole(bool to_client, const uint8_t *b, size_t n)
 
 /* 4.5, 4.7: at the default limits a server's message of 65536 bytes, the most the client's max_message allows, goes
    inside stream 0 and arrives whole: the server's send queue takes it and the client's event store holds it. The
-   client's largest is what its stream 0 queue holds, and arrives whole too. */
+   client's largest is what its stream 0 queue holds, and arrives whole too; one byte more, which no wait would let
+   go, is refused at once. */
 static void largest_stream0_at_the_defaults(void)
 {
 	static uint8_t big[65536];
@@ -899,10 +902,58 @@ static void largest_stream0_at_the_defaults(void)
 	fill(big, sizeof big, 77u);
 	/* the client's stream 0 queue at its default budget is 65536 bytes, the framing included: 65532 bytes of body
 	   with a type of one byte and a length of three is its largest message; one the server's max_message allows
-	   beyond that is KPNP_E_BUFFER however long the caller waits */
-	TEST_CHECK(client_send(5u, KPNP_EXT_STREAM0, big, 65533u) == KPNP_E_BUFFER);
+	   beyond that is KPNP_E_INVALID, as its queue could never take it, and nothing is queued */
+	TEST_CHECK(client_send(5u, KPNP_EXT_STREAM0, big, 65533u) == KPNP_E_INVALID);
+	TEST_CHECK(client_send(5u, KPNP_EXT_STREAM0, big, sizeof big) == KPNP_E_INVALID);
 	TEST_CHECK(client_send(5u, KPNP_EXT_STREAM0, big, 65532u) == KPNP_OK);
 	TEST_CHECK(arrives_whole(false, big, 65532u));
+	close_pair();
+}
+
+/* The least conn_arena_budget a server with offers() creates with. */
+static size_t least_server_budget(void)
+{
+	size_t lo = 1u;
+	size_t hi = (size_t)1u << 22;
+	kpnp_server *probe = NULL;
+
+	while (lo < hi) {
+		size_t mid = lo + (hi - lo) / 2u;
+
+		sh_config(&S, 1u);
+		offers(0u);
+		S.cfg.conn_arena_budget = mid;
+		if (kpnp_server_create(&S.cfg, &probe) == KPNP_OK) {
+			kpnp_server_destroy(probe);
+			hi = mid;
+		} else {
+			lo = mid + 1u;
+		}
+	}
+	return lo;
+}
+
+/* 4.7: a server whose conn_arena_budget leaves stream 0 a queue smaller than the client's max_message refuses at once
+   a message its queue could never take, and the largest it takes is queued and arrives whole. */
+static void stream0_past_the_server_queue(void)
+{
+	static uint8_t big[65536];
+	size_t n = sizeof big;
+	kpnp_result r = KPNP_E_INVALID;
+
+	s_budget = least_server_budget();
+	open_ready(0u);
+	take = false;
+	fill(big, sizeof big, 21u);
+	while (n > 0u && (r = server_send(6u, KPNP_EXT_STREAM0, big, n)) == KPNP_E_INVALID) {
+		n--;
+	}
+	s_budget = 0u;
+	/* the queue is the least create allows, well below 65536 bytes: the first size not refused is taken whole */
+	TEST_CHECK_(n > 1000u && n < sizeof big - 4u, "largest %u", (unsigned)n);
+	TEST_CHECK(r == KPNP_OK);
+	TEST_CHECK(arrives_whole(true, big, n));
+	TEST_CHECK(server_send(6u, KPNP_EXT_STREAM0, big, n + 1u) == KPNP_E_INVALID);
 	close_pair();
 }
 
@@ -1299,6 +1350,7 @@ TEST_LIST = {
 	{"direct_life_edges", direct_life_edges},
 	{"largest_body_each_place", largest_body_each_place},
 	{"largest_stream0_at_the_defaults", largest_stream0_at_the_defaults},
+	{"stream0_past_the_server_queue", stream0_past_the_server_queue},
 	{"event_queue_full_waits", event_queue_full_waits},
 	{"event_kept_across_a_level", event_kept_across_a_level},
 	{"two_blocks_after_a_flat_one", two_blocks_after_a_flat_one},

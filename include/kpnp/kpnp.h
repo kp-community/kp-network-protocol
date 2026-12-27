@@ -1478,16 +1478,17 @@ KPNP_API kpnp_result kpnp_server_file_fail(kpnp_server *s, kpnp_conn_id c, const
    to exit sends those copies by polling the connection at the time kpnp_server_wake gives, and taking events,
    until the CLOSED event. */
 KPNP_API kpnp_result kpnp_server_close(kpnp_server *s, kpnp_conn_id c, kpnp_close_reason r, const char *text);
-/* 4.7: sends one message of an extension's block to one client. KPNP_E_INVALID: an offset above 31, a place that is
-   not a KPNP_EXT_* value, a NULL name, a name that is not active on the connection or is active with a base of 0 (it
-   numbers nothing), or a NULL body with a length. KPNP_E_STATE: before KPNP_SEV_CONNECTED; and, directly or on
-   stream 1, until the client has acknowledged the whole of the server's HELLO (4.7): call again after polling.
+/* 4.7: sends one message of an extension's block to one client. KPNP_E_INVALID: an offset above 31, a place that is not
+   a KPNP_EXT_* value, a NULL name, a name that is not active on the connection or is active with a base of 0 (it
+   numbers nothing), a NULL body with a length, or inside stream 0 a message longer than this side's stream 0 send queue
+   holds when empty (its size follows from conn_arena_budget). KPNP_E_STATE: before KPNP_SEV_CONNECTED; and, directly or
+   on stream 1, until the client has acknowledged the whole of the server's HELLO (4.7): call again after polling.
    KPNP_E_LIMIT: on a stream, a message the client's max_message refuses; directly, a body that one datagram at the
    client's mtu cannot carry. KPNP_E_BUFFER: no room now (the stream's queue or the direct queue); nothing is queued.
    KPNP_E_CLOSED: the connection is not open. A message sent directly is dropped when it has not gone within 250
    milliseconds, and so is one still waiting when kpnp_server_level queues the next level; both are counted in
-   kpnp_conn_stats.direct_dropped. The messages of one stream keep their order with that stream's other messages;
-   direct ones have none. */
+   kpnp_conn_stats.direct_dropped. The messages of one stream keep their order with that stream's other messages; direct
+   ones have none. */
 KPNP_API kpnp_result kpnp_server_ext_send(kpnp_server *s, kpnp_conn_id c, const kpnp_ext_msg_out *m);
 /* 5.5: the next datagram for a connection, or KPNP_EMPTY; *to is the address to send it to. KPNP_E_BUFFER: out->buf
    is smaller than the datagram; out->len is set to the room it needs, and the datagram is kept for the next poll.

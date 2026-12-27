@@ -285,6 +285,11 @@ size_t kpnp_delivery_stream_room(const kpnp_delivery *d, kpnp_stream_id s)
 	return kpnp_stream_tx_room_under(d->tx[s.v], kpnp_delivery_send_limit(d, s));
 }
 
+size_t kpnp_delivery_stream_queue(const kpnp_delivery *d, kpnp_stream_id s)
+{
+	return d == NULL || s.v > 1u || d->tx[s.v] == NULL ? 0u : d->cfg.send_queue[s.v];
+}
+
 bool kpnp_delivery_finished(const kpnp_delivery *d)
 {
 	return d != NULL && d->state == KPNP_DSTATE_ENDED;

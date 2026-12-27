@@ -375,7 +375,13 @@ kpnp_result kpnp_endpump_ext_limit(const kpnp_endconn *c, kpnp_msg_type t, kpnp_
 	if (place == KPNP_PLACE_D) {
 		return len > kpnp_delivery_direct_max_for(c->d, t) ? KPNP_E_LIMIT : KPNP_OK;
 	}
-	return (uint64_t)len > kpnp_params_peer_limits(kpnp_session_params(c->sess))->max_message ? KPNP_E_LIMIT : KPNP_OK;
+	if ((uint64_t)len > kpnp_params_peer_limits(kpnp_session_params(c->sess))->max_message) {
+		return KPNP_E_LIMIT;
+	}
+	if (place == KPNP_PLACE_S0 && kpnp_framed_size(t, len) > kpnp_delivery_stream_queue(c->d, kpnp_stream_id_of(0u))) {
+		return KPNP_E_INVALID;
+	}
+	return KPNP_OK;
 }
 
 bool kpnp_endpump_ext_fits(const kpnp_endconn *c, kpnp_msg_type t, kpnp_reg_place place, size_t len)
