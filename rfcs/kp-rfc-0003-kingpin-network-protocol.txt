@@ -21,10 +21,12 @@ Abstract
    declares every replicated field, resource table and file at the
    start of a level, so entity types, fields and features can be added
    later as named extensions without a new protocol version.  Clients
-   and servers that do not ask for the protocol, including Kingpin
-   1.21, kpded2 and the community patch, see protocol 32 exactly as
-   before, byte for byte; a server that has the protocol turned on
-   adds one key to its server information.
+   that do not ask for the protocol, including Kingpin 1.21 and the
+   community patch, receive from a server exactly the bytes the same
+   server would send with the protocol turned off, and servers that do
+   not speak it, including Kingpin 1.21 and kpded2, ignore the one
+   word a client adds; a server that has the protocol turned on adds
+   one key to its server information.
 
 Status of This Memo
 
@@ -6209,4 +6211,7 @@ Appendix C.  Change Log
 
    Draft -18 (2026-12-27): Section 14.3 says that KPNP changes nothing
    in how a classic module is loaded and called, in place of saying
-   that the module is called exactly as Kingpin 1.21 calls it.
+   that the module is called exactly as Kingpin 1.21 calls it.  The
+   Abstract says, as Section 14.1 does, that a client that does not
+   ask for the protocol receives the bytes the same server would send
+   with the protocol turned off.
