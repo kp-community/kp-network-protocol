@@ -1,0 +1,17 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.ext_messages", "case": "each_place_each_way", "level": "L2", "covers": ["REQ-FRAME-015", "type:kpnp_ext_msg_out", "api:kpnp_server_ext_send", "api:kpnp_client_ext_send", "api:kpnp_server_next_event", "api:kpnp_client_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "order_on_a_stream", "level": "L2", "covers": ["REQ-FRAME-015", "api:kpnp_server_ext_send", "api:kpnp_client_ext_send", "api:kpnp_server_next_event", "api:kpnp_client_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "unknown_type_server", "level": "L2", "covers": ["REQ-UNKNOWN-001", "REQ-UNKNOWN-002", "tb:TB1", "api:kpnp_server_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "pending_block_message_after_hello", "level": "L2", "covers": ["REQ-EXT-013", "tb:TB1", "api:kpnp_client_datagram", "api:kpnp_client_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "pending_direct_before_hello", "level": "L2", "covers": ["REQ-EXT-013", "REQ-UNKNOWN-001", "REQ-UNKNOWN-002", "tb:TB1", "api:kpnp_client_datagram", "api:kpnp_client_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "pending_unknown_after_hello", "level": "L2", "covers": ["REQ-UNKNOWN-001", "REQ-UNKNOWN-002", "tb:TB1", "api:kpnp_client_datagram", "api:kpnp_client_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "hello_wait_before_direct_and_stream1", "level": "L2", "covers": ["REQ-EXT-012", "api:kpnp_server_ext_send"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "stream0_does_not_wait", "level": "L2", "covers": ["REQ-EXT-012", "api:kpnp_server_ext_send"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "refusals", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_ext_send", "api:kpnp_client_ext_send"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "client_refuses_before_connected", "level": "L2", "covers": ["REQ-EXT-002", "api:kpnp_client_ext_send"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "direct_dropped_late_and_at_a_level", "level": "L2", "covers": ["api:kpnp_server_ext_send", "api:kpnp_server_conn_stats", "api:kpnp_server_level"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "largest_body_each_place", "level": "L2", "covers": ["tb:TB1", "tb:TB7", "api:kpnp_server_ext_send", "api:kpnp_client_ext_send"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "event_queue_full_waits", "level": "L2", "covers": ["tb:TB1", "api:kpnp_client_next_event", "api:kpnp_server_ext_send"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "event_kept_across_a_level", "level": "L2", "covers": ["api:kpnp_server_next_event", "api:kpnp_server_level_begin", "api:kpnp_server_conn_stats"], "presets": "all", "reference": null}
+ ]}
