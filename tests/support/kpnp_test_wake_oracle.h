@@ -26,10 +26,15 @@ typedef struct kto_answer {
 /* The wake and the slots due at now, by a scan of every live slot. Pure. */
 void kto_scan(const kpnp_server *s, kpnp_time_us now, kto_answer *out);
 
-/* The scan against kpnp_server_wake and kpnp_server_due at now, at the wake time and one microsecond before it (each
-   when not earlier than the server's time) and at KPNP_TIME_NEVER, each with a capacity of the full count (at most
-   KTO_IDS) and with 0, 1 and one less than the full count. True when every answer is the scan's; else false, and
-   the first difference as text in why (when why_n is above 0). */
+/* The scan against kpnp_server_wake and kpnp_server_due at now, at the wake time and one microsecond before it and
+   at KPNP_TIME_NEVER, each with a capacity of the full count (at most KTO_IDS) and with 0, 1 and one less than the
+   full count; the places of the list past the capacity must be left as they were. A time before the server's is
+   not asked (kpnp_server_due refuses it, which unit.server_wake's argument case shows). True when every answer is
+   the scan's; else false, and the first difference as text in why (when why_n is above 0). */
 bool kto_compare(const kpnp_server *s, kpnp_time_us now, char *why, size_t why_n);
+
+/* kto_compare with its first difference printed on stderr, for a harness that only stops on false (a fuzz target's
+   CHECK). */
+bool kto_check(const kpnp_server *s, kpnp_time_us now);
 
 #endif /* KPNP_TEST_WAKE_ORACLE_H */

@@ -11,8 +11,9 @@
    trace (and, when the hash differs and the file held an earlier trace, prints the first line that changed).
    --update-hash writes the hash of a run that passed into the scenario file. --due-only polls only the server's
    connections its due list names, with no probe of the others, against the same hash. --wake-oracle <n> compares the
-   server's wake time and due list with a scan of every connection each n calls of the server (0, the default: never);
-   a difference fails the run, and the hash is the one a run without it has.
+   server's wake time and due list with a scan of every connection each n of the server's polls, datagrams, events
+   taken, closes and cancels (0, the default: never); a difference fails the run, and the hash is the one a run
+   without it has.
 
    "lab" runs the scenario to measure the library (esim_lab.h): it checks the oracles and the expect lines, prints
    the hash of the trace when the trace is on, and does not compare it with the hash line (a lab scene may say

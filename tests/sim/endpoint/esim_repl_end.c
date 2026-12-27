@@ -44,7 +44,9 @@ static const count_fact COUNT_FACTS[] = {
 	CF("snap_events", snap_events, AGG_SUM), CF("frame_reads", frame_reads, AGG_SUM),
 	CF("frames_multi", frames_multi, AGG_SUM), CF("new_entries", new_entries, AGG_SUM),
 	CF("fresh_entries", fresh_entries, AGG_SUM), CF("steady_judged", steady_judged, AGG_SUM),
-	CF("steady_new", steady_new, AGG_SUM), CF("ev_greater", ev_greater, AGG_SUM)};
+	CF("steady_new", steady_new, AGG_SUM), CF("ev_greater", ev_greater, AGG_SUM),
+	CF("afresh_taken", afresh_taken, AGG_SUM), CF("afresh_deferred", afresh_deferred, AGG_SUM),
+	CF("afresh_streak", afresh_streak, AGG_MAX)};
 
 static uint64_t count_of(const esim_rcount *n, size_t off)
 {
@@ -241,9 +243,13 @@ static void check_peer(esim_world *w, const esim_peer *p)
 static void trace_peer(esim_world *w, const esim_peer *p)
 {
 	const esim_rcount *n = &w->repl->peer[p->index].n;
-	char entries[40] = "";
+	char entries[120] = "";
 
-	if (w->sc->world.fresh != 0u) {
+	if (w->sc->world.afresh != 0u) {
+		/* only where the world marks rows, so that the trace of every other scenario is as it was */
+		snprintf(entries, sizeof entries, " fresh_entries %" PRIu64 " afresh %" PRIu64 " deferred %" PRIu64
+			" afresh_streak %" PRIu64, n->fresh_entries, n->afresh_taken, n->afresh_deferred, n->afresh_streak);
+	} else if (w->sc->world.fresh != 0u) {
 		/* only where the world has fresh fields, so that the trace of every other scenario is as it was */
 		snprintf(entries, sizeof entries, " fresh_entries %" PRIu64, n->fresh_entries);
 	}

@@ -1131,6 +1131,14 @@ static void wrap_of_the_period(void)
 #define WAKE_OPS 3000u
 #define WAKE_HISTORY 24u
 
+/* What the seeded sequences met, over every seed: each must be met for the check to have covered its cases. */
+static struct {
+	size_t more;    /* reports with more set */
+	size_t full;    /* sends refused for a full history */
+	uint64_t by_count;
+	uint64_t by_time;
+} wake_met;
+
 /* kpnp_ackwin_wake is the least of the acknowledgement due and every deadline of the datagrams the window still
    tracks, and a deadline is asked for only below the count. */
 static bool wake_is_least(void)
@@ -1144,22 +1152,49 @@ static bool wake_is_least(void)
 
 		t = kpnp_time_lt(d, t) ? d : t;
 	}
-	return kpnp_ackwin_wake(win).v == t.v && kpnp_ackwin_pending_deadline(win, n).v == UINT64_MAX &&
-		kpnp_ackwin_pending_deadline(win, n + 1u).v == UINT64_MAX;
+	return kpnp_ackwin_wake(win).v == t.v && kpnp_ackwin_pending_deadline(win, n).v == kpnp_time_never().v &&
+		kpnp_ackwin_pending_deadline(win, n + 1u).v == kpnp_time_never().v;
 }
 
-/* One datagram sent at t: with a range or without, the period of the moment or one the caller gives. */
+/* One datagram sent at t: with no range or with one to KPNP_ACKWIN_RANGES of them (so that a report can fill), the
+   period of the moment or one the caller gives. */
 static void wake_send(kpnp_test_rand *g, uint64_t t)
 {
 	uint64_t seq = kpnp_ackwin_next_seq(win).v;
 	uint64_t pick = kpnp_test_rand_next(g);
 	kpnp_dur_us period = pick % 3u == 0u ? DUR(100000u + pick / 3u % 1900000u) : NO_PERIOD;
-	kpnp_result r = pick / 7u % 4u == 0u ? send_plain(seq, t) : send_rng(seq, t, period);
+	kpnp_ack_range r[KPNP_ACKWIN_RANGES];
+	size_t n = (size_t)(pick / 7u % (KPNP_ACKWIN_RANGES + 1u));
+	size_t i;
+	kpnp_result res;
 
-	TEST_CHECK(r == KPNP_OK || r == KPNP_E_LIMIT || r == KPNP_E_CLOSED);
-	if (r == KPNP_E_LIMIT) {
+	for (i = 0u; i < n; i++) {
+		r[i] = rng(seq);
+		r[i].off = kpnp_stream_off_of(seq * 100u + i * 25u);
+		r[i].len = 25u;
+	}
+	res = kpnp_ackwin_sent(win, kpnp_seq_of(seq), AT(t), r, n, period);
+	TEST_CHECK(res == KPNP_OK || res == KPNP_E_LIMIT || res == KPNP_E_CLOSED);
+	if (res == KPNP_E_LIMIT) {
+		wake_met.full++;
 		TEST_CHECK(send_plain(seq, t) == KPNP_OK);
 	}
+}
+
+/* n datagrams sent at t, one after another (a burst fills the history). */
+static void wake_burst(kpnp_test_rand *g, uint64_t t, uint64_t n)
+{
+	while (n-- > 0u) {
+		wake_send(g, t);
+		TEST_CHECK(wake_is_least());
+	}
+}
+
+/* The report of the call just made: one with more set is counted. */
+static void wake_report(void)
+{
+	wake_met.more += report.more ? 1u : 0u;
+	TEST_CHECK(wake_is_least());
 }
 
 /* An acknowledgement of a datagram not far below the last sent (now and then one not sent), its bits at random; the
@@ -1170,14 +1205,16 @@ static void wake_ack(kpnp_test_rand *g, uint64_t t)
 	uint64_t pick = kpnp_test_rand_next(g);
 	uint64_t back = pick % 8u;
 	uint32_t ack = (uint32_t)((next > back ? next - back : 0u) + (pick / 8u % 16u == 0u ? 3u : 0u));
-	uint32_t bits = (uint32_t)(kpnp_test_rand_next(g) & kpnp_test_rand_next(g));
+	uint64_t r1 = kpnp_test_rand_next(g);
+	uint64_t r2 = kpnp_test_rand_next(g);
+	uint32_t bits = pick / 4096u % 4u == 0u ? UINT32_MAX : (uint32_t)(r1 & r2); /* about a quarter of the bits set */
 	size_t k;
 
 	ack_at(t, ack & 0xFFFFu, bits, (uint32_t)(pick / 128u % 30u));
-	TEST_CHECK(wake_is_least());
+	wake_report();
 	for (k = 0u; report.more && k < 64u; k++) {
 		ack_at(t, ack & 0xFFFFu, bits, (uint32_t)(pick / 128u % 30u));
-		TEST_CHECK(wake_is_least());
+		wake_report();
 	}
 }
 
@@ -1186,10 +1223,10 @@ static void wake_time(uint64_t t)
 	size_t k;
 
 	time_at(t);
-	TEST_CHECK(wake_is_least());
+	wake_report();
 	for (k = 0u; report.more && k < 64u; k++) {
 		time_at(t);
-		TEST_CHECK(wake_is_least());
+		wake_report();
 	}
 }
 
@@ -1207,11 +1244,11 @@ static void wake_seed(uint64_t seed)
 	for (i = 0u; i < WAKE_OPS; i++) {
 		uint64_t pick = kpnp_test_rand_next(&g);
 
-		t += pick % 7u == 0u ? 0u : pick / 7u % 400000u;
+		t += pick % 7u == 0u ? 0u : pick / 7u % 4u == 0u ? pick / 28u % 400000u : pick / 28u % 20000u;
 		switch (pick / 3000u % 5u) {
 		case 0:
 		case 1:
-			wake_send(&g, t);
+			wake_burst(&g, t, pick / 15000u % 6u == 0u ? 1u + pick / 90000u % 30u : 1u);
 			break;
 		case 2:
 			wake_ack(&g, t);
@@ -1225,6 +1262,8 @@ static void wake_seed(uint64_t seed)
 		}
 		TEST_CHECK(wake_is_least());
 	}
+	wake_met.by_count += counts()->lost_by_count;
+	wake_met.by_time += counts()->lost_by_time;
 	close_win();
 }
 
@@ -1232,9 +1271,14 @@ static void wake_is_the_least_deadline(void)
 {
 	uint64_t seed;
 
+	memset(&wake_met, 0, sizeof wake_met);
 	for (seed = 1u; seed <= WAKE_SEEDS; seed++) {
 		wake_seed(seed);
 	}
+	TEST_CHECK_(wake_met.more > 0u, "a report with more set (%llu)", (unsigned long long)wake_met.more);
+	TEST_CHECK_(wake_met.full > 0u, "a send refused for a full history (%llu)", (unsigned long long)wake_met.full);
+	TEST_CHECK_(wake_met.by_count > 0u, "a loss by count (%llu)", (unsigned long long)wake_met.by_count);
+	TEST_CHECK_(wake_met.by_time > 0u, "a loss by time (%llu)", (unsigned long long)wake_met.by_time);
 }
 
 TEST_LIST = {

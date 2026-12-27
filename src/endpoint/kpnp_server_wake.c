@@ -42,31 +42,41 @@ struct kpnp_srv_wakes {
 	uint64_t computed;
 };
 
-/* The bytes of one slot in the block: wake 8, pos 4, heap 4, dirty 4, flag 1. */
-#define WAKE_SLOT_BYTES 21u
+/* The bytes of one slot in the block, after the head: its wake, its heap position, its heap entry, its dirty list
+   entry and its flags, the arrays in that order (kpnp_srv_wake_init lays them out by these types). The head needs no
+   rounding: it holds a uint64_t, so its size is a multiple of the alignment a kpnp_time_us array needs. */
+#define WAKE_SLOT_BYTES (sizeof(kpnp_time_us) + 3u * sizeof(uint32_t) + sizeof(uint8_t))
 
 size_t kpnp_srv_wake_need(size_t n_slots)
 {
-	size_t head = (sizeof(struct kpnp_srv_wakes) + sizeof(uint64_t) - 1u) / sizeof(uint64_t) * sizeof(uint64_t);
-
 	if (n_slots >= UINT32_MAX) { /* slot numbers are 32 bits; no allocator gives that many slots */
 		return SIZE_MAX;
 	}
-	return kpnp_size_add(head, kpnp_size_mul(n_slots, WAKE_SLOT_BYTES));
+	return kpnp_size_add(sizeof(struct kpnp_srv_wakes), kpnp_size_mul(n_slots, WAKE_SLOT_BYTES));
+}
+
+/* The byte at offset at of the keeper's block. */
+static void *block_at(void *mem, size_t at)
+{
+	return (unsigned char *)mem + at;
 }
 
 void kpnp_srv_wake_init(kpnp_server *s, void *mem)
 {
 	kpnp_srv_wakes *k = mem;
-	size_t head = (sizeof *k + sizeof(uint64_t) - 1u) / sizeof(uint64_t) * sizeof(uint64_t);
 	size_t n = s->n_slots;
+	size_t at = sizeof *k;
 	size_t i;
 
-	k->wake = (kpnp_time_us *)((unsigned char *)mem + head);
-	k->pos = (uint32_t *)(void *)(k->wake + n);
-	k->heap = k->pos + n;
-	k->dirty = k->heap + n;
-	k->flag = (uint8_t *)(k->dirty + n);
+	k->wake = block_at(mem, at);
+	at += n * sizeof *k->wake;
+	k->pos = block_at(mem, at);
+	at += n * sizeof *k->pos;
+	k->heap = block_at(mem, at);
+	at += n * sizeof *k->heap;
+	k->dirty = block_at(mem, at);
+	at += n * sizeof *k->dirty;
+	k->flag = block_at(mem, at);
 	for (i = 0u; i < n; i++) {
 		k->wake[i] = kpnp_time_never();
 	}
@@ -76,9 +86,9 @@ void kpnp_srv_wake_init(kpnp_server *s, void *mem)
 void kpnp_srv_touch(kpnp_server *s, const kpnp_srv_slot *x)
 {
 	kpnp_srv_wakes *k = s->wk;
-	size_t i = (size_t)(x - s->slot);
+	size_t i = (size_t)(x - s->slot); /* x is a slot of s->slot: every caller has one */
 
-	if (i >= s->n_slots || (k->flag[i] & WAKE_DIRTY) != 0u) {
+	if ((k->flag[i] & WAKE_DIRTY) != 0u) {
 		return;
 	}
 	k->flag[i] |= WAKE_DIRTY;
@@ -90,31 +100,47 @@ uint64_t kpnp_srv_wake_computed(const kpnp_server *s)
 	return s->wk->computed;
 }
 
-/* Whether the poll of active slot x has work now whatever the time: its session holds records or units to join, or a
-   file step is due (12.3). */
-static bool due_now(const kpnp_srv_slot *x)
+/* Whether x is pending or active: a slot whose wake can be other than never. */
+static bool slot_live(const kpnp_srv_slot *x)
 {
-	return kpnp_session_flush_due(x->conn.sess) || kpnp_srv_files_due(x);
+	return x->state == KPNP_SLOT_PENDING || x->state == KPNP_SLOT_ACTIVE;
 }
 
-/* 5.5: the earliest time a poll of x has work: a pending connection's five seconds (4.4); an active one's pump, or
-   the latest time the server was given while its session holds records or units to join (9.1) or a file step is
-   due (12.3: a request read, or the gate opened, as the caller took events); never for any other. */
-kpnp_time_us kpnp_srv_slot_wake(const kpnp_server *s, const kpnp_srv_slot *x)
+/* 5.5: the earliest time a poll of x has work, apart from the server's time: a pending connection's five seconds
+   (4.4); an active one's pump; never for any other. *now is set when the poll of x has work now whatever the time
+   (an active slot whose session holds records or units to join, 9.1, or whose file step is due, 12.3: a request
+   read, or the gate opened as the caller took events); the time given is then never. The one rule of a slot's wake:
+   kpnp_srv_slot_wake and the keeper both take it from here. */
+static kpnp_time_us slot_own_wake(const kpnp_srv_slot *x, bool *now)
 {
+	*now = false;
 	if (x->state == KPNP_SLOT_PENDING) {
 		return x->deadline;
 	}
 	if (x->state != KPNP_SLOT_ACTIVE) {
 		return kpnp_time_never();
 	}
-	return due_now(x) ? s->now : kpnp_endpump_wake(&x->conn);
+	if (kpnp_session_flush_due(x->conn.sess) || kpnp_srv_files_due(x)) {
+		*now = true;
+		return kpnp_time_never();
+	}
+	return kpnp_endpump_wake(&x->conn);
 }
 
-/* Whether x is pending or active: a slot whose wake can be other than never. live counts down the ones left. */
+/* 5.5: the earliest time a poll of x has work: its own wake, or the latest time the server was given when it has
+   work now. */
+kpnp_time_us kpnp_srv_slot_wake(const kpnp_server *s, const kpnp_srv_slot *x)
+{
+	bool now;
+	kpnp_time_us t = slot_own_wake(x, &now);
+
+	return now ? s->now : t;
+}
+
+/* Whether x is live; live counts down the live slots left. */
 static bool live_slot(const kpnp_srv_slot *x, size_t *live)
 {
-	if (x->state != KPNP_SLOT_PENDING && x->state != KPNP_SLOT_ACTIVE) {
+	if (!slot_live(x)) {
 		return false;
 	}
 	(*live)--;
@@ -205,19 +231,15 @@ static void heap_set(kpnp_srv_wakes *k, uint32_t i, kpnp_time_us t, bool want)
 
 /* ---- refresh ---- */
 
-/* The wake and the due-now flag of marked slot i, worked out again. */
+/* The wake and the due-now flag of marked slot i, worked out again; computed counts each live slot worked out. */
 static void settle(const kpnp_server *s, kpnp_srv_wakes *k, uint32_t i)
 {
 	const kpnp_srv_slot *x = &s->slot[i];
-	bool live = x->state == KPNP_SLOT_PENDING || x->state == KPNP_SLOT_ACTIVE;
-	bool now = x->state == KPNP_SLOT_ACTIVE && due_now(x);
-	kpnp_time_us t = kpnp_time_never();
+	bool now;
+	kpnp_time_us t = slot_own_wake(x, &now);
 	bool was = (k->flag[i] & WAKE_NOW) != 0u;
 
-	if (live && !now) {
-		t = kpnp_srv_slot_wake(s, x);
-		k->computed++;
-	}
+	k->computed += slot_live(x) ? 1u : 0u;
 	k->flag[i] = (uint8_t)(now ? WAKE_NOW : 0u);
 	k->now_n = k->now_n - (was ? 1u : 0u) + (now ? 1u : 0u);
 	heap_set(k, i, t, t.v != KPNP_TIME_NEVER);

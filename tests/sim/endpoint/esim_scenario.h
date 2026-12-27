@@ -64,7 +64,12 @@
                                           tick_store_budget; 0, the default: the library's), fresh (1: the entity
                                           class's old_origin fields are declared fresh, 8.2, by the server and
                                           bound by the clients, and each snapshot is judged by this library's
-                                          rule for them; 0, the default: none), count (full, the default: a tick
+                                          rule for them; 0, the default: none), afresh (1, with fresh 1: the
+                                          server's engine marks a row afresh, kpnp_rows.afresh, where the entity's
+                                          old origin differs from its row of the tick before or the number had no
+                                          row of its class then, as an engine marks a beam, and the judge's rule
+                                          is that the client shows the fresh values of the tick of the row it
+                                          holds; 0, the default: none marked), count (full, the default: a tick
                                           gives the rows of every entity number; tight: the level states
                                           entity_capacity, the edicts, and a tick gives the rows up to the
                                           highest entity in use, plus one)
@@ -249,6 +254,9 @@ typedef struct esim_world_cfg {
 	uint32_t units;             /* the most temporary-entity units a client a tick, one an entity that fired; 0: none */
 	uint32_t unreliable;        /* 1: every sound EVENT unreliable; 0, the default: reliable or not by the seed */
 	uint32_t fresh;             /* 1: the entity class's old origin is fresh (8.2) and judged so; 0: not */
+	uint32_t afresh;            /* 1 (with fresh 1): the server's engine marks a row afresh (kpnp_rows.afresh) where
+	                               the entity's old origin differs from its row of the tick before, or the number had
+	                               no row of that class then; 0: none marked */
 	uint32_t tight;             /* 1: the level states entity_capacity and a tick gives the rows up to the highest
 	                               entity in use, plus one; 0: every entity number's row */
 	uint32_t read;

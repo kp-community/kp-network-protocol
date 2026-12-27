@@ -570,14 +570,14 @@ static void report_entry(kpnp_ackwin *w, kpnp_ack_report *rep, fate f, const sen
 	}
 }
 
-/* The least deadline over the first w->used entries: what the window keeps in earliest. */
-static kpnp_time_us least_deadline(const kpnp_ackwin *w)
+/* The least deadline over the first n entries: what the window keeps in earliest. */
+static kpnp_time_us least_deadline(const kpnp_ackwin *w, size_t n)
 {
 	const sent_entry *all = entries_of_const(w);
 	kpnp_time_us t = kpnp_time_never();
 	size_t i;
 
-	for (i = 0; i < w->used; i++) {
+	for (i = 0; i < n; i++) {
 		if (kpnp_time_lt(all[i].deadline, t)) {
 			t = all[i].deadline;
 		}
@@ -607,8 +607,9 @@ static void sweep(kpnp_ackwin *w, kpnp_ack_report *rep, fate_fn rule, const void
 			report_entry(w, rep, f, &all[i], backoff);
 		}
 	}
+	/* a kept entry keeps its deadline: only a removal can change the least */
+	w->earliest = kept == w->used ? w->earliest : least_deadline(w, kept);
 	w->used = kept;
-	w->earliest = least_deadline(w);
 }
 
 /* 5.3, 5.4, REQ-ACK-003, REQ-LOSS-001 */

@@ -54,27 +54,37 @@ static bool differ(const why_text *why, const char *fmt, ...)
 	return false;
 }
 
+/* A connection identifier no slot has: the places of a due list past its capacity must keep it. */
+#define UNTOUCHED UINT32_C(0xDEADBEEF)
+
 /* The due list at now with capacity cap, against the scan a. */
 static bool same_due(const kpnp_server *s, kpnp_time_us now, const kto_answer *a, size_t cap, const why_text *why)
 {
 	kpnp_conn_id ids[KTO_IDS];
 	size_t n = SIZE_MAX;
 	size_t keep = a->n < cap ? a->n : cap;
-	kpnp_result r = kpnp_server_due(s, now, cap > 0u ? ids : NULL, cap, &n);
+	kpnp_result r;
 	size_t i;
 
+	for (i = 0u; i < KTO_IDS; i++) {
+		ids[i].v = UNTOUCHED;
+	}
+	r = kpnp_server_due(s, now, cap > 0u ? ids : NULL, cap, &n);
 	if (r != (a->n > cap ? KPNP_E_BUFFER : KPNP_OK)) {
-		return differ(why, "due at %llu cap %llu: result %d, scan counts %llu", (unsigned long long)now.v, (unsigned long long)cap,
-			(int)r, (unsigned long long)a->n);
+		return differ(why, "due at %llu cap %llu: result %d, scan counts %llu", (unsigned long long)now.v,
+			(unsigned long long)cap, (int)r, (unsigned long long)a->n);
 	}
 	if (n != a->n) {
-		return differ(why, "due at %llu cap %llu: count %llu, scan counts %llu", (unsigned long long)now.v, (unsigned long long)cap,
-			(unsigned long long)n, (unsigned long long)a->n);
+		return differ(why, "due at %llu cap %llu: count %llu, scan counts %llu", (unsigned long long)now.v,
+			(unsigned long long)cap, (unsigned long long)n, (unsigned long long)a->n);
 	}
-	for (i = 0u; i < keep; i++) {
-		if (!kpnp_conn_id_eq(ids[i], a->ids[i])) {
+	for (i = 0u; i < KTO_IDS; i++) {
+		bool same = i < keep ? kpnp_conn_id_eq(ids[i], a->ids[i]) : ids[i].v == UNTOUCHED;
+
+		if (!same) {
 			return differ(why, "due at %llu cap %llu: place %llu is %llu, scan has %llu", (unsigned long long)now.v,
-				(unsigned long long)cap, (unsigned long long)i, (unsigned long long)ids[i].v, (unsigned long long)a->ids[i].v);
+				(unsigned long long)cap, (unsigned long long)i, (unsigned long long)ids[i].v,
+				(unsigned long long)(i < keep ? a->ids[i].v : UNTOUCHED));
 		}
 	}
 	return true;
@@ -126,4 +136,15 @@ bool kto_compare(const kpnp_server *s, kpnp_time_us now, char *why, size_t why_n
 		}
 	}
 	return true;
+}
+
+bool kto_check(const kpnp_server *s, kpnp_time_us now)
+{
+	char why[160];
+	bool same = kto_compare(s, now, why, sizeof why);
+
+	if (!same) {
+		(void)fprintf(stderr, "the server's kept wake differs from the scan: %s\n", why);
+	}
+	return same;
 }

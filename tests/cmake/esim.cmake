@@ -35,14 +35,10 @@ target_compile_definitions(kpnp-esim PRIVATE KPNP_ESIM_DUMP_DIR="${PROJECT_BINAR
 kpnp_add_test(NAME esim.rqueue SOURCES sim/endpoint/test_esim_rqueue.c sim/endpoint/esim_rqueue.c LABELS "esim")
 kpnp_add_test(NAME esim.fresh SOURCES sim/endpoint/test_esim_fresh.c sim/endpoint/esim_fresh.c LABELS "esim")
 
-# KPNP_ESIM_WAKE_ORACLE=<n> configures every esim.* test to compare the server's wake time and due list with a scan
-# every n calls of the server (kpnp-esim run --wake-oracle <n>); 0, the default, leaves the comparison off. The hashes are
-# the same either way.
-set(KPNP_ESIM_WAKE_ORACLE 0 CACHE STRING "kpnp-esim run --wake-oracle <n> for the esim tests (0: off)")
-set(kpnp_esim_oracle "")
-if(NOT KPNP_ESIM_WAKE_ORACLE STREQUAL "0")
-	set(kpnp_esim_oracle --wake-oracle ${KPNP_ESIM_WAKE_ORACLE})
-endif()
+# Every run compares the server's kept wake time and due list with a scan of every connection (kpnp-esim run
+# --wake-oracle <n>, a difference a breach): every 7 of the server's polls, datagrams, events taken, closes and
+# cancels in the scenario runs, after every one in the due-only runs. The comparison changes nothing the trace
+# shows, so the pinned hash is that of a run without it.
 
 file(GLOB kpnp_esim_scenarios CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tests/sim/endpoint/scenarios/*.txt")
 foreach(scenario IN LISTS kpnp_esim_scenarios)
@@ -52,7 +48,7 @@ foreach(scenario IN LISTS kpnp_esim_scenarios)
 		continue()
 	endif()
 	string(REPLACE "-" "_" test_id "${stem}")
-	add_test(NAME esim.${test_id} COMMAND kpnp-esim run "${scenario}" ${kpnp_esim_oracle})
+	add_test(NAME esim.${test_id} COMMAND kpnp-esim run "${scenario}" --wake-oracle 7)
 	if(long_line)
 		set_tests_properties(esim.${test_id} PROPERTIES LABELS "esim;slow" TIMEOUT 900)
 	else()
@@ -71,6 +67,6 @@ foreach(stem IN ITEMS connect-loss-20 connect-server-close level-burst-8 repl-8-
 	string(REPLACE "-" "_" test_id "${stem}")
 	add_test(NAME esim.${test_id}.due_only
 		COMMAND kpnp-esim run "${PROJECT_SOURCE_DIR}/tests/sim/endpoint/scenarios/${stem}.txt" --due-only
-			${kpnp_esim_oracle})
+			--wake-oracle 1)
 	set_tests_properties(esim.${test_id}.due_only PROPERTIES LABELS "esim" TIMEOUT 120)
 endforeach()

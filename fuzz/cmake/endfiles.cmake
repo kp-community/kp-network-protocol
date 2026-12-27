@@ -7,7 +7,8 @@
 kpnp_add_fuzz(NAME endfiles SOURCES fuzz_endfiles.c ../tests/unit/server_harness.c ../tests/unit/client_harness.c
 	../tests/unit/exchange_harness.c
 	../tests/support/kpnp_test_dgram.c ../tests/support/kpnp_test_alloc.c ../tests/support/kpnp_test_random.c
-	../tests/support/kpnp_test_files.c ../tests/support/kpnp_test_wake_oracle.c CORPUS corpus/endfiles/seeds.txt LABELS "files;endpoint")
+	../tests/support/kpnp_test_files.c ../tests/support/kpnp_test_wake_oracle.c CORPUS corpus/endfiles/seeds.txt
+	LABELS "files;endpoint")
 foreach(tgt IN ITEMS fuzz_endfiles t_fuzz_endfiles_smoke)
 	if(TARGET ${tgt})
 		target_include_directories(${tgt} PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit")

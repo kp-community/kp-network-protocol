@@ -374,7 +374,7 @@ void kpnp_srv_wake_init(kpnp_server *s, void *mem);
    slot's state, delivery, session or deadline is marked where it is made. */
 void kpnp_srv_touch(kpnp_server *s, const kpnp_srv_slot *x);
 
-/* The keeper's count of kpnp_srv_slot_wake calls, for checks. */
+/* The keeper's count of live slots it has worked out again, for checks. */
 uint64_t kpnp_srv_wake_computed(const kpnp_server *s);
 
 /* ---- kpnp_server_front.c ---- */

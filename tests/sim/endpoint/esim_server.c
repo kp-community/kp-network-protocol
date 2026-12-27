@@ -11,8 +11,8 @@
 #include "esim_lab.h"
 #include "esim_repl.h"
 #include "esim_world.h"
-#include "sim_dg.h"
 #include "kpnp_test_wake_oracle.h"
+#include "sim_dg.h"
 #include "sm/kpnp_tickstore.h"
 
 /* The most connections the server's due list may name: more than a scenario's peers can hold live. */

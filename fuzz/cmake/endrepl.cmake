@@ -5,8 +5,8 @@
 # preset) over fuzz/corpus/endrepl/seeds.txt; tools/check.py gives fuzz_endrepl the dictionary fuzz/dict/endrepl.txt.
 kpnp_add_fuzz(NAME endrepl SOURCES fuzz_endrepl.c ../tests/support/kpnp_test_repl.c ../tests/unit/server_harness.c
 	../tests/unit/client_harness.c ../tests/support/kpnp_test_dgram.c ../tests/support/kpnp_test_alloc.c
-	../tests/support/kpnp_test_random.c ../tests/support/kpnp_test_classic.c ../tests/support/kpnp_test_wake_oracle.c CORPUS corpus/endrepl/seeds.txt
-	LABELS "repl;endpoint" LINK kpnp_test_refmodel)
+	../tests/support/kpnp_test_random.c ../tests/support/kpnp_test_classic.c ../tests/support/kpnp_test_wake_oracle.c
+	CORPUS corpus/endrepl/seeds.txt LABELS "repl;endpoint" LINK kpnp_test_refmodel)
 foreach(tgt IN ITEMS fuzz_endrepl t_fuzz_endrepl_smoke)
 	if(TARGET ${tgt})
 		target_include_directories(${tgt} PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit" "${PROJECT_SOURCE_DIR}/tests/api")
