@@ -423,6 +423,10 @@ kpnp_result kpnp_cli_player_create(const kpnp_demo_player_config *cfg, kpnp_clie
 	cc.level_arena_budget = cfg->level_arena_budget;
 	cc.versions = &version;
 	cc.version_count = 1u;
+	if (cfg->size == sizeof *cfg) { /* the first size lists no extension */
+		cc.ext = cfg->ext;
+		cc.ext_count = cfg->ext_count;
+	}
 	r = config_sized(&cc, ext, &j);
 	if (r == KPNP_OK) {
 		/* 13: an event as long as a stream 0 message the player plays, or a record of kind 4, is given whole; the

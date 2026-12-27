@@ -16,6 +16,7 @@
 #include "client_harness.h"
 #include "exchange_harness.h"
 #include "kpnp/codec/control.h"
+#include "kpnp_test_alloc.h"
 #include "kpnp_test_dgram.h"
 #include "server_harness.h"
 
@@ -785,6 +786,136 @@ static void event_kept_across_a_level(void)
 	close_pair();
 }
 
+/* ---- recorded and played ---- */
+
+/* The events a demo player gave of a file: the extension events (the first LOG_MAX of them), and whether the play
+   ended cleanly (a record of kind 5) or with KPNP_DIAG_DEMO_EXT. */
+typedef struct played {
+	side_log log;
+	bool connected;
+	uint32_t cause;
+	uint32_t close_diag;
+} played;
+
+static void play_file(const uint8_t *file, size_t n, const kpnp_ext_offer *list, size_t list_n, played *out)
+{
+	kpnp_test_alloc pa;
+	kpnp_limits lim = C.lim;
+	kpnp_demo_player_config cfg;
+	kpnp_demo_player *p = NULL;
+	kpnp_client_event ev;
+	size_t taken = 0u;
+
+	memset(out, 0, sizeof *out);
+	kpnp_test_alloc_init(&pa, 0u, 0u);
+	memset(&cfg, 0, sizeof cfg);
+	cfg.size = (uint32_t)sizeof cfg;
+	cfg.limits = &lim;
+	cfg.alloc = &pa.port;
+	cfg.ext = list;
+	cfg.ext_count = list_n;
+	TEST_ASSERT(kpnp_demo_player_create(&cfg, &p) == KPNP_OK);
+	(void)kpnp_demo_player_feed(p, kpnp_span_of(file, n), &taken);
+	(void)kpnp_demo_player_finish(p);
+	for (;;) {
+		memset(&ev, 0, sizeof ev);
+		ev.size = (uint32_t)sizeof ev;
+		if (kpnp_demo_player_next_event(p, &ev) != KPNP_OK) {
+			break;
+		}
+		if (ev.kind == KPNP_CEV_CONNECTED) {
+			out->connected = true;
+		} else if (ev.kind == KPNP_CEV_EXT_MESSAGE) {
+			note(&out->log, ev.u.ext_message.ext, ev.u.ext_message.offset, ev.u.ext_message.place,
+				ev.u.ext_message.body);
+		} else if (ev.kind == KPNP_CEV_CLOSED) {
+			out->cause = ev.u.closed.cause;
+			out->close_diag = ev.u.closed.summary->close_diag;
+		}
+	}
+	kpnp_demo_player_destroy(p);
+	TEST_CHECK(kpnp_test_alloc_clean(&pa));
+}
+
+/* 13, 4.7, REQ-DEMO-030: a connection recorded while the server sent an extension's messages in every place plays
+   back with the messages of stream 0 and the direct ones as events with the extension's name when the player's list
+   names it with a block, and the one inside stream 1 is not in the file; a list that does not name it ends play with
+   KPNP_DIAG_DEMO_EXT. */
+static void recorded_and_played(void)
+{
+	static uint8_t file[1u << 16];
+	size_t n = 0u;
+	played pl;
+	kpnp_ext_offer list[1];
+
+	open_ready(0u);
+	TEST_ASSERT(kpnp_client_demo_start(C.c, 0u, C.now) == KPNP_OK);
+	TEST_CHECK(server_send(2u, KPNP_EXT_STREAM0, (const uint8_t *)"s0", 2u) == KPNP_OK);
+	TEST_CHECK(server_send(3u, KPNP_EXT_DIRECT, (const uint8_t *)"dir", 3u) == KPNP_OK);
+	TEST_CHECK(server_send(4u, KPNP_EXT_STREAM1, (const uint8_t *)"s1", 2u) == KPNP_OK);
+	pump(5u);
+	TEST_CHECK(cli_log.count == 3u);
+	TEST_ASSERT(kpnp_client_demo_stop(C.c) == KPNP_OK);
+	TEST_ASSERT(kpnp_client_demo_take(C.c, kpnp_mspan_of(file, sizeof file), &n) == KPNP_OK && n != 0u);
+	memset(list, 0, sizeof list);
+	list[0].size = (uint32_t)sizeof list[0];
+	list[0].name = EXT;
+	list[0].needs_block = 1u;
+	play_file(file, n, list, 1u, &pl);
+	TEST_CHECK(pl.connected && pl.cause == KPNP_CAUSE_DEMO && pl.close_diag == 0u);
+	TEST_CHECK(pl.log.count == 2u);
+	TEST_CHECK(strcmp(pl.log.ev[0].ext, EXT) == 0 && pl.log.ev[0].offset == 2u && pl.log.ev[0].place == KPNP_EXT_STREAM0 &&
+	           pl.log.ev[0].n == 2u && memcmp(pl.log.ev[0].body, "s0", 2u) == 0);
+	TEST_CHECK(strcmp(pl.log.ev[1].ext, EXT) == 0 && pl.log.ev[1].offset == 3u && pl.log.ev[1].place == KPNP_EXT_DIRECT &&
+	           pl.log.ev[1].n == 3u && memcmp(pl.log.ev[1].body, "dir", 3u) == 0);
+	play_file(file, n, NULL, 0u, &pl);
+	TEST_CHECK(!pl.connected && pl.cause == KPNP_CAUSE_DEMO && pl.close_diag == KPNP_DIAG_DEMO_EXT && pl.log.count == 0u);
+	list[0].needs_block = 0u;
+	play_file(file, n, list, 1u, &pl);
+	TEST_CHECK(!pl.connected && pl.close_diag == KPNP_DIAG_DEMO_EXT);
+	close_pair();
+}
+
+/* 13, 4.7: a message of a type of 64 and above that the session skips is not recorded: the file holds the messages
+   of the block only. */
+static void skipped_not_recorded(void)
+{
+	static uint8_t file[1u << 16];
+	size_t n = 0u;
+	size_t at;
+	played pl;
+	kpnp_ext_offer list[1];
+
+	played_client_start();
+	TEST_CHECK(ch_dgram(&C, hello_datagram(0u, 0u, 0u)) == KPNP_OK);
+	take_events();
+	TEST_ASSERT(kpnp_client_demo_start(C.c, 0u, C.now) == KPNP_OK);
+	/* a block message, a type of no block (even: skipped), another block message, in one datagram */
+	{
+		static kpnp_dg g;
+
+		kpnp_dg_start(&g, C.cid, C.seq++);
+		kpnp_dg_msg(&g, EXT_BASE + 6u, "one", 3u);
+		kpnp_dg_msg(&g, 100u, "none", 4u);
+		kpnp_dg_msg(&g, EXT_BASE + 7u, "two", 3u);
+		TEST_CHECK(ch_dgram(&C, kpnp_dg_span(&g)) == KPNP_OK);
+	}
+	take_events();
+	TEST_CHECK(cli_log.count == 2u);
+	TEST_ASSERT(kpnp_client_demo_stop(C.c) == KPNP_OK);
+	TEST_ASSERT(kpnp_client_demo_take(C.c, kpnp_mspan_of(file, sizeof file), &n) == KPNP_OK);
+	for (at = 0u; at + 4u <= n; at++) { /* "none" is nowhere in the bytes */
+		TEST_CHECK(memcmp(file + at, "none", 4u) != 0);
+	}
+	memset(list, 0, sizeof list);
+	list[0].size = (uint32_t)sizeof list[0];
+	list[0].name = EXT;
+	list[0].needs_block = 1u;
+	play_file(file, n, list, 1u, &pl);
+	TEST_CHECK(pl.log.count == 2u && pl.log.ev[0].offset == 6u && pl.log.ev[1].offset == 7u);
+	TEST_CHECK(ch_destroy(&C));
+}
+
 TEST_LIST = {
 	{"each_place_each_way", each_place_each_way},
 	{"order_on_a_stream", order_on_a_stream},
@@ -800,5 +931,7 @@ TEST_LIST = {
 	{"largest_body_each_place", largest_body_each_place},
 	{"event_queue_full_waits", event_queue_full_waits},
 	{"event_kept_across_a_level", event_kept_across_a_level},
+	{"recorded_and_played", recorded_and_played},
+	{"skipped_not_recorded", skipped_not_recorded},
 	{NULL, NULL}
 };

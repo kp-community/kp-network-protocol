@@ -238,6 +238,20 @@ typedef struct evrec {
 	uint32_t row_value; /* an event's row, one 32-bit field */
 } evrec;
 
+/* An extension's message event: its extension's name, offset, place and the first bytes of its body. */
+typedef struct extrec {
+	char name[24];
+	uint32_t offset;
+	uint32_t place;
+	size_t body_n;
+	uint8_t body[8];
+} extrec;
+
+#define EXT_RECS 8u
+
+static extrec g_ext_recs[EXT_RECS]; /* the first of the run, which begin and begin_listing clear */
+static size_t g_ext_recs_n;
+
 #define KINDS 24u
 
 typedef struct run {
@@ -278,9 +292,30 @@ static void config(run *r)
 static void begin(run *r)
 {
 	memset(r, 0, sizeof *r);
+	g_ext_recs_n = 0u;
 	kpnp_test_alloc_init(&g_alloc, 0u, 0u);
 	config(r);
 	TEST_ASSERT(kpnp_demo_player_create(&r->cfg, &r->p) == KPNP_OK && r->p != NULL);
+}
+
+/* An extension's message event kept in g_ext_recs. */
+static void ext_rec(const kpnp_client_event *ev)
+{
+	const kpnp_ext_name *name = ev->u.ext_message.ext;
+	extrec *e;
+	size_t body;
+
+	if (g_ext_recs_n >= EXT_RECS) {
+		return;
+	}
+	e = &g_ext_recs[g_ext_recs_n++];
+	body = ev->u.ext_message.body.n < sizeof e->body ? ev->u.ext_message.body.n : sizeof e->body;
+	memset(e, 0, sizeof *e);
+	e->offset = ev->u.ext_message.offset;
+	e->place = ev->u.ext_message.place;
+	e->body_n = ev->u.ext_message.body.n;
+	memcpy(e->name, name->text, name->len < sizeof e->name - 1u ? name->len : sizeof e->name - 1u);
+	memcpy(e->body, ev->u.ext_message.body.p, body);
 }
 
 /* The events the player gives now, at most most of them, until none or the end. */
@@ -328,6 +363,8 @@ static size_t drain_some(run *r, size_t most)
 		} else if (ev.kind == KPNP_CEV_GAME_BYTES) {
 			e->unit_n = ev.u.game_bytes.unit.n;
 			e->unit_hash = unit_hash(ev.u.game_bytes.unit);
+		} else if (ev.kind == KPNP_CEV_EXT_MESSAGE) {
+			ext_rec(&ev);
 		} else if (ev.kind == KPNP_CEV_EVENT && ev.u.event.row.n == sizeof e->row_value) {
 			memcpy(&e->row_value, ev.u.event.row.p, sizeof e->row_value);
 		} else if (ev.kind == KPNP_CEV_CONNECTED && ev.u.connected.ext_count != 0u) {
@@ -1094,6 +1131,181 @@ static void extension_offer_past_room(void)
 	play_with_exts(&r, cv, (size_t)NAMES, &sv, 1u);
 	check_plays_ext(&r, names[NAMES - 1]);
 	end_run(&r);
+}
+
+/* ---- an extension's messages ---- */
+
+#define EXT_NAME "KP_SEA_V1"
+
+/* The player's list of one extension, needs_block as given. */
+static kpnp_ext_offer g_list[2];
+
+static void begin_listing(run *r, uint32_t needs_block)
+{
+	memset(r, 0, sizeof *r);
+	g_ext_recs_n = 0u;
+	kpnp_test_alloc_init(&g_alloc, 0u, 0u);
+	config(r);
+	memset(g_list, 0, sizeof g_list);
+	g_list[0].size = (uint32_t)sizeof g_list[0];
+	g_list[0].name = EXT_NAME;
+	g_list[0].needs_block = needs_block;
+	r->cfg.ext = g_list;
+	r->cfg.ext_count = 1u;
+	TEST_ASSERT(kpnp_demo_player_create(&r->cfg, &r->p) == KPNP_OK && r->p != NULL);
+}
+
+/* A file whose recorded client offered EXT_NAME and whose server's HELLO gave it base, with one level, a message of
+   stream 0 (type tag0, when not 0), a direct one (type tag4, when not 0), and a record of kind 5. */
+static void ext_file(kpnp_test_demo *d, uint64_t base, uint64_t tag0, uint64_t tag4)
+{
+	const kpnp_ext_view v = ext_of(EXT_NAME, base);
+	const kpnp_ext_view offered = ext_of(EXT_NAME, 0u);
+	kpnp_hello c = client_hello();
+	kpnp_hello s = server_hello();
+
+	hello_exts(&c, &offered, 1u);
+	hello_exts(&s, &v, 1u);
+	kpnp_test_demo_init(d, g_file, sizeof g_file);
+	kpnp_test_demo_hellos(d, &c, &s);
+	g_pool_n = 0u;
+	level_one(d, 1u, 0u);
+	if (tag0 != 0u) {
+		const kpnp_test_msg m[] = {MSG(tag0, kpnp_span_of("zero", 4u))};
+
+		kpnp_test_demo_msgs(d, 3u, 5u, m, 1u);
+	}
+	if (tag4 != 0u) {
+		const kpnp_test_msg m[] = {MSG(tag4, kpnp_span_of("dir", 3u))};
+
+		kpnp_test_demo_msgs(d, 4u, 5u, m, 1u);
+	}
+	kpnp_test_demo_end(d, 5u);
+	TEST_ASSERT(!d->failed);
+}
+
+/* 13, 4.7, REQ-FRAME-015: a file whose server activated an extension with a block that the player's list names with
+   a block plays: the messages of the block, inside stream 0 and direct, reach the caller as extension events with the
+   extension's name, odd or even. */
+static void extension_listed_plays(void)
+{
+	kpnp_test_demo d;
+	run r;
+	size_t i;
+	size_t seen = 0u;
+
+	ext_file(&d, 64u, 66u, 65u);
+	begin_listing(&r, 1u);
+	play_all(&r, &d);
+	TEST_CHECK_(r.first_error == KPNP_OK, "feed %d", (int)r.first_error);
+	check_demo_end(&r, 0u);
+	TEST_CHECK(count_kind(&r, KPNP_CEV_CONNECTED) == 1u && count_kind(&r, KPNP_CEV_EXT_MESSAGE) == 2u);
+	for (i = 0u; i < g_ext_recs_n; i++) {
+		const extrec *e = &g_ext_recs[i];
+
+		TEST_CHECK(strcmp(e->name, EXT_NAME) == 0);
+		if (seen == 0u) {
+			TEST_CHECK(e->offset == 2u && e->place == KPNP_EXT_STREAM0 && e->body_n == 4u &&
+			           memcmp(e->body, "zero", 4u) == 0);
+		} else {
+			TEST_CHECK(e->offset == 1u && e->place == KPNP_EXT_DIRECT && e->body_n == 3u &&
+			           memcmp(e->body, "dir", 3u) == 0);
+		}
+		seen++;
+	}
+	TEST_CHECK(seen == 2u && r.ext_n == 1u && r.ext_base == 64u);
+	end_run(&r);
+}
+
+/* 13, 4.7: a type in no block of the file, in a file whose block extension plays: even is skipped, odd is a protocol
+   error, as 6.3 says. */
+static void extension_listed_other_types(void)
+{
+	kpnp_test_demo d;
+	run r;
+
+	ext_file(&d, 64u, 96u, 100u);
+	begin_listing(&r, 1u);
+	play_all(&r, &d);
+	check_demo_end(&r, 0u);
+	TEST_CHECK(count_kind(&r, KPNP_CEV_EXT_MESSAGE) == 0u);
+	end_run(&r);
+	ext_file(&d, 64u, 97u, 0u);
+	begin_listing(&r, 1u);
+	play_all(&r, &d);
+	check_closed(&r, KPNP_CAUSE_PROTOCOL, KPNP_DIAG_UNKNOWN_TYPE);
+	TEST_CHECK(count_kind(&r, KPNP_CEV_EXT_MESSAGE) == 0u);
+	end_run(&r);
+}
+
+/* 13, 4.7: a list that does not name the extension, or names it with no block, ends play where the server's HELLO
+   activates it, as it does for an extension the library lacks. */
+static void extension_not_listed_ends(void)
+{
+	kpnp_test_demo d;
+	run r;
+
+	ext_file(&d, 64u, 66u, 65u);
+	begin(&r);
+	play_all(&r, &d);
+	check_demo_end(&r, KPNP_DIAG_DEMO_EXT);
+	TEST_CHECK(count_kind(&r, KPNP_CEV_CONNECTED) == 0u && count_kind(&r, KPNP_CEV_EXT_MESSAGE) == 0u);
+	end_run(&r);
+	begin_listing(&r, 0u);
+	play_all(&r, &d);
+	check_demo_end(&r, KPNP_DIAG_DEMO_EXT);
+	TEST_CHECK(count_kind(&r, KPNP_CEV_CONNECTED) == 0u);
+	end_run(&r);
+}
+
+/* 13, 4.7: a list that names the extension with a block does not change a file whose server gave it no block: base 0
+   numbers nothing, and the file plays. */
+static void extension_listed_base_zero(void)
+{
+	kpnp_test_demo d;
+	run r;
+
+	ext_file(&d, 0u, 0u, 0u);
+	begin_listing(&r, 1u);
+	play_all(&r, &d);
+	check_demo_end(&r, 0u);
+	TEST_CHECK(count_kind(&r, KPNP_CEV_CONNECTED) == 1u && r.ext_n == 1u && r.ext_base == 0u);
+	end_run(&r);
+}
+
+/* 13, 4.7: the list is judged as a client's offers are: a name off the syntax, a needs_block other than 0 or 1 and
+   a name twice are KPNP_E_INVALID; the first size of the configuration lists none. */
+static void extension_list_refused(void)
+{
+	run r;
+	kpnp_demo_player *p = NULL;
+	size_t first;
+
+	memset(&r, 0, sizeof r);
+	kpnp_test_alloc_init(&g_alloc, 0u, 0u);
+	config(&r);
+	r.cfg.ext = g_list;
+	r.cfg.ext_count = 1u;
+	memset(g_list, 0, sizeof g_list);
+	g_list[0].size = g_list[1].size = (uint32_t)sizeof g_list[0];
+	g_list[0].name = "not an extension";
+	g_list[0].needs_block = 1u;
+	TEST_CHECK(kpnp_demo_player_create(&r.cfg, &p) == KPNP_E_INVALID && p == NULL);
+	g_list[0].name = EXT_NAME;
+	g_list[0].needs_block = 2u;
+	TEST_CHECK(kpnp_demo_player_create(&r.cfg, &p) == KPNP_E_INVALID && p == NULL);
+	g_list[0].needs_block = 1u;
+	g_list[1].name = EXT_NAME;
+	r.cfg.ext_count = 2u;
+	TEST_CHECK(kpnp_demo_player_create(&r.cfg, &p) == KPNP_E_INVALID && p == NULL);
+	g_list[1].name = "KP_SEB_V1";
+	TEST_CHECK(kpnp_demo_player_create(&r.cfg, &p) == KPNP_OK && p != NULL);
+	kpnp_demo_player_destroy(p);
+	first = offsetof(kpnp_demo_player_config, ext);
+	r.cfg.size = (uint32_t)first;
+	TEST_CHECK(kpnp_demo_player_create(&r.cfg, &p) == KPNP_OK && p != NULL); /* the first size lists none */
+	kpnp_demo_player_destroy(p);
+	TEST_CHECK(kpnp_test_alloc_clean(&g_alloc));
 }
 
 /* ---- feed ---- */
@@ -2068,6 +2280,11 @@ TEST_LIST = {
 	{"extension_lacking_base_zero", extension_lacking_base_zero},
 	{"extension_not_offered_refused", extension_not_offered_refused},
 	{"extension_offer_past_room", extension_offer_past_room},
+	{"extension_listed_plays", extension_listed_plays},
+	{"extension_listed_other_types", extension_listed_other_types},
+	{"extension_not_listed_ends", extension_not_listed_ends},
+	{"extension_listed_base_zero", extension_listed_base_zero},
+	{"extension_list_refused", extension_list_refused},
 	{"feed_takes_what_fits", feed_takes_what_fits},
 	{"kind3_longer_than_buffer", kind3_longer_than_buffer},
 	{"kind4_over_65535", kind4_over_65535},

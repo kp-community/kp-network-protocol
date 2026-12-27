@@ -13,5 +13,7 @@
   {"test": "unit.ext_messages", "case": "direct_dropped_late_and_at_a_level", "level": "L2", "covers": ["api:kpnp_server_ext_send", "api:kpnp_server_conn_stats", "api:kpnp_server_level"], "presets": "all", "reference": null},
   {"test": "unit.ext_messages", "case": "largest_body_each_place", "level": "L2", "covers": ["tb:TB1", "tb:TB7", "api:kpnp_server_ext_send", "api:kpnp_client_ext_send"], "presets": "all", "reference": null},
   {"test": "unit.ext_messages", "case": "event_queue_full_waits", "level": "L2", "covers": ["tb:TB1", "api:kpnp_client_next_event", "api:kpnp_server_ext_send"], "presets": "all", "reference": null},
-  {"test": "unit.ext_messages", "case": "event_kept_across_a_level", "level": "L2", "covers": ["api:kpnp_server_next_event", "api:kpnp_server_level_begin", "api:kpnp_server_conn_stats"], "presets": "all", "reference": null}
+  {"test": "unit.ext_messages", "case": "event_kept_across_a_level", "level": "L2", "covers": ["api:kpnp_server_next_event", "api:kpnp_server_level_begin", "api:kpnp_server_conn_stats"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "recorded_and_played", "level": "L2", "covers": ["REQ-DEMO-030", "api:kpnp_client_demo_start", "api:kpnp_client_demo_take", "api:kpnp_demo_player_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.ext_messages", "case": "skipped_not_recorded", "level": "L2", "covers": ["REQ-DEMO-030", "REQ-UNKNOWN-001", "api:kpnp_client_demo_start", "api:kpnp_client_demo_take"], "presets": "all", "reference": null}
  ]}
