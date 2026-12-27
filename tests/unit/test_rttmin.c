@@ -13,7 +13,7 @@
 
 #define AT(us) kpnp_time_of(us)
 #define DUR(us) kpnp_dur_of(us)
-#define W KPNP_RTTMIN_WINDOW_US
+#define WINDOW KPNP_RTTMIN_WINDOW_US
 
 static kpnp_rttmin fresh(void)
 {
@@ -81,8 +81,8 @@ static void a_low_sample_is_forgotten(void)
 	TEST_CHECK(least_of(&m) == 100000u); /* at 4 s: gone */
 }
 
-/* A sample and the next 3.9 s later: the first is gone by the time the second is added (a gap of under two windows
-   rotates once, and what the rotation keeps is the window of the first sample's successor, not the first's own). */
+/* A sample and the next 3.9 s later: a gap of under two windows rotates once, so the first sample's window becomes
+   the one before the current and the first still counts; a sample at 4 s, two windows after the first, drops it. */
 static void a_sample_before_a_long_gap_is_gone(void)
 {
 	kpnp_rttmin m = fresh();
@@ -95,16 +95,38 @@ static void a_sample_before_a_long_gap_is_gone(void)
 	TEST_CHECK(least_of(&m) == 100000u);
 }
 
-/* The same from the first sample of the run: at 3.9 s a sample rotates the windows, at 4 s the first sample is gone
-   whatever the windows' starts. */
-static void gap_just_under_two_windows(void)
+/* A sample late in its window, at 1.9 s, with samples every 100 ms: it still counts at 3.9 s, in the window before the
+   current one, and goes at 4 s, when the window after its own ends; so it counts for a little over one window. */
+static void a_late_sample_counts_a_window_on(void)
+{
+	kpnp_rttmin m = fresh();
+	uint64_t t;
+
+	kpnp_rttmin_add(&m, DUR(100000u), AT(0u));
+	kpnp_rttmin_add(&m, DUR(1000u), AT(1900000u));
+	for (t = 2000000u; t < 4000000u; t += 100000u) {
+		kpnp_rttmin_add(&m, DUR(100000u), AT(t));
+	}
+	TEST_CHECK(least_of(&m) == 1000u); /* at 3.9 s */
+	kpnp_rttmin_add(&m, DUR(100000u), AT(4000000u));
+	TEST_CHECK(least_of(&m) == 100000u); /* at 4 s: gone */
+}
+
+/* A clock that goes back: a sample before the current window's start joins the current window, and the windows end
+   at their times as before. */
+static void a_sample_before_the_window_joins_it(void)
 {
 	kpnp_rttmin m = fresh();
 
-	kpnp_rttmin_add(&m, DUR(1000u), AT(0u));
-	kpnp_rttmin_add(&m, DUR(100000u), AT(3900000u));
-	kpnp_rttmin_add(&m, DUR(100000u), AT(4000000u));
-	TEST_CHECK(least_of(&m) == 100000u);
+	kpnp_rttmin_add(&m, DUR(50000u), AT(5000000u));
+	kpnp_rttmin_add(&m, DUR(20000u), AT(4000000u)); /* before the window's start */
+	TEST_CHECK(least_of(&m) == 20000u);
+	kpnp_rttmin_add(&m, DUR(90000u), AT(6900000u)); /* the same window */
+	TEST_CHECK(least_of(&m) == 20000u);
+	kpnp_rttmin_add(&m, DUR(90000u), AT(7000000u)); /* rotates: 20000 is the window before */
+	TEST_CHECK(least_of(&m) == 20000u);
+	kpnp_rttmin_add(&m, DUR(90000u), AT(9000000u)); /* rotates again: 20000 is gone */
+	TEST_CHECK(least_of(&m) == 90000u);
 }
 
 static void a_gap_of_two_windows_forgets_both(void)
@@ -112,20 +134,22 @@ static void a_gap_of_two_windows_forgets_both(void)
 	kpnp_rttmin m = fresh();
 
 	kpnp_rttmin_add(&m, DUR(1000u), AT(0u));
-	kpnp_rttmin_add(&m, DUR(2000u), AT(W)); /* rotates: 1000 is the window before */
+	kpnp_rttmin_add(&m, DUR(2000u), AT(WINDOW)); /* rotates: 1000 is the window before */
 	TEST_CHECK(least_of(&m) == 1000u);
-	kpnp_rttmin_add(&m, DUR(90000u), AT(W + 2u * W - 1u)); /* under two windows from the window's start: rotates */
+	/* under two windows from the window's start: rotates */
+	kpnp_rttmin_add(&m, DUR(90000u), AT(WINDOW + 2u * WINDOW - 1u));
 	TEST_CHECK(least_of(&m) == 2000u);
-	kpnp_rttmin_add(&m, DUR(80000u), AT(W + 2u * W - 1u + 2u * W)); /* two windows on: both dropped */
+	kpnp_rttmin_add(&m, DUR(80000u), AT(WINDOW + 2u * WINDOW - 1u + 2u * WINDOW)); /* two windows on: both dropped */
 	TEST_CHECK(least_of(&m) == 80000u);
 	/* the windows start again at the sample's time */
-	kpnp_rttmin_add(&m, DUR(70000u), AT(W + 2u * W - 1u + 2u * W + W - 1u));
+	kpnp_rttmin_add(&m, DUR(70000u), AT(WINDOW + 2u * WINDOW - 1u + 2u * WINDOW + WINDOW - 1u));
 	TEST_CHECK(least_of(&m) == 70000u);
-	kpnp_rttmin_add(&m, DUR(95000u), AT(W + 2u * W - 1u + 2u * W + W));
+	kpnp_rttmin_add(&m, DUR(95000u), AT(WINDOW + 2u * WINDOW - 1u + 2u * WINDOW + WINDOW));
 	TEST_CHECK(least_of(&m) == 70000u); /* the window that held 70000 is the one before */
 }
 
-/* The time sums saturate: a sample near the end of time neither wraps a window's end nor forgets a sample early. */
+/* A window whose end would pass the end of time never ends: a sample near the end of time neither wraps a window's
+   end nor forgets a sample early. */
 static void now_near_the_end_of_time(void)
 {
 	kpnp_rttmin m = fresh();
@@ -137,7 +161,7 @@ static void now_near_the_end_of_time(void)
 	TEST_CHECK(least_of(&m) == 3000u);
 
 	m = fresh();
-	kpnp_rttmin_add(&m, DUR(5000u), AT(UINT64_MAX - W)); /* the window's end is exactly the end of time */
+	kpnp_rttmin_add(&m, DUR(5000u), AT(UINT64_MAX - WINDOW)); /* the window's end is exactly the end of time */
 	kpnp_rttmin_add(&m, DUR(9000u), AT(UINT64_MAX));
 	TEST_CHECK(least_of(&m) == 5000u);
 	kpnp_rttmin_add(&m, DUR(7000u), AT(UINT64_MAX));
@@ -160,7 +184,8 @@ TEST_LIST = {
 	{"lower_then_higher", lower_then_higher},
 	{"a_low_sample_is_forgotten", a_low_sample_is_forgotten},
 	{"a_sample_before_a_long_gap_is_gone", a_sample_before_a_long_gap_is_gone},
-	{"gap_just_under_two_windows", gap_just_under_two_windows},
+	{"a_late_sample_counts_a_window_on", a_late_sample_counts_a_window_on},
+	{"a_sample_before_the_window_joins_it", a_sample_before_the_window_joins_it},
 	{"a_gap_of_two_windows_forgets_both", a_gap_of_two_windows_forgets_both},
 	{"now_near_the_end_of_time", now_near_the_end_of_time},
 	{NULL, NULL}

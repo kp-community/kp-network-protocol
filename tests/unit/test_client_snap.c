@@ -6,9 +6,12 @@
    a read with no player row or a player of no binding, two snapshots completed in one datagram, the INPUT a poll
    sends to acknowledge a snapshot no INPUT has named and one the direct queue had no room for, that INPUT queued
    within 25 ms of the snapshot (commanding or not, at every phase, for a caller whose first poll is late, with the
-   credit spent), a table declared during play at the floor budget once the snapshots fill their room, a snapshot
-   with no base the level arena cannot hold (the connection closed for this side's own fault) and the budget the session
-   is given, and the allocation sweep of a level's first SNAP. */
+   credit spent), the room of that hold at each round trip and the whole hold from a round trip of two snapshot
+   intervals on, a link with delay run on the client's own clock (the acknowledgement riding the commands at a long
+   round trip, the INPUTs sent alone as the recent least rises and at a short round trip), a table declared during
+   play at the floor budget once the snapshots fill their room, a snapshot with no base the level arena cannot hold
+   (the connection closed for this side's own fault) and the budget the session is given, and the allocation sweep of
+   a level's first SNAP. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -635,14 +638,15 @@ static uint64_t told_now(void)
 	return kpnp_session_input_snap_told(g.c->conn.sess, &told) ? told.v : 0u;
 }
 
-/* Snapshot n on snapshot n - 1, as the snapshots after snapshot 1 are: the player's Count follows 7 by one each. */
+/* Snapshot n on snapshot n - 1, as the snapshots after snapshot 1 are: the player's Count follows 7 by one each,
+   taken modulo 100 so that a long run of snapshots stays within the field's width. */
 static kpnp_result send_based(uint64_t n)
 {
 	rec_in r[1];
 
-	r[0] = rec(0u, 1u, 6u + n, 0);
+	r[0] = rec(0u, 1u, 6u + n % 100u, 0);
 	r[0].base = true;
-	r[0].base_count = 5u + n;
+	r[0].base_count = 6u + (n - 1u) % 100u;
 	return send_snap(n, 1u, r, 1u);
 }
 
@@ -793,7 +797,7 @@ static void acknowledgement_hold_room_values(void)
 	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(95000u), kpnp_dur_of(55000u)).v == 0u);
 	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(40000u), kpnp_dur_of(0u)).v == 20000u);
 	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(40000u), kpnp_dur_of(30000u)).v == KPNP_CLI_ACK_HOLD_US);
-	/* beyond the interval: the same at every multiple, and a phase under an eighth is sent at once */
+	/* from one interval to two: the phase read modulo the interval, and a phase under an eighth is sent at once */
 	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(140000u), kpnp_dur_of(140000u)).v == KPNP_CLI_ACK_HOLD_US);
 	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(190000u), kpnp_dur_of(190000u)).v == 0u);
 	/* two intervals or more: the whole hold, whatever the phase, so 205 ms (phase 5 ms) and 290 ms (phase 90 ms) hold */
@@ -807,7 +811,13 @@ static void acknowledgement_hold_room_values(void)
 	TEST_CHECK(kpnp_cli_hold_room(kpnp_dur_of(16667u), kpnp_dur_of(16000u), kpnp_dur_of(16000u)).v == 0u);
 	TEST_CHECK(kpnp_cli_hold_room(kpnp_dur_of(4294967295u), kpnp_dur_of(250000u), kpnp_dur_of(250000u)).v ==
 	           KPNP_CLI_ACK_HOLD_US);
-	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(UINT64_MAX), kpnp_dur_of(0u)).v <= KPNP_CLI_ACK_HOLD_US);
+	TEST_CHECK(kpnp_cli_hold_room(i100, kpnp_dur_of(UINT64_MAX), kpnp_dur_of(0u)).v == KPNP_CLI_ACK_HOLD_US);
+}
+
+/* The sequence number of the client's datagram whose bytes are b. */
+static uint16_t dg_seq(const uint8_t *b)
+{
+	return (uint16_t)(b[5] | (b[6] << 8));
 }
 
 /* The server's PARAM that gives its snapshot interval, "snap_usec". */
@@ -819,9 +829,8 @@ static void send_snap_usec(uint64_t interval)
 
 	memset(&m, 0, sizeof m);
 	m.size = (uint32_t)sizeof m;
-	m.present = (UINT64_C(1) << 12) | kpnp_pid_bit(KPNP_PID_RATE);
+	m.present = kpnp_pid_bit(KPNP_PID_SNAP_USEC);
 	m.snap_usec = interval;
-	m.rate = kpnp_rate_of(1000000u); /* no rate that delays the INPUTs of a long run */
 	TEST_CHECK(kpnp_param_write(&m, KPNP_FROM_SERVER, kpnp_mspan_of(body, sizeof body), &len) == KPNP_OK);
 	TEST_CHECK(ch_send(&g, KPNP_MSG_PARAM, body, len) == KPNP_OK);
 }
@@ -861,7 +870,7 @@ static bool held_after_round_trip(uint64_t rtt, uint64_t interval)
 	}
 	ch_at(&g, rtt - (sent - 16667u)); /* the clock stands rtt after the first command */
 	kpnp_dg_start(&d, g.cid, g.seq++);
-	kpnp_dg_acking(&d, (uint16_t)(first[5] | (first[6] << 8)), 0u, 0u);
+	kpnp_dg_acking(&d, dg_seq(first), 0u, 0u);
 	TEST_CHECK(ch_dgram(&g, kpnp_dg_span(&d)) == KPNP_OK);
 	CHECK_R(send_based(2u), KPNP_OK);
 	n = inputs_polled();
@@ -884,7 +893,9 @@ static void acknowledgement_hold_cut_by_round_trip(void)
 }
 
 /* kpnp_cli_hold_room at an interval of 25 ms, the table of the whole hold at a long round trip: the rule of a round
-   trip under two intervals, and the whole hold from two intervals on, whatever the least round trip and the phase. */
+   trip under two intervals, and the whole hold from two intervals on, whatever the least round trip and the phase.
+   The expected hold is KPNP_CLI_ACK_HOLD_US, not the interval, which is also 25 ms here; the rows at 16,667 us tell
+   the two apart and show the boundary where two intervals is odd. */
 static void acknowledgement_hold_room_at_long_round_trip(void)
 {
 	static const struct {
@@ -892,18 +903,20 @@ static void acknowledgement_hold_room_at_long_round_trip(void)
 		uint64_t least;
 		uint64_t hold;
 	} rows[] = {
-		{1000u, 1000u, 20875u},     /* every acknowledgement rides at a 20 ms command gap */
-		{40000u, 40000u, 6875u},    /* 1.6 intervals: the rule of a short round trip */
-		{49999u, 49999u, 0u},       /* just under two intervals: phase 24,999 leaves 1 us */
-		{50000u, 50000u, 25000u},   /* two intervals: phase 0 no longer sends at once */
-		{110000u, 1000u, 25000u},   /* a margin of 109 ms no longer takes the hold */
-		{110000u, 110000u, 25000u},
-		{212000u, 212000u, 25000u},
-		{225000u, 225000u, 25000u},
-		{235000u, 235000u, 25000u},
-		{UINT64_MAX, 0u, 25000u},
+		{1000u, 1000u, 20875u},
+		{40000u, 40000u, 6875u},                 /* 1.6 intervals: the rule of a short round trip */
+		{40000u, 1000u, 0u},                     /* and a margin of 39 ms below two intervals: none */
+		{49999u, 49999u, 0u},                    /* just under two intervals: phase 24,999 leaves 1 us */
+		{50000u, 50000u, KPNP_CLI_ACK_HOLD_US},  /* two intervals: the whole hold at phase 0 */
+		{110000u, 1000u, KPNP_CLI_ACK_HOLD_US},  /* the whole hold whatever the margin */
+		{110000u, 110000u, KPNP_CLI_ACK_HOLD_US},
+		{212000u, 212000u, KPNP_CLI_ACK_HOLD_US},
+		{225000u, 225000u, KPNP_CLI_ACK_HOLD_US},
+		{235000u, 235000u, KPNP_CLI_ACK_HOLD_US},
+		{UINT64_MAX, 0u, KPNP_CLI_ACK_HOLD_US},
 	};
 	kpnp_dur_us interval = kpnp_dur_of(25000u);
+	kpnp_dur_us odd = kpnp_dur_of(16667u);
 	size_t i;
 
 	for (i = 0u; i < sizeof rows / sizeof rows[0]; i++) {
@@ -911,67 +924,69 @@ static void acknowledgement_hold_room_at_long_round_trip(void)
 		           rows[i].hold);
 		TEST_MSG("round trip %llu, least %llu", (unsigned long long)rows[i].rtt, (unsigned long long)rows[i].least);
 	}
+	/* 33,333 us is under two intervals of 16,667 (phase 16,666 leaves 1 us); 33,334 is two */
+	TEST_CHECK(kpnp_cli_hold_room(odd, kpnp_dur_of(33333u), kpnp_dur_of(33333u)).v == 0u);
+	TEST_CHECK(kpnp_cli_hold_room(odd, kpnp_dur_of(33334u), kpnp_dur_of(33334u)).v == KPNP_CLI_ACK_HOLD_US);
 }
 
 /* ---- a link with delay, run on the client's own clock ---- */
 
 #define LINK_ACKS 256u  /* the client datagrams whose acknowledgement is on its way */
 #define LINK_LONE 4096u /* the INPUTs sent alone that a run keeps */
+#define LINK_POLLS 16u  /* the datagrams one round of polls may give */
 
 /* A link of a played server: every datagram the client sends is acknowledged a round trip later (the first
    rtt_first, the rest rtt), with no ack delay, so that each sample is the round trip (5.3: the time since the
-   datagram was sent less the ack delay field). The server makes a snapshot every snap_gap and the player a command
-   every cmd_gap. */
+   datagram was sent less the ack delay field). What the run saw is kept for the cases to check. */
 typedef struct link_run {
 	uint64_t rtt_first;
 	uint64_t rtt;
-	uint64_t cmd_gap;
-	uint64_t snap_gap;
 	uint64_t due[LINK_ACKS];  /* when the acknowledgement of each reaches the client */
 	uint16_t seq[LINK_ACKS];  /* the sequence it acknowledges */
 	size_t acks;              /* how many are waiting; the first is the oldest */
 	size_t sent;              /* the datagrams sent so far */
 	uint64_t lone[LINK_LONE]; /* when each INPUT with no command was sent, from the start of the run */
 	size_t lones;
-	uint64_t cmd_inputs;
+	uint64_t commands;    /* given */
+	uint64_t cmd_inputs;  /* INPUTs sent in the polls that follow a command */
+	uint64_t snaps;       /* snapshots sent, snapshot 1 included */
+	uint64_t snap_events; /* KPNP_CEV_SNAPSHOT events taken */
+	uint64_t told;        /* at the end: the newest snapshot the newest INPUT named */
+	kpnp_dur_us smoothed; /* at the end: the smoothed round trip */
+	kpnp_dur_us least;    /* at the end: the least of the recent window */
+	kpnp_dur_us rtt_min;  /* at the end: the connection's least (kpnp_conn_stats) */
 } link_run;
 
 static link_run g_link;
 
-/* Snapshot n on snapshot n - 1 as send_based has it, with the player's Count kept under 100 so that a long run of
-   snapshots stays within the field's width. */
-static kpnp_result send_based_cycling(uint64_t n)
-{
-	rec_in r[1];
-
-	r[0] = rec(0u, 1u, 6u + n % 100u, 0);
-	r[0].base = true;
-	r[0].base_count = 6u + (n - 1u) % 100u;
-	return send_snap(n, 1u, r, 1u);
-}
-
 /* Polls the client until it has nothing to send. An INPUT of a poll that follows a command carries that command
-   (the command's INPUT names the snapshots held, 8.3); one of any other poll has a count of zero. Every datagram is
-   to be acknowledged. */
+   (the command's INPUT names the snapshots held, 8.3), and such a round of polls sends one INPUT; one of any other
+   poll has a count of zero. Every datagram is to be acknowledged. */
 static void link_poll(uint64_t start, bool after_command)
 {
 	link_run *l = &g_link;
 	sh_out o;
 	size_t k = 0u;
+	size_t inputs = 0u;
 
-	while (k++ < 16u && ch_poll(&g, &o) == KPNP_OK) {
+	while (ch_poll(&g, &o) == KPNP_OK) {
 		size_t n = sh_count(&o, CID, KPNP_MSG_INPUT);
 
-		if (after_command) {
-			l->cmd_inputs += n;
-		} else if (n != 0u && l->lones < LINK_LONE) {
+		TEST_ASSERT(++k <= LINK_POLLS);
+		inputs += n;
+		if (!after_command && n != 0u) {
+			TEST_ASSERT(l->lones < LINK_LONE);
 			l->lone[l->lones++] = g.now.v - start;
 		}
 		TEST_ASSERT(l->acks < LINK_ACKS && o.n >= 7u);
 		l->due[l->acks] = g.now.v + (l->sent == 0u ? l->rtt_first : l->rtt);
-		l->seq[l->acks] = (uint16_t)(o.b[5] | (o.b[6] << 8));
+		l->seq[l->acks] = dg_seq(o.b);
 		l->acks++;
 		l->sent++;
+	}
+	if (after_command) {
+		TEST_ASSERT_(inputs <= 1u, "%u INPUTs after one command", (unsigned)inputs);
+		l->cmd_inputs += inputs;
 	}
 }
 
@@ -997,10 +1012,26 @@ static uint64_t soonest(uint64_t a, uint64_t b)
 	return a < b ? a : b;
 }
 
+/* What the client holds at the end of a run, before it is closed. */
+static void link_read_end(void)
+{
+	link_run *l = &g_link;
+	kpnp_conn_stats st;
+
+	l->told = told_now();
+	TEST_CHECK(kpnp_delivery_rtt(g.c->conn.d, &l->smoothed, &l->least));
+	memset(&st, 0, sizeof st);
+	st.size = (uint32_t)sizeof st;
+	CHECK_R(kpnp_client_conn_stats(g.c, &st), KPNP_OK);
+	l->rtt_min = st.rtt_min;
+}
+
 /* A client signed on to a server of "snap_usec" snap_gap, whose first command is acknowledged rtt_first after it was
    sent and the rest rtt after, commanding every cmd_gap with a snapshot completed every snap_gap, for the first
    seconds seconds. The client is polled at each command and at its own wake time; the stops of the clock are the
-   command, the snapshot, an acknowledgement's arrival and the wake. */
+   command, the snapshot, an acknowledgement's arrival and the wake. The first snapshot after snapshot 1 comes 1 ms
+   past a whole interval, so at a command gap of 20 ms and an interval of 25 ms the snapshots complete 1, 6, 11 and
+   16 ms after a command, never with one: an acknowledgement waits 19, 14, 9 or 4 ms for the next command. */
 static void link_run_for(uint64_t rtt_first, uint64_t rtt, uint64_t cmd_gap, uint64_t snap_gap, unsigned seconds)
 {
 	link_run *l = &g_link;
@@ -1009,22 +1040,25 @@ static void link_run_for(uint64_t rtt_first, uint64_t rtt, uint64_t cmd_gap, uin
 	uint64_t end;
 	uint64_t next_cmd;
 	uint64_t next_snap;
-	uint64_t snap = 1u;
 
 	memset(l, 0, sizeof *l);
 	l->rtt_first = rtt_first;
 	l->rtt = rtt;
-	l->cmd_gap = cmd_gap;
-	l->snap_gap = snap_gap;
 	ch_config(&g);
-	g.cfg.level_arena_budget = 16u * 65536u; /* room for the snapshots of the whole run */
+	/* Two more chunks of the snapshot pool than the harness's budget, which holds the one the floor promises, with
+	   room for the arena's record of each. The pool takes a chunk again only when every block in it has gone, and the
+	   rows of snapshot 1 that every later snapshot shares keep the first chunk for the level: a long run of based
+	   snapshots settles at three chunks, the first held and two used in turn. Nothing is lost; with less room a
+	   snapshot is dropped for room and the run checks below fail. */
+	g.cfg.level_arena_budget += 2u * (KPNP_SNAPDEC_CHUNK + 64u);
 	open_client();
 	send_snap_usec(snap_gap);
 	CHECK_R(send_snap1(1u), KPNP_OK);
+	l->snaps = 1u;
 	start = g.now.v;
 	end = start + (uint64_t)seconds * 1000000u;
 	next_cmd = start;
-	next_snap = start + snap_gap + 1000u; /* 1 ms off the commands' rhythm, so the phases between the two vary */
+	next_snap = start + snap_gap + 1000u;
 	link_poll(start, false);
 	while (g.now.v < end) {
 		uint64_t wake = kpnp_client_wake(g.c).v;
@@ -1033,21 +1067,30 @@ static void link_run_for(uint64_t rtt_first, uint64_t rtt, uint64_t cmd_gap, uin
 
 		next = soonest(next, wake > g.now.v ? wake : UINT64_MAX);
 		g.now = kpnp_time_of(next);
-		(void)ch_drain(&g, 0u); /* the snapshots' events: datagrams wait while events wait */
+		/* the snapshots' events: datagrams wait while events wait */
+		l->snap_events += ch_drain(&g, KPNP_CEV_SNAPSHOT);
 		link_deliver_acks();
 		if (g.now.v == next_snap) {
-			CHECK_R(send_based_cycling(++snap), KPNP_OK);
-			(void)ch_drain(&g, 0u);
+			CHECK_R(send_based(++l->snaps), KPNP_OK);
+			l->snap_events += ch_drain(&g, KPNP_CEV_SNAPSHOT);
 			next_snap += snap_gap;
 		}
 		if (g.now.v == next_cmd) {
 			CHECK_R(kpnp_client_command(g.c, NULL, g.now, &num), KPNP_OK);
+			l->commands++;
 			next_cmd += cmd_gap;
 			commanded = true;
 		}
 		link_poll(start, commanded);
 	}
+	l->snap_events += ch_drain(&g, KPNP_CEV_SNAPSHOT);
+	link_read_end();
 	close_client();
+	/* every snapshot sent was completed, and every command went in one INPUT of its own poll */
+	TEST_CHECK_(l->snap_events == l->snaps, "%llu snapshots, %llu completed", (unsigned long long)l->snaps,
+	            (unsigned long long)l->snap_events);
+	TEST_CHECK_(l->cmd_inputs == l->commands, "%llu commands, %llu INPUTs", (unsigned long long)l->commands,
+	            (unsigned long long)l->cmd_inputs);
 }
 
 /* The INPUTs sent with no command from from us to until us after the start of the last run. */
@@ -1063,21 +1106,28 @@ static size_t lone_between(uint64_t from, uint64_t until)
 }
 
 /* 8.3, the long round trip of a link with delay: a command every 20 ms, a snapshot every 25 ms, one round trip sample
-   of 1 ms (the sign-on, before the route settled) and then every sample 100 ms, four snapshot intervals. The least
-   round trip of the connection stays 1 ms; the least of a recent window is 100 ms after a few seconds, and at two
-   intervals or more the whole hold stands in any case: from 5 s to 15 s every acknowledgement rides the command that
-   follows, and no INPUT is sent only to acknowledge. The samples are made by acknowledging each datagram the client
-   sends a round trip later (the elapsed time less the ack delay field, 5.3). */
+   of 1 ms (the sign-on, before the route settled) and then every sample 100 ms, four snapshot intervals. At two
+   intervals or more the whole hold stands whatever the least: from 5 s to 15 s every acknowledgement rides the
+   command that follows, and no INPUT is sent only to acknowledge. The samples are made by acknowledging each datagram
+   the client sends a round trip later (the elapsed time less the ack delay field, 5.3). At the end the run shows what
+   it rests on: every snapshot completed and the newest INPUT naming the newest or the one before (held for the next
+   command); the smoothed round trip about 100 ms, the recent least 100 ms and the connection's least still 1 ms. */
 static void acknowledgement_rides_commands_at_long_round_trip(void)
 {
 	link_run_for(1000u, 100000u, 20000u, 25000u, 15u);
-	TEST_CHECK(g_link.cmd_inputs >= 700u); /* 15 s of commands at 50 a second, the first few seconds included */
+	TEST_CHECK(g_link.commands >= 750u); /* 15 s of commands at 50 a second */
 	TEST_CHECK(lone_between(5000000u, 15000000u) == 0u);
+	TEST_CHECK_(g_link.told == g_link.snaps || g_link.told + 1u == g_link.snaps, "told %llu of %llu",
+	            (unsigned long long)g_link.told, (unsigned long long)g_link.snaps);
+	TEST_CHECK_(g_link.smoothed.v >= 99000u && g_link.smoothed.v <= 101000u, "smoothed %llu",
+	            (unsigned long long)g_link.smoothed.v);
+	TEST_CHECK_(g_link.least.v == 100000u, "recent least %llu", (unsigned long long)g_link.least.v);
+	TEST_CHECK_(g_link.rtt_min.v == 1000u, "least %llu", (unsigned long long)g_link.rtt_min.v);
 }
 
-/* Companion, the recent least alone (a round trip under two intervals, so the rule of a short one): one sample of 1 ms
-   and then 40 ms (1.6 intervals) for 8 s. While the 1 ms sample counts the margin takes the hold from every
-   acknowledgement that has a phase; after a few seconds it is gone and the rate of INPUTs sent alone falls. */
+/* The recent least alone, at a round trip under two intervals (the rule of a short one): one sample of 1 ms and then
+   40 ms (1.6 intervals) for 8 s. While the 1 ms sample counts the margin takes the hold from every acknowledgement
+   that has a phase; after a few seconds it is gone and the rate of INPUTs sent alone falls. */
 static void acknowledgement_alone_less_as_the_least_rises(void)
 {
 	size_t early;
@@ -1091,9 +1141,11 @@ static void acknowledgement_alone_less_as_the_least_rises(void)
 	TEST_MSG("alone: %llu in 1.5 s early, %llu in 3 s late", (unsigned long long)early, (unsigned long long)late);
 }
 
-/* Companion, the whole hold alone does not reach a round trip under two intervals: every sample 30 ms (1.2 intervals)
-   keeps the rule of a short round trip, a hold of 16.9 ms at a phase of 5 ms, which is shorter than the 20 ms between
-   commands when a snapshot comes 1 ms after one; those acknowledgements are still sent alone, at a steady rate. */
+/* The whole hold does not reach a round trip under two intervals: every sample 30 ms (1.2 intervals) keeps the rule
+   of a short round trip, a hold of 16.875 ms at a phase of 5 ms. Of the waits for the next command (19, 14, 9 and
+   4 ms, link_run_for) only the 19 ms one, a snapshot 1 ms after a command, is longer than the hold, so one
+   acknowledgement in four is still sent alone, at a steady rate; with the snapshots on the commands' rhythm (waits of
+   15 ms and less) none would be. */
 static void acknowledgement_alone_at_a_short_round_trip(void)
 {
 	size_t first;
@@ -1102,7 +1154,7 @@ static void acknowledgement_alone_at_a_short_round_trip(void)
 	link_run_for(30000u, 30000u, 20000u, 25000u, 10u);
 	first = lone_between(2000000u, 6000000u);
 	second = lone_between(6000000u, 10000000u);
-	TEST_CHECK(first >= 36u && first <= 44u); /* 10 a second: the snapshot 1 ms after a command, one in four */
+	TEST_CHECK(first >= 36u && first <= 44u); /* 10 a second */
 	TEST_CHECK(second >= 36u && second <= 44u);
 	TEST_MSG("alone: %llu then %llu in 4 s each", (unsigned long long)first, (unsigned long long)second);
 }
