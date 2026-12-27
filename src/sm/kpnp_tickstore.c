@@ -14,10 +14,10 @@
 #define NONE UINT32_MAX
 #define UNIT KPNP_TICKSTORE_PAGE_UNIT
 #define ALIGN_FIXED 16u
-_Static_assert(KPNP_TICKSTORE_AFRESH_BYTES == sizeof(kpnp_tick) + 1u, "an afresh mark is a tick and a byte");
 #define PAGE_MAX KPNP_TICKSTORE_PAGE_MAX
 #define ENTITIES_MAX KPNP_TICKSTORE_ENTITIES_MAX
 _Static_assert((KPNP_TICKSTORE_ENTITIES_MAX + 1u) * UNIT == KPNP_TICKSTORE_PAGE_MAX, "(E + 1) x 8 fits a page");
+_Static_assert(KPNP_TICKSTORE_AFRESH_BYTES == sizeof(kpnp_tick) + 1u, "an afresh mark is a tick and a byte");
 #define REF_SPACE ((size_t)UINT32_MAX - 1u)
 
 enum { PAGE_FREE = 0, PAGE_ROWS = 1, PAGE_ENTRIES = 2 };
@@ -689,7 +689,6 @@ static void level_clear(kpnp_tickstore *ts)
 	memset(ts->idx_new, 0, ts->cfg.entities * sizeof ts->idx_new[0]);
 	memset(ts->ev, 0, ts->cfg.entities * sizeof ts->ev[0]);
 	memset(ts->afresh_at, 0, ts->cfg.entities * sizeof ts->afresh_at[0]);
-	memset(ts->afresh_build, 0, ts->cfg.entities);
 	for (k = 0u; k < ts->cfg.clients; k++) {
 		ts_client *c = &ts->client[k];
 		uint8_t *block = c->block;
@@ -807,6 +806,7 @@ kpnp_result kpnp_tickstore_tick_begin(kpnp_tickstore *ts, kpnp_tick t)
 	ts->saved_at = ts->row_at;
 	memset(ts->idx_build, 0, ts->cfg.entities * sizeof ts->idx_build[0]);
 	memset(ts->ev_build, 0, ts->cfg.entities * sizeof ts->ev_build[0]);
+	memset(ts->afresh_build, 0, ts->cfg.entities);
 	return KPNP_OK;
 }
 
@@ -912,7 +912,6 @@ static void entity_keep(kpnp_tickstore *ts, size_t e, kpnp_tick t)
 	}
 	if (ts->afresh_build[e] != 0u) {
 		ts->afresh_at[e] = t;
-		ts->afresh_build[e] = 0u;
 	}
 }
 
@@ -951,7 +950,6 @@ kpnp_result kpnp_tickstore_tick_end(kpnp_tickstore *ts, bool keep)
 	}
 	s = ts->building;
 	ts->building = NONE;
-	memset(ts->afresh_build, 0, ts->cfg.entities);
 	slot_check(ts, s);
 	if (ts->saved_tail != NONE && ts->dir[ts->saved_tail].kind == PAGE_ROWS) {
 		ts->row_tail = ts->saved_tail;

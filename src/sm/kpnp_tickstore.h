@@ -212,16 +212,17 @@ kpnp_result kpnp_tickstore_tick_row(kpnp_tickstore *ts, kpnp_entity e, const kpn
 kpnp_result kpnp_tickstore_tick_same(kpnp_tickstore *ts, kpnp_entity e);
 
 /* 8.2: entity e's row in the tick being built is marked afresh (kpnp_rows.afresh): a record of e whose base holds a
-   row of e of an earlier tick starts afresh. KPNP_E_INVALID for entity 0 or one at or past the configured count;
-   KPNP_E_STATE with no tick being built. */
+   row of e of an earlier tick starts afresh. The mark is kept with the tick (it becomes e's newest mark) and dropped
+   with a tick that is refused. KPNP_E_INVALID for entity 0 or one at or past the configured count; KPNP_E_STATE with
+   no tick being built. */
 kpnp_result kpnp_tickstore_mark_afresh(kpnp_tickstore *ts, kpnp_entity e);
 
 /* Whether entity e was marked afresh at a tick the store kept after row_tick, the tick of the row of e the client
    holds. */
 bool kpnp_tickstore_afresh_after(const kpnp_tickstore *ts, kpnp_entity e, kpnp_tick row_tick);
 
-/* Keeps the tick being built as the newest (keep), or drops it and every row given for it. KPNP_E_STATE: no tick is
-   being built. */
+/* Keeps the tick being built as the newest (keep), with its afresh marks, or drops it and every row and mark given
+   for it. KPNP_E_STATE: no tick is being built. */
 kpnp_result kpnp_tickstore_tick_end(kpnp_tickstore *ts, bool keep);
 
 /* The newest tick: KPNP_EMPTY when none is kept in this level. */

@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.tickstore: the server's tick store (sm/kpnp_tickstore.h) on the classes of a classic level (RFC 14.3): ticks
    kept or refused whole, the newest "event" of each entity and the greatest since each client's last snapshot (16),
-   the marks of entities afresh (8.2),
-   histories put, read and dropped below an acknowledgement (8.3), reference counts under random acknowledgements
-   against a model, the order of eviction at the budget and the mark it leaves, the memory a level gives back, the
-   size of a client's level block, and an allocation sweep. The rows of a seeded world, stored and read back, are
-   compared with the wire values the reference model gives (written from the RFC alone). */
+   the marks of entities afresh (8.2), histories put, read and dropped below an acknowledgement (8.3), reference
+   counts under random acknowledgements against a model, the order of eviction at the budget and the mark it leaves,
+   the memory a level gives back, the size of a client's level block, and an allocation sweep. The rows of a seeded
+   world, stored and read back, are compared with the wire values the reference model gives (written from the RFC
+   alone). */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -299,12 +299,14 @@ static bool marked_after(uint32_t e, uint64_t row_tick)
 }
 
 /* 8.2: a mark kept with its tick: an entity is marked after a row's tick when the mark's tick is later, the newest
-   mark is the one kept, a tick refused keeps none (nor its bytes for the next tick), and a reset forgets them. */
+   mark is the one kept, a tick refused keeps none (nor its bytes for the next tick), and a reset forgets them. A mark
+   at tick 0 is after no row; the first and the last entity numbers each keep their own. */
 static void afresh_marks(void)
 {
 	kpnp_tickstore_config c = config(BIG_BUDGET, 1u, ENTITIES, 0u);
 	static const uint32_t three[1] = {3u};
 	static const uint32_t four[1] = {4u};
+	static const uint32_t edges[2] = {1u, ENTITIES - 1u};
 
 	store_open(&c, 0u);
 	CHECK_R(kpnp_tickstore_mark_afresh(g_ts, kpnp_entity_of(3u)), KPNP_E_STATE);
@@ -325,6 +327,11 @@ static void afresh_marks(void)
 	TEST_CHECK(marked_after(3u, 6u) && !marked_after(3u, 7u));
 	kpnp_tickstore_reset(g_ts);
 	TEST_CHECK(!marked_after(3u, 0u));
+	mark_tick(0u, edges, 2u, true);
+	TEST_CHECK(!marked_after(1u, 0u) && !marked_after(ENTITIES - 1u, 0u));
+	mark_tick(1u, edges, 2u, true);
+	TEST_CHECK(marked_after(1u, 0u) && !marked_after(1u, 1u));
+	TEST_CHECK(marked_after(ENTITIES - 1u, 0u) && !marked_after(ENTITIES - 1u, 1u) && !marked_after(2u, 0u));
 	store_close();
 }
 

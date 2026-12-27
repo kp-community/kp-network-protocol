@@ -3,12 +3,13 @@
   {"test": "unit.entity_afresh", "case": "marked_every_tick", "level": "L2", "covers": ["REQ-REG-027", "REQ-RECORD-001", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
   {"test": "unit.entity_afresh", "case": "unmarked_keeps_the_first_value", "level": "L2", "covers": ["REQ-RECORD-011", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
   {"test": "unit.entity_afresh", "case": "lost_snapshots", "level": "L2", "covers": ["REQ-REG-027", "REQ-RECORD-001", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
-  {"test": "unit.entity_afresh", "case": "mark_at_the_rows_own_tick", "level": "L2", "covers": ["REQ-REG-027", "REQ-RECORD-011", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
-  {"test": "unit.entity_afresh", "case": "unchanged_row_sent_once", "level": "L2", "covers": ["REQ-REG-027", "REQ-RECORD-011", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_afresh", "case": "mark_at_the_rows_own_tick", "level": "L2", "covers": ["REQ-RECORD-011", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_afresh", "case": "unchanged_row_sent_once", "level": "L2", "covers": ["REQ-RECORD-011", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
   {"test": "unit.entity_afresh", "case": "mark_with_an_unchanged_row", "level": "L2", "covers": ["REQ-REG-027", "REQ-RECORD-001", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
   {"test": "unit.entity_afresh", "case": "held_back_at_the_mark", "level": "L2", "covers": ["REQ-REG-027", "REQ-PART-007", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
-  {"test": "unit.entity_afresh", "case": "absent_row_not_read", "level": "L2", "covers": ["REQ-REG-027", "api:kpnp_server_tick"], "presets": "all", "reference": null},
-  {"test": "unit.entity_afresh", "case": "byte_of_two_refuses_the_tick", "level": "L2", "covers": ["REQ-REG-027", "api:kpnp_server_tick"], "presets": "all", "reference": null},
-  {"test": "unit.entity_afresh", "case": "first_size_marks_nothing", "level": "L2", "covers": ["REQ-REG-027", "api:kpnp_server_tick"], "presets": "all", "reference": null},
-  {"test": "unit.entity_afresh", "case": "level_change_drops_marks", "level": "L2", "covers": ["REQ-REG-027", "api:kpnp_server_tick", "api:kpnp_server_level_begin"], "presets": "all", "reference": null}
+  {"test": "unit.entity_afresh", "case": "absent_row_not_read", "level": "L2", "covers": ["api:kpnp_server_tick"], "presets": "all", "reference": null},
+  {"test": "unit.entity_afresh", "case": "byte_of_two_refuses_the_tick", "level": "L2", "covers": ["api:kpnp_server_tick"], "presets": "all", "reference": null},
+  {"test": "unit.entity_afresh", "case": "walk_edges", "level": "L2", "covers": ["api:kpnp_server_tick"], "presets": "all", "reference": null},
+  {"test": "unit.entity_afresh", "case": "first_size_marks_nothing", "level": "L2", "covers": ["api:kpnp_server_tick"], "presets": "all", "reference": null},
+  {"test": "unit.entity_afresh", "case": "level_change_drops_marks", "level": "L2", "covers": ["api:kpnp_server_tick", "api:kpnp_server_level_begin"], "presets": "all", "reference": null}
  ]}

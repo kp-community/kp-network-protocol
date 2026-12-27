@@ -203,7 +203,7 @@ static kpnp_result pair_create(krepl *r, uint64_t seed)
 	if (r->world == NULL) {
 		return KPNP_E_NOMEM;
 	}
-	sh_config(&r->s, 1u);
+	sh_config(&r->s, r->conns != 0u ? r->conns : 1u);
 	r->s.cfg.alloc = r->alloc != NULL ? r->alloc->port : r->s.cfg.alloc;
 	r->s.cfg.level_arena_budget = r->level_default ? 0u : r->s.cfg.level_arena_budget;
 	res = sh_create(&r->s, KPNP_LEVEL_OPEN);

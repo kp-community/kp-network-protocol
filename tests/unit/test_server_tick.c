@@ -479,7 +479,8 @@ static void page_from_the_classes(void)
    client slots, E x 8 + KPNP_TICKSTORE_EVENT_HEAD bytes a slot; a bit an entity number for whether its "event"
    compares signed; and KPNP_TICKSTORE_AFRESH_BYTES an entity number for its afresh mark. A configured budget not
    raised by as much leaves the store fewer pages. */
-#define KEPT_EVENTS(conns) 	((size_t)(conns) * (2048u * 8u + KPNP_TICKSTORE_EVENT_HEAD) + 2048u / 8u + 2048u * KPNP_TICKSTORE_AFRESH_BYTES)
+#define FIXED_EXTRA(conns) \
+	((size_t)(conns) * (2048u * 8u + KPNP_TICKSTORE_EVENT_HEAD) + 2048u / 8u + 2048u * KPNP_TICKSTORE_AFRESH_BYTES)
 
 /* tick_store_budget holds the level blocks, two a connection of at most a quarter of its share each, and the store
    the rest; 0 gives each block the default. */
@@ -492,7 +493,7 @@ static void budget_shared_with_level_blocks(void)
 	TEST_CHECK(kpnp_srv_level_block((size_t)524288u, 2u) == 65536u);
 	sh_config(&g, 2u);
 	/* the store's share holds the snapshot encoder and part buffer too, and the kept events of two slots */
-	g.cfg.tick_store_budget = 524288u + KEPT_EVENTS(2u);
+	g.cfg.tick_store_budget = 524288u + FIXED_EXTRA(2u);
 	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
 	TEST_ASSERT(classes(g.s) == KPNP_OK);
 	TEST_CHECK(g.s->block_budget == 65536u);

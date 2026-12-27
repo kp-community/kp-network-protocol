@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# unit.entity_afresh: an entity's record afresh (kpnp_rows.afresh) through a real server and client joined in memory
+# unit.entity_afresh: an entity's record afresh (kpnp_rows.afresh) through a real server and clients joined in memory
 # (kpnp_test_repl), on a classic level whose old origin is fresh, and the tick store's marks read white-box.
 kpnp_add_test(NAME unit.entity_afresh SOURCES unit/test_entity_afresh.c support/kpnp_test_repl.c unit/server_harness.c
 	unit/client_harness.c support/kpnp_test_dgram.c support/kpnp_test_alloc.c support/kpnp_test_random.c
