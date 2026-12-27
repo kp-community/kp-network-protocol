@@ -164,6 +164,9 @@ kpnp_time_us kpnp_ackwin_wake(const kpnp_ackwin *w);
 /* 5.4: the larger of the latest and the smoothed round trip, or 250 ms before the first sample. */
 kpnp_dur_us kpnp_ackwin_rtt(const kpnp_ackwin *w);
 
+/* 8.3: the least sample of the recent window (kpnp_rttmin.h); zero before the first sample. */
+kpnp_dur_us kpnp_ackwin_rtt_recent(const kpnp_ackwin *w);
+
 const kpnp_ackwin_counts *kpnp_ackwin_counts_of(const kpnp_ackwin *w);
 
 #endif /* KPNP_ACKWIN_H */

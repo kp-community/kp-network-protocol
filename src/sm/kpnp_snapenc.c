@@ -531,6 +531,14 @@ static kpnp_result record_faults(se_walk *w, kpnp_entity e, const kpnp_class *cl
 	return KPNP_OK;
 }
 
+/* Whether the record of entity x starts from the base: the base holds a row of it, of class cls (read into *rb), and
+   the entity was not marked afresh at a tick after that row's own (8.2, kpnp_tickstore_afresh_after). */
+static bool from_base(const se_walk *w, const se_ent *x, const kpnp_class *cls, kpnp_tickstore_row *rb)
+{
+	return x->b.h != 0u && kpnp_tickstore_row_get(w->ts, x->b, rb) == KPNP_OK && rb->cls.v == cls->id.v &&
+	       !kpnp_tickstore_afresh_after(w->ts, x->e, rb->tick);
+}
+
 /* An entity the newest tick holds as row n of class cls, the base holding row b of it or not. */
 static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 {
@@ -540,7 +548,7 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 	se_rec rec;
 	kpnp_result r;
 
-	if (x->b.h != 0u && kpnp_tickstore_row_get(w->ts, x->b, &rb) == KPNP_OK && rb.cls.v == cls->id.v) {
+	if (from_base(w, x, cls, &rb)) {
 		if (k.ev == 0u && kpnp_tickstore_ref_eq(x->b, x->n)) {
 			return kpnp_tickstore_snap_add(w->ts, e, x->n);
 		}
@@ -691,7 +699,7 @@ static kpnp_result note_entity(se_walk *w, const se_ent *x, const kpnp_class *cl
 	t->what = cls == NULL && x->n.h != 0u ? KPNP_SNAPENC_NOTE_HELD : KPNP_SNAPENC_NOTE_CAND;
 	if (cls != NULL) {
 		ev = due_event(w, e, cls);
-		if (x->b.h != 0u && kpnp_tickstore_row_get(w->ts, x->b, &rb) == KPNP_OK && rb.cls.v == cls->id.v) {
+		if (from_base(w, x, cls, &rb)) {
 			t->start = KPNP_START_BASE;
 			t->what = ev == 0u && kpnp_tickstore_same_rows(w->ts, &rb, &x->rn) ? KPNP_SNAPENC_NOTE_SAME : t->what;
 		} else {

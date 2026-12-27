@@ -635,13 +635,14 @@ static size_t tick_capacity(const kpnp_server *s, const kpnp_rows *w)
 /* 8.1 */
 kpnp_result kpnp_server_tick(kpnp_server *s, kpnp_tick t, const kpnp_rows *world)
 {
+	const uint8_t *afresh;
 	kpnp_result kept;
 	kpnp_result r;
 
 	if (s == NULL || world == NULL) {
 		return KPNP_E_INVALID;
 	}
-	r = kpnp_srv_check_rows(world);
+	r = kpnp_srv_check_rows(world, &afresh);
 	if (r != KPNP_OK) {
 		return r;
 	}

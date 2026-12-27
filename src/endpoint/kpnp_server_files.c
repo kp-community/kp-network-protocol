@@ -24,6 +24,7 @@ void kpnp_srv_files_level_begin(kpnp_server *s)
 		const kpnp_srv_slot *x = &s->slot[i];
 
 		if (x->has_mem && x->conn.sess != NULL) {
+			kpnp_srv_touch(s, x);
 			kpnp_session_files_drop(x->conn.sess);
 		}
 	}

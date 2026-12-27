@@ -1,0 +1,4 @@
+{"component": "server", "files": ["src/endpoint/kpnp_server_wake.c"],
+ "r7_reviewed": [
+  {"function": "kpnp_srv_bytes_in", "param": "kind", "reason": "a KPNP_SEV_* event kind as kpnp_server_event carries it, a uint32_t member of a public struct"}
+ ]}

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The server's events and slots: the ring of events, next_event, wake, and the life of a slot.
+/* The server's events and slots: the ring of events, next_event, and the life of a slot.
 
    The ring never overflows, by construction. Its capacity is n_slots + 2 steps + a spare. An ending event (CLOSED,
    REPLACED) is pushed only when a slot moves from PENDING or ACTIVE to ENDED, and a slot leaves ENDED only when it
@@ -18,7 +18,9 @@
    ring order, and becomes the caller's row only at next_event, in the scratch row of the level arena, through the
    binding of its class. A level begun resets that arena: the events of a record of the level before are dropped
    there (their entry's kind 0, stepped over by next_event) and counted on their connection, and so is one that
-   arrives for a level that has ended, or whose record its binding cannot turn into a row. The diagnostic that
+   arrives for a level that has ended, or whose record its binding cannot turn into a row. An event that holds
+   stored bytes which are not a record (held) gives them as its span at next_event, pops them with its entry, and is
+   not dropped at a level. The diagnostic that
    ends a connection takes no entry: next_event gives it from the slot when it reaches that connection's CLOSED
    event, which it gives at the next call (kpnp_endpump.h).
 
@@ -78,6 +80,7 @@ static void count(kpnp_server *s, kpnp_srv_state st, bool add)
 
 void kpnp_srv_set_state(kpnp_server *s, kpnp_srv_slot *x, kpnp_srv_state st)
 {
+	kpnp_srv_touch(s, x);
 	count(s, x->state, false);
 	count(s, st, true);
 	if (st == KPNP_SLOT_FREE) {
@@ -108,7 +111,11 @@ kpnp_srv_slot *kpnp_srv_lookup(kpnp_server *s, kpnp_conn_id c)
 {
 	size_t i = find_at(s, c);
 
-	return i != SIZE_MAX ? &s->slot[i] : NULL;
+	if (i == SIZE_MAX) {
+		return NULL;
+	}
+	kpnp_srv_touch(s, &s->slot[i]);
+	return &s->slot[i];
 }
 
 const kpnp_srv_slot *kpnp_srv_find(const kpnp_server *s, kpnp_conn_id c)
@@ -201,6 +208,21 @@ void kpnp_srv_record_in(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_eve
 	}
 }
 
+kpnp_srv_event *kpnp_srv_bytes_in(kpnp_server *s, kpnp_srv_slot *x, uint32_t kind, kpnp_span body)
+{
+	kpnp_srv_event *e;
+	kpnp_endev_ref bytes;
+
+	if (!kpnp_endevents_put(&s->store, body, &bytes)) {
+		x->conn.events_dropped++;
+		return NULL;
+	}
+	e = kpnp_srv_push(s, x, kind, false);
+	e->held = true;
+	e->bytes = bytes;
+	return e;
+}
+
 /* An event of a record that will not be given: kind 0, counted on its connection. */
 static void record_drop(kpnp_server *s, kpnp_srv_event *e)
 {
@@ -259,8 +281,16 @@ static kpnp_result record_row(kpnp_server *s, kpnp_srv_event *e)
 static void ring_pop(kpnp_server *s, const kpnp_srv_event *e)
 {
 	kpnp_endring_pop(&s->ring, e->slot != SIZE_MAX);
-	if (e->record) {
+	if (e->record || e->held) {
 		kpnp_endevents_pop(&s->store, e->bytes);
+	}
+}
+
+/* The span of the stored bytes a held event gives: the one kind that uses them. */
+static void held_span(const kpnp_server *s, kpnp_srv_event *e)
+{
+	if (e->held && e->ev.kind == KPNP_SEV_EXT_MESSAGE) {
+		e->ev.u.ext_message.body = kpnp_endevents_at(&s->store, e->bytes);
 	}
 }
 
@@ -275,6 +305,7 @@ static kpnp_srv_event *front_given(kpnp_server *s)
 			record_drop(s, e);
 		}
 		if (e->ev.kind != 0u) {
+			held_span(s, e);
 			return e;
 		}
 		ring_pop(s, e);
@@ -389,85 +420,4 @@ kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *ev)
 	ev->size = size;
 	s->handed = e->slot;
 	return KPNP_OK;
-}
-
-/* ---- wake ---- */
-
-/* 5.5: the earliest time a poll of x has work: a pending connection's five seconds (4.4); an active one's pump, or
-   the latest time the server was given while its session holds records or units to join (9.1) or a file step is
-   due (12.3: a request read, or the gate opened, as the caller took events); never for any other. */
-static kpnp_time_us slot_wake(const kpnp_server *s, const kpnp_srv_slot *x)
-{
-	if (x->state == KPNP_SLOT_PENDING) {
-		return x->deadline;
-	}
-	if (x->state != KPNP_SLOT_ACTIVE) {
-		return kpnp_time_never();
-	}
-	return kpnp_session_flush_due(x->conn.sess) || kpnp_srv_files_due(x) ? s->now : kpnp_endpump_wake(&x->conn);
-}
-
-/* Whether x is pending or active: a slot whose wake can be other than never. live counts down the ones left. */
-static bool live_slot(const kpnp_srv_slot *x, size_t *live)
-{
-	if (x->state != KPNP_SLOT_PENDING && x->state != KPNP_SLOT_ACTIVE) {
-		return false;
-	}
-	(*live)--;
-	return true;
-}
-
-/* 5.5 */
-kpnp_time_us kpnp_server_wake(const kpnp_server *s)
-{
-	kpnp_time_us wake = kpnp_time_never();
-	size_t live;
-	size_t i;
-
-	if (s == NULL) {
-		return wake;
-	}
-	live = s->n_pending + s->n_active; /* the slots after the last live one are never due: not looked at */
-	for (i = 0u; i < s->n_slots && live > 0u; i++) {
-		kpnp_time_us t;
-
-		if (!live_slot(&s->slot[i], &live)) {
-			continue;
-		}
-		t = slot_wake(s, &s->slot[i]);
-		if (kpnp_time_lt(t, wake)) {
-			wake = t;
-		}
-	}
-	return wake;
-}
-
-/* 5.5 */
-kpnp_result kpnp_server_due(const kpnp_server *s, kpnp_time_us now, kpnp_conn_id *ids, size_t cap, size_t *n)
-{
-	size_t k = 0u;
-	size_t live;
-	size_t i;
-
-	if (s == NULL || n == NULL || (ids == NULL && cap > 0u) || kpnp_time_lt(now, s->now)) {
-		return KPNP_E_INVALID;
-	}
-	live = s->n_pending + s->n_active; /* as kpnp_server_wake */
-	for (i = 0u; i < s->n_slots && live > 0u; i++) {
-		kpnp_time_us t;
-
-		if (!live_slot(&s->slot[i], &live)) {
-			continue;
-		}
-		t = slot_wake(s, &s->slot[i]);
-		if (t.v == KPNP_TIME_NEVER || kpnp_time_lt(now, t)) {
-			continue; /* never is not due, even at a now of KPNP_TIME_NEVER */
-		}
-		if (ids != NULL && k < cap) {
-			ids[k] = s->slot[i].cid;
-		}
-		k++;
-	}
-	*n = k;
-	return k > cap ? KPNP_E_BUFFER : KPNP_OK;
 }

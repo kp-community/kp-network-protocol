@@ -47,9 +47,12 @@ extern "C" {
    revision holds. The library's version (KPNP_VERSION_MAJOR, _MINOR and _PATCH above) is separate and says nothing
    about the interface. KPNP_API_REVISION 2 adds the field flag KPNP_FIELD_FRESH (kpnp/types.h) and, at the end of
    kpnp_server_event, the snapshot the client held when it sent an INPUT (acked, acked_tick, acked_known); a level
-   that states entity_capacity takes any count up to it. */
+   that states entity_capacity takes any count up to it. KPNP_API_REVISION 3 adds the messages of an extension's block
+   (kpnp_server_ext_send, kpnp_client_ext_send, the EXT_MESSAGE events, the demo player's list of extensions), the
+   mark of a row whose fresh fields changed (kpnp_rows.afresh), and states which calls change the connections due and
+   the wake time. */
 #define KPNP_API_VERSION 1u
-#define KPNP_API_REVISION 2u
+#define KPNP_API_REVISION 3u
 
 /* The library's version: major << 16 | minor << 8 | patch. */
 KPNP_API uint32_t kpnp_version(void);

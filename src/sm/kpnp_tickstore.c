@@ -875,6 +875,22 @@ kpnp_result kpnp_tickstore_tick_same(kpnp_tickstore *ts, kpnp_entity e)
 	return r;
 }
 
+kpnp_result kpnp_tickstore_mark_afresh(kpnp_tickstore *ts, kpnp_entity e)
+{
+	if (ts == NULL || e.v == 0u || e.v >= ts->cfg.entities) {
+		return KPNP_E_INVALID;
+	}
+	return ts->building == NONE ? KPNP_E_STATE : KPNP_OK;
+}
+
+bool kpnp_tickstore_afresh_after(const kpnp_tickstore *ts, kpnp_entity e, kpnp_tick row_tick)
+{
+	(void)ts;
+	(void)e;
+	(void)row_tick;
+	return false;
+}
+
 static void tick_keep(kpnp_tickstore *ts)
 {
 	uint32_t *idx = ts->idx_new;

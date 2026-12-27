@@ -216,18 +216,26 @@ kpnp_result kpnp_srv_check_level_desc(const kpnp_level_desc *d)
 	return KPNP_OK;
 }
 
-/* 8.1: the rows of a tick. */
-kpnp_result kpnp_srv_check_rows(const kpnp_rows *w)
-{
-	kpnp_result r = kpnp_check_size(w->size, sizeof *w, sizeof *w);
+/* The first size of kpnp_rows, up to afresh: a caller built before afresh set it, and marks nothing. */
+#define ROWS_FIRST offsetof(kpnp_rows, afresh)
+#if UINTPTR_MAX == UINT64_MAX
+_Static_assert(ROWS_FIRST == 40u, "the first size of kpnp_rows does not move (64-bit target)");
+#else
+_Static_assert(ROWS_FIRST == 24u, "the first size of kpnp_rows does not move (32-bit target)");
+#endif
 
-	if (r != KPNP_OK) {
-		return r;
+/* 8.1: the rows of a tick. The size is the first one or the struct's own, and none between, which would hold part of
+   the afresh pointer; *afresh is the marks of the rows, NULL for the first size. */
+kpnp_result kpnp_srv_check_rows(const kpnp_rows *w, const uint8_t **afresh)
+{
+	if (w->size != ROWS_FIRST && w->size != sizeof *w) {
+		return KPNP_E_STRUCT_SIZE;
 	}
 	if (!kpnp_arg_pad_zero(&w->pad, sizeof w->pad) || (w->count != 0u && (w->base == NULL ||
 	    w->class_of == NULL))) {
 		return KPNP_E_INVALID;
 	}
+	*afresh = w->size == sizeof *w ? w->afresh : NULL;
 	return KPNP_OK;
 }
 
