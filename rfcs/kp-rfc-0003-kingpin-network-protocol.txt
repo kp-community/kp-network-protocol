@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -17
+Category: Standards Track                                      Draft -18
 Updates: none                                              December 2026
 
 
@@ -3115,11 +3115,12 @@ Table of Contents
 
 14.3.  Classic Modules
 
-   Nothing in this document changes [GAMEAPI].  A classic module is
-   loaded and called exactly as Kingpin 1.21 loads and calls it, and
-   the bytes it writes through the game interface are delivered
-   unchanged: to protocol 32 clients as [P32] has them, to KPNP clients
-   inside LEGACY, except on a level beyond protocol 32, where they are
+   Nothing in this document changes [GAMEAPI].  KPNP changes nothing
+   in how a classic module is loaded and called: a server calls it for
+   a KPNP client as it does for a protocol 32 client.  The bytes the
+   module writes through the game interface are delivered unchanged:
+   to protocol 32 clients as [P32] has them, to KPNP clients inside
+   LEGACY, except on a level beyond protocol 32, where they are
    delivered as GAMEDATA items (Section 9.2).  A server MUST NOT
    alter, reorder or reinterpret those bytes for a KPNP client, beyond
    the test of their first byte in Section 9.2.  A classic module that
@@ -6205,3 +6206,7 @@ Appendix C.  Change Log
 
    o  Appendix B: B.64 (the registered layout of "parts" and
       "parts.wide") is opened.
+
+   Draft -18 (2026-12-27): Section 14.3 says that KPNP changes nothing
+   in how a classic module is loaded and called, in place of saying
+   that the module is called exactly as Kingpin 1.21 calls it.
