@@ -165,20 +165,6 @@ static kpnp_result config_judge(const kpnp_client_config *cfg, kpnp_param_ext *e
 	return r != KPNP_OK ? r : config_sized(cfg, ext, j);
 }
 
-/* 4.7: whether the offer lists an extension that needs a block: the bases are the server's to choose, and unknown
-   until its HELLO is read. */
-static bool offers_block(const kpnp_cli_offer *o)
-{
-	size_t i;
-
-	for (i = 0u; i < o->ext_n; i++) {
-		if (o->ext[i].needs_block) {
-			return true;
-		}
-	}
-	return false;
-}
-
 kpnp_result kpnp_cli_open(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver chosen)
 {
 	return kpnp_cli_open_with(c, cid, chosen, &c->offer);
@@ -191,7 +177,6 @@ kpnp_result kpnp_cli_open_with(kpnp_client *c, kpnp_conn_id cid, kpnp_proto_ver 
 	kpnp_params_config pc;
 	kpnp_result r;
 
-	dc.ext_pending = offers_block(offer);
 	params_config(offer, chosen, &pc);
 	r = kpnp_endpump_open(&c->conn, &c->conn_arena, &c->level_arena, &dc, &pc, c->now);
 	if (r == KPNP_OK) {

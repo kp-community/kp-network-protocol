@@ -281,9 +281,10 @@ static size_t offered_add(const kpnp_hello *ch, const kpnp_hello *sh, bool liste
 }
 
 /* 4.5, 4.7: every extension the recorded client offered whose name has the syntax of 4.7, into ext (their bytes in
-   the HELLO's body), none needing a block yet: exts_playable let through only those the library implements, which
-   need none, those the player's list names with a block, and those at base 0 (mark_blocks). A client may have listed more than the parameter state holds, so those the server's
-   HELLO lists come first and every one it activates is in the offer; how many. */
+   the HELLO's body), each as needing no block; mark_blocks then marks those the player's list names with a block
+   (exts_playable let through only those, those the library implements, which need none, and those at base 0). A
+   client may have listed more than the parameter state holds, so those the server's HELLO lists come first and every
+   one it activates is in the offer; how many. */
 static size_t offered_exts(const kpnp_hello *ch, const kpnp_hello *sh, kpnp_param_ext *ext)
 {
 	return offered_add(ch, sh, false, ext, offered_add(ch, sh, true, ext, 0u));

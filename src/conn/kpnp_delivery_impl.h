@@ -69,10 +69,13 @@ struct kpnp_delivery {
 	kpnp_delivery_config cfg;
 	kpnp_delivery_limits peer;     /* the pre-HELLO values of 4.5 until kpnp_delivery_peer_hello */
 	uint32_t peer_known;           /* 1 once the peer's HELLO has been given */
-	uint64_t ext_base[KPNP_DELIVERY_EXT_MAX]; /* the bases of the blocks of the active extensions (4.7), ext_n of them */
-	size_t ext_n;
-	uint32_t ext_given;            /* kpnp_delivery_ext_blocks has been called: the blocks are known, not pending */
 	kpnp_delivery_state state;
+	uint64_t *ext_base;            /* the bases of the blocks of the active extensions (4.7): room for cfg.ext_blocks,
+	                                  ext_n of them; NULL for none */
+	uint32_t ext_n;
+	uint8_t ext_given;             /* kpnp_delivery_ext_blocks has been called: the blocks are known, not pending */
+	uint8_t rx_given;              /* ext_given as it stood when the datagram being read arrived: its messages are
+	                                  judged by that, on arrival and when handed up */
 	kpnp_time_us opened;           /* the time of the first call */
 	kpnp_time_us now;              /* the latest time given */
 	kpnp_ackwin *ack;
@@ -137,11 +140,12 @@ struct kpnp_delivery {
 	kpnp_time_us tx_stalled_since;
 };
 
-/* 4.7, 6.3, 6.5: what a receiver does with a message of type t in place `in` from the side from (the frame rule of
-   kpnp/codec/frame.h, or what this connection's blocks make of it), and what this side may send there: a type in a
-   block of an extension active on the connection is read, odd or even, in D, S0 and (from a server) S1; while the
-   blocks are pending every type of 64 and above is read, and the session judges it; any other type is the frame rule's.
-   KPNP_E_INVALID for a NULL rule, a place or a side that is not one of the three and the two. */
+/* 4.7, 6.3, 6.5: what this side does with a message of type t in place `in` from the side from (the frame rule of
+   kpnp/codec/frame.h, or what this connection's blocks make of it): a type in a block of an extension active on the
+   connection is read, odd or even, in D, S0 and (from a server) S1; from the peer, while a client's blocks are
+   pending, every type of 64 and above is read, and the session judges it; any other type is the frame rule's, whose
+   refusals this has. From the peer, the blocks are those the datagram being read arrived under (rx_given); from this
+   side (what it may send), those known now. */
 kpnp_result kpnp_delivery_rule_of(const kpnp_delivery *d, kpnp_msg_type t, kpnp_reg_place in, kpnp_reg_from from,
 	uint32_t *rule);
 

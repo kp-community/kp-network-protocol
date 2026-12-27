@@ -63,6 +63,14 @@ static size_t received_bytes(const kpnp_delivery_config *cfg)
 	return kpnp_size_mul(one, received_streams(cfg));
 }
 
+/* 4.7: the table of the blocks' bases, one for each extension of this side's that needs a block, with its own
+   alignment; nothing for a side with none. */
+static size_t ext_bytes(const kpnp_delivery_config *cfg)
+{
+	return cfg->ext_blocks == 0u ? 0u
+	                             : kpnp_size_add(kpnp_size_mul(cfg->ext_blocks, sizeof(uint64_t)), DELIVERY_ALIGN_BYTES);
+}
+
 size_t kpnp_delivery_size(const kpnp_delivery_config *cfg)
 {
 	kpnp_ackwin_config ack;
@@ -80,6 +88,7 @@ size_t kpnp_delivery_size(const kpnp_delivery_config *cfg)
 	total = kpnp_size_add(total, received_bytes(cfg));
 	total = kpnp_size_add(total, cfg->direct_queue);
 	total = kpnp_size_add(total, kpnp_size_mul(codes, sizeof(uint64_t) + sizeof(kpnp_time_us)));
+	total = kpnp_size_add(total, ext_bytes(cfg));
 	return kpnp_size_add(total, kpnp_size_mul(DELIVERY_ALIGN_BYTES, 8u));
 }
 
@@ -109,7 +118,7 @@ static bool config_ok(const kpnp_delivery_config *cfg)
 	size_t i;
 
 	if ((cfg->side != KPNP_FROM_CLIENT && cfg->side != KPNP_FROM_SERVER) || cfg->history == 0u ||
-		cfg->own.window == 0u) {
+		cfg->own.window == 0u || cfg->ext_blocks > KPNP_DELIVERY_EXT_MAX) {
 		return false;
 	}
 	for (i = 0u; i < sent_streams(cfg); i++) {
@@ -133,6 +142,17 @@ static kpnp_delivery_limits pre_hello_limits(void)
 	return p;
 }
 
+/* 4.7: the table of the blocks' bases, room for cfg.ext_blocks of them; NULL, and true, for a side with none. */
+static bool place_ext(kpnp_delivery *d, cursor *c)
+{
+	if (d->cfg.ext_blocks == 0u) {
+		d->ext_base = NULL;
+		return true;
+	}
+	d->ext_base = cursor_take(c, (size_t)d->cfg.ext_blocks * sizeof *d->ext_base);
+	return d->ext_base != NULL;
+}
+
 /* Places every part of the object in the block after it; false when the block is too small (it is sized by
    kpnp_delivery_size, so this does not happen). */
 static bool place_parts(kpnp_delivery *d, cursor *c)
@@ -152,7 +172,7 @@ static bool place_parts(kpnp_delivery *d, cursor *c)
 	d->direct_buf = cursor_take(c, d->cfg.direct_queue);
 	d->diag_counts = cursor_take(c, codes * sizeof *d->diag_counts);
 	d->diag_last = cursor_take(c, codes * sizeof *d->diag_last);
-	return d->ack != NULL && d->pacing != NULL && d->tx[0] != NULL && d->rx[0] != NULL &&
+	return place_ext(d, c) && d->ack != NULL && d->pacing != NULL && d->tx[0] != NULL && d->rx[0] != NULL &&
 		(sent_streams(&d->cfg) < 2u || d->tx[1] != NULL) && (received_streams(&d->cfg) < 2u || d->rx[1] != NULL) &&
 		(d->cfg.direct_queue == 0u || d->direct_buf != NULL) && d->diag_counts != NULL && d->diag_last != NULL;
 }

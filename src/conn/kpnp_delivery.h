@@ -44,12 +44,14 @@ typedef struct kpnp_delivery_config {
 	size_t history;                     /* the acknowledgement window's history */
 	kpnp_pacing_config pacing;
 	uint32_t grease;                    /* 1: send one reserved type 48 to 62 after the HELLO (6.3, REQ-UNKNOWN-006) */
-	bool ext_pending;                   /* a client that offered an extension with a block: the blocks are known once the
-	                                       server's HELLO is read (kpnp_delivery_ext_blocks), and until then a type of
-	                                       64 and above is left to the session to judge (4.7, 6.3) */
+	uint32_t ext_blocks;                /* 4.7: this side's extensions that need a block, at most KPNP_DELIVERY_EXT_MAX:
+	                                       the most blocks the connection can have, for which the table is sized. On a
+	                                       client with one or more the blocks are pending until the server's HELLO is
+	                                       read (kpnp_delivery_ext_blocks): a type of 64 and above from the server is
+	                                       then left to the session to judge (6.3) */
 } kpnp_delivery_config;
 
-/* The most extension blocks one connection has (4.7): kpnp_params's KPNP_PARAMS_MAX_EXT. */
+/* The most extension blocks one connection has (4.7): kpnp_params's KPNP_PARAMS_MAX_EXT, which the endpoint asserts. */
 #define KPNP_DELIVERY_EXT_MAX 32u
 
 /* How a connection ended: the values of kpnp.h's KPNP_CAUSE_PEER, _CALLER, _PROTOCOL and _TIMEOUT. */
@@ -146,12 +148,14 @@ kpnp_result kpnp_delivery_cut(kpnp_delivery *d, kpnp_time_us now);
 kpnp_result kpnp_delivery_next(kpnp_delivery *d, kpnp_delivery_msg *m);
 
 /* 4.7: the blocks of the extensions active on the connection, as the bases of their 32 numbers: n of them (at most
-   KPNP_DELIVERY_EXT_MAX), each a multiple of 32 and at least 64, else KPNP_E_INVALID with nothing changed. From then
-   on a message whose type lies in a block is a message for the session in D, S0 and (from a server) S1, odd or
-   even, and a type of 64 and above in none follows 6.3: skipped when even, a protocol error when odd; the sender's
-   side takes the same blocks (kpnp_delivery_direct, kpnp_delivery_stream). It ends the pending state of
-   kpnp_delivery_config.ext_pending, during which every type of 64 and above is left to the session, which judges
-   it by 6.3 after the messages before it. Called once: KPNP_E_STATE the second time. KPNP_E_INVALID for NULL. */
+   kpnp_delivery_config.ext_blocks), each a multiple of 32 and at least 64, else KPNP_E_INVALID with nothing changed.
+   From then on a message whose type lies in a block is a message for the session in D, S0 and (from a server) S1,
+   odd or even, and a type of 64 and above in none follows 6.3: skipped when even, a protocol error when odd; the
+   sender's side takes the same blocks (kpnp_delivery_direct, kpnp_delivery_stream). It ends a client's pending
+   state (kpnp_delivery_config.ext_blocks), during which every type of 64 and above is left to the session, which
+   judges it by 6.3 after the messages before it. A datagram's messages are judged, on arrival and when handed up,
+   by the blocks as they stood when it arrived. Called once: KPNP_E_STATE the second time. KPNP_E_INVALID for
+   NULL. */
 kpnp_result kpnp_delivery_ext_blocks(kpnp_delivery *d, const uint64_t *bases, size_t n);
 
 /* Whether kpnp_delivery_next may still give a message of the datagrams received: false once every message it

@@ -386,7 +386,7 @@ static bool snap_msg(kpnp_client *c, kpnp_cli_demo *d, const kpnp_delivery_msg *
 /* 4.7: a type of 64 and above that lies in no active block, which the session skipped: not in the recording. */
 static bool skipped_ext(const kpnp_client *c, const kpnp_delivery_msg *m)
 {
-	return m->type.v >= KPNP_EXT_BASE_MIN && !kpnp_session_ext_owns(c->conn.sess, m->place, m->type);
+	return m->type.v >= KPNP_EXT_BASE_MIN && !kpnp_session_ext_owns(c->conn.sess, m->type, m->place);
 }
 
 /* A message the session took, but the server's HELLO, into the record of its datagram. S1 (FILEDATA, and an

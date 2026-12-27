@@ -510,7 +510,6 @@ static void check_event(side *x, const kpnp_session_event *e)
 	case KPNP_SESEV_GAME_BYTES:
 		CHECK(client && x->level_serial != 0u);
 		break;
-
 	default:
 		CHECK(file_event_ok(x, e));
 		break;

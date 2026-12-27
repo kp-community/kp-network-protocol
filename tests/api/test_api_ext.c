@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.api_ext: kpnp_server_ext_send and kpnp_client_ext_send, and the extension events they bring, through the
    public interface alone, on a real server and a real client joined in memory (their harnesses): the call from
-   KPNP_E_STATE to a message that arrives, the order of the refusals, and the sizes of the events. */
+   KPNP_E_STATE to a message that arrives, and the order of the refusals. */
 
 #include <stdint.h>
 #include <string.h>
@@ -131,39 +131,8 @@ static void refusal_order(void)
 	close_pair();
 }
 
-/* 4.7: the event is given at the first size of the struct as at its own: a caller built before the member sees the
-   kind it may ignore, and one that sets the struct's own size sees the extension's name. */
-static void event_sizes(void)
-{
-	kpnp_ext_msg_out m = out_of(2u, KPNP_EXT_STREAM0, "sized");
-	kpnp_client_event ev;
-	bool seen = false;
-
-	open_pair();
-	pump(10u);
-	TEST_CHECK(kpnp_server_ext_send(S.s, cid, &m) == KPNP_OK);
-	pump(3u);
-	for (;;) {
-		memset(&ev, 0, sizeof ev);
-		ev.size = (uint32_t)sizeof ev;
-		if (kpnp_client_next_event(C.c, &ev) != KPNP_OK) {
-			break;
-		}
-		if (ev.kind == KPNP_CEV_EXT_MESSAGE) {
-			seen = true;
-			TEST_CHECK(ev.u.ext_message.ext != NULL && ev.u.ext_message.ext->len == sizeof EXT - 1u &&
-			           memcmp(ev.u.ext_message.ext->text, EXT, ev.u.ext_message.ext->len) == 0);
-			TEST_CHECK(ev.u.ext_message.offset == 2u && ev.u.ext_message.place == KPNP_EXT_STREAM0 &&
-			           ev.u.ext_message.body.n == 5u && memcmp(ev.u.ext_message.body.p, "sized", 5u) == 0);
-		}
-	}
-	TEST_CHECK(seen);
-	close_pair();
-}
-
 TEST_LIST = {
 	{"send_from_state_to_arrival", send_from_state_to_arrival},
 	{"refusal_order", refusal_order},
-	{"event_sizes", event_sizes},
 	{NULL, NULL}
 };

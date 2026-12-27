@@ -3,75 +3,34 @@
 
 #include "conn/kpnp_session_ext.h"
 
-#include <string.h>
-
 #include "base/kpnp_arith.h"
+#include "base/kpnp_registry.h"
+#include "conn/kpnp_session_hold.h"
 #include "conn/kpnp_session_impl.h"
 
-bool kpnp_session_ext_owns(const kpnp_session *s, kpnp_reg_place place, kpnp_msg_type t)
+/* 4.7, 6.4: a place a message of an extension's from side may travel in: D, S0, and S1 from a server. */
+static bool ext_place(kpnp_reg_place place, kpnp_reg_from side)
 {
-	bool in = place == KPNP_PLACE_D || place == KPNP_PLACE_S0 || (place == KPNP_PLACE_S1 && s->side == KPNP_FROM_CLIENT);
-
-	return in && kpnp_params_ext_owns(s->params, t.v);
+	return place == KPNP_PLACE_D || place == KPNP_PLACE_S0 || (place == KPNP_PLACE_S1 && side == KPNP_FROM_SERVER);
 }
 
-kpnp_result kpnp_session_ext_rx(kpnp_session *s, kpnp_msg_type t, kpnp_reg_place place, kpnp_span body)
+bool kpnp_session_ext_owns(const kpnp_session *s, kpnp_msg_type t, kpnp_reg_place place)
 {
-	kpnp_session_event *e = kpnp_session_event_push(s, KPNP_SESEV_EXT_MESSAGE);
+	return t.v >= KPNP_EXT_BASE_MIN && ext_place(place, kpnp_reg_peer_of(s->side)) &&
+	       kpnp_params_ext_owns(s->params, t.v);
+}
 
+void kpnp_session_ext_rx(kpnp_session *s, kpnp_msg_type t, kpnp_reg_place place, kpnp_span body)
+{
+	kpnp_session_event *e;
+
+	if (place == KPNP_PLACE_S0 && kpnp_session_hold_ext(s, t, body)) {
+		return; /* behind the messages of stream 0 the hold queue holds */
+	}
+	e = kpnp_session_event_push(s, KPNP_SESEV_EXT_MESSAGE);
 	e->type = t;
 	e->place = place;
 	e->record = body;
-	return KPNP_OK;
-}
-
-const kpnp_ext_name *kpnp_session_ext_name(const kpnp_session *s, kpnp_msg_type t, uint32_t *offset)
-{
-	size_t i;
-
-	for (i = 0u; i < kpnp_params_active_ext_count(s->params); i++) {
-		const kpnp_param_ext *e = kpnp_params_active_ext_at(s->params, i);
-
-		if (e->base != 0u && t.v >= e->base && t.v - e->base < KPNP_EXT_BLOCK) {
-			*offset = (uint32_t)(t.v - e->base); /* below KPNP_EXT_BLOCK */
-			return &e->name;
-		}
-	}
-	return NULL;
-}
-
-bool kpnp_session_ext_type(const kpnp_session *s, const char *name, size_t offset, kpnp_msg_type *t)
-{
-	kpnp_span want = kpnp_span_of(name, strlen(name));
-	size_t i;
-
-	for (i = 0u; i < kpnp_params_active_ext_count(s->params) && offset < KPNP_EXT_BLOCK; i++) {
-		const kpnp_param_ext *e = kpnp_params_active_ext_at(s->params, i);
-
-		if (e->base != 0u && kpnp_span_eq(kpnp_ext_name_span(&e->name), want)) {
-			*t = kpnp_msg_type_of(e->base + offset);
-			return true;
-		}
-	}
-	return false;
-}
-
-size_t kpnp_session_ext_bases(const kpnp_session *s, uint64_t *out, size_t cap)
-{
-	size_t n = 0u;
-	size_t i;
-
-	for (i = 0u; i < kpnp_params_active_ext_count(s->params); i++) {
-		uint64_t base = kpnp_params_active_ext_at(s->params, i)->base;
-
-		if (base != 0u) {
-			if (n < cap) {
-				out[n] = base;
-			}
-			n++;
-		}
-	}
-	return n;
 }
 
 /* The action kind of place, which the caller has judged to be D, S0 or S1. */
@@ -88,14 +47,11 @@ kpnp_result kpnp_session_ext_send(kpnp_session *s, kpnp_msg_type t, kpnp_reg_pla
 {
 	kpnp_session_action *a;
 	kpnp_result r = kpnp_session_gate_send(s, now);
-	bool sendable;
 
 	if (r != KPNP_OK) {
 		return r;
 	}
-	sendable = (place == KPNP_PLACE_D || place == KPNP_PLACE_S0 || (place == KPNP_PLACE_S1 && s->side == KPNP_FROM_SERVER)) &&
-		kpnp_params_ext_owns(s->params, t.v) && kpnp_span_valid(body);
-	if (!sendable) {
+	if (!ext_place(place, s->side) || !kpnp_params_ext_owns(s->params, t.v) || !kpnp_span_valid(body)) {
 		return KPNP_E_INVALID;
 	}
 	s->now = now;

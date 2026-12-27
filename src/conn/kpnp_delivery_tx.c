@@ -46,9 +46,10 @@ static uint64_t framed_bytes(kpnp_msg_type t, size_t body)
 	return (uint64_t)kpnp_varint_size(t.v) + kpnp_varint_size(body) + body;
 }
 
-/* 6.3, 6.5, 4.7: whether this side may send a message of type t in place `in`: a core type of this side allowed there,
-   a type in the block of an extension active on the connection, or a type a receiver skips; never one with the lowest bit set that this document does not define, and never
-   STREAM or CLOSE from the caller, which this layer writes itself. */
+/* 6.3, 6.5, 4.7: whether this side may send a message of type t in place `in`: a core type of this side allowed
+   there, a type in the block of an extension active on the connection, or a type a receiver skips; never one with
+   the lowest bit set that this document does not define, and never STREAM or CLOSE from the caller, which this layer
+   writes itself. */
 static bool may_send_in(const kpnp_delivery *d, kpnp_msg_type t, kpnp_reg_place in)
 {
 	uint32_t rule = 0u;

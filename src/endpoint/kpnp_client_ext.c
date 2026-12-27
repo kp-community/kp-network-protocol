@@ -4,33 +4,14 @@
    message's type, the limits and the room are checked, and the session queues the message as an action that is
    carried out before the call returns. */
 
-#include "base/kpnp_bytes.h"
+#include <string.h>
+
 #include "conn/kpnp_session_ext.h"
 #include "endpoint/kpnp_client_impl.h"
 #include "endpoint/kpnp_endargs.h"
 
-/* 4.7: the message of type t in place, whose body is len bytes, within the limits of the peer: a stream message at
-   its max_message, a direct one within one datagram (no move to stream 0). */
-static kpnp_result limit_ok(const kpnp_client *c, kpnp_msg_type t, uint32_t place, size_t len)
-{
-	if (place == KPNP_EXT_DIRECT) {
-		return len > kpnp_delivery_direct_max_for(c->conn.d, t) ? KPNP_E_LIMIT : KPNP_OK;
-	}
-	return (uint64_t)len > kpnp_params_peer_limits(kpnp_session_params(c->conn.sess))->max_message ? KPNP_E_LIMIT
-	                                                                                               : KPNP_OK;
-}
-
-/* Whether the queue the message goes in has room for it now (the figures leave out what the session holds). */
-static bool room_ok(const kpnp_client *c, uint32_t place, kpnp_msg_type t, size_t len)
-{
-	if (place == KPNP_EXT_DIRECT) {
-		return kpnp_endpump_ungrouped_room(&c->conn) >= (uint64_t)len + KPNP_DELIVERY_DIRECT_ENTRY;
-	}
-	return kpnp_endpump_s0_room(&c->conn) >= (uint64_t)kpnp_framed_size(t, len);
-}
-
-/* The connection, connected and not closing: KPNP_E_STATE before KPNP_CEV_CONNECTED, KPNP_E_CLOSED once it is
-   closing or over. */
+/* The connection, connected and not closing, in the order of the client's other sends: KPNP_E_CLOSED once it is
+   closing or over, KPNP_E_STATE before KPNP_CEV_CONNECTED. */
 static kpnp_result gate(const kpnp_client *c)
 {
 	kpnp_result r = kpnp_cli_live(c);
@@ -38,15 +19,20 @@ static kpnp_result gate(const kpnp_client *c)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (c->state != KPNP_CLI_KPNP || !c->connected) {
+	if (c->state != KPNP_CLI_KPNP) {
 		return KPNP_E_STATE;
 	}
-	return kpnp_endpump_closing(&c->conn) ? KPNP_E_CLOSED : KPNP_OK;
+	if (kpnp_endpump_closing(&c->conn)) {
+		return KPNP_E_CLOSED;
+	}
+	return c->connected ? KPNP_OK : KPNP_E_STATE;
 }
 
 /* 4.7 */
 kpnp_result kpnp_client_ext_send(kpnp_client *c, const kpnp_ext_msg_out *m)
 {
+	const kpnp_param_ext *e;
+	kpnp_reg_place place;
 	kpnp_msg_type t;
 	kpnp_result r;
 
@@ -60,17 +46,20 @@ kpnp_result kpnp_client_ext_send(kpnp_client *c, const kpnp_ext_msg_out *m)
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (!kpnp_session_ext_type(c->conn.sess, m->ext, m->offset, &t)) {
+	e = kpnp_params_ext_named(kpnp_session_params(c->conn.sess), kpnp_span_of(m->ext, strlen(m->ext)));
+	if (e == NULL) {
 		return KPNP_E_INVALID;
 	}
-	r = limit_ok(c, t, m->place, m->body.n);
-	if (r == KPNP_OK && !room_ok(c, m->place, t, m->body.n)) {
+	t = kpnp_msg_type_of(e->base + m->offset); /* the offset is below 32 (kpnp_args_ext_msg) */
+	place = (kpnp_reg_place)m->place;          /* the values of KPNP_EXT_* (kpnp_endargs.h) */
+	r = kpnp_endpump_ext_limit(&c->conn, t, place, m->body.n);
+	if (r == KPNP_OK && !kpnp_endpump_ext_fits(&c->conn, t, place, m->body.n)) {
 		r = KPNP_E_BUFFER;
 	}
 	if (r != KPNP_OK) {
 		return r;
 	}
-	r = kpnp_session_ext_send(c->conn.sess, t, (kpnp_reg_place)m->place, m->body, c->now);
+	r = kpnp_session_ext_send(c->conn.sess, t, place, m->body, c->now);
 	kpnp_cli_drain(c);
 	kpnp_cli_check_end(c);
 	return r;

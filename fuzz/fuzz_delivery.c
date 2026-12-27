@@ -5,8 +5,9 @@
      byte 0: config (bit 0: side 0=client, 1=server; bit 1: grease; bit 2: ignore_rate;
                      bits 3..4: own window index; bits 5..6: history index)
      byte 1: own max_message index (bits 0..1), own ack_delay index (bits 2..3), start time index (bits 4..5),
-             extension blocks (bits 6..7: 0 none; 1 pending, a client that offered a block; 2 the block 64; 3 the
-             blocks 96 and 128)
+             extension blocks (bits 6..7: 0 none; 1 a client that offered a block: pending until the first stream 0
+             message is handed up, when it is given the block 64 in the middle of that datagram's messages, as a
+             client given the server's HELLO; 2 the block 64; 3 the blocks 96 and 128)
      rest:   a sequence of operations: receive crafted/raw datagrams, cut, queue stream/direct messages,
              peer_hello, peer_rate, advance time, backwards time, poll, short-buffer poll, wake-and-poll, close.
 
@@ -18,7 +19,8 @@
         every direct message sent is, type, length and body, the oldest queued one still waiting, those before it
         having expired (an empty PAD or the reserved type may be the keep-alive's or the grease);
      2. delivered stream bytes only grow, and every stream message handed up (skipping KPNP_MSG_SKIP types)
-        matches the first copy of those bytes received across accepted datagrams;
+        matches the first copy of those bytes received across accepted datagrams; every message handed up is one
+        the model reads, by the blocks the datagram being read arrived under;
      3. empty datagrams sent never outnumber datagrams received;
      4. nothing is sent after a peer CLOSE or after local closing finishes (at most 3 CLOSE-only datagrams within
         5 s of the first when closing locally or on protocol error);
@@ -66,7 +68,7 @@ static const uint64_t g_send_types[] = {
 	KPNP_MSG_HELLO, KPNP_MSG_PARAM, KPNP_MSG_LEVEL, KPNP_MSG_SNAP,
 	KPNP_MSG_INPUT, KPNP_MSG_EVENT, KPNP_MSG_CEVENT, KPNP_MSG_COMMAND,
 	KPNP_MSG_LEGACY, KPNP_MSG_GAMEDATA, KPNP_MSG_FILEDATA, KPNP_MSG_PAD,
-	KPNP_MSG_STREAM, KPNP_MSG_CLOSE, 48u, 64u, 65u,
+	KPNP_MSG_STREAM, KPNP_MSG_CLOSE, 48u, 64u, 65u, 96u, 97u, 159u, 160u,
 };
 
 static uint8_t g_arena_mem[ARENA_BYTES];
@@ -107,7 +109,10 @@ typedef struct deliv_state {
 	kpnp_delivery *d;
 	uint64_t base[2];            /* the bases of the extension blocks given to the object, nbase of them */
 	size_t nbase;
-	bool pending;                /* the blocks are pending: every type of 64 and above is read */
+	bool pending;                /* a client's blocks are pending: every type of 64 and above from the peer is read */
+	bool give_on_s0;             /* the block 64 is given when the next stream 0 message is handed up */
+	size_t rx_nbase;             /* nbase and pending as they stood when the datagram being read arrived */
+	bool rx_pending;
 	kpnp_reg_from side;
 	kpnp_reg_from peer_side;
 	uint64_t own_window;
@@ -136,40 +141,52 @@ typedef struct deliv_state {
 	bool last_poll_quiet;
 } deliv_state;
 
-/* What a receiver does with type t in place from side from, as the model of 4.7 and 6.3 has it: a type in a block the
-   object was given is read (not on stream 1 from a client), while the blocks are pending every type of 64 and above
-   is read, and any other is the frame rule's. */
+/* What a side does with type t in place from side from, as the model of 4.7 and 6.3 has it: a type in a block the
+   object was given is read (not on stream 1 from a client), while a client's blocks are pending every type of 64 and
+   above from the peer is read, and any other is the frame rule's. The peer's messages are judged by the blocks the
+   datagram being read arrived under, this side's by those it has now. */
 static kpnp_result model_rule(const deliv_state *st, uint64_t t, kpnp_reg_place place, kpnp_reg_from from,
 	uint32_t *rule)
 {
+	bool peer = from == st->peer_side;
 	bool placed = place != KPNP_PLACE_S1 || from == KPNP_FROM_SERVER;
+	size_t nbase = peer ? st->rx_nbase : st->nbase;
 	size_t i;
 
-	for (i = 0u; i < st->nbase; i++) {
+	for (i = 0u; i < nbase; i++) {
 		if (placed && t >= st->base[i] && t - st->base[i] < KPNP_EXT_BLOCK) {
 			*rule = KPNP_MSG_READ;
 			return KPNP_OK;
 		}
 	}
-	if (placed && st->pending && t >= KPNP_EXT_BASE_MIN) {
+	if (placed && peer && st->rx_pending && t >= KPNP_EXT_BASE_MIN) {
 		*rule = KPNP_MSG_READ;
 		return KPNP_OK;
 	}
 	return kpnp_frame_rule(kpnp_msg_type_of(t), place, from, rule);
 }
 
-/* The extension blocks of mode (byte 1, bits 6..7): none or pending give none; 2 gives the block 64, 3 the blocks 96
-   and 128; a second call is refused. */
+/* The extension blocks of mode (byte 1, bits 6..7) given to the object: 2 the block 64, 3 the blocks 96 and 128, 1
+   the block 64 of a pending client (when it reads the server's HELLO); a second call is refused. */
 static void give_blocks(deliv_state *st, uint8_t mode)
 {
-	if (mode < 2u) {
-		return;
-	}
-	st->nbase = mode == 2u ? 1u : 2u;
-	st->base[0] = mode == 2u ? 64u : 96u;
+	st->nbase = mode == 3u ? 2u : 1u;
+	st->base[0] = mode == 3u ? 96u : 64u;
 	st->base[1] = 128u;
+	st->pending = false;
 	CHECK(kpnp_delivery_ext_blocks(st->d, st->base, st->nbase) == KPNP_OK);
 	CHECK(kpnp_delivery_ext_blocks(st->d, st->base, st->nbase) == KPNP_E_STATE);
+}
+
+/* The blocks the object is made for in mode (byte 1, bits 6..7), and a client's pending state of mode 1. */
+static uint32_t ext_mode(deliv_state *st, uint8_t mode)
+{
+	st->pending = mode == 1u && st->side == KPNP_FROM_CLIENT;
+	st->give_on_s0 = st->pending;
+	if (mode == 0u) {
+		return 0u;
+	}
+	return mode == 3u ? 2u : 1u;
 }
 
 static bool side_sends_stream(const deliv_state *st, uint64_t sid)
@@ -458,11 +475,18 @@ static void drain_next_messages(deliv_state *st)
 	kpnp_result res;
 
 	while ((res = kpnp_delivery_next(st->d, &m)) == KPNP_OK) {
+		uint32_t rule = 0u;
+
+		CHECK(model_rule(st, m.type.v, m.place, st->peer_side, &rule) == KPNP_OK && rule == KPNP_MSG_READ);
 		if (m.place == KPNP_PLACE_S0 || m.place == KPNP_PLACE_S1) {
 			verify_stream_msg(st, &m);
 		} else {
 			CHECK(m.place == KPNP_PLACE_D);
 			CHECK(m.type.v != KPNP_MSG_STREAM && m.type.v != KPNP_MSG_CLOSE && m.type.v != KPNP_MSG_PAD);
+		}
+		if (st->give_on_s0 && m.place == KPNP_PLACE_S0) {
+			st->give_on_s0 = false;
+			give_blocks(st, 1u); /* the messages of this datagram are still judged as pending */
 		}
 	}
 	CHECK(res == KPNP_EMPTY);
@@ -523,6 +547,15 @@ static bool dg_has_direct_read(const deliv_state *st, const uint8_t *buf, size_t
 	return false;
 }
 
+/* A datagram the object will read (accepted, the connection open) is judged by the blocks as they stand now. */
+static void latch_blocks(deliv_state *st, bool accepted)
+{
+	if (accepted && !st->closed_by_peer && !st->closed_locally && !st->ended_permanently) {
+		st->rx_nbase = st->nbase;
+		st->rx_pending = st->pending;
+	}
+}
+
 static void feed_datagram(deliv_state *st, const uint8_t *buf, size_t n)
 {
 	size_t hlen = 0u;
@@ -536,6 +569,7 @@ static void feed_datagram(deliv_state *st, const uint8_t *buf, size_t n)
 		memcpy(g_dg_live, buf, n);
 	}
 	accepted_shape = classify_incoming(st, g_dg_live, n, &hlen, &seq16);
+	latch_blocks(st, accepted_shape);
 	res = kpnp_delivery_datagram(st->d, kpnp_span_of(g_dg_live, n), kpnp_time_of(st->now));
 	note_d_now(st);
 	if (st->closed_by_peer || st->closed_locally || st->ended_permanently) {
@@ -1024,10 +1058,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	cfg.pacing.close_gap = kpnp_dur_of(50000u);
 	cfg.pacing.ignore_rate = (data[0] >> 2) & 1u;
 	cfg.grease = st.grease_on;
-	st.pending = (data[1] >> 6) == 1u;
-	cfg.ext_pending = st.pending;
+	cfg.ext_blocks = ext_mode(&st, data[1] >> 6);
 	CHECK(kpnp_delivery_create(&arena, &cfg, kpnp_time_of(st.now), &st.d) == KPNP_OK);
-	give_blocks(&st, data[1] >> 6);
+	if ((data[1] >> 6) >= 2u) {
+		give_blocks(&st, data[1] >> 6);
+	}
 	memset(g_rx_seen, 0, sizeof g_rx_seen);
 	memset(g_rx_bytes, 0, sizeof g_rx_bytes);
 

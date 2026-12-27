@@ -18,7 +18,6 @@
 #include "base/kpnp_arith.h"
 #include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_events.h"
-#include "conn/kpnp_session_ext.h"
 #include "conn/kpnp_session_snap_rx.h"
 #include "endpoint/kpnp_client_impl.h"
 
@@ -159,29 +158,22 @@ static void game_bytes_event(kpnp_client *c, const kpnp_session_event *v)
 	}
 }
 
-/* 4.7: the blocks of the extensions active on the connection into its delivery, now that its session has read the
-   server's HELLO: a message of a block is then read, and a type of 64 and above in none is judged as 6.3 says. */
-static void ext_blocks_to_delivery(kpnp_client *c)
-{
-	uint64_t bases[KPNP_PARAMS_MAX_EXT];
-	size_t n = kpnp_session_ext_bases(c->conn.sess, bases, KPNP_PARAMS_MAX_EXT);
-
-	(void)kpnp_delivery_ext_blocks(c->conn.d, bases, n);
-}
-
 /* 4.7: a message of an extension's block: its body into the store, the extension's name (in the connection's
-   memory), the offset and the place. Dropped, and counted, when the body does not fit. */
+   memory), the offset and the place. The session gives the event only for a type of an active block, and the sink is
+   called with room for a body within the client's own limits: one the store cannot take is this side's fault, as for
+   a file's bytes. */
 static void ext_message_event(kpnp_client *c, const kpnp_session_event *v)
 {
-	uint32_t offset = 0u;
-	const kpnp_ext_name *name = kpnp_session_ext_name(c->conn.sess, v->type, &offset);
-	kpnp_cli_event *e = name != NULL ? kpnp_cli_push_bytes(c, KPNP_CEV_EXT_MESSAGE, v->record) : NULL;
+	const kpnp_param_ext *x = kpnp_params_ext_of(kpnp_session_params(c->conn.sess), v->type.v);
+	kpnp_cli_event *e = x != NULL ? kpnp_cli_push_bytes(c, KPNP_CEV_EXT_MESSAGE, v->record) : NULL;
 
-	if (e != NULL) {
-		e->ev.u.ext_message.ext = name;
-		e->ev.u.ext_message.offset = offset;
-		e->ev.u.ext_message.place = (uint32_t)v->place; /* the values of KPNP_EXT_* (kpnp_endargs.h) */
+	if (e == NULL) {
+		kpnp_endpump_fault(&c->conn, KPNP_E_NOMEM, c->now);
+		return;
 	}
+	e->ev.u.ext_message.ext = &x->name;
+	e->ev.u.ext_message.offset = (uint32_t)(v->type.v - x->base); /* below 32: the type lies in its block */
+	e->ev.u.ext_message.place = (uint32_t)v->place;                /* the values of KPNP_EXT_* (kpnp_endargs.h) */
 }
 
 /* 7.5: a table, read from its declaration as the session took it; one that does not read is dropped and counted. */
@@ -285,7 +277,7 @@ void kpnp_cli_sink(void *owner, const kpnp_session_event *v)
 	case KPNP_SESEV_CONNECTED:
 		e = kpnp_cli_push(c, KPNP_CEV_CONNECTED, false);
 		kpnp_endpump_hello(&c->conn, &e->ev.u.connected);
-		ext_blocks_to_delivery(c);
+		kpnp_endpump_ext_blocks(&c->conn, c->now);
 		c->connected = true;
 		break;
 	case KPNP_SESEV_PARAM:

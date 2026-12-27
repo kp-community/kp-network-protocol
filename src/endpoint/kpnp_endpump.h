@@ -219,6 +219,10 @@ size_t kpnp_endpump_arena_room(const kpnp_limits *l, kpnp_room_kind kind);
 /* What a connection's arena needs besides stream 0's queue, for a session of probe. */
 size_t kpnp_endpump_conn_fixed(kpnp_reg_from side, const kpnp_delivery_limits *own, const kpnp_params_config *probe);
 
+/* 4.7: the extensions of p's list that need a block: the size of delivery's table of blocks
+   (kpnp_delivery_config.ext_blocks), which kpnp_endpump_conn_fixed and kpnp_endpump_open set from it. */
+uint32_t kpnp_endpump_ext_blocks_of(const kpnp_params_config *p);
+
 /* ---- the connection (kpnp_endpump.c) ---- */
 
 /* The bytes of a connection's arena besides delivery and the session, before the arena's own slack: the parts
@@ -291,6 +295,20 @@ uint64_t kpnp_endpump_s1_room(const kpnp_endconn *c);
 /* The queue bytes the direct queue takes now for a message of no group (one that makes no other give way), less
    the direct bytes held (0 at least). */
 uint64_t kpnp_endpump_ungrouped_room(const kpnp_endconn *c);
+
+/* 4.7: a message of an extension's block of type t to send in place (D, S0 or S1), whose body is len bytes, within
+   the peer's limits: on a stream its max_message, directly what one datagram at its mtu carries (no move to stream
+   0); KPNP_E_LIMIT otherwise. */
+kpnp_result kpnp_endpump_ext_limit(const kpnp_endconn *c, kpnp_msg_type t, kpnp_reg_place place, size_t len);
+
+/* 4.7: whether the queue that message goes in has room for it now, by the figures above: the direct queue's room for
+   a message of no group, or stream 0's or stream 1's. */
+bool kpnp_endpump_ext_fits(const kpnp_endconn *c, kpnp_msg_type t, kpnp_reg_place place, size_t len);
+
+/* 4.7: the blocks of the extensions active on the connection into its delivery, once its session has read the peer's
+   HELLO (the CONNECTED event). Delivery's table was sized for this side's extensions that need a block, which bound
+   the active blocks; a refusal is this side's fault (kpnp_endpump_fault). */
+void kpnp_endpump_ext_blocks(kpnp_endconn *c, kpnp_time_us now);
 
 /* 4.5, 4.7: what the CONNECTED event points to, in the connection's arena. */
 void kpnp_endpump_hello(const kpnp_endconn *c, kpnp_ev_hello *h);

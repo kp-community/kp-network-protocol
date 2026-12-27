@@ -60,12 +60,12 @@ static bool in_block(const kpnp_delivery *d, kpnp_msg_type t)
 kpnp_result kpnp_delivery_rule_of(const kpnp_delivery *d, kpnp_msg_type t, kpnp_reg_place in, kpnp_reg_from from,
 	uint32_t *rule)
 {
-	bool known = (in == KPNP_PLACE_D || in == KPNP_PLACE_S0 || (in == KPNP_PLACE_S1 && from == KPNP_FROM_SERVER)) &&
-		(from == KPNP_FROM_CLIENT || from == KPNP_FROM_SERVER);
+	bool peer = from == peer_side(d);
+	bool given = (peer ? d->rx_given : d->ext_given) != 0u;
+	bool placed = in == KPNP_PLACE_D || in == KPNP_PLACE_S0 || (in == KPNP_PLACE_S1 && from == KPNP_FROM_SERVER);
+	bool pending = peer && !given && d->cfg.side == KPNP_FROM_CLIENT && d->cfg.ext_blocks != 0u;
 
-	bool pending = d->cfg.ext_pending && d->ext_given == 0u && t.v >= KPNP_EXT_BASE_MIN;
-
-	if (rule != NULL && known && (pending || in_block(d, t))) {
+	if (placed && t.v >= KPNP_EXT_BASE_MIN && (pending || (given && in_block(d, t)))) {
 		*rule = KPNP_MSG_READ;
 		return KPNP_OK;
 	}
@@ -82,13 +82,18 @@ kpnp_result kpnp_delivery_ext_blocks(kpnp_delivery *d, const uint64_t *bases, si
 	if (d->ext_given != 0u) {
 		return KPNP_E_STATE;
 	}
+	if (n > d->cfg.ext_blocks) {
+		return KPNP_E_INVALID;
+	}
 	for (i = 0u; i < n; i++) {
-		if (i == KPNP_DELIVERY_EXT_MAX || bases[i] < KPNP_EXT_BASE_MIN || bases[i] % KPNP_EXT_BLOCK != 0u) {
+		if (bases[i] < KPNP_EXT_BASE_MIN || bases[i] % KPNP_EXT_BLOCK != 0u) {
 			return KPNP_E_INVALID;
 		}
-		d->ext_base[i] = bases[i];
 	}
-	d->ext_n = n;
+	for (i = 0u; i < n; i++) {
+		d->ext_base[i] = bases[i]; /* the table has room for cfg.ext_blocks */
+	}
+	d->ext_n = (uint32_t)n; /* at most cfg.ext_blocks, a uint32_t */
 	d->ext_given = 1u;
 	return KPNP_OK;
 }
@@ -575,6 +580,7 @@ kpnp_result kpnp_delivery_datagram(kpnp_delivery *d, kpnp_span dg, kpnp_time_us 
 	}
 	d->rx_was_newest = (rx_class == KPNP_RX_NEWER) ? 1u : 0u;
 	d->rx_datagram = dg;
+	d->rx_given = d->ext_given; /* no direct message of the datagram before waits (kpnp_delivery_can_carry) */
 	receive(d, &h, asks_ack, now);
 	d->rx_pos = header_len;
 	d->rx_limit = dg.n;
@@ -622,7 +628,7 @@ static kpnp_result next_direct(kpnp_delivery *d, kpnp_delivery_msg *m)
 		return KPNP_EMPTY;
 	}
 	d->rx_pos += left - it.rest.n;
-	if (kpnp_delivery_rule_of(d, v.type, KPNP_PLACE_D, peer_side(d), &rule) != KPNP_OK || rule == KPNP_MSG_SKIP ||
+	if (kpnp_delivery_rule_of(d, v.type, KPNP_PLACE_D, peer_side(d), &rule) != KPNP_OK || rule != KPNP_MSG_READ ||
 		v.type.v == KPNP_MSG_PAD || v.type.v == KPNP_MSG_STREAM || v.type.v == KPNP_MSG_CLOSE) {
 		return KPNP_EMPTY;
 	}

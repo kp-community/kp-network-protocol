@@ -243,11 +243,23 @@ size_t kpnp_endpump_arena_room(const kpnp_limits *l, kpnp_room_kind kind)
 	return kpnp_endpump_pool_room(l);
 }
 
+uint32_t kpnp_endpump_ext_blocks_of(const kpnp_params_config *p)
+{
+	uint32_t n = 0u;
+	size_t i;
+
+	for (i = 0u; i < p->ext_count; i++) {
+		n += p->ext[i].needs_block ? 1u : 0u; /* at most KPNP_PARAMS_MAX_EXT: kpnp_params_config_check */
+	}
+	return n;
+}
+
 size_t kpnp_endpump_conn_fixed(kpnp_reg_from side, const kpnp_delivery_limits *own, const kpnp_params_config *probe)
 {
 	kpnp_delivery_config d = kpnp_endpump_delivery_config(side, kpnp_conn_id_of(0u), own, 0u, false);
 	size_t n;
 
+	d.ext_blocks = kpnp_endpump_ext_blocks_of(probe);
 	n = kpnp_size_add(kpnp_delivery_size(&d), kpnp_session_need(probe));
 	return kpnp_size_add(kpnp_size_add(n, kpnp_endpump_conn_extra()), ARENA_SLACK);
 }

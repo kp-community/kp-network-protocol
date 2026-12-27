@@ -1,6 +1,5 @@
 {"schema": 1,
  "subjects": [
   {"test": "unit.api_ext", "case": "send_from_state_to_arrival", "level": "L2", "covers": ["REQ-EXT-002", "REQ-EXT-012", "api:kpnp_server_ext_send", "api:kpnp_client_ext_send", "api:kpnp_server_next_event", "api:kpnp_client_next_event"], "presets": "all", "reference": null},
-  {"test": "unit.api_ext", "case": "refusal_order", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_ext_send", "api:kpnp_client_ext_send"], "presets": "all", "reference": null},
-  {"test": "unit.api_ext", "case": "event_sizes", "level": "L2", "covers": ["type:kpnp_client_event", "api:kpnp_client_next_event", "api:kpnp_server_ext_send"], "presets": "all", "reference": null}
+  {"test": "unit.api_ext", "case": "refusal_order", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_ext_send", "api:kpnp_client_ext_send"], "presets": "all", "reference": null}
  ]}

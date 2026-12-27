@@ -1,14 +1,16 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* A server's hold queue (10): the COMMAND, USERINFO and CEVENT messages it may not act on at once, in stream 0's
-   order, each held until the command its "after" names is applied or its wait of one second is over
-   (REQ-INPUT-008), and the COMMAND rate (REQ-INPUT-007). Its struct is kpnp_session_hold.c's; the session holds a
-   pointer to it, NULL on a client. A held message's text is a span into one ring of bytes the queue owns; a held
-   CEVENT's text is the records of it that passed its class's allowance (9.5), released through the events area's
-   cursor (kpnp_session_events.h), one event a record, and nothing behind it is released until that cursor ends. */
+/* A server's hold queue (10): the COMMAND, USERINFO and CEVENT messages it may not act on at once, and the messages
+   of an extension's block inside stream 0 behind them (4.7), in stream 0's order, each held until the command its
+   "after" names is applied or its wait of one second is over (REQ-INPUT-008), and the COMMAND rate (REQ-INPUT-007).
+   Its struct is kpnp_session_hold.c's; the session holds a pointer to it, NULL on a client. A held message's text is
+   a span into one ring of bytes the queue owns; a held CEVENT's text is the records of it that passed its class's
+   allowance (9.5), released through the events area's cursor (kpnp_session_events.h), one event a record, and
+   nothing behind it is released until that cursor ends. */
 
 #ifndef KPNP_SESSION_HOLD_H
 #define KPNP_SESSION_HOLD_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -45,6 +47,14 @@ void kpnp_session_hold_cevent(kpnp_session *s, kpnp_cmd_num after, kpnp_span rec
    records stays in the message kpnp_session_recv was given, uncopied, which lives until no event waits; count of
    them are given, as the events area's counts say. */
 void kpnp_session_hold_cevent_now(kpnp_session *s, kpnp_cmd_num after, kpnp_span records, uint32_t count);
+
+/* 4.7, 10: server: a message of an extension's block inside stream 0 (kpnp_session_ext_rx) keeps stream 0's order
+   with the messages the queue holds: false, nothing done, when none is held (it is given at once); else it joins the
+   end of the queue, copied, and is released when it reaches the head, as a USERINFO is. One larger than
+   KPNP_SESSION_HOLD_TEXT is not copied: as kpnp_session_hold_cevent_now, every message held goes first, in order, and
+   then it, at once (its body stays in the message kpnp_session_recv was given, which lives until no event waits).
+   True when the queue took it. Nothing on a client. */
+bool kpnp_session_hold_ext(kpnp_session *s, kpnp_msg_type t, kpnp_span body);
 
 /* 7.1: server: a level begins: the CEVENTs held of the level before are dropped untaken (their classes are the
    level before's). None is being given then (the session's gate). */

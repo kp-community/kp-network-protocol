@@ -7,7 +7,9 @@
    extension judges the types of 64 and above that come before it has read the server's HELLO by 6.3 after the
    messages before them; the server's direct messages and its messages on stream 1 wait until the client has
    acknowledged the HELLO; every refusal of the two calls; a direct message dropped after 250 milliseconds and at a
-   level change; the largest body of each place; a full event queue; and the event kept across a level begun. */
+   level change; the largest body of each place; a full event queue; the event kept across a level begun; two blocks
+   behind an extension that numbers nothing, and a block at a high base; a server's message held behind a COMMAND
+   it holds; and the recording and the playing of a connection. */
 
 #include <stdint.h>
 #include <string.h>
@@ -23,6 +25,7 @@
 /* The extension with a block, the server's HELLO gives it base 64; and one that numbers nothing (base 0). */
 #define EXT "KP_SEA_V1"
 #define EXT_FLAT "KP_SEB_V1"
+#define EXT2 "KP_SEC_V1"
 #define EXT_BASE 64u
 #define STEP_US UINT64_C(10000)
 #define BODY_MAX 4608u
@@ -259,7 +262,8 @@ static void each_place_each_way(void)
 	close_pair();
 }
 
-/* 6.4: the messages of one stream keep their order with that stream's other messages, from either side. */
+/* 6.4: the messages of one stream keep their order with that stream's other messages, from either side. (A server's
+   COMMAND, USERINFO and CEVENT held for a command: held_command_then_extension.) */
 static void order_on_a_stream(void)
 {
 	kpnp_param_change pc;
@@ -426,45 +430,100 @@ static void played_client_start(void)
 	TEST_ASSERT(ch_accept(&C) == KPNP_OK);
 }
 
-/* The played server's datagram: a direct message of type d_before (0: none), the HELLO giving EXT base 64 followed
-   in its stream bytes by a message of type s0_after (0: none), and a direct message of type d_after (0: none). */
-static kpnp_span hello_datagram(uint64_t d_before, uint64_t s0_after, uint64_t d_after)
+/* An extension of a played server's HELLO: its name and the base it gives. */
+typedef struct sv_ext {
+	const char *name;
+	uint64_t base;
+} sv_ext;
+
+/* What a played server's datagram holds around its HELLO, each a type or 0 for none: a message inside stream 1 and
+   a direct message before the HELLO, a message behind the HELLO in its stream bytes, and a direct message after it. */
+typedef struct around {
+	uint64_t s1_before;
+	uint64_t d_before;
+	uint64_t s0_after;
+	uint64_t d_after;
+} around;
+
+static const sv_ext one_ext = {EXT, EXT_BASE};
+
+/* The played server's HELLO with ext (n of them) into hello; its length. */
+static size_t played_hello(const sv_ext *ext, size_t n, uint8_t *hello, size_t cap)
 {
-	static kpnp_dg g;
-	kpnp_ext_view e;
-	uint8_t hello[128];
-	uint8_t framed[300];
+	kpnp_ext_view e[3];
 	size_t len = 0u;
-	size_t n;
+	size_t i;
 	kpnp_hello m;
 
-	memset(&e, 0, sizeof e);
-	e.size = (uint32_t)sizeof e;
-	e.name_ok = 1u;
-	e.base = EXT_BASE;
-	e.name = kpnp_span_of(EXT, sizeof EXT - 1u);
+	TEST_ASSERT(n <= 3u);
+	memset(e, 0, sizeof e);
+	for (i = 0u; i < n; i++) {
+		e[i].size = (uint32_t)sizeof e[i];
+		e[i].name_ok = 1u;
+		e[i].base = ext[i].base;
+		e[i].name = kpnp_span_of(ext[i].name, strlen(ext[i].name));
+	}
 	memset(&m, 0, sizeof m);
 	m.size = (uint32_t)sizeof m;
 	m.offered_count = 1u;
 	m.offered[0] = kpnp_proto_ver_of(1u);
-	m.present = UINT64_C(1) << 10;
-	m.ext = &e;
-	m.ext_count = 1u;
-	TEST_ASSERT(kpnp_hello_write(&m, KPNP_FROM_SERVER, kpnp_mspan_of(hello, sizeof hello), &len) == KPNP_OK);
+	m.present = n != 0u ? UINT64_C(1) << 10 : 0u;
+	m.ext = n != 0u ? e : NULL;
+	m.ext_count = n;
+	TEST_ASSERT(kpnp_hello_write(&m, KPNP_FROM_SERVER, kpnp_mspan_of(hello, cap), &len) == KPNP_OK);
+	return len;
+}
+
+/* The played server's datagram: its HELLO with ext, and the messages of a around it. */
+static kpnp_span hello_datagram_of(const sv_ext *ext, size_t n, const around *a)
+{
+	static kpnp_dg g;
+	uint8_t hello[160];
+	uint8_t framed[300];
+	size_t len = played_hello(ext, n, hello, sizeof hello);
+	size_t k;
+
 	kpnp_dg_start(&g, C.cid, C.seq++);
-	if (d_before != 0u) {
-		kpnp_dg_msg(&g, d_before, "d", 1u);
+	if (a->s1_before != 0u) {
+		k = kpnp_dg_frame(framed, a->s1_before, "s", 1u);
+		kpnp_dg_stream(&g, 1u, 0u, framed, k); /* the first bytes of stream 1 */
 	}
-	n = kpnp_dg_frame(framed, KPNP_MSG_HELLO, hello, len);
-	if (s0_after != 0u) {
-		n += kpnp_dg_frame(framed + n, s0_after, "yz", 2u);
+	if (a->d_before != 0u) {
+		kpnp_dg_msg(&g, a->d_before, "d", 1u);
 	}
-	kpnp_dg_stream(&g, 0u, C.off, framed, n);
-	C.off += n;
-	if (d_after != 0u) {
-		kpnp_dg_msg(&g, d_after, "w", 1u);
+	k = kpnp_dg_frame(framed, KPNP_MSG_HELLO, hello, len);
+	if (a->s0_after != 0u) {
+		k += kpnp_dg_frame(framed + k, a->s0_after, "yz", 2u);
+	}
+	kpnp_dg_stream(&g, 0u, C.off, framed, k);
+	C.off += k;
+	if (a->d_after != 0u) {
+		kpnp_dg_msg(&g, a->d_after, "w", 1u);
 	}
 	return kpnp_dg_span(&g);
+}
+
+/* The played server's datagram with EXT at base 64: a direct message of type d_before (0: none), the HELLO followed
+   in its stream bytes by a message of type s0_after (0: none), and a direct message of type d_after (0: none). */
+static kpnp_span hello_datagram(uint64_t d_before, uint64_t s0_after, uint64_t d_after)
+{
+	around a;
+
+	memset(&a, 0, sizeof a);
+	a.d_before = d_before;
+	a.s0_after = s0_after;
+	a.d_after = d_after;
+	return hello_datagram_of(&one_ext, 1u, &a);
+}
+
+/* One direct message of type t in the played server's next datagram. */
+static kpnp_result played_direct_to_client(uint64_t t, const char *b)
+{
+	kpnp_dg g;
+
+	kpnp_dg_start(&g, C.cid, C.seq++);
+	kpnp_dg_msg(&g, t, b, strlen(b));
+	return ch_dgram(&C, kpnp_dg_span(&g));
 }
 
 /* 4.7, 6.3, REQ-EXT-013: a client that offered a block extension and has not read the server's HELLO leaves a type
@@ -473,13 +532,9 @@ static kpnp_span hello_datagram(uint64_t d_before, uint64_t s0_after, uint64_t d
 static void pending_block_message_after_hello(void)
 {
 	played_client_start();
-	{
-		kpnp_result r = ch_dgram(&C, hello_datagram(0u, EXT_BASE + 2u, EXT_BASE + 5u));
-
-		TEST_CHECK_(r == KPNP_OK, "result %d", (int)r);
-	}
+	TEST_CHECK(ch_dgram(&C, hello_datagram(0u, EXT_BASE + 2u, EXT_BASE + 5u)) == KPNP_OK);
 	take_events();
-	TEST_CHECK_(cli_log.kind[KPNP_CEV_CONNECTED] == 1u && cli_log.count == 2u, "connected %u ext %u closed %d", (unsigned)cli_log.kind[KPNP_CEV_CONNECTED], (unsigned)cli_log.count, (int)cli_log.closed);
+	TEST_CHECK(cli_log.kind[KPNP_CEV_CONNECTED] == 1u && cli_log.count == 2u);
 	TEST_CHECK(cli_log.ev[0].offset == 2u && cli_log.ev[0].place == KPNP_EXT_STREAM0 && cli_log.ev[0].n == 2u &&
 	           memcmp(cli_log.ev[0].body, "yz", 2u) == 0);
 	TEST_CHECK(cli_log.ev[1].offset == 5u && cli_log.ev[1].place == KPNP_EXT_DIRECT && cli_log.ev[1].n == 1u &&
@@ -533,16 +588,49 @@ static void pending_unknown_after_hello(void)
 	TEST_CHECK(ch_destroy(&C));
 	played_client_start();
 	TEST_CHECK(ch_dgram(&C, hello_datagram(0u, 0u, 0u)) == KPNP_OK);
-	{
-		kpnp_dg g;
-
-		kpnp_dg_start(&g, C.cid, C.seq++);
-		kpnp_dg_msg(&g, 97u, "d", 1u);
-		TEST_CHECK(ch_dgram(&C, kpnp_dg_span(&g)) == KPNP_E_PROTOCOL);
-	}
+	TEST_CHECK(played_direct_to_client(97u, "d") == KPNP_E_PROTOCOL);
 	give_close_client();
 	take_events();
 	TEST_CHECK(cli_log.closed && cli_log.cause == KPNP_CAUSE_PROTOCOL);
+	TEST_CHECK(ch_destroy(&C));
+}
+
+/* 4.7, 6.3, REQ-EXT-013: a type of 64 and above inside stream 1 before the server's HELLO is read is judged as no
+   extension's: odd is a protocol error, even is skipped. */
+static void pending_stream1_before_hello(void)
+{
+	around a;
+
+	memset(&a, 0, sizeof a);
+	a.s1_before = EXT_BASE + 1u;
+	played_client_start();
+	TEST_CHECK(ch_dgram(&C, hello_datagram_of(&one_ext, 1u, &a)) == KPNP_E_PROTOCOL);
+	give_close_client();
+	take_events();
+	TEST_CHECK(cli_log.closed && cli_log.cause == KPNP_CAUSE_PROTOCOL && cli_log.count == 0u);
+	TEST_CHECK(ch_destroy(&C));
+	a.s1_before = EXT_BASE + 2u;
+	played_client_start();
+	TEST_CHECK(ch_dgram(&C, hello_datagram_of(&one_ext, 1u, &a)) == KPNP_OK);
+	take_events();
+	TEST_CHECK(!cli_log.closed && cli_log.kind[KPNP_CEV_CONNECTED] == 1u && cli_log.count == 0u);
+	TEST_CHECK(ch_destroy(&C));
+}
+
+/* 4.7, 6.3: a client that offered a block extension whose server activates none: once the HELLO is read the blocks
+   are known to be none, the extension's message is refused, and an odd type of 64 and above is a protocol error. */
+static void pending_and_no_block_given(void)
+{
+	played_client_start();
+	TEST_CHECK(ch_dgram(&C, hello_datagram_of(NULL, 0u, &(around){0u, 0u, 0u, 0u})) == KPNP_OK);
+	take_events();
+	TEST_CHECK(cli_log.kind[KPNP_CEV_CONNECTED] == 1u && !cli_log.closed);
+	TEST_CHECK(client_send(2u, KPNP_EXT_STREAM0, (const uint8_t *)"x", 1u) == KPNP_E_INVALID);
+	TEST_CHECK(played_direct_to_client(EXT_BASE + 2u, "e") == KPNP_OK); /* even: skipped */
+	TEST_CHECK(played_direct_to_client(EXT_BASE + 1u, "o") == KPNP_E_PROTOCOL);
+	give_close_client();
+	take_events();
+	TEST_CHECK(cli_log.closed && cli_log.cause == KPNP_CAUSE_PROTOCOL && cli_log.count == 0u);
 	TEST_CHECK(ch_destroy(&C));
 }
 
@@ -587,7 +675,8 @@ static void stream0_does_not_wait(void)
 
 /* ---- refusals ---- */
 
-/* 4.7: every refusal the header lists, on both calls. */
+/* 4.7, REQ-EXT-002: every refusal the header lists, on both calls: among them a name not active, and one active with
+   a base of 0, which numbers nothing. */
 static void refusals(void)
 {
 	static uint8_t big[70000];
@@ -672,8 +761,56 @@ static void direct_dropped_late_and_at_a_level(void)
 	TEST_CHECK(server_send(1u, KPNP_EXT_DIRECT, (const uint8_t *)"level", 5u) == KPNP_OK);
 	TEST_CHECK(kpnp_server_level(S.s, cid, kpnp_entity_of(1u)) == KPNP_OK);
 	TEST_CHECK(server_stats().direct_dropped == before + 2u);
+	/* the level's declarations went out within the call: a message may be sent at once after it */
+	TEST_CHECK(server_send(2u, KPNP_EXT_STREAM0, (const uint8_t *)"after", 5u) == KPNP_OK);
 	pump(5u);
-	TEST_CHECK(cli_log.count == 1u);
+	TEST_CHECK(cli_log.count == 2u && last_is(&cli_log, 2u, KPNP_EXT_STREAM0, (const uint8_t *)"after", 5u));
+	close_pair();
+}
+
+/* ---- the life of a direct message ---- */
+
+/* The latest time the endpoints were given: a poll at the harness's time, so that a call made next is made then. */
+static void sync_now(void)
+{
+	(void)sh_poll_all(&S, cid);
+	(void)ch_poll_all(&C);
+}
+
+/* 4.7, 5.5: a direct message is dropped once more than 250 milliseconds have passed since the call that queued it: a
+   poll at exactly 250,000 microseconds after still sends it, one at 250,001 does not, on either side. */
+static void direct_life_edges(void)
+{
+	kpnp_conn_stats cs;
+	uint64_t before;
+
+	open_ready(0u);
+	before = server_stats().direct_dropped;
+	sync_now();
+	TEST_CHECK(server_send(1u, KPNP_EXT_DIRECT, (const uint8_t *)"a", 1u) == KPNP_OK);
+	sh_at(&S, 250000u);
+	pump(1u);
+	TEST_CHECK(cli_log.count == 1u && server_stats().direct_dropped == before);
+	sync_now();
+	TEST_CHECK(server_send(1u, KPNP_EXT_DIRECT, (const uint8_t *)"b", 1u) == KPNP_OK);
+	sh_at(&S, 250001u);
+	pump(1u);
+	TEST_CHECK(cli_log.count == 1u && server_stats().direct_dropped == before + 1u);
+	memset(&cs, 0, sizeof cs);
+	cs.size = (uint32_t)sizeof cs;
+	TEST_ASSERT(kpnp_client_conn_stats(C.c, &cs) == KPNP_OK);
+	before = cs.direct_dropped;
+	sync_now();
+	TEST_CHECK(client_send(1u, KPNP_EXT_DIRECT, (const uint8_t *)"c", 1u) == KPNP_OK);
+	ch_at(&C, 250000u);
+	pump(1u);
+	TEST_CHECK(srv_log.count == 1u);
+	sync_now();
+	TEST_CHECK(client_send(1u, KPNP_EXT_DIRECT, (const uint8_t *)"d", 1u) == KPNP_OK);
+	ch_at(&C, 250001u);
+	pump(1u);
+	TEST_ASSERT(kpnp_client_conn_stats(C.c, &cs) == KPNP_OK);
+	TEST_CHECK(srv_log.count == 1u && cs.direct_dropped == before + 1u);
 	close_pair();
 }
 
@@ -725,6 +862,47 @@ static void largest_body_each_place(void)
 		pump(3u);
 		TEST_CHECK(srv_log.count == 1u && last_is(&srv_log, 30u, places[j], body, largest[j]));
 	}
+	close_pair();
+}
+
+/* The rounds it takes, at most 200, until a side's next events hold an extension message of n bytes equal to b. */
+static bool arrives_whole(bool to_client, const uint8_t *b, size_t n)
+{
+	size_t k;
+
+	for (k = 0u; k < 200u; k++) {
+		pump(1u);
+		while (to_client ? ch_next(&C) == KPNP_OK : sh_next(&S) == KPNP_OK) {
+			kpnp_span body = to_client ? C.ev.u.ext_message.body : S.ev.u.ext_message.body;
+			bool ext = to_client ? C.ev.kind == KPNP_CEV_EXT_MESSAGE : S.ev.kind == KPNP_SEV_EXT_MESSAGE;
+
+			if (ext) {
+				return body.n == n && memcmp(body.p, b, n) == 0;
+			}
+		}
+	}
+	return false;
+}
+
+/* 4.5, 4.7: at the default limits a server's message of 65536 bytes, the most the client's max_message allows, goes
+   inside stream 0 and arrives whole: the server's send queue takes it and the client's event store holds it. The
+   client's largest is what its stream 0 queue holds, and arrives whole too. */
+static void largest_stream0_at_the_defaults(void)
+{
+	static uint8_t big[65536];
+
+	open_ready(0u);
+	take = false;
+	fill(big, sizeof big, 9u);
+	TEST_CHECK(server_send(4u, KPNP_EXT_STREAM0, big, sizeof big) == KPNP_OK);
+	TEST_CHECK(arrives_whole(true, big, sizeof big));
+	fill(big, sizeof big, 77u);
+	/* the client's stream 0 queue at its default budget is 65536 bytes, the framing included: 65532 bytes of body
+	   with a type of one byte and a length of three is its largest message; one the server's max_message allows
+	   beyond that is KPNP_E_BUFFER however long the caller waits */
+	TEST_CHECK(client_send(5u, KPNP_EXT_STREAM0, big, 65533u) == KPNP_E_BUFFER);
+	TEST_CHECK(client_send(5u, KPNP_EXT_STREAM0, big, 65532u) == KPNP_OK);
+	TEST_CHECK(arrives_whole(false, big, 65532u));
 	close_pair();
 }
 
@@ -784,6 +962,194 @@ static void event_kept_across_a_level(void)
 	TEST_CHECK(srv_log.count == 3u && last_is(&srv_log, 2u, KPNP_EXT_STREAM0, (const uint8_t *)"kept", 4u));
 	TEST_CHECK(server_stats().events_dropped == before);
 	close_pair();
+}
+
+/* ---- two blocks, and a high base ---- */
+
+/* The extension the latest event of a side names is name, at offset and place. */
+static bool last_named(const side_log *l, const char *name, uint32_t offset, uint32_t place)
+{
+	const got *g = &l->ev[(l->count < LOG_MAX ? l->count : LOG_MAX) - 1u];
+
+	return l->count != 0u && strcmp(g->ext, name) == 0 && g->offset == offset && g->place == place;
+}
+
+/* The three offers of a side: EXT_FLAT, which numbers nothing, first, then EXT and EXT2 with blocks. */
+static void three_offers(kpnp_ext_offer *list)
+{
+	memset(list, 0, 3u * sizeof *list);
+	list[0].size = list[1].size = list[2].size = (uint32_t)sizeof list[0];
+	list[0].name = EXT_FLAT;
+	list[1].name = EXT;
+	list[1].needs_block = 1u;
+	list[2].name = EXT2;
+	list[2].needs_block = 1u;
+}
+
+/* 4.7: three extensions active, the first numbering nothing: the server gives EXT the block 64 and EXT2 the block 96,
+   and a message sent by either name, in every place either side has, arrives as that extension's, at its offset. */
+static void two_blocks_after_a_flat_one(void)
+{
+	static kpnp_ext_offer s_list[3];
+	static kpnp_ext_offer c_list[3];
+	static const char *const names[2] = {EXT, EXT2};
+	static const uint32_t places[3] = {KPNP_EXT_DIRECT, KPNP_EXT_STREAM0, KPNP_EXT_STREAM1};
+	size_t i;
+	size_t j;
+
+	memset(&srv_log, 0, sizeof srv_log);
+	memset(&cli_log, 0, sizeof cli_log);
+	take = true;
+	sh_config(&S, 1u);
+	ch_config(&C);
+	three_offers(s_list);
+	three_offers(c_list);
+	S.cfg.ext = s_list;
+	S.cfg.ext_count = 3u;
+	C.cfg.ext = c_list;
+	C.cfg.ext_count = 3u;
+	TEST_ASSERT(sh_create(&S, KPNP_LEVEL_OPEN) == KPNP_OK);
+	TEST_ASSERT(ch_create(&C) == KPNP_OK);
+	from = sh_addr(1u, 27901u);
+	TEST_ASSERT(xh_connect(&S, &C, &from, &cid) == KPNP_OK);
+	pump(10u);
+	for (i = 0u; i < 2u; i++) {
+		for (j = 0u; j < 3u; j++) {
+			kpnp_ext_msg_out m = msg(names[i], (uint32_t)(31u - j), places[j], (const uint8_t *)"b", 1u);
+
+			TEST_CHECK(kpnp_server_ext_send(S.s, cid, &m) == KPNP_OK);
+			pump(3u);
+			TEST_CHECK(last_named(&cli_log, names[i], (uint32_t)(31u - j), places[j]));
+			if (j < 2u) {
+				TEST_CHECK(kpnp_client_ext_send(C.c, &m) == KPNP_OK);
+				pump(3u);
+				TEST_CHECK(last_named(&srv_log, names[i], (uint32_t)(31u - j), places[j]));
+			}
+		}
+	}
+	close_pair();
+}
+
+/* 4.7, 6.3, REQ-UNKNOWN-001, REQ-UNKNOWN-002: a played server gives EXT_FLAT no block, EXT 64 and EXT2 96: 95 is
+   EXT's last type, 96 EXT2's first and 127 its last; 128 lies in no block and is skipped, 129 is a protocol error. */
+static void two_blocks_at_their_edges(void)
+{
+	static kpnp_ext_offer list[3];
+	static const sv_ext three[3] = {{EXT_FLAT, 0u}, {EXT, 64u}, {EXT2, 96u}};
+
+	memset(&cli_log, 0, sizeof cli_log);
+	ch_config(&C);
+	three_offers(list);
+	C.cfg.ext = list;
+	C.cfg.ext_count = 3u;
+	TEST_ASSERT(ch_create(&C) == KPNP_OK);
+	TEST_ASSERT(ch_accept(&C) == KPNP_OK);
+	TEST_CHECK(ch_dgram(&C, hello_datagram_of(three, 3u, &(around){0u, 0u, 0u, 0u})) == KPNP_OK);
+	TEST_CHECK(played_direct_to_client(95u, "a") == KPNP_OK && played_direct_to_client(96u, "b") == KPNP_OK &&
+	           played_direct_to_client(127u, "c") == KPNP_OK && played_direct_to_client(128u, "d") == KPNP_OK);
+	take_events();
+	TEST_CHECK(cli_log.count == 3u && !cli_log.closed);
+	TEST_CHECK(strcmp(cli_log.ev[0].ext, EXT) == 0 && cli_log.ev[0].offset == 31u);
+	TEST_CHECK(strcmp(cli_log.ev[1].ext, EXT2) == 0 && cli_log.ev[1].offset == 0u);
+	TEST_CHECK(strcmp(cli_log.ev[2].ext, EXT2) == 0 && cli_log.ev[2].offset == 31u);
+	TEST_CHECK(played_direct_to_client(129u, "e") == KPNP_E_PROTOCOL);
+	TEST_CHECK(ch_destroy(&C));
+}
+
+/* The largest body the client sends directly by EXT's name, found from above: the first size not KPNP_E_LIMIT. */
+static size_t largest_client_direct(void)
+{
+	static uint8_t body[1500];
+	size_t n;
+	kpnp_result r = KPNP_E_LIMIT;
+
+	for (n = sizeof body; n > 0u && r == KPNP_E_LIMIT; n--) {
+		r = client_send(2u, KPNP_EXT_DIRECT, body, n);
+	}
+	TEST_CHECK(r == KPNP_OK);
+	return n + 1u;
+}
+
+/* 4.7: a block at a high base, 2^49, whose types take eight bytes: the server's messages at offsets 0 and 31 arrive,
+   and the client's largest direct body is seven bytes less than at base 64, whose types take one. */
+static void a_block_at_a_high_base(void)
+{
+	static const sv_ext high = {EXT, UINT64_C(1) << 49};
+	size_t at_high;
+	size_t at_64;
+
+	played_client_start();
+	TEST_ASSERT(ch_dgram(&C, hello_datagram_of(&high, 1u, &(around){0u, 0u, 0u, 0u})) == KPNP_OK);
+	TEST_CHECK(played_direct_to_client(high.base, "a") == KPNP_OK &&
+	           played_direct_to_client(high.base + 31u, "b") == KPNP_OK);
+	take_events();
+	TEST_CHECK(cli_log.count == 2u && cli_log.ev[0].offset == 0u && cli_log.ev[1].offset == 31u && !cli_log.closed);
+	at_high = largest_client_direct();
+	TEST_CHECK(ch_destroy(&C));
+	played_client_start();
+	TEST_ASSERT(ch_dgram(&C, hello_datagram(0u, 0u, 0u)) == KPNP_OK);
+	take_events();
+	at_64 = largest_client_direct();
+	TEST_CHECK(ch_destroy(&C));
+	TEST_CHECK(at_64 > 1000u && at_64 - at_high == 7u);
+}
+
+/* ---- a server's hold queue ---- */
+
+/* A COMMAND of the played client a issued after command after, with text. */
+static kpnp_result played_command(sh_client *a, uint32_t after, const char *text)
+{
+	uint8_t body[64];
+	size_t len = 0u;
+	kpnp_command c;
+
+	memset(&c, 0, sizeof c);
+	c.size = (uint32_t)sizeof c;
+	c.after = kpnp_cmd_num_of(after);
+	c.text = kpnp_span_of(text, strlen(text));
+	if (kpnp_command_write(&c, kpnp_mspan_of(body, sizeof body), &len) != KPNP_OK) {
+		return KPNP_E_INVALID;
+	}
+	return sh_send(&S, a, KPNP_MSG_COMMAND, body, len);
+}
+
+/* The kinds of the server's events taken now, in order, at most cap; how many. */
+static size_t server_kinds(uint32_t *kinds, size_t cap)
+{
+	size_t n = 0u;
+
+	while (sh_next(&S) == KPNP_OK) {
+		if (n < cap) {
+			kinds[n] = S.ev.kind;
+		}
+		n++;
+	}
+	return n;
+}
+
+/* 4.7, 6.4, 10, REQ-INPUT-008: an extension's message inside stream 0 behind a COMMAND the server holds for the
+   command it comes after waits behind it: nothing is given until the wait of one second ends, and then the COMMAND
+   and the message in stream 0's order. One larger than a held text lets the held COMMAND go at once, and follows
+   it. */
+static void held_command_then_extension(void)
+{
+	static uint8_t big[1100];
+	uint32_t kinds[4];
+	sh_client a;
+
+	played_server_start(&a);
+	TEST_ASSERT(played_command(&a, 5u, "say hi") == KPNP_OK);
+	TEST_ASSERT(sh_send(&S, &a, EXT_BASE + 2u, "e", 1u) == KPNP_OK);
+	TEST_CHECK(server_kinds(kinds, 4u) == 0u);
+	sh_at(&S, 1100000u);
+	(void)sh_poll_all(&S, a.cid);
+	TEST_CHECK(server_kinds(kinds, 4u) == 2u && kinds[0] == KPNP_SEV_COMMAND && kinds[1] == KPNP_SEV_EXT_MESSAGE);
+	TEST_ASSERT(played_command(&a, 6u, "say ho") == KPNP_OK);
+	TEST_CHECK(server_kinds(kinds, 4u) == 0u);
+	fill(big, sizeof big, 1u);
+	TEST_ASSERT(sh_send(&S, &a, EXT_BASE + 4u, big, sizeof big) == KPNP_OK);
+	TEST_CHECK(server_kinds(kinds, 4u) == 2u && kinds[0] == KPNP_SEV_COMMAND && kinds[1] == KPNP_SEV_EXT_MESSAGE);
+	TEST_CHECK(sh_destroy(&S));
 }
 
 /* ---- recorded and played ---- */
@@ -923,14 +1289,22 @@ TEST_LIST = {
 	{"pending_block_message_after_hello", pending_block_message_after_hello},
 	{"pending_direct_before_hello", pending_direct_before_hello},
 	{"pending_unknown_after_hello", pending_unknown_after_hello},
+	{"pending_stream1_before_hello", pending_stream1_before_hello},
+	{"pending_and_no_block_given", pending_and_no_block_given},
 	{"hello_wait_before_direct_and_stream1", hello_wait_before_direct_and_stream1},
 	{"stream0_does_not_wait", stream0_does_not_wait},
 	{"refusals", refusals},
 	{"client_refuses_before_connected", client_refuses_before_connected},
 	{"direct_dropped_late_and_at_a_level", direct_dropped_late_and_at_a_level},
+	{"direct_life_edges", direct_life_edges},
 	{"largest_body_each_place", largest_body_each_place},
+	{"largest_stream0_at_the_defaults", largest_stream0_at_the_defaults},
 	{"event_queue_full_waits", event_queue_full_waits},
 	{"event_kept_across_a_level", event_kept_across_a_level},
+	{"two_blocks_after_a_flat_one", two_blocks_after_a_flat_one},
+	{"two_blocks_at_their_edges", two_blocks_at_their_edges},
+	{"a_block_at_a_high_base", a_block_at_a_high_base},
+	{"held_command_then_extension", held_command_then_extension},
 	{"recorded_and_played", recorded_and_played},
 	{"skipped_not_recorded", skipped_not_recorded},
 	{NULL, NULL}

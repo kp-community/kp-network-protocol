@@ -5,59 +5,43 @@
    before the call returns. Room is judged before the action is queued: an action delivery refuses faults the
    connection (kpnp_srv_drain). */
 
-#include "base/kpnp_bytes.h"
+#include <string.h>
+
 #include "conn/kpnp_session_ext.h"
 #include "endpoint/kpnp_endargs.h"
 #include "endpoint/kpnp_server_impl.h"
 
-/* 4.7: the message of type t in place, whose body is len bytes, within the limits of the peer: a stream message at
-   its max_message, a direct one within one datagram (no move to stream 0). */
-static kpnp_result limit_ok(const kpnp_srv_slot *x, kpnp_msg_type t, uint32_t place, size_t len)
-{
-	if (place == KPNP_EXT_DIRECT) {
-		return len > kpnp_delivery_direct_max_for(x->conn.d, t) ? KPNP_E_LIMIT : KPNP_OK;
-	}
-	return (uint64_t)len > kpnp_params_peer_limits(kpnp_session_params(x->conn.sess))->max_message ? KPNP_E_LIMIT
-	                                                                                               : KPNP_OK;
-}
-
 /* 4.7: a direct message or one on stream 1 waits until the client has acknowledged the whole of the server's HELLO,
    which it has then read (the receiver's rule in 4.7 is for a client that has not). */
-static bool hello_wait(const kpnp_srv_slot *x, uint32_t place)
+static bool hello_wait(const kpnp_srv_slot *x, kpnp_reg_place place)
 {
-	return place != KPNP_EXT_STREAM0 && !kpnp_delivery_hello_acked(x->conn.d);
-}
-
-/* Whether the queue the message goes in has room for it now (the figures leave out what the session holds). */
-static bool room_ok(const kpnp_srv_slot *x, uint32_t place, kpnp_msg_type t, size_t len)
-{
-	if (place == KPNP_EXT_DIRECT) {
-		return kpnp_endpump_ungrouped_room(&x->conn) >= (uint64_t)len + KPNP_DELIVERY_DIRECT_ENTRY;
-	}
-	return (place == KPNP_EXT_STREAM0 ? kpnp_endpump_s0_room(&x->conn) : kpnp_endpump_s1_room(&x->conn)) >=
-	       (uint64_t)kpnp_framed_size(t, len);
+	return place != KPNP_PLACE_S0 && !kpnp_delivery_hello_acked(x->conn.d);
 }
 
 /* 4.7: the checks of a message to a connection that is open and connected, and the send. */
 static kpnp_result send_on(kpnp_server *s, kpnp_srv_slot *x, const kpnp_ext_msg_out *m)
 {
+	const kpnp_param_ext *e = kpnp_params_ext_named(kpnp_session_params(x->conn.sess),
+		kpnp_span_of(m->ext, strlen(m->ext)));
+	kpnp_reg_place place = (kpnp_reg_place)m->place; /* the values of KPNP_EXT_* (kpnp_endargs.h) */
 	kpnp_msg_type t;
 	kpnp_result r;
 
-	if (!kpnp_session_ext_type(x->conn.sess, m->ext, m->offset, &t)) {
+	if (e == NULL) {
 		return KPNP_E_INVALID;
 	}
-	r = limit_ok(x, t, m->place, m->body.n);
+	t = kpnp_msg_type_of(e->base + m->offset); /* the offset is below 32 (kpnp_args_ext_msg) */
+	r = kpnp_endpump_ext_limit(&x->conn, t, place, m->body.n);
 	if (r != KPNP_OK) {
 		return r;
 	}
-	if (hello_wait(x, m->place)) {
+	if (hello_wait(x, place)) {
 		return KPNP_E_STATE;
 	}
-	if (!room_ok(x, m->place, t, m->body.n)) {
+	if (!kpnp_endpump_ext_fits(&x->conn, t, place, m->body.n)) {
 		return KPNP_E_BUFFER;
 	}
-	r = kpnp_session_ext_send(x->conn.sess, t, (kpnp_reg_place)m->place, m->body, s->now);
+	r = kpnp_session_ext_send(x->conn.sess, t, place, m->body, s->now);
 	kpnp_srv_drain(s, x);
 	kpnp_srv_check_end(s, x);
 	return r;

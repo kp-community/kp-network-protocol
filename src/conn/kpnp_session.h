@@ -21,9 +21,9 @@
    Time. A now earlier than the latest one a call took is KPNP_E_INVALID. A call that refuses takes no time.
    Spans in actions and events stay valid until the next non-const call on the session, except where a member
    says longer, and except an event given from a cursor over a message (an INPUT's commands, the records of an
-   EVENT or CEVENT, the body of LEGACY or GAMEDATA): its spans point into that message's body and stay valid
-   until the next kpnp_session_next_event (an EXT_MESSAGE's body is of that kind). Hence the body given to kpnp_session_recv stays valid and unchanged
-   until no event waits (kpnp_session_next_event returns KPNP_E_STATE). */
+   EVENT or CEVENT, the body of LEGACY or GAMEDATA, an EXT_MESSAGE's body): its spans point into that message's body
+   and stay valid until the next kpnp_session_next_event. Hence the body given to kpnp_session_recv stays valid and
+   unchanged until no event waits (kpnp_session_next_event returns KPNP_E_STATE). */
 
 #ifndef KPNP_SESSION_H
 #define KPNP_SESSION_H
