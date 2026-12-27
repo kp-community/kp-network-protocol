@@ -46,5 +46,6 @@
   {"test": "unit.ackwin", "case": "rtt_sample_without_stream_bytes", "level": "L2", "covers": ["REQ-LOSS-001"], "presets": "all", "reference": null},
   {"test": "unit.ackwin", "case": "rtt_ring_of_send_times", "level": "L2", "covers": ["REQ-LOSS-001"], "presets": "all", "reference": null},
   {"test": "unit.ackwin", "case": "wrap_of_the_sequence", "level": "L2", "covers": ["REQ-ACK-003", "REQ-LOSS-001"], "presets": "all", "reference": null},
-  {"test": "unit.ackwin", "case": "wrap_of_the_period", "level": "L2", "covers": ["REQ-LOSS-001"], "presets": "all", "reference": null}
+  {"test": "unit.ackwin", "case": "wrap_of_the_period", "level": "L2", "covers": ["REQ-LOSS-001"], "presets": "all", "reference": null},
+  {"test": "unit.ackwin", "case": "wake_is_the_least_deadline", "level": "L2", "covers": ["REQ-LOSS-001", "REQ-ACK-005"], "presets": "all", "reference": null}
  ]}

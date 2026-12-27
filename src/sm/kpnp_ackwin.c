@@ -35,6 +35,7 @@ struct kpnp_ackwin {
 	kpnp_rttmin recent; /* the least sample of the recent window (kpnp_ackwin_rtt_recent) */
 	size_t capacity; /* entries the history holds */
 	size_t used;
+	kpnp_time_us earliest; /* the least deadline of the entries (never when there is none), kept for kpnp_ackwin_wake */
 	kpnp_time_us last_now;
 	kpnp_time_us highest_arrival; /* when the datagram numbered "ack" arrived */
 	kpnp_dur_us own_delay;
@@ -96,6 +97,7 @@ kpnp_result kpnp_ackwin_init(kpnp_ackwin *w, const kpnp_ackwin_config *cfg, kpnp
 	w->own_delay = kpnp_dur_of(DEFAULT_ACK_DELAY_US);
 	w->peer_delay = kpnp_dur_of(DEFAULT_ACK_DELAY_US);
 	w->late_due = kpnp_time_never();
+	w->earliest = kpnp_time_never();
 	return KPNP_OK;
 }
 
@@ -357,6 +359,7 @@ static sent_entry *new_entry(kpnp_ackwin *w, kpnp_seq seq, kpnp_time_us now, kpn
 	e->backed_off = period.v != 0u;
 	e->period = e->backed_off ? period : period_now(w);
 	e->deadline = time_plus(now, e->period);
+	w->earliest = kpnp_time_lt(e->deadline, w->earliest) ? e->deadline : w->earliest;
 	return e;
 }
 
@@ -567,6 +570,21 @@ static void report_entry(kpnp_ackwin *w, kpnp_ack_report *rep, fate f, const sen
 	}
 }
 
+/* The least deadline over the first w->used entries: what the window keeps in earliest. */
+static kpnp_time_us least_deadline(const kpnp_ackwin *w)
+{
+	const sent_entry *all = entries_of_const(w);
+	kpnp_time_us t = kpnp_time_never();
+	size_t i;
+
+	for (i = 0; i < w->used; i++) {
+		if (kpnp_time_lt(all[i].deadline, t)) {
+			t = all[i].deadline;
+		}
+	}
+	return t;
+}
+
 /* Reports and removes, in sending order, the entries the rule says are acknowledged or lost; from the first entry
    that does not fit the report, every entry stays and more is set, so the next call goes on in sending order. */
 static void sweep(kpnp_ackwin *w, kpnp_ack_report *rep, fate_fn rule, const void *ctx)
@@ -590,6 +608,7 @@ static void sweep(kpnp_ackwin *w, kpnp_ack_report *rep, fate_fn rule, const void
 		}
 	}
 	w->used = kept;
+	w->earliest = least_deadline(w);
 }
 
 /* 5.3, 5.4, REQ-ACK-003, REQ-LOSS-001 */
@@ -643,20 +662,22 @@ kpnp_result kpnp_ackwin_on_time(kpnp_ackwin *w, kpnp_time_us now, kpnp_ack_repor
 kpnp_time_us kpnp_ackwin_wake(const kpnp_ackwin *w)
 {
 	kpnp_time_us t;
-	const sent_entry *all;
-	size_t i;
 
 	if (w == NULL) {
 		return kpnp_time_never();
 	}
 	t = kpnp_ackwin_ack_due(w);
-	all = entries_of_const(w);
-	for (i = 0; i < w->used; i++) {
-		if (kpnp_time_lt(all[i].deadline, t)) {
-			t = all[i].deadline;
-		}
-	}
-	return t;
+	return kpnp_time_lt(w->earliest, t) ? w->earliest : t;
+}
+
+size_t kpnp_ackwin_pending(const kpnp_ackwin *w)
+{
+	return w == NULL ? 0u : w->used;
+}
+
+kpnp_time_us kpnp_ackwin_pending_deadline(const kpnp_ackwin *w, size_t i)
+{
+	return w == NULL || i >= w->used ? kpnp_time_never() : entries_of_const(w)[i].deadline;
 }
 
 kpnp_dur_us kpnp_ackwin_rtt_recent(const kpnp_ackwin *w)
