@@ -12,7 +12,8 @@
    hands the sink an event only while the room is at least one and the store has the bytes of the largest event
    (kpnp_endpump.h, Room), so the events a cursor gives from one message, which can be more than a step, keep the
    bound too; the ones that find no room wait in the session. A DIAGNOSTIC event is pushed only while the room is
-   at least one, so it keeps the same bound.
+   at least one, so it keeps the same bound. The event of stored bytes that are not a record (kpnp_srv_bytes_in) is
+   a message event too: its caller is the sink, under the same room.
 
    Records. An event of a record (INPUT, CEVENT) keeps the record's bytes in the store, which gives them back in
    ring order, and becomes the caller's row only at next_event, in the scratch row of the level arena, through the
@@ -20,9 +21,8 @@
    there (their entry's kind 0, stepped over by next_event) and counted on their connection, and so is one that
    arrives for a level that has ended, or whose record its binding cannot turn into a row. An event that holds
    stored bytes which are not a record (held) gives them as its span at next_event, pops them with its entry, and is
-   not dropped at a level. The diagnostic that
-   ends a connection takes no entry: next_event gives it from the slot when it reaches that connection's CLOSED
-   event, which it gives at the next call (kpnp_endpump.h).
+   not dropped at a level. The diagnostic that ends a connection takes no entry: next_event gives it from the slot
+   when it reaches that connection's CLOSED event, which it gives at the next call (kpnp_endpump.h).
 
    A slot whose ending event the caller has taken keeps its memory, which that event pointed into, until the next
    non-const call on the server; that call gives it back first. */
@@ -286,10 +286,10 @@ static void ring_pop(kpnp_server *s, const kpnp_srv_event *e)
 	}
 }
 
-/* The span of the stored bytes a held event gives: the one kind that uses them. */
+/* The span of the stored bytes a held event gives, in the member of the kind that uses them. */
 static void held_span(const kpnp_server *s, kpnp_srv_event *e)
 {
-	if (e->held && e->ev.kind == KPNP_SEV_EXT_MESSAGE) {
+	if (e->held) {
 		e->ev.u.ext_message.body = kpnp_endevents_at(&s->store, e->bytes);
 	}
 }

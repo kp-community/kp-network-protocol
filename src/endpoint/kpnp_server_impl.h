@@ -13,8 +13,8 @@
    the files the game gives) and kpnp_server_wake.c (when the connections have work for a poll).
 
    Memory. One block from the allocator at create holds the struct, the slots, the quarantine, the event ring, the
-   wake keeper and the scratch a class is built in. The level arena (level_arena_budget, from the allocator in chunks) holds the
-   declarations of the current level (its schema, sm/kpnp_schema.h, which keeps the values set too, and the
+   wake keeper and the scratch a class is built in. The level arena (level_arena_budget, from the allocator in chunks)
+   holds the declarations of the current level (its schema, sm/kpnp_schema.h, which keeps the values set too, and the
    classes' bindings), their numbers and the scratch row a record is turned into. The event ring's bytes
    (kpnp_endevents.h) are in the block. A connection takes one block of conn_arena_budget bytes, a fixed arena over it
    (delivery, session, its receive copy and what its CONNECTED event points to), when it is promoted, at the first
@@ -157,7 +157,7 @@ struct kpnp_server {
 	size_t conn_budget;
 	size_t s0_queue;                 /* stream 0's send queue: what the budget leaves */
 	size_t s1_queue;                 /* stream 1's send queue: the FILEDATA pieces in flight (kpnp_server.c) */
-	kpnp_srv_wakes *wk;              /* the wake keeper, in the block; refreshed in the const wake calls */
+	kpnp_srv_wakes *wk;              /* the wake keeper, in the block */
 	kpnp_srv_slot *slot;             /* max_conn + max_pending */
 	size_t n_slots;
 	size_t n_pending;
@@ -363,7 +363,8 @@ void kpnp_srv_tick_release(kpnp_server *s);
    definition of a slot's wake. */
 kpnp_time_us kpnp_srv_slot_wake(const kpnp_server *s, const kpnp_srv_slot *x);
 
-/* The bytes the keeper takes in the server's block for n_slots slots; SIZE_MAX past what a size_t holds. */
+/* The bytes the keeper takes in the server's block for n_slots slots, which the block aligns as a uint64_t; SIZE_MAX
+   past what a size_t holds. */
 size_t kpnp_srv_wake_need(size_t n_slots);
 
 /* Sets s->wk to the keeper over mem, which holds kpnp_srv_wake_need(s->n_slots) bytes, zeroed. */
@@ -476,7 +477,9 @@ void kpnp_srv_record_in(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_eve
 
 /* Queues an event of kind for slot x that holds body as stored bytes (held): the body goes into the store, the entry
    is pushed with its other members zero, and the caller fills them. NULL, and events_dropped counted on x, when the
-   store cannot take body. The bytes are given as the event's span when the caller takes it. */
+   store cannot take body. The bytes are given as the event's span when the caller takes it. Called from the pump's
+   sink, which runs only while the ring has room for a message event and the store takes the largest event, as
+   kpnp_srv_record_in is; the ring does not test it. */
 kpnp_srv_event *kpnp_srv_bytes_in(kpnp_server *s, kpnp_srv_slot *x, uint32_t kind, kpnp_span body);
 
 /* kpnp/kpnp.h, "The end of a level": the events of a record of every level before the current one are dropped

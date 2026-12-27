@@ -1,0 +1,5 @@
+{"component": "endargs", "files": [],
+ "r7_reviewed": [
+  {"function": "kpnp_args_size_either", "param": "given", "reason": "the size member of a public struct is a uint32_t byte count (R6)"},
+  {"function": "kpnp_args_ext_msg", "param": "places", "reason": "a set of KPNP_EXT_* places as kpnp_ext_msg_out.place carries one, a uint32_t member of a public struct"}
+ ]}

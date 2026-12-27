@@ -228,8 +228,10 @@ _Static_assert(ROWS_FIRST == 24u, "the first size of kpnp_rows does not move (32
    the afresh pointer; *afresh is the marks of the rows, NULL for the first size. */
 kpnp_result kpnp_srv_check_rows(const kpnp_rows *w, const uint8_t **afresh)
 {
-	if (w->size != ROWS_FIRST && w->size != sizeof *w) {
-		return KPNP_E_STRUCT_SIZE;
+	kpnp_result r = kpnp_args_size_either(w->size, ROWS_FIRST, sizeof *w);
+
+	if (r != KPNP_OK) {
+		return r;
 	}
 	if (!kpnp_arg_pad_zero(&w->pad, sizeof w->pad) || (w->count != 0u && (w->base == NULL ||
 	    w->class_of == NULL))) {

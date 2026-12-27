@@ -20,22 +20,38 @@ _Static_assert(PLAYER_CONFIG_FIRST == 40u, "the first size of kpnp_demo_player_c
 _Static_assert(PLAYER_CONFIG_FIRST == 24u, "the first size of kpnp_demo_player_config does not move (32-bit target)");
 #endif
 
+/* 4.7, 12.4: entry i of the list as the parameter state judges a client's offers: KP_DRAFT_HASHFETCH_1 numbers
+   nothing, so it has no block; and no name of an earlier entry. */
+static bool ext_ok(const kpnp_param_ext *ext, size_t i)
+{
+	kpnp_span hashfetch = kpnp_span_of(KPNP_HASHFETCH_EXT, sizeof KPNP_HASHFETCH_EXT - 1u);
+	size_t j;
+
+	if (ext[i].needs_block && kpnp_span_eq(kpnp_ext_name_span(&ext[i].name), hashfetch)) {
+		return false;
+	}
+	for (j = 0u; j < i; j++) {
+		if (kpnp_ext_name_eq(&ext[i].name, &ext[j].name)) {
+			return false;
+		}
+	}
+	return true;
+}
+
 /* 4.7: the list of extensions the caller implements, by the rules of kpnp_client_config's: its structs and names
-   (kpnp_args_ext_offers), the syntax of each name and the count (kpnp_endpump_exts_read), no name twice. */
+   (kpnp_args_ext_offers), the syntax of each name and at most KPNP_PARAMS_MAX_EXT of them (kpnp_endpump_exts_read),
+   and each entry (ext_ok). */
 static kpnp_result check_exts(const kpnp_demo_player_config *cfg)
 {
 	kpnp_param_ext ext[KPNP_PARAMS_MAX_EXT];
 	kpnp_result r = kpnp_args_ext_offers(cfg->ext, cfg->ext_count);
 	size_t i;
-	size_t j;
 
 	if (r == KPNP_OK) {
 		r = kpnp_endpump_exts_read(cfg->ext, cfg->ext_count, ext);
 	}
-	for (i = 1u; i < cfg->ext_count && r == KPNP_OK; i++) {
-		for (j = 0u; j < i; j++) {
-			r = kpnp_ext_name_eq(&ext[i].name, &ext[j].name) ? KPNP_E_INVALID : r;
-		}
+	for (i = 0u; i < cfg->ext_count && r == KPNP_OK; i++) {
+		r = ext_ok(ext, i) ? r : KPNP_E_INVALID;
 	}
 	return r;
 }
@@ -44,10 +60,9 @@ static kpnp_result check_exts(const kpnp_demo_player_config *cfg)
    lists no extension. */
 static kpnp_result check_size_and_ext(const kpnp_demo_player_config *cfg)
 {
-	if (cfg->size != PLAYER_CONFIG_FIRST && cfg->size != sizeof *cfg) {
-		return KPNP_E_STRUCT_SIZE;
-	}
-	return cfg->size == sizeof *cfg ? check_exts(cfg) : KPNP_OK;
+	kpnp_result r = kpnp_args_size_either(cfg->size, PLAYER_CONFIG_FIRST, sizeof *cfg);
+
+	return r == KPNP_OK && cfg->size == sizeof *cfg ? check_exts(cfg) : r;
 }
 
 /* 13: a player has an allocator and no random port, and states what it can hold as a client does; a message figure

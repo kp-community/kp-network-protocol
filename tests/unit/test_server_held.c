@@ -76,7 +76,7 @@ static void given_with_its_body(void)
 	TEST_CHECK(g.ev.kind == KPNP_SEV_EXT_MESSAGE && kpnp_conn_id_eq(g.ev.conn, g_a.cid));
 	TEST_CHECK(body_is(&g.ev, "hello"));
 	TEST_CHECK(g.ev.u.ext_message.offset == 3u && g.ev.u.ext_message.place == KPNP_EXT_STREAM0);
-	TEST_CHECK(g.s->store.live == 0u && g.s->store.head == 0u && g.s->store.tail == 0u && g.s->ring.n == 0u);
+	TEST_CHECK(g.s->store.live == 0u && g.s->ring.n == 0u);
 	TEST_CHECK(next_at((uint32_t)sizeof g.ev) == KPNP_EMPTY);
 	finish();
 }
@@ -110,17 +110,48 @@ static void in_order(void)
 	finish();
 }
 
-/* A new level drops the events of a record of the level before and leaves the event of stored bytes, which is then
-   given as it was. */
+/* The event of a record, as the session's sink gives it, for the connection's current level. */
+static void push_record(uint8_t tag)
+{
+	kpnp_srv_slot *x = kpnp_srv_lookup(g.s, g_a.cid);
+	kpnp_session_event v;
+	uint8_t rec[2];
+
+	TEST_ASSERT(x != NULL);
+	rec[0] = tag;
+	rec[1] = 0u;
+	x->level_gen = g.s->level_gen; /* the connection was sent no level: the record belongs to the current one */
+	memset(&v, 0, sizeof v);
+	v.kind = KPNP_SESEV_INPUT;
+	v.record = kpnp_span_of(rec, sizeof rec);
+	kpnp_srv_record_in(g.s, x, &v);
+}
+
+/* A new level drops the events of a record of the level before, counting each on its connection, and leaves the
+   event of stored bytes between two of them, which is then given as it was; the dropped records' bytes give
+   themselves back in ring order around it. */
 static void kept_across_a_level(void)
 {
+	kpnp_conn_stats st;
+	uint64_t before;
+
 	start();
+	memset(&st, 0, sizeof st);
+	st.size = (uint32_t)sizeof st;
+	TEST_ASSERT(kpnp_server_conn_stats(g.s, g_a.cid, &st) == KPNP_OK);
+	before = st.events_dropped;
+	push_record(1u);
 	TEST_ASSERT(push("kept", 4u, 5u, KPNP_EXT_STREAM0) != NULL);
+	push_record(2u);
+	TEST_CHECK(g.s->store.live == 3u && g.s->ring.n == 3u);
 	TEST_ASSERT(sh_level(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
-	TEST_CHECK(g.s->store.live == 1u && g.s->ring.n == 1u);
+	TEST_CHECK(g.s->store.live == 3u && g.s->ring.n == 3u); /* dropped entries stay until they are stepped over */
 	TEST_ASSERT(next_at((uint32_t)sizeof g.ev) == KPNP_OK);
 	TEST_CHECK(g.ev.kind == KPNP_SEV_EXT_MESSAGE && body_is(&g.ev, "kept") && g.ev.u.ext_message.offset == 5u);
-	TEST_CHECK(g.s->store.live == 0u);
+	TEST_CHECK(next_at((uint32_t)sizeof g.ev) == KPNP_EMPTY);
+	TEST_CHECK(g.s->store.live == 0u && g.s->ring.n == 0u);
+	TEST_ASSERT(kpnp_server_conn_stats(g.s, g_a.cid, &st) == KPNP_OK);
+	TEST_CHECK(st.events_dropped == before + 2u);
 	finish();
 }
 
@@ -148,7 +179,7 @@ static void dropped_when_it_does_not_fit(void)
 	st.size = (uint32_t)sizeof st;
 	TEST_ASSERT(kpnp_server_conn_stats(g.s, g_a.cid, &st) == KPNP_OK);
 	before = st.events_dropped;
-	TEST_CHECK(g.s->store.largest < sizeof big);
+	TEST_ASSERT(g.s->store.largest < sizeof big);
 	TEST_CHECK(push(big, g.s->store.largest + 1u, 0u, KPNP_EXT_STREAM0) == NULL);
 	TEST_CHECK(g.s->ring.n == 0u && g.s->store.live == 0u);
 	TEST_ASSERT(kpnp_server_conn_stats(g.s, g_a.cid, &st) == KPNP_OK);

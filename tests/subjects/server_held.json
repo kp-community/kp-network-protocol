@@ -3,7 +3,7 @@
   {"test": "unit.server_held", "case": "given_with_its_body", "level": "L2", "covers": ["api:kpnp_server_next_event", "type:kpnp_server_event"], "presets": "all", "reference": null},
   {"test": "unit.server_held", "case": "empty_body", "level": "L2", "covers": ["api:kpnp_server_next_event", "type:kpnp_server_event"], "presets": "all", "reference": null},
   {"test": "unit.server_held", "case": "in_order", "level": "L2", "covers": ["api:kpnp_server_next_event", "type:kpnp_server_event"], "presets": "all", "reference": null},
-  {"test": "unit.server_held", "case": "kept_across_a_level", "level": "L2", "covers": ["api:kpnp_server_next_event", "api:kpnp_server_level_begin"], "presets": "all", "reference": null},
+  {"test": "unit.server_held", "case": "kept_across_a_level", "level": "L2", "covers": ["api:kpnp_server_next_event", "api:kpnp_server_level_begin", "api:kpnp_server_conn_stats"], "presets": "all", "reference": null},
   {"test": "unit.server_held", "case": "first_size", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_next_event", "type:kpnp_server_event"], "presets": "all", "reference": null},
-  {"test": "unit.server_held", "case": "dropped_when_it_does_not_fit", "level": "L2", "covers": ["tb:TB1", "api:kpnp_server_next_event", "api:kpnp_server_conn_stats"], "presets": "all", "reference": null}
+  {"test": "unit.server_held", "case": "dropped_when_it_does_not_fit", "level": "L2", "covers": [ "api:kpnp_server_next_event", "api:kpnp_server_conn_stats"], "presets": "all", "reference": null}
  ]}

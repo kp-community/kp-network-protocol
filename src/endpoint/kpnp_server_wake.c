@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* When the server's connections have work for a poll (5.5): the wake time of one slot, and the server's wake and due
-   answers over every live slot. The keeper (kpnp_server_impl.h) is the block the server's create gives this file;
-   kpnp_srv_touch marks the slots whose wake it must work out again. */
+   answers over every live slot. Nothing is kept between calls: each answer is worked out over every live slot, and
+   kpnp_srv_touch does nothing. */
 
 #include "base/kpnp_arith.h"
 #include "endpoint/kpnp_server_impl.h"
 
-/* The keeper's state, in the server's create block. */
+/* The block the server's create gives this file; it holds nothing yet. */
 struct kpnp_srv_wakes {
-	uint64_t computed; /* kpnp_srv_slot_wake calls made for the answers */
+	uint64_t unused;
 };
 
 size_t kpnp_srv_wake_need(size_t n_slots)

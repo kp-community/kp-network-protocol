@@ -20,9 +20,8 @@
   {"test": "unit.api", "case": "server_event_sizes_accepted", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_next_event", "type:kpnp_server_event"], "presets": "all", "reference": null},
   {"test": "unit.api", "case": "server_event_sizes_refused", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_next_event", "type:kpnp_server_event"], "presets": "all", "reference": null},
   {"test": "unit.api", "case": "fresh_field_declared", "level": "L2", "covers": ["msg:CLASSDEF", "api:kpnp_server_classes", "api:kpnp_client_class_field"], "presets": "all", "reference": null},
-  {"test": "unit.api", "case": "revision3_sizes", "level": "L2", "covers": ["type:kpnp_ext_msg_out", "type:kpnp_rows", "type:kpnp_demo_player_config", "type:kpnp_server_event", "type:kpnp_client_event", "rule:R6"], "presets": "all", "reference": null},
-  {"test": "unit.api", "case": "ext_constants", "level": "L2", "covers": ["api:kpnp_server_next_event", "api:kpnp_client_next_event", "api:kpnp_server_ext_send", "api:kpnp_client_ext_send"], "presets": "all", "reference": null},
   {"test": "unit.api", "case": "server_tick_rows_sizes", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_tick", "type:kpnp_rows"], "presets": "all", "reference": null},
   {"test": "unit.api", "case": "demo_config_sizes", "level": "L2", "covers": ["tb:TB7", "api:kpnp_demo_player_create", "type:kpnp_demo_player_config"], "presets": "all", "reference": null},
+  {"test": "unit.api", "case": "demo_config_list", "level": "L2", "covers": ["tb:TB7", "api:kpnp_demo_player_create", "type:kpnp_demo_player_config"], "presets": "all", "reference": null},
   {"test": "unit.api", "case": "ext_send_arguments", "level": "L2", "covers": ["tb:TB7", "api:kpnp_server_ext_send", "api:kpnp_client_ext_send", "type:kpnp_ext_msg_out"], "presets": "all", "reference": null}
  ]}

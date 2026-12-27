@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The least round-trip sample of a recent window, declared in sm/kpnp_rttmin.h. The window is not applied yet: the
-   least of every sample is kept, whatever the time. */
+/* The least round-trip sample of a recent window, declared in sm/kpnp_rttmin.h. This version keeps the least of every
+   sample, whatever the time: no sample leaves. */
 
 #include "sm/kpnp_rttmin.h"
 

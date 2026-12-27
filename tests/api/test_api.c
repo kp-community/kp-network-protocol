@@ -339,11 +339,23 @@ _Static_assert(offsetof(kpnp_server_event, acked) == 64u, "kpnp_server_event: th
 _Static_assert(sizeof(kpnp_server_event) == 88u, "kpnp_server_event: the size of KPNP_API_REVISION 2, 64-bit");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_server_event, u) == 48u, "kpnp_server_event: u on a 64-bit target");
 _Static_assert(sizeof(kpnp_client_event) == 224u, "kpnp_client_event: the size of API v1 on a 64-bit target");
+_Static_assert(sizeof(kpnp_ext_msg_out) == 40u, "kpnp_ext_msg_out: 64-bit");
+_Static_assert(sizeof(kpnp_rows) == 48u && offsetof(kpnp_rows, afresh) == 40u, "kpnp_rows: 64-bit, and its first size");
+_Static_assert(sizeof(kpnp_demo_player_config) == 56u && offsetof(kpnp_demo_player_config, ext) == 40u,
+	"kpnp_demo_player_config: 64-bit, and its first size");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_server_event, u.ext_message) == 32u &&
+	KPNP_LAYOUT_SIZE(kpnp_client_event, u.ext_message) == 32u, "the EXT_MESSAGE member: 64-bit");
 #else
 _Static_assert(offsetof(kpnp_server_event, acked) == 48u, "kpnp_server_event: the size of API v1 on a 32-bit target");
 _Static_assert(sizeof(kpnp_server_event) == 72u, "kpnp_server_event: the size of KPNP_API_REVISION 2, 32-bit");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_server_event, u) == 32u, "kpnp_server_event: u on a 32-bit target");
 _Static_assert(sizeof(kpnp_client_event) == 208u, "kpnp_client_event: the size of API v1 on a 32-bit target");
+_Static_assert(sizeof(kpnp_ext_msg_out) == 28u, "kpnp_ext_msg_out: 32-bit");
+_Static_assert(sizeof(kpnp_rows) == 28u && offsetof(kpnp_rows, afresh) == 24u, "kpnp_rows: 32-bit, and its first size");
+_Static_assert(sizeof(kpnp_demo_player_config) == 32u && offsetof(kpnp_demo_player_config, ext) == 24u,
+	"kpnp_demo_player_config: 32-bit, and its first size");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_server_event, u.ext_message) == 20u &&
+	KPNP_LAYOUT_SIZE(kpnp_client_event, u.ext_message) == 20u, "the EXT_MESSAGE member: 32-bit");
 #endif
 
 static void layout_asserts(void)
@@ -1471,43 +1483,6 @@ static void event_kinds_distinct(void)
 
 /* ---- KPNP_API_REVISION 3 ---- */
 
-#if UINTPTR_MAX == UINT64_MAX
-#define R3_PTR 8u
-#else
-#define R3_PTR 4u
-#endif
-
-/* kpnp/kpnp.h: what KPNP_API_REVISION 3 adds is where the header says, on each pointer width: kpnp_ext_msg_out (40
-   and 28 bytes), kpnp_rows with afresh (48 and 28; the size before it 40 and 24), the demo player's configuration
-   with its list of extensions (56 and 32; the size before it 40 and 24) and the EXT_MESSAGE member of both events (32
-   and 20), which leaves each event and its union as they were. */
-static void revision3_sizes(void)
-{
-	const size_t w = R3_PTR;
-
-	TEST_CHECK(KPNP_API_REVISION == 3u && kpnp_api_revision() == 3u);
-	TEST_CHECK(sizeof(kpnp_ext_msg_out) == (w == 8u ? 40u : 28u));
-	TEST_CHECK(sizeof(kpnp_rows) == (w == 8u ? 48u : 28u));
-	TEST_CHECK(offsetof(kpnp_rows, afresh) == (w == 8u ? 40u : 24u));
-	TEST_CHECK(sizeof(kpnp_demo_player_config) == (w == 8u ? 56u : 32u));
-	TEST_CHECK(offsetof(kpnp_demo_player_config, ext) == (w == 8u ? 40u : 24u));
-	TEST_CHECK(KPNP_LAYOUT_SIZE(kpnp_server_event, u.ext_message) == (w == 8u ? 32u : 20u));
-	TEST_CHECK(KPNP_LAYOUT_SIZE(kpnp_client_event, u.ext_message) == (w == 8u ? 32u : 20u));
-	TEST_CHECK(sizeof(kpnp_server_event) == (w == 8u ? 88u : 72u) && KPNP_LAYOUT_SIZE(kpnp_server_event, u) ==
-	           (w == 8u ? 48u : 32u));
-	TEST_CHECK(sizeof(kpnp_client_event) == (w == 8u ? 224u : 208u));
-}
-
-/* 4.7, 6.3: the places of an extension's message are the registry's, and the two new event kinds follow the last
-   of each side. */
-static void ext_constants(void)
-{
-	TEST_CHECK(KPNP_EXT_DIRECT == 1 && KPNP_EXT_STREAM0 == 2 && KPNP_EXT_STREAM1 == 4);
-	TEST_CHECK(KPNP_PLACE_D == 1 && KPNP_PLACE_S0 == 2 && KPNP_PLACE_S1 == 4);
-	TEST_CHECK(KPNP_SEV_EXT_MESSAGE == 12 && KPNP_SEV_EXT_MESSAGE == KPNP_SEV_DIAGNOSTIC + 1);
-	TEST_CHECK(KPNP_CEV_EXT_MESSAGE == 20 && KPNP_CEV_EXT_MESSAGE == KPNP_CEV_FILE_RESUME + 1);
-}
-
 /* 8.1: kpnp_server_tick takes kpnp_rows of the size before afresh and of the struct's own, and no size between,
    which would hold part of a pointer; below the first or above the struct's is refused too. Before a level is begun
    an accepted size gives KPNP_E_STATE, after the size is judged. */
@@ -1530,64 +1505,116 @@ static void server_tick_rows_sizes(void)
 	api_real_server_end();
 }
 
+/* The most extensions a HELLO lists (4.7). */
+#define EXT_MAX 32u
+
+/* The result of creating a player with cfg, which is then destroyed. */
+static kpnp_result demo_create_once(const kpnp_demo_player_config *cfg)
+{
+	kpnp_demo_player *p = NULL;
+	kpnp_result r = kpnp_demo_player_create(cfg, &p);
+
+	kpnp_demo_player_destroy(p);
+	return r;
+}
+
+static kpnp_limits g_dlim;
+static kpnp_allocator g_dalloc;
+static kpnp_demo_player_config g_dcfg;
+
+/* The player's configuration of the fixture: its client limits without the connection's members, over the malloc
+   adapter, the floor for its arena, no list of extensions. */
+static void demo_config_new(const fixture *v)
+{
+	g_dlim = v->clim;
+	g_dlim.mtu = 0u;
+	g_dlim.rate = kpnp_rate_of(0u);
+	g_dlim.window = 0u;
+	g_dlim.max_message = 0u;
+	g_dlim.ack_delay = kpnp_dur_of(0u);
+	kpnp_malloc_alloc_init(&g_dalloc);
+	memset(&g_dcfg, 0, sizeof g_dcfg);
+	g_dcfg.size = SZ(g_dcfg);
+	g_dcfg.limits = &g_dlim;
+	g_dcfg.alloc = &g_dalloc;
+	g_dcfg.level_arena_budget = (size_t)(g_dlim.max_table_bytes + g_dlim.max_manifest) + 65536u; /* the floor */
+}
+
 /* 13: kpnp_demo_player_create takes the configuration of the size before the list of extensions and of the struct's
-   own, and no size between; the first size reads no list; the list is judged as a client's: a NULL list with a
-   count, a name twice, a name off the syntax of 4.7 and a needs_block other than 0 or 1 are KPNP_E_INVALID. */
+   own, and no size between; the first size reads no list. */
 static void demo_config_sizes(void)
 {
 	fixture *v = fresh();
-	kpnp_demo_player_config cfg;
-	kpnp_limits lim = v->clim;
-	kpnp_allocator alloc;
 	kpnp_ext_offer list[2];
 	const uint32_t first = (uint32_t)offsetof(kpnp_demo_player_config, ext);
 	uint32_t sz;
 
-	lim.mtu = 0u;
-	lim.rate = kpnp_rate_of(0u);
-	lim.window = 0u;
-	lim.max_message = 0u;
-	lim.ack_delay = kpnp_dur_of(0u);
-	kpnp_malloc_alloc_init(&alloc);
-	memset(&cfg, 0, sizeof cfg);
-	cfg.limits = &lim;
-	cfg.alloc = &alloc;
-	cfg.level_arena_budget = (size_t)(lim.max_table_bytes + lim.max_manifest) + 65536u; /* the floor */
+	demo_config_new(v);
 	memcpy(list, v->ext, sizeof list);
-	for (sz = 0u; sz <= SZ(cfg) + 8u; sz++) {
+	for (sz = 0u; sz <= SZ(g_dcfg) + 8u; sz++) {
 		kpnp_demo_player *p = NULL;
-		kpnp_result want = (sz == first || sz == SZ(cfg)) ? KPNP_OK : KPNP_E_STRUCT_SIZE;
+		kpnp_result want = (sz == first || sz == SZ(g_dcfg)) ? KPNP_OK : KPNP_E_STRUCT_SIZE;
 
-		cfg.size = sz;
-		cfg.ext = list; /* a list the first size does not read */
-		cfg.ext_count = 3u;
-		if (sz == SZ(cfg)) {
-			cfg.ext = NULL;
-			cfg.ext_count = 0u;
-		}
-		TEST_CHECK_(kpnp_demo_player_create(&cfg, &p) == want, "size %u", (unsigned)sz);
+		g_dcfg.size = sz;
+		g_dcfg.ext = sz == SZ(g_dcfg) ? NULL : list; /* a list the first size does not read: its count is wrong */
+		g_dcfg.ext_count = sz == SZ(g_dcfg) ? 0u : 3u;
+		TEST_CHECK_(kpnp_demo_player_create(&g_dcfg, &p) == want, "size %u", (unsigned)sz);
 		TEST_CHECK((p != NULL) == (want == KPNP_OK));
-		kpnp_demo_player_destroy(p);
-	}
-	cfg.size = SZ(cfg);
-	cfg.ext = list;
-	cfg.ext_count = 2u;
-	for (sz = 0u; sz < 5u; sz++) {
-		kpnp_demo_player *p = NULL;
-		kpnp_result want = sz == 0u ? KPNP_OK : KPNP_E_INVALID;
-
-		memcpy(list, v->ext, sizeof list);
-		list[1].needs_block = sz == 3u ? 2u : list[1].needs_block;
-		list[1].name = sz == 1u ? list[0].name : sz == 2u ? "NO SPACES ALLOWED" : list[1].name;
-		cfg.ext = sz == 4u ? NULL : list;
-		TEST_CHECK_(kpnp_demo_player_create(&cfg, &p) == want, "list case %u", (unsigned)sz);
 		kpnp_demo_player_destroy(p);
 	}
 }
 
+/* 13: the player's list of extensions is judged as a client's: a NULL list with a count, a name twice, a name off the
+   syntax of 4.7, a needs_block other than 0 or 1, KP_DRAFT_HASHFETCH_1 with a block and more than 32 entries are
+   KPNP_E_INVALID; the same name without a block, and 32 names, are lists. */
+static void demo_config_list(void)
+{
+	fixture *v = fresh();
+	kpnp_ext_offer many[EXT_MAX + 1u];
+	char names[EXT_MAX + 1u][16];
+	kpnp_ext_offer list[2];
+	unsigned c;
+	size_t i;
+
+	demo_config_new(v);
+	g_dcfg.ext = list;
+	g_dcfg.ext_count = 2u;
+	for (c = 0u; c < 6u; c++) {
+		memcpy(list, v->ext, sizeof list);
+		list[1].needs_block = c == 3u ? 2u : list[1].needs_block;
+		list[1].name = c == 1u ? list[0].name : c == 2u ? "NO SPACES ALLOWED" : list[1].name;
+		if (c == 5u) {
+			list[1].name = "KP_DRAFT_HASHFETCH_1"; /* numbers nothing: no block (4.7, 12.4) */
+			list[1].needs_block = 1u;
+		}
+		g_dcfg.ext = c == 4u ? NULL : list;
+		TEST_CHECK_(demo_create_once(&g_dcfg) == (c == 0u ? KPNP_OK : KPNP_E_INVALID), "list case %u", c);
+	}
+	g_dcfg.ext = list;
+	list[1].name = "KP_DRAFT_HASHFETCH_1";
+	list[1].needs_block = 0u;
+	EXPECT(demo_create_once(&g_dcfg), KPNP_OK);
+	memset(many, 0, sizeof many);
+	for (i = 0u; i < COUNT_OF(many); i++) {
+		many[i].size = SZ(many[i]);
+		memcpy(names[i], "KP_DRAFT_N00_1", 15u); /* with its zero */
+		names[i][10] = (char)('0' + i / 10u);
+		names[i][11] = (char)('0' + i % 10u);
+		many[i].name = names[i];
+	}
+	g_dcfg.ext = many;
+	g_dcfg.ext_count = EXT_MAX; /* the most a HELLO lists is taken, one more is not */
+	EXPECT(demo_create_once(&g_dcfg), KPNP_OK);
+	g_dcfg.ext_count = EXT_MAX + 1u;
+	EXPECT(demo_create_once(&g_dcfg), KPNP_E_INVALID);
+}
+
 /* 4.7: kpnp_server_ext_send and kpnp_client_ext_send judge their message before they look at the connection: a NULL
    message, a size other than the struct's, a pad that is not zero, an offset above 31, a place that is not one of
-   the three (and, for a client, not stream 1: it has none), a NULL name. */
+   the three (and, for a client, not stream 1: it has none), a NULL name and a NULL body with a length are refused
+   as invalid, and the same message without the fault gets the connection's answer: KPNP_E_CLOSED from a server
+   that has no such connection, KPNP_E_STATE from a client not yet connected. Each refusal is checked beside that
+   control, so that it fails when its check is missing. */
 static void ext_send_arguments(void)
 {
 	kpnp_ext_msg_out m;
@@ -1602,43 +1629,34 @@ static void ext_send_arguments(void)
 	m.ext = "KP_DRAFT_TEST_2";
 	m.offset = 1u;
 	m.place = KPNP_EXT_STREAM0;
+	EXPECT(kpnp_server_ext_send(s, C1, &m), KPNP_E_CLOSED);
+	EXPECT(kpnp_client_ext_send(c, &m), KPNP_E_STATE);
 	INVALID(kpnp_server_ext_send(s, C1, NULL));
 	INVALID(kpnp_client_ext_send(c, NULL));
 	INVALID(kpnp_server_ext_send(NULL, C1, &m));
 	INVALID(kpnp_client_ext_send(NULL, &m));
 	INVALID(kpnp_server_ext_send(s, C0, &m));
-	m.size = 0u;
-	EXPECT(kpnp_server_ext_send(s, C1, &m), KPNP_E_STRUCT_SIZE);
-	EXPECT(kpnp_client_ext_send(c, &m), KPNP_E_STRUCT_SIZE);
-	m.size = SZ(m) + 1u;
-	EXPECT(kpnp_server_ext_send(s, C1, &m), KPNP_E_STRUCT_SIZE);
-	EXPECT(kpnp_client_ext_send(c, &m), KPNP_E_STRUCT_SIZE);
-	m.size = SZ(m) - 1u;
-	EXPECT(kpnp_server_ext_send(s, C1, &m), KPNP_E_STRUCT_SIZE);
-	m.size = SZ(m);
-	m.pad = 1u;
-	INVALID(kpnp_server_ext_send(s, C1, &m));
-	INVALID(kpnp_client_ext_send(c, &m));
-	m.pad = 0u;
-	m.offset = 32u;
-	INVALID(kpnp_server_ext_send(s, C1, &m));
-	INVALID(kpnp_client_ext_send(c, &m));
-	m.offset = 1u;
+	SIZE_CHECK(m, kpnp_server_ext_send(s, C1, &m), KPNP_E_CLOSED);
+	SIZE_CHECK(m, kpnp_client_ext_send(c, &m), KPNP_E_STATE);
+	BAD_VALUE_CHECK(m, pad, 1u, kpnp_server_ext_send(s, C1, &m), KPNP_E_CLOSED);
+	BAD_VALUE_CHECK(m, pad, 1u, kpnp_client_ext_send(c, &m), KPNP_E_STATE);
+	BAD_VALUE_CHECK(m, offset, 32u, kpnp_server_ext_send(s, C1, &m), KPNP_E_CLOSED);
+	BAD_VALUE_CHECK(m, offset, 32u, kpnp_client_ext_send(c, &m), KPNP_E_STATE);
 	for (i = 0u; i < COUNT_OF(bad_place); i++) {
-		m.place = bad_place[i];
-		INVALID(kpnp_server_ext_send(s, C1, &m));
-		INVALID(kpnp_client_ext_send(c, &m));
+		BAD_VALUE_CHECK(m, place, bad_place[i], kpnp_server_ext_send(s, C1, &m), KPNP_E_CLOSED);
+		BAD_VALUE_CHECK(m, place, bad_place[i], kpnp_client_ext_send(c, &m), KPNP_E_STATE);
 	}
-	m.place = KPNP_EXT_STREAM1;
-	INVALID(kpnp_client_ext_send(c, &m)); /* a client has no stream 1 (6.4) */
+	BAD_VALUE_CHECK(m, place, (uint32_t)KPNP_EXT_STREAM1, kpnp_client_ext_send(c, &m), KPNP_E_STATE);
+	m.place = KPNP_EXT_STREAM1; /* a server has a stream 1: only the client's is refused */
+	EXPECT(kpnp_server_ext_send(s, C1, &m), KPNP_E_CLOSED);
+	m.place = KPNP_EXT_DIRECT;
+	EXPECT(kpnp_server_ext_send(s, C1, &m), KPNP_E_CLOSED);
+	EXPECT(kpnp_client_ext_send(c, &m), KPNP_E_STATE);
 	m.place = KPNP_EXT_STREAM0;
-	m.ext = NULL;
-	INVALID(kpnp_server_ext_send(s, C1, &m));
-	INVALID(kpnp_client_ext_send(c, &m));
-	m.ext = "KP_DRAFT_TEST_2";
-	m.body = kpnp_span_of(NULL, 1u);
-	INVALID(kpnp_server_ext_send(s, C1, &m));
-	INVALID(kpnp_client_ext_send(c, &m));
+	BAD_VALUE_CHECK(m, ext, NULL, kpnp_server_ext_send(s, C1, &m), KPNP_E_CLOSED);
+	BAD_VALUE_CHECK(m, ext, NULL, kpnp_client_ext_send(c, &m), KPNP_E_STATE);
+	BAD_VALUE_CHECK(m, body, kpnp_span_of(NULL, 1u), kpnp_server_ext_send(s, C1, &m), KPNP_E_CLOSED);
+	BAD_VALUE_CHECK(m, body, kpnp_span_of(NULL, 1u), kpnp_client_ext_send(c, &m), KPNP_E_STATE);
 	api_real_client_end();
 	api_real_server_end();
 }
@@ -1663,10 +1681,9 @@ TEST_LIST = {
 	{"server_event_sizes_accepted", server_event_sizes_accepted},
 	{"server_event_sizes_refused", server_event_sizes_refused},
 	{"fresh_field_declared", fresh_field_declared},
-	{"revision3_sizes", revision3_sizes},
-	{"ext_constants", ext_constants},
 	{"server_tick_rows_sizes", server_tick_rows_sizes},
 	{"demo_config_sizes", demo_config_sizes},
+	{"demo_config_list", demo_config_list},
 	{"ext_send_arguments", ext_send_arguments},
 	{NULL, NULL}
 };

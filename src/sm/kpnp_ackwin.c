@@ -663,10 +663,7 @@ kpnp_dur_us kpnp_ackwin_rtt_recent(const kpnp_ackwin *w)
 {
 	kpnp_dur_us least = kpnp_dur_of(0u);
 
-	if (w != NULL) {
-		(void)kpnp_rttmin_least(&w->recent, &least); /* none before the first sample: zero */
-	}
-	return least;
+	return w != NULL && kpnp_rttmin_least(&w->recent, &least) ? least : kpnp_dur_of(0u); /* none: zero */
 }
 
 const kpnp_ackwin_counts *kpnp_ackwin_counts_of(const kpnp_ackwin *w)

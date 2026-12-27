@@ -870,9 +870,9 @@ typedef struct kpnp_demo_player_config {
 	/* Since KPNP_API_REVISION 3: the extensions the caller implements, the list it gives kpnp_client_config
 	   (needs_block as there; bytes not read). An extension the recording's server activated with a block that this
 	   list names plays: the messages of its block reach the caller as KPNP_CEV_EXT_MESSAGE events. One with a block
-	   the list does not name ends play with KPNP_DIAG_DEMO_EXT, as before. NULL and 0 are the list of none; a caller
-	   built at KPNP_API_REVISION 3 that lists none sets them so. A name off the syntax of 4.7, a needs_block other
-	   than 0 or 1, or a name given twice is KPNP_E_INVALID. */
+	   the list does not name ends play with KPNP_DIAG_DEMO_EXT. NULL and 0 are the list of none; a caller built at
+	   KPNP_API_REVISION 3 that lists none sets them so. A name off the syntax of 4.7, a needs_block other than 0 or 1,
+	   or a name given twice is KPNP_E_INVALID. */
 	const kpnp_ext_offer *ext;
 	size_t ext_count;
 } kpnp_demo_player_config;
