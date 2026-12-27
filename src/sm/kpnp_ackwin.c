@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "base/kpnp_arith.h"
+#include "sm/kpnp_rttmin.h"
 
 #define DEFAULT_ACK_DELAY_US UINT64_C(25000)  /* 5.3, 4.5: until a HELLO says otherwise */
 #define DEFAULT_RTT_US UINT64_C(250000)       /* 5.4: before the first sample */
@@ -31,6 +32,7 @@ struct kpnp_ackwin {
 	kpnp_rx_window rx;
 	kpnp_tx_state tx;
 	kpnp_ackwin_counts counts;
+	kpnp_rttmin recent; /* the least sample of the recent window (kpnp_ackwin_rtt_recent) */
 	size_t capacity; /* entries the history holds */
 	size_t used;
 	kpnp_time_us last_now;
@@ -190,11 +192,12 @@ static void smooth(kpnp_ackwin *w, uint64_t s)
 	w->counts.rtt_smoothed = kpnp_dur_of(next);
 }
 
-static void add_sample(kpnp_ackwin *w, uint64_t s)
+static void add_sample(kpnp_ackwin *w, uint64_t s, kpnp_time_us now)
 {
 	kpnp_ackwin_counts *c = &w->counts;
 
 	smooth(w, s);
+	kpnp_rttmin_add(&w->recent, kpnp_dur_of(s), now);
 	if (!w->have_rtt || s < c->rtt_min.v) {
 		c->rtt_min = kpnp_dur_of(s);
 	}
@@ -470,7 +473,7 @@ static bool take_sample(kpnp_ackwin *w, const ack_view *v, uint32_t field, kpnp_
 	if (field >= DELAY_FIELD_MAX || held > elapsed) {
 		return false;
 	}
-	add_sample(w, elapsed - held);
+	add_sample(w, elapsed - held, now);
 	return true;
 }
 
@@ -654,6 +657,13 @@ kpnp_time_us kpnp_ackwin_wake(const kpnp_ackwin *w)
 		}
 	}
 	return t;
+}
+
+kpnp_dur_us kpnp_ackwin_rtt_recent(const kpnp_ackwin *w)
+{
+	kpnp_dur_us least = kpnp_dur_of(0u);
+
+	return w != NULL && kpnp_rttmin_least(&w->recent, &least) ? least : kpnp_dur_of(0u); /* none: zero */
 }
 
 const kpnp_ackwin_counts *kpnp_ackwin_counts_of(const kpnp_ackwin *w)

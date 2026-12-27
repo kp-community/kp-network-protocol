@@ -456,6 +456,6 @@ bool kpnp_delivery_rtt(const kpnp_delivery *d, kpnp_dur_us *smoothed, kpnp_dur_u
 		return false;
 	}
 	*smoothed = ac->rtt_smoothed;
-	*least = ac->rtt_min;
+	*least = kpnp_ackwin_rtt_recent(d->ack);
 	return true;
 }

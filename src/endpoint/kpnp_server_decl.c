@@ -227,6 +227,7 @@ void kpnp_srv_decl_to_conns(kpnp_server *s, const kpnp_session_decl_out *d)
 		kpnp_srv_slot *x = &s->slot[i];
 
 		if (x->state == KPNP_SLOT_ACTIVE && !kpnp_srv_ending(x) && x->level_gen == s->level_gen) {
+			kpnp_srv_touch(s, x);
 			decl_to_conn(s, x, d);
 		}
 	}

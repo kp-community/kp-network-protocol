@@ -101,6 +101,7 @@ typedef struct block_plan {
 	size_t fd;
 	size_t wire;
 	size_t store;
+	size_t wake;
 	kpnp_endoffers_in in; /* the configuration's offers */
 	kpnp_endoffers offers;
 } block_plan;
@@ -116,6 +117,7 @@ static void block_plan_of(const kpnp_server_config *cfg, const kpnp_param_ext *e
 	p->fd = kpnp_endmem_place(&p->l, KPNP_CLASS_MAX_FIELDS, sizeof(kpnp_fielddef), _Alignof(kpnp_fielddef));
 	p->wire = kpnp_endmem_place(&p->l, KPNP_CLASS_MAX_FIELDS, sizeof(kpnp_wval), _Alignof(kpnp_wval));
 	p->store = kpnp_endmem_place(&p->l, kpnp_endevents_bytes(z->largest), 1u, 1u);
+	p->wake = kpnp_endmem_place(&p->l, kpnp_srv_wake_need(z->n_slots), 1u, _Alignof(uint64_t)); /* the keeper's bytes */
 	p->in.ext = ext;
 	p->in.n = cfg->ext_count;
 	p->in.software = cfg->software;
@@ -147,6 +149,7 @@ static void server_init(kpnp_server *s, const kpnp_server_config *cfg, const siz
 	s->fd = kpnp_endmem_at(s, p->fd);
 	s->wire = kpnp_endmem_at(s, p->wire);
 	kpnp_endevents_init(&s->store, kpnp_endmem_at(s, p->store), z->largest);
+	kpnp_srv_wake_init(s, kpnp_endmem_at(s, p->wake));
 	s->block_budget = z->block;
 	s->tick_budget = cfg->tick_store_budget;
 	s->handed = SIZE_MAX;

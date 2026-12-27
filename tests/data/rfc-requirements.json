@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-16",
- "source_sha256": "ac217833c0404447cea7a6c34ba304a34fd120eea5623d29fc8a0abcce7d7060",
+ "draft": "-17",
+ "source_sha256": "15cb6b9076e793fdcbbc0cf0fdd9bb059670894822e1a083dff412e83a20698c",
  "requirements": [
   {
    "id": "REQ-TERM-001",
@@ -1392,6 +1392,32 @@
    "fingerprint": "f00f171e13decfcc9d4bddcabf769be39c7b6fc9e3efc6222fffec7e991bb7ee",
    "status": "active",
    "since": "-10",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-EXT-012",
+   "section": "4.7",
+   "kind": "MUST NOT",
+   "actor": "server",
+   "context": null,
+   "text": "A server MUST NOT send a message whose type lies in an extension's block directly in a datagram, or inside any stream but stream 0, until every byte of its HELLO has been acknowledged.",
+   "fingerprint": "f0ce0a0c6c04582a2ac30050dcfd942c23faac5da53cb513ac953e831a9b21d2",
+   "status": "active",
+   "since": "-17",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-EXT-013",
+   "section": "4.7",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "\"such a message\": a message whose type lies in an extension's block, sent directly or inside a stream other than stream 0",
+   "text": "A client that receives such a message before it has read the server's HELLO treats its type as one of no active extension (Section 6.3).",
+   "fingerprint": "52768586c9f8643949788a63ce5c11044e0782d76073df058814483466fc434f",
+   "status": "active",
+   "since": "-17",
    "retired_in": null,
    "successor": []
   },
@@ -4334,6 +4360,32 @@
    "successor": []
   },
   {
+   "id": "REQ-BASE-010",
+   "section": "8.3",
+   "kind": "RULE",
+   "actor": "client",
+   "context": "\"This SHOULD\": that of REQ-BASE-009 on when the INPUT that names a snapshot reaches the server",
+   "text": "This SHOULD does not bind a client whose smoothed round-trip time (Section 5.4) is at least twice the server's snapshot interval (the server's \"snap_usec\", Section 4.6): every base the server can then use is two snapshots old or more, a base one snapshot newer saves little, and a datagram for the acknowledgement alone costs the server more than it saves.",
+   "fingerprint": "6678b3efbbf9d49d98ffc81eb0ebc9dabbb655884c2b31b26002831d761d0020",
+   "status": "active",
+   "since": "-17",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-BASE-011",
+   "section": "8.3",
+   "kind": "MAY",
+   "actor": "client",
+   "context": "\"Such a client\": a client whose smoothed round-trip time is at least twice the server's snapshot interval",
+   "text": "Such a client MAY let the INPUT of its next commands carry the acknowledgement whenever that INPUT is queued within the 25 milliseconds.",
+   "fingerprint": "e406fbe1c161419e8cab178efcb81919367bd957873e0fdcbaa97f9fbe28bf6c",
+   "status": "active",
+   "since": "-17",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-BASE-001",
    "section": "8.3",
    "kind": "MUST",
@@ -6518,6 +6570,19 @@
    "successor": []
   },
   {
+   "id": "REQ-DEMO-030",
+   "section": "13",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "File transfers are not recorded, and nothing else of stream 1 is: a message of an extension's block that the client received inside stream 1 is left out as file data is.",
+   "fingerprint": "3b0c6b05c368d20793342e488c99f1fc110dc4c9132afe5a61277be068a5c318",
+   "status": "active",
+   "since": "-17",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-DEMO-028",
    "section": "13",
    "kind": "RULE",
@@ -6705,8 +6770,8 @@
    "kind": "RULE",
    "actor": "server",
    "context": null,
-   "text": "For a level run by a classic module the server declares the classes and tables of Section 16 that describe the state of [GAMEAPI]: the entity class \"kp.entity\", with \"kp.beam\" beside it when the old origin of \"kp.entity\" is declared fresh (Section 16), one player class, one input class, the sound event class, and one table for each range of configuration strings.",
-   "fingerprint": "9b16c69b379de7fb83285665e65cb40b503365aec160652a03e7d83457ad48b6",
+   "text": "For a level run by a classic module the server declares the classes and tables of Section 16 that describe the state of [GAMEAPI]: the entity class \"kp.entity\", and, when the server gives beams a class of their own (Section 16), \"kp.beam\" beside it, one player class, one input class, the sound event class, and one table for each range of configuration strings.",
+   "fingerprint": "1d61769272c30e0cc2562705972493a4bda163e37d0c6ded22ba47734d6b9e13",
    "status": "active",
    "since": "-16",
    "retired_in": null,
@@ -6913,23 +6978,62 @@
    "kind": "RULE",
    "actor": "client",
    "context": null,
-   "text": "For an entity that stays, in a class whose old origin is fresh, a client takes as its old origin the origin that its snapshot before shows for it, as a protocol 32 client does.",
-   "fingerprint": "8b0f685ffef7af6eded94d4e9654efbcf3cc322dae1aa2eddf0d517bb2b41959",
+   "text": "For an entity that stays, in a class whose old origin is fresh, a client takes as its old origin the origin that its snapshot before shows for it, as a protocol 32 client does, except for an entity drawn as a beam, whose old origin is the one the snapshot holds for it, which the newest record of it with head bit 1 gave.",
+   "fingerprint": "6f19b70f79e3d83e2363429d3dd4d476d789766509753af4892067a24e9c334b",
    "status": "active",
    "since": "-16",
    "retired_in": null,
    "successor": []
   },
   {
-   "id": "REQ-REG-024",
+   "id": "REQ-REG-027",
    "section": "16",
-   "kind": "RULE",
+   "kind": "MUST",
    "actor": "server",
    "context": null,
-   "text": "The old origin of an entity drawn as a beam is the beam's other end, which changes while the entity stays: a server gives such an entity the class \"kp.beam\", in which the old origin is not fresh.",
-   "fingerprint": "7408675a86b0a6e9b2db17ff0748c8fc5b6b619b7e6c73615e59312300e5c38d",
+   "text": "A server that declares the old origin of \"kp.entity\" fresh MUST treat a change of a beam's old origin as a change of the entity: while the base of a snapshot holds another old origin for a beam that the snapshot shows, the snapshot carries a record of it that gives the present one, or the change is deferred as Section 8.4 allows any change to be.",
+   "fingerprint": "099c330ef208c4a2345129ed8593c0142a4334df1f0d9283c3848b0cfd9acb2a",
    "status": "active",
-   "since": "-16",
+   "since": "-17",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-028",
+   "section": "16",
+   "kind": "MAY",
+   "actor": "server",
+   "context": "\"It\": a server that declares the old origin of \"kp.entity\" fresh; \"such an entity\": an entity drawn as a beam",
+   "text": "It MAY give such an entity the class \"kp.beam\", in which the old origin is not fresh; a record of an entity whose class has changed has head bit 1, so an entity that becomes a beam, or stops being one, starts afresh, and a moving beam costs the changed field.",
+   "fingerprint": "9766ef4ec68859019ca96b1bab92c4e7916a39e431e426ba94274a8ddd80995c",
+   "status": "active",
+   "since": "-17",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-029",
+   "section": "16",
+   "kind": "MAY",
+   "actor": "server",
+   "context": "\"it\": a server that declares the old origin of \"kp.entity\" fresh; \"that record\": the record of a beam that gives the present old origin",
+   "text": "Or it MAY keep the entity in \"kp.entity\" and set head bit 1 (Section 8.2) in that record, which then starts from zero or from the entity's baseline, so a beam whose far end moves at every snapshot costs a whole record each time.",
+   "fingerprint": "9262e1e9717219e6d3d8c2a06477e90591dcdec4d8eef9c2b0258db49fb61099",
+   "status": "active",
+   "since": "-17",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-030",
+   "section": "16",
+   "kind": "SHOULD",
+   "actor": "server",
+   "context": "\"the second way\": keeping the entity in \"kp.entity\" and setting head bit 1",
+   "text": "A server SHOULD take the second way unless it knows that every client it serves reads a class of kind 1 whose name it does not know by its field names (Section 7.4), because a receiver that finds its entity class by the name \"kp.entity\" reads nothing of an entity of class \"kp.beam\".",
+   "fingerprint": "a9e3d71f0faf6f2c53e9d7418445975e360ab9c96bc42c0b9458163d40bdc5db",
+   "status": "active",
+   "since": "-17",
    "retired_in": null,
    "successor": []
   },
@@ -7166,6 +7270,24 @@
    "since": "-09",
    "retired_in": null,
    "successor": []
+  },
+  {
+   "id": "REQ-REG-024",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "server",
+   "context": null,
+   "text": "The old origin of an entity drawn as a beam is the beam's other end, which changes while the entity stays: a server gives such an entity the class \"kp.beam\", in which the old origin is not fresh.",
+   "fingerprint": "7408675a86b0a6e9b2db17ff0748c8fc5b6b619b7e6c73615e59312300e5c38d",
+   "status": "retired",
+   "since": "-16",
+   "retired_in": "-17",
+   "successor": [
+    "REQ-REG-027",
+    "REQ-REG-028",
+    "REQ-REG-029",
+    "REQ-REG-030"
+   ]
   },
   {
    "id": "REQ-DEMO-009",
