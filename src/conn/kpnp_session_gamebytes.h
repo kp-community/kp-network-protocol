@@ -5,9 +5,10 @@
    tests the unit first (9.2, 9.3) and sends it as the send call asks: a reliable one on stream 0, an unreliable one
    direct (5.5), except before the client's ENTER (11.1). The units sent one way, up to the next kpnp_session_flush,
    are joined as the events area joins records (kpnp_session_events_unit): the units of one type in a row make one
-   message, its body the level's serial and the units in the order of the calls, and a unit of the other type, or
-   an event record, makes the body held go first. So the units sent in one way reach the client in the order of
-   the calls (9.2, 9.3), and the bytes held until the flush are left out of every room figure.
+   message, its body the level's serial and the units in the order of the calls, and a unit of the other type makes
+   the body held go first; event records are joined in a body of their own beside it. So the units sent in one way
+   reach the client in the order of the calls (9.2, 9.3), and the bytes held until the flush are left out of every
+   room figure.
 
    Client. A LEGACY or GAMEDATA of the current level gives one KPNP_SESEV_GAME_BYTES event, its record the body
    after the serial and its type the message's, from a cursor over the message: nothing is copied. The session

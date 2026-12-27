@@ -445,7 +445,7 @@ kpnp_result kpnp_delivery_stats(const kpnp_delivery *d, kpnp_conn_stats *out)
 	src.rtt_samples = ac->rtt_samples;
 	src.peer_ack_delay_max = ac->peer_ack_delay_max;
 	gather_streams(d, &src);
-	return kpnp_stats_fill(out, &src, sizeof src, sizeof src);
+	return kpnp_stats_fill(out, &src);
 }
 
 bool kpnp_delivery_rtt(const kpnp_delivery *d, kpnp_dur_us *smoothed, kpnp_dur_us *least)

@@ -4,6 +4,7 @@
   {"test": "unit.session_snap_tx", "case": "begin_refusals", "level": "L2", "covers": ["REQ-SIGNON-002", "REQ-CLASS-015", "msg:SNAP"], "presets": "all", "reference": null},
   {"test": "unit.session_snap_tx", "case": "part_zero_that_does_not_fit", "level": "L2", "covers": ["msg:SNAP", "record:player", "msg:INPUT"], "presets": "all", "reference": null},
   {"test": "unit.session_snap_tx", "case": "numbers_and_acknowledgements", "level": "L2", "covers": ["REQ-SNAP-001", "REQ-BASE-001", "REQ-BASE-002", "msg:SNAP", "msg:INPUT"], "presets": "all", "reference": null},
+  {"test": "unit.session_snap_tx", "case": "entities_held_counted", "level": "L2", "covers": ["REQ-PART-001", "type:kpnp_conn_stats", "msg:SNAP"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "no_snap_before_enter", "level": "L2", "covers": ["REQ-SIGNON-002", "api:kpnp_server_snapshot", "api:kpnp_server_snapshot_due", "msg:SNAP", "msg:ENTER"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "accepted_unit_survives_a_snapshot", "level": "L2", "covers": ["api:kpnp_server_snapshot", "api:kpnp_server_game_bytes", "msg:SNAP", "msg:LEGACY"], "presets": "all", "reference": null},
   {"test": "unit.server_snap", "case": "no_snap_before_batch_acknowledged", "level": "L2", "covers": ["REQ-CLASS-015", "api:kpnp_server_snapshot", "api:kpnp_server_snapshot_due"], "presets": "all", "reference": null},

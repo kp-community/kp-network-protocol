@@ -24,6 +24,7 @@ static void live(const kpnp_endconn *c, kpnp_time_us opened, kpnp_conn_stats *sr
 	(void)kpnp_delivery_stats(c->d, src); /* the library's own size: never refused */
 	kpnp_session_fill_stats(c->sess, src);
 	src->events_dropped = c->events_dropped;
+	src->events_peak = c->events_peak;
 	src->opened = opened;
 	src->age = kpnp_time_since(kpnp_delivery_now(c->d), opened);
 }
@@ -33,7 +34,7 @@ kpnp_result kpnp_endpump_stats(const kpnp_endconn *c, kpnp_time_us opened, kpnp_
 	kpnp_conn_stats src;
 
 	live(c, opened, &src);
-	return kpnp_stats_fill(out, &src, sizeof src, sizeof src);
+	return kpnp_stats_fill(out, &src);
 }
 
 kpnp_result kpnp_endpump_stats_none(kpnp_time_us opened, kpnp_time_us now, kpnp_conn_stats *out)
@@ -44,12 +45,12 @@ kpnp_result kpnp_endpump_stats_none(kpnp_time_us opened, kpnp_time_us now, kpnp_
 	src.size = (uint32_t)sizeof src;
 	src.opened = opened;
 	src.age = kpnp_time_since(now, opened);
-	return kpnp_stats_fill(out, &src, sizeof src, sizeof src);
+	return kpnp_stats_fill(out, &src);
 }
 
 kpnp_result kpnp_endpump_stats_frozen(const kpnp_endsum *s, kpnp_conn_stats *out)
 {
-	return kpnp_stats_fill(out, &s->stats, sizeof s->stats, sizeof s->stats);
+	return kpnp_stats_fill(out, &s->stats);
 }
 
 /* ---- diagnostics ---- */
@@ -66,6 +67,7 @@ static bool endpoint_found(uint32_t diag)
 	case KPNP_DIAG_DEMO_BROKEN:
 	case KPNP_DIAG_DEMO_REFUSED:
 	case KPNP_DIAG_DEMO_EXT:
+	case KPNP_DIAG_DEMO_ORDER:
 	case KPNP_DIAG_DEMO_LIMIT:
 		return true;
 	default:

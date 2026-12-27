@@ -140,6 +140,51 @@ static void registry_agreement(void)
 	TEST_CHECK(kpnp_reg_name_find(KPNP_NAME_MOVEMENT, KPNP_KIND_NONE, NULL, g_p.level.movement) != NULL);
 }
 
+/* The flags of field i of class k in the profile's three declaring shapes (server, codec, reference model), each
+   equal to want. */
+static bool shapes_flag(const kc_profile *p, size_t k, size_t i, uint64_t want)
+{
+	return p->desc[k][i].flags == want && p->fdef[k][i].flags == want && p->ref[k].field[i].flags == want;
+}
+
+/* 8.2, 16: with KC_OPT_FRESH_OLD_ORIGIN, old_origin.x, .y and .z of the entity class, and no other field, carry
+   KPNP_FIELD_FRESH beside their own flags in every shape the profile declares; with no option every field has the
+   flags of its source, as kc_profile_init gives them. */
+static void fresh_old_origin_option(void)
+{
+	static kc_profile q;
+	unsigned fresh = 0u;
+	size_t k;
+
+	kc_profile_init(&g_p);
+	kc_profile_init_opts(&q, KC_OPT_FRESH_OLD_ORIGIN);
+	for (k = 0u; k < KC_CLASSES; k++) {
+		size_t n;
+		const kc_field *f = kc_fields(k, &n);
+		size_t i;
+
+		for (i = 0u; i < n; i++) {
+			bool old = k == KC_ENTITY && strncmp(f[i].name, "old_origin.", 11u) == 0;
+			uint64_t want = f[i].flags | (old ? (uint64_t)KPNP_FIELD_FRESH : 0u);
+
+			TEST_CHECK_(shapes_flag(&g_p, k, i, f[i].flags), "%s: %s as its source", g_p.cls[k].name, f[i].name);
+			TEST_CHECK_(shapes_flag(&q, k, i, want), "%s: %s with the option", q.cls[k].name, f[i].name);
+			fresh += old ? 1u : 0u;
+		}
+	}
+	TEST_CHECK(fresh == 3u);
+	kc_profile_init_opts(&q, 0u);
+	for (k = 0u; k < KC_CLASSES; k++) {
+		size_t n;
+		const kc_field *f = kc_fields(k, &n);
+		size_t i;
+
+		for (i = 0u; i < n; i++) {
+			TEST_CHECK_(shapes_flag(&q, k, i, f[i].flags), "%s: %s with no option", q.cls[k].name, f[i].name);
+		}
+	}
+}
+
 /* 7.2, 16: each class declares its fields in the recommended order. */
 static void recommended_order(void)
 {
@@ -853,6 +898,7 @@ TEST_LIST = {
 	{"classes_compile", classes_compile},
 	{"registry_agreement", registry_agreement},
 	{"recommended_order", recommended_order},
+	{"fresh_old_origin_option", fresh_old_origin_option},
 	{"classic_steps", classic_steps},
 	{"bindings_hold", bindings_hold},
 	{"engine_calls", engine_calls},

@@ -145,6 +145,17 @@ kpnp_time_us kpnp_session_wake(const kpnp_session *s)
 	return deadline_of(&s->hold->slot[s->hold->head]);
 }
 
+bool kpnp_session_flush_due(const kpnp_session *s)
+{
+	kpnp_session_held held;
+
+	if (s == NULL || s->srv == NULL || s->dead) {
+		return false;
+	}
+	kpnp_session_flush_held(s, &held);
+	return held.s0 > 0u || held.direct > 0u;
+}
+
 /* Where a text of len bytes goes in the ring: after the latest held text, or at the start when it would pass the
    end. When a text is admitted, the older texts that must stay are at most KPNP_SESSION_HOLD: the messages held
    (at most KPNP_SESSION_HOLD - 1 once a full queue has let its head go) and that head, whose event the endpoint

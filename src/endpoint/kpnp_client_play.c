@@ -2,7 +2,18 @@
 /* The client inside a demo player (kpnp_client_play.h, 13): it opens its connection from the two HELLO records,
    takes the messages of the records through the pump's per-message step, and ends play with its one
    KPNP_CEV_CLOSED. It has no peer: nothing is polled, so nothing is sent, and the time it is given is the
-   recording's own, which never falls. */
+   recording's own, which never falls.
+
+   Limits (13, 4.5). The connection opens with each client limit the lower of the record of kind 1's and the
+   player's own, so every structure is sized, and every check made, within what the player took at create. A limit
+   the player holds lower is played under while the refusal of a record beyond it can be told from that of a broken
+   file: "max_message" (the player's own framing check), "max_classes" (KPNP_DIAG_DECL_LIMIT at a CLASSDEF),
+   "max_tables" and "max_table_entries" (KPNP_DIAG_DECL_LIMIT at a TABLEDEF) and "max_table_bytes"
+   (KPNP_DIAG_DECL_LIMIT at a TABLESET). Such a refusal ends play with KPNP_DIAG_DEMO_LIMIT; so does a message or a
+   TABLEDEF beyond both the player's figure and the recording's own (a broken file), since one refusal is not told
+   from the other. Any other limit above the player's ("max_entities", "max_manifest", "max_parts", "history")
+   refuses the file at its record of kind 1: its refusal shares a diagnostic with a broken record, or ("history") a
+   base further back than the player keeps is dropped, not refused. */
 
 #include "endpoint/kpnp_client_play.h"
 
@@ -15,6 +26,13 @@
 #include "endpoint/kpnp_endpump.h"
 #include "kpnp/codec/control.h"
 #include "kpnp/codec/frame.h"
+
+/* The limits of the record of kind 1 the player holds lower (kpnp_client.play_lowered). */
+#define LOW_MESSAGE 1u
+#define LOW_CLASSES 2u
+#define LOW_TABLE_BYTES 4u
+#define LOW_TABLES 8u
+#define LOW_TABLE_ENTRIES 16u
 
 /* ---- the end ---- */
 
@@ -113,8 +131,10 @@ static bool ext_known(kpnp_span name)
 	return kpnp_span_eq(name, kpnp_span_of(KPNP_HASHFETCH_EXT, sizeof KPNP_HASHFETCH_EXT - 1u));
 }
 
-/* 4.7, 13: every extension the server's HELLO activates is one the library implements. */
-static bool exts_known(const kpnp_hello *sh)
+/* 4.7, 13: every extension the server's HELLO activates is one the library implements or one it lists with a base
+   of 0, which numbers nothing and so has no message a reader could fail to skip. One the library lacks with any
+   other base may hold a type the reader cannot skip, and the file is not played. */
+static bool exts_playable(const kpnp_hello *sh)
 {
 	size_t i;
 
@@ -123,26 +143,71 @@ static bool exts_known(const kpnp_hello *sh)
 
 		memset(&v, 0, sizeof v);
 		v.size = (uint32_t)sizeof v;
-		if (kpnp_hello_ext(sh, i, &v) != KPNP_OK || !ext_known(v.name)) {
+		if (kpnp_hello_ext(sh, i, &v) != KPNP_OK || (v.base != 0u && !ext_known(v.name))) {
 			return false;
 		}
 	}
 	return true;
 }
 
-/* 13, 4.5: the client limits of the record of kind 1, and its "max_message", are within those the player holds
-   (kpnp_cli_player_create keeps the player's message figure as its own max_message). */
+/* Whether the server's HELLO lists name. */
+static bool server_lists(const kpnp_hello *sh, kpnp_span name)
+{
+	size_t i;
+
+	for (i = 0u; i < sh->ext_count; i++) {
+		kpnp_ext_view v;
+
+		memset(&v, 0, sizeof v);
+		v.size = (uint32_t)sizeof v;
+		if (kpnp_hello_ext(sh, i, &v) == KPNP_OK && kpnp_span_eq(v.name, name)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* 13, 4.5: the client limits of the record of kind 1 that the player cannot hold lower (see Limits above) are
+   within those it holds. */
 static bool limits_within(const kpnp_param_limits *cap, const kpnp_hello *h)
 {
-	return h->max_message <= cap->max_message && h->max_entities <= cap->max_entities &&
-	       h->max_classes <= cap->max_classes &&
-	       h->max_tables <= cap->max_tables && h->max_table_entries <= cap->max_table_entries &&
-	       h->max_table_bytes <= cap->max_table_bytes && h->max_manifest <= cap->max_manifest &&
+	return h->max_entities <= cap->max_entities && h->max_manifest <= cap->max_manifest &&
 	       h->history <= cap->history && h->max_parts <= cap->max_parts;
 }
 
+/* 13, 4.5: the recorded client's limits o lowered to the player's own where they are above them (the player's
+   message figure is its own max_message, kpnp_cli_player_create), the ones lowered remembered; *max_message is
+   the "max_message" a record of kind 3 is read by. The others are within the player's (limits_within). */
+static void lower_limits(kpnp_client *c, kpnp_param_limits *o, uint64_t *max_message)
+{
+	const kpnp_param_limits *cap = &c->offer.own;
+
+	c->play_lowered = 0u;
+	if (o->max_message > cap->max_message) {
+		o->max_message = cap->max_message;
+		c->play_lowered |= LOW_MESSAGE;
+	}
+	if (o->max_classes > cap->max_classes) {
+		o->max_classes = cap->max_classes;
+		c->play_lowered |= LOW_CLASSES;
+	}
+	if (o->max_table_bytes > cap->max_table_bytes) {
+		o->max_table_bytes = cap->max_table_bytes;
+		c->play_lowered |= LOW_TABLE_BYTES;
+	}
+	if (o->max_tables > cap->max_tables) {
+		o->max_tables = cap->max_tables;
+		c->play_lowered |= LOW_TABLES;
+	}
+	if (o->max_table_entries > cap->max_table_entries) {
+		o->max_table_entries = cap->max_table_entries;
+		c->play_lowered |= LOW_TABLE_ENTRIES;
+	}
+	*max_message = o->max_message;
+}
+
 /* The limits a recorded client stated, as its parameter state takes them (each in the range the HELLO reader
-   judged, and the client limits within the player's own). */
+   judged; lower_limits brings the client limits within the player's own). */
 static void own_of(const kpnp_hello *h, kpnp_param_limits *o)
 {
 	memset(o, 0, sizeof *o);
@@ -162,11 +227,10 @@ static void own_of(const kpnp_hello *h, kpnp_param_limits *o)
 	o->max_parts = (uint32_t)h->max_parts;
 }
 
-/* 4.5, 4.7: the extensions the recorded client offered that the library implements, into ext (their bytes in the
-   HELLO's body); how many. */
-static size_t offered_exts(const kpnp_hello *ch, kpnp_param_ext *ext)
+/* The extensions the recorded client offered that the server's HELLO lists (listed true) or does not, added to ext
+   after its first n while there is room; how many ext then holds. */
+static size_t offered_add(const kpnp_hello *ch, const kpnp_hello *sh, bool listed, kpnp_param_ext *ext, size_t n)
 {
-	size_t n = 0u;
 	size_t i;
 
 	for (i = 0u; i < ch->ext_count && n < KPNP_PARAMS_MAX_EXT; i++) {
@@ -174,7 +238,7 @@ static size_t offered_exts(const kpnp_hello *ch, kpnp_param_ext *ext)
 
 		memset(&v, 0, sizeof v);
 		v.size = (uint32_t)sizeof v;
-		if (kpnp_hello_ext(ch, i, &v) != KPNP_OK || !ext_known(v.name)) {
+		if (kpnp_hello_ext(ch, i, &v) != KPNP_OK || server_lists(sh, v.name) != listed) {
 			continue;
 		}
 		memset(&ext[n], 0, sizeof ext[n]);
@@ -186,9 +250,18 @@ static size_t offered_exts(const kpnp_hello *ch, kpnp_param_ext *ext)
 	return n;
 }
 
+/* 4.5, 4.7: every extension the recorded client offered whose name has the syntax of 4.7, into ext (their bytes in
+   the HELLO's body), none needing a block: exts_playable let through only those the library implements, which need
+   none, and those at base 0. A client may have listed more than the parameter state holds, so those the server's
+   HELLO lists come first and every one it activates is in the offer; how many. */
+static size_t offered_exts(const kpnp_hello *ch, const kpnp_hello *sh, kpnp_param_ext *ext)
+{
+	return offered_add(ch, sh, false, ext, offered_add(ch, sh, true, ext, 0u));
+}
+
 /* 4.1, 4.5: what the recorded client stated: its limits, the versions it offered, its software and the extensions
-   it offered that the library implements. The spans point into its HELLO's body. */
-static void offer_of(const kpnp_hello *ch, kpnp_param_ext *ext, kpnp_cli_offer *off)
+   it offered. The spans point into its HELLO's body. */
+static void offer_of(const kpnp_hello *ch, const kpnp_hello *sh, kpnp_param_ext *ext, kpnp_cli_offer *off)
 {
 	size_t i;
 
@@ -201,7 +274,7 @@ static void offer_of(const kpnp_hello *ch, kpnp_param_ext *ext, kpnp_cli_offer *
 	}
 	off->software = ch->software;
 	off->ext = ext;
-	off->ext_n = offered_exts(ch, ext);
+	off->ext_n = offered_exts(ch, sh, ext);
 }
 
 /* Both bodies read: the client's as a client's, the server's as a server's. */
@@ -299,12 +372,12 @@ kpnp_result kpnp_cli_play_hello(kpnp_client *c, kpnp_span client_hello, kpnp_spa
 		kpnp_cli_play_end(c, KPNP_DIAG_DEMO_LIMIT, c->now);
 		return KPNP_E_LIMIT;
 	}
-	if (!exts_known(&sh)) {
+	if (!exts_playable(&sh)) {
 		kpnp_cli_play_end(c, KPNP_DIAG_DEMO_EXT, c->now);
 		return KPNP_E_CLOSED;
 	}
-	offer_of(&ch, ext, &off);
-	*max_message = ch.max_message;
+	offer_of(&ch, &sh, ext, &off);
+	lower_limits(c, &off.own, max_message);
 	r = open_with_offer(c, &sh, &off);
 	return r == KPNP_OK ? give_hello(c, server_hello) : r;
 }
@@ -326,6 +399,31 @@ static kpnp_result record_rule(kpnp_client *c, const kpnp_delivery_msg *m, kpnp_
 	return KPNP_OK;
 }
 
+/* 13, 7.6: the message of type t just refused went beyond a limit the player holds lower (see Limits above): play
+   ends there with KPNP_DIAG_DEMO_LIMIT, the refusal's own diagnostic counted and not given as an event. False for
+   any other refusal. */
+static bool lowered_end(kpnp_client *c, kpnp_msg_type t, kpnp_time_us now)
+{
+	kpnp_delivery_end_info e;
+	uint32_t low = 0u;
+
+	if (kpnp_delivery_end(c->conn.d, &e) != KPNP_OK || e.diag != KPNP_DIAG_DECL_LIMIT) {
+		return false;
+	}
+	if (t.v == KPNP_MSG_CLASSDEF) {
+		low = LOW_CLASSES;
+	} else if (t.v == KPNP_MSG_TABLESET) {
+		low = LOW_TABLE_BYTES;
+	} else if (t.v == KPNP_MSG_TABLEDEF) {
+		low = LOW_TABLES | LOW_TABLE_ENTRIES; /* either: one refusal for both */
+	}
+	if ((c->play_lowered & low) == 0u) {
+		return false;
+	}
+	push_end(c, KPNP_CAUSE_DEMO, KPNP_DIAG_DEMO_LIMIT, now);
+	return true;
+}
+
 /* 13 */
 kpnp_result kpnp_cli_play_msg(kpnp_client *c, const kpnp_delivery_msg *m, kpnp_time_us now)
 {
@@ -341,11 +439,25 @@ kpnp_result kpnp_cli_play_msg(kpnp_client *c, const kpnp_delivery_msg *m, kpnp_t
 		return r;
 	}
 	r = kpnp_endpump_give(&c->conn, m, now, &k);
+	if (r == KPNP_E_PROTOCOL && lowered_end(c, m->type, now)) {
+		return KPNP_E_LIMIT;
+	}
 	kpnp_cli_check_end(c); /* the diagnostics it found, as events */
 	if (r != KPNP_OK && c->state == KPNP_CLI_KPNP) {
 		end_by_delivery(c, KPNP_CAUSE_FAULT, KPNP_DIAG_OWN_FAULT, now);
 	}
 	return r;
+}
+
+/* 13, 6.2 */
+kpnp_result kpnp_cli_play_too_long(kpnp_client *c, kpnp_time_us now)
+{
+	if ((c->play_lowered & LOW_MESSAGE) != 0u) {
+		kpnp_cli_play_end(c, KPNP_DIAG_DEMO_LIMIT, now);
+		return KPNP_E_LIMIT;
+	}
+	kpnp_cli_play_end(c, KPNP_DIAG_STREAM_MAX_MESSAGE, now);
+	return KPNP_E_PROTOCOL;
 }
 
 /* Whether a KPNP_CEV_SNAPSHOT event, or the KPNP_CEV_EVENT of a record, waits untaken in the ring. */

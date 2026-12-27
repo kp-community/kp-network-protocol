@@ -15,7 +15,7 @@
 #include "esim_lab.h"
 #include "lab_stats.h"
 
-#define LAB_SPH ((unsigned)ESIM_PH_S_EVENTS + 1u)                   /* the server's phases */
+#define LAB_SPH ((unsigned)ESIM_PH_S_DUE_LIST + 1u)                 /* the server's phases */
 #define LAB_CPH ((unsigned)ESIM_PH_COUNT - (unsigned)ESIM_PH_C_RECV) /* the client's */
 #define LAB_SERIES_MAX ((size_t)1u << 20) /* values one series keeps; above its estimate it keeps every k-th */
 #define LAB_STEADY_DELAY_US UINT64_C(2000000) /* the steady window begins this long after the last first snapshot */
@@ -63,6 +63,7 @@ typedef struct lab_peer {
 	uint64_t last_snap_at;   /* the newest snapshot read */
 	uint64_t gap_max, gaps_over;
 	uint64_t events;         /* KPNP_CEV_EVENT events since the last snapshot */
+	uint64_t units;          /* units of KPNP_CEV_GAME_BYTES events since the last snapshot */
 	uint64_t state_done;     /* the newest command whose time to a state was taken */
 	uint64_t last_cmd;       /* the newest command given */
 	uint64_t cmd_open;       /* ... when the steady window opened: older ones are not the window's */
@@ -109,7 +110,7 @@ typedef struct lab_mem {
    change of the work shows as a change of a figure and not of a clock. The first seven are the tick store's (two
    of them the server's walk over it: the rows compared with the shadow and those packed with no compare), the
    next four the encoder's; each is summarised over the ticks of the window. */
-#define LAB_WORK 11u
+#define LAB_WORK 13u
 
 typedef struct lab_work {
 	uint64_t seen[LAB_WORK];         /* each count as of the last tick */
@@ -152,7 +153,9 @@ struct esim_lab {
 	lab_timed sph[LAB_SPH];
 	lab_timed cph[LAB_CPH];
 	uint64_t interrupted, worst_ns;
-	lab_series visible, changes, events;
+	lab_series visible, changes, events, units;
+	lab_series polls, polls_empty; /* the server's connection polls in each tick of the window, and the empty ones */
+	uint64_t polls_acc, polls_empty_acc; /* ... in the tick so far */
 	lab_latency lat;
 	lab_peer peer[ESIM_MAX_PEERS];
 	lab_stamp *cmds;      /* [clients][cmd_cap] */
@@ -165,8 +168,8 @@ struct esim_lab {
 	lab_work work;
 };
 
-_Static_assert(ESIM_PH_S_EVENTS + 1 == ESIM_PH_C_RECV, "the server's phases come first, then the client's");
-_Static_assert(LAB_SPH == 8u && LAB_CPH == 5u, "the side file's T and F lines name eight and five phases");
+_Static_assert(ESIM_PH_S_DUE_LIST + 1 == ESIM_PH_C_RECV, "the server's phases come first, then the client's");
+_Static_assert(LAB_SPH == 9u && LAB_CPH == 5u, "the side file's T and F lines name nine and five phases");
 
 /* esim_lab_mem.c: called by esim_lab.c. */
 bool esim_lab_mem_reserve(struct esim_lab *l, uint64_t seconds);

@@ -3,5 +3,7 @@
   {"test": "unit.version", "case": "version_matches_macros", "level": "L2",
    "covers": ["api:kpnp_version"], "presets": "all", "reference": null},
   {"test": "unit.version", "case": "api_version", "level": "L2",
+   "covers": ["api:kpnp_api_version", "api:kpnp_api_revision"], "presets": "all", "reference": null},
+  {"test": "unit.version", "case": "api_compatible", "level": "L2",
    "covers": ["api:kpnp_api_version", "api:kpnp_api_revision"], "presets": "all", "reference": null}
  ]}

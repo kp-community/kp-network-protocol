@@ -170,9 +170,11 @@ size_t kpnp_zigzag_size(int64_t v);
 /* 6.1: true when a byte of s is zero. A string's test: a codec asks it once and never scans a second time. */
 bool kpnp_span_has_zero(kpnp_span s);
 
-/* 6.1: bit i of a bit string; bits at or above KPNP_BITSTR_MAX_BITS read as clear, and setting one does nothing. */
+/* 6.1: bit i of a bit string; bits at or above KPNP_BITSTR_MAX_BITS read as clear, and setting or clearing one does
+   nothing. */
 bool kpnp_bits_test(const kpnp_bits *b, size_t i);
 void kpnp_bits_set(kpnp_bits *b, size_t i);
+void kpnp_bits_clear(kpnp_bits *b, size_t i);
 
 /* 6.1: the index of the highest set bit below KPNP_BITSTR_MAX_BITS plus one; 0 when none is set. */
 size_t kpnp_bits_highest(const kpnp_bits *b);

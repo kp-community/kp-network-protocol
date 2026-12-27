@@ -269,6 +269,10 @@ kpnp_result kpnp_files_send_request(kpnp_files_send *s, const kpnp_files_table *
    bytes are enough); IDLE after. KPNP_E_STATE: the phase is not REFUSE; KPNP_E_BUFFER: out is too short. */
 kpnp_result kpnp_files_send_refusal(kpnp_files_send *s, kpnp_mspan out, size_t *len);
 
+/* 12.3: whether a step with room body bytes would place something: a refusal due that fits room, or bytes wanted
+   and a FILEDATA with at least one byte of data fits room (kpnp_files_send_ask). False for NULL. */
+bool kpnp_files_send_due(const kpnp_files_send *s, size_t room);
+
 /* 12.3: room is the body bytes of one message that stream 1 can take now and the peer's max_message allows (4.5:
    it may be as low as 4096). When ACTIVE and a FILEDATA with at least one byte of data fits room: ASKED, and *max is
    the most data bytes the game may give now, the least of KPNP_FILEDATA_MAX, what is left of the file, and room less

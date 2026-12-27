@@ -3,5 +3,7 @@
  "r7_reviewed": [
   {"function": "kpnp_snapenc_key", "param": "state", "reason": "an entity's state as the client's block keeps it: a run or a wait (with its turn mark), saturating at 16383"},
   {"function": "kpnp_snapenc_key", "param": "g", "reason": "the snapshots between the base and this one, both numbers of the client's snapshots"},
+  {"function": "kpnp_snapenc_fits", "param": "budget", "reason": "the body bytes the parts of a snapshot with a base can take (kpnp_snapenc_parts_budget), bounded by four parts of direct_max"},
+  {"function": "kpnp_snapenc_fits", "param": "sum", "reason": "the in-part bounds of the records taken so far, each an entity number's varint and a record of at most direct_max"},
   {"function": "kpnp_snapenc_memo_put", "param": "ent_max", "reason": "the greatest entity field value a remembered record sends (7.3, encoding 5), kept beside its bytes for the walk's bound on entity numbers"}
  ]}

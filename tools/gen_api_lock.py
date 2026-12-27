@@ -75,9 +75,13 @@ PROVISIONAL = (
     "function kpnp_demo_player_finish",
     "function kpnp_demo_player_next_event",
     "function kpnp_demo_player_client",
+    "function kpnp_demo_player_peek_time",
+    "function kpnp_client_demo_stats",
     "typedef kpnp_demo_player",
     "struct kpnp_demo_player_config",
     "member kpnp_demo_player_config",
+    "struct kpnp_demo_rec_stats",
+    "member kpnp_demo_rec_stats",
     "function kpnp_client_file_done",
     "member kpnp_client_event.u.file_http",
 )

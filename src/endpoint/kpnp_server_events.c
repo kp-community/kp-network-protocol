@@ -25,10 +25,22 @@
    A slot whose ending event the caller has taken keeps its memory, which that event pointed into, until the next
    non-const call on the server; that call gives it back first. */
 
+#include <stddef.h>
 #include <string.h>
 
 #include "base/kpnp_arith.h"
+#include "base/kpnp_diag.h"
 #include "endpoint/kpnp_server_impl.h"
+#include "sm/kpnp_tickstore.h"
+
+/* The first size of kpnp_server_event, up to u: the members after it are given only to a caller whose size holds
+   them. kpnp_server_next_event takes every size from it to the struct's own in steps of 8, as kpnp_conn_stats. */
+#define SEV_FIRST offsetof(kpnp_server_event, acked)
+#if UINTPTR_MAX == UINT64_MAX
+_Static_assert(SEV_FIRST == 64u, "the first size of kpnp_server_event does not move (64-bit target)");
+#else
+_Static_assert(SEV_FIRST == 48u, "the first size of kpnp_server_event does not move (32-bit target)");
+#endif
 
 /* ---- slots ---- */
 
@@ -126,10 +138,11 @@ kpnp_result kpnp_srv_enter(kpnp_server *s, kpnp_time_us now)
 
 /* ---- the ring ---- */
 
-kpnp_srv_event *kpnp_srv_push(kpnp_server *s, const kpnp_srv_slot *x, uint32_t kind, bool ending)
+kpnp_srv_event *kpnp_srv_push(kpnp_server *s, kpnp_srv_slot *x, uint32_t kind, bool ending)
 {
 	kpnp_srv_event *e = &s->ev[kpnp_endring_push(&s->ring, ending)];
 
+	kpnp_endpump_peak(&x->conn, s->ring.n);
 	memset(e, 0, sizeof *e);
 	e->ev.size = (uint32_t)sizeof e->ev;
 	e->ev.kind = kind;
@@ -139,6 +152,30 @@ kpnp_srv_event *kpnp_srv_push(kpnp_server *s, const kpnp_srv_slot *x, uint32_t k
 }
 
 /* ---- the events of a record ---- */
+
+/* The snapshot an INPUT's client held (10): its number, and its tick when the store still keeps it. Unknown (the
+   tick and known left 0) for none named, no store for the level, or a snapshot dropped or never made. */
+static void input_acked(kpnp_server *s, const kpnp_srv_slot *x, kpnp_snap_num snap, kpnp_server_event *ev)
+{
+	kpnp_tickstore *ts = kpnp_srv_ticks(s);
+	kpnp_tickstore_snap k;
+
+	ev->acked = snap;
+	if (kpnp_snap_num_is_none(snap) || ts == NULL) {
+		return;
+	}
+	if (kpnp_tickstore_get(ts, (size_t)(x - s->slot), snap, &k) == KPNP_OK) {
+		ev->acked_tick = k.tick;
+		ev->acked_known = 1u;
+	}
+}
+
+/* The INPUT event's own members: the command, and the snapshot its client had acknowledged. */
+static void input_fill(kpnp_server *s, const kpnp_srv_slot *x, const kpnp_session_event *v, kpnp_server_event *ev)
+{
+	ev->u.input.cmd = v->cmd;
+	input_acked(s, x, v->snap, ev);
+}
 
 void kpnp_srv_record_in(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_event *v)
 {
@@ -158,7 +195,7 @@ void kpnp_srv_record_in(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_eve
 	e->gen = s->level_gen;
 	e->bytes = bytes;
 	if (input) {
-		e->ev.u.input.cmd = v->cmd;
+		input_fill(s, x, v, &e->ev);
 	} else {
 		e->ev.u.cevent.after = v->after;
 	}
@@ -273,6 +310,7 @@ void kpnp_srv_push_closed(kpnp_server *s, kpnp_srv_slot *x, const kpnp_endclose 
 {
 	kpnp_srv_event *e;
 
+	kpnp_endpump_peak(&x->conn, s->ring.n + 1u); /* the ending event counted in the summary it carries */
 	kpnp_srv_freeze(x, end);
 	e = kpnp_srv_push(s, x, KPNP_SEV_CLOSED, true);
 	e->ev.u.closed.reason = end->reason;
@@ -330,7 +368,7 @@ kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *ev)
 	if (s == NULL || ev == NULL) {
 		return KPNP_E_INVALID;
 	}
-	r = kpnp_check_size(ev->size, sizeof *ev, sizeof *ev);
+	r = kpnp_stats_size_ok(ev->size, SEV_FIRST, sizeof *ev);
 	if (r != KPNP_OK) {
 		return r;
 	}
@@ -347,7 +385,7 @@ kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *ev)
 		return KPNP_OK; /* the CLOSED event at the next call */
 	}
 	ring_pop(s, e);
-	*ev = e->ev;
+	memcpy(ev, &e->ev, size); /* exactly the caller's size: the members past it are not the caller's to hold */
 	ev->size = size;
 	s->handed = e->slot;
 	return KPNP_OK;
@@ -355,27 +393,81 @@ kpnp_result kpnp_server_next_event(kpnp_server *s, kpnp_server_event *ev)
 
 /* ---- wake ---- */
 
+/* 5.5: the earliest time a poll of x has work: a pending connection's five seconds (4.4); an active one's pump, or
+   the latest time the server was given while its session holds records or units to join (9.1) or a file step is
+   due (12.3: a request read, or the gate opened, as the caller took events); never for any other. */
+static kpnp_time_us slot_wake(const kpnp_server *s, const kpnp_srv_slot *x)
+{
+	if (x->state == KPNP_SLOT_PENDING) {
+		return x->deadline;
+	}
+	if (x->state != KPNP_SLOT_ACTIVE) {
+		return kpnp_time_never();
+	}
+	return kpnp_session_flush_due(x->conn.sess) || kpnp_srv_files_due(x) ? s->now : kpnp_endpump_wake(&x->conn);
+}
+
+/* Whether x is pending or active: a slot whose wake can be other than never. live counts down the ones left. */
+static bool live_slot(const kpnp_srv_slot *x, size_t *live)
+{
+	if (x->state != KPNP_SLOT_PENDING && x->state != KPNP_SLOT_ACTIVE) {
+		return false;
+	}
+	(*live)--;
+	return true;
+}
+
 /* 5.5 */
 kpnp_time_us kpnp_server_wake(const kpnp_server *s)
 {
 	kpnp_time_us wake = kpnp_time_never();
+	size_t live;
 	size_t i;
 
 	if (s == NULL) {
 		return wake;
 	}
-	for (i = 0u; i < s->n_slots; i++) {
-		const kpnp_srv_slot *x = &s->slot[i];
-		kpnp_time_us t = wake;
+	live = s->n_pending + s->n_active; /* the slots after the last live one are never due: not looked at */
+	for (i = 0u; i < s->n_slots && live > 0u; i++) {
+		kpnp_time_us t;
 
-		if (x->state == KPNP_SLOT_PENDING) {
-			t = x->deadline; /* 4.4: its five seconds */
-		} else if (x->state == KPNP_SLOT_ACTIVE) {
-			t = kpnp_endpump_wake(&x->conn);
+		if (!live_slot(&s->slot[i], &live)) {
+			continue;
 		}
+		t = slot_wake(s, &s->slot[i]);
 		if (kpnp_time_lt(t, wake)) {
 			wake = t;
 		}
 	}
 	return wake;
+}
+
+/* 5.5 */
+kpnp_result kpnp_server_due(const kpnp_server *s, kpnp_time_us now, kpnp_conn_id *ids, size_t cap, size_t *n)
+{
+	size_t k = 0u;
+	size_t live;
+	size_t i;
+
+	if (s == NULL || n == NULL || (ids == NULL && cap > 0u) || kpnp_time_lt(now, s->now)) {
+		return KPNP_E_INVALID;
+	}
+	live = s->n_pending + s->n_active; /* as kpnp_server_wake */
+	for (i = 0u; i < s->n_slots && live > 0u; i++) {
+		kpnp_time_us t;
+
+		if (!live_slot(&s->slot[i], &live)) {
+			continue;
+		}
+		t = slot_wake(s, &s->slot[i]);
+		if (t.v == KPNP_TIME_NEVER || kpnp_time_lt(now, t)) {
+			continue; /* never is not due, even at a now of KPNP_TIME_NEVER */
+		}
+		if (ids != NULL && k < cap) {
+			ids[k] = s->slot[i].cid;
+		}
+		k++;
+	}
+	*n = k;
+	return k > cap ? KPNP_E_BUFFER : KPNP_OK;
 }

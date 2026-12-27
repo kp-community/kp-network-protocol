@@ -1,6 +1,16 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The events area's sends (kpnp_session_events.h): a server's events joined into EVENT bodies and its units into
-   LEGACY and GAMEDATA bodies, and flushed; a client's events sent within their rate. */
+   LEGACY and GAMEDATA bodies, and flushed; a client's events sent within their rate.
+
+   A server's bodies. Each way holds two: one of event records (an EVENT, the records of one tick) and one of the
+   game's units (the units of one type in a row), so that records and units sent in turn are each joined. A body of
+   one kind never makes the other kind's go first. Within each kind the order on a way is kept: a record of another
+   tick, or one the body cannot take, makes the records body go first, and one that goes alone leaves after it; a
+   unit of the other type, or one the body cannot take, makes the units body go first, and one that goes alone
+   leaves after it (REQ-LEGACY-003), the records body staying held. kpnp_session_flush queues each way's held bodies
+   in the order they were begun. No rule orders event records against units (9.1, 9.2), and a client may see the
+   difference: a record, a unit and a record sent in turn on one way between two flushes reach it as one EVENT of
+   both records and then the unit, or the unit first when its body was begun before the records body. */
 
 #include <string.h>
 
@@ -18,22 +28,46 @@
 #define REC_AT ((size_t)KPNP_MTU_MAX + KPNP_EVENTS_HEAD_MAX)
 
 _Static_assert(REC_AT < KPNP_SESSION_BODY_SERVER, "a record has room in the server's scratch");
+_Static_assert(KPNP_MSG_LEGACY <= UINT8_MAX && KPNP_MSG_GAMEDATA <= UINT8_MAX, "a units body's type in a byte");
 
 /* ---- a server's events ---- */
+
+/* The body of kind on way. */
+static kpnp_events_body *body_of(struct kpnp_session_events *ev, unsigned way, unsigned kind)
+{
+	return &ev->body[way][kind];
+}
+
+/* The type of the body of kind on way. */
+static kpnp_msg_type type_of(const struct kpnp_session_events *ev, unsigned way, unsigned kind)
+{
+	return kpnp_msg_type_of(kind == KPNP_SESSION_KIND_RECORDS ? KPNP_MSG_EVENT : ev->units[way]);
+}
+
+/* The bytes the body of kind held on way takes once queued: framed on stream 0, its entry and body direct. */
+static uint64_t held_bytes(const struct kpnp_session_events *ev, unsigned way, unsigned kind)
+{
+	size_t len = ev->body[way][kind].len;
+
+	if (len == 0u) {
+		return 0u;
+	}
+	return way == KPNP_SESSION_WAY_S0 ? (uint64_t)kpnp_framed_size(type_of(ev, way, kind), len)
+	                                  : (uint64_t)kpnp_size_add(ev->entry, len);
+}
 
 void kpnp_session_flush_held(const kpnp_session *s, kpnp_session_held *out)
 {
 	const struct kpnp_session_events *ev = kpnp_session_events_of(s);
+	unsigned kind;
 
 	memset(out, 0, sizeof *out);
 	if (s->srv == NULL || ev == NULL) {
 		return;
 	}
-	if (ev->body[KPNP_SESSION_WAY_S0].len != 0u) {
-		out->s0 = (uint64_t)kpnp_framed_size(ev->type[KPNP_SESSION_WAY_S0], ev->body[KPNP_SESSION_WAY_S0].len);
-	}
-	if (ev->body[KPNP_SESSION_WAY_DIRECT].len != 0u) {
-		out->direct = (uint64_t)kpnp_size_add(ev->entry, ev->body[KPNP_SESSION_WAY_DIRECT].len);
+	for (kind = 0u; kind < KPNP_SESSION_KINDS; kind++) {
+		out->s0 += held_bytes(ev, KPNP_SESSION_WAY_S0, kind);
+		out->direct += held_bytes(ev, KPNP_SESSION_WAY_DIRECT, kind);
 	}
 }
 
@@ -47,12 +81,12 @@ static void queue_way(kpnp_session *s, unsigned way, kpnp_msg_type t, kpnp_span 
 	a->expires = way == KPNP_SESSION_WAY_S0 ? kpnp_time_never() : expires;
 }
 
-/* The body held on way, if any, queued with its type; then none is held there. copy: its buffer is written again
-   in this call, so the action points at a copy at the scratch's start instead. */
-static void queue_held(kpnp_session *s, unsigned way, bool copy)
+/* The body of kind held on way, if any, queued with its type; then none of kind is held there. copy: its buffer is
+   written again in this call, so the action points at a copy at the scratch's start instead (one body a call). */
+static void queue_held(kpnp_session *s, unsigned way, unsigned kind, bool copy)
 {
 	struct kpnp_session_events *ev = kpnp_session_events_of(s);
-	kpnp_events_body *b = &ev->body[way];
+	kpnp_events_body *b = body_of(ev, way, kind);
 	const uint8_t *p = b->buf;
 
 	if (b->len == 0u) {
@@ -62,8 +96,27 @@ static void queue_held(kpnp_session *s, unsigned way, bool copy)
 		memcpy(s->scratch, b->buf, b->len); /* NOLINT: b->len is at most KPNP_MTU_MAX, within the scratch */
 		p = s->scratch;
 	}
-	queue_way(s, way, ev->type[way], kpnp_span_of(p, b->len), b->expires);
+	queue_way(s, way, type_of(ev, way, kind), kpnp_span_of(p, b->len), b->expires);
 	b->len = 0u;
+}
+
+/* The body of kind on way begins, empty (the one of kind held before was queued), to be dropped unsent at
+   expires: the other kind's body, if held, was begun first. */
+static void begin_body(struct kpnp_session_events *ev, unsigned way, unsigned kind, kpnp_time_us expires)
+{
+	unsigned other = KPNP_SESSION_KINDS - 1u - kind;
+
+	ev->first[way] = (uint8_t)(body_of(ev, way, other)->len != 0u ? other : kind); /* a kind, 0 or 1 */
+	body_of(ev, way, kind)->expires = expires;
+}
+
+/* The bodies held on way queued in the order they were begun. */
+static void flush_way(kpnp_session *s, unsigned way)
+{
+	unsigned first = kpnp_session_events_of(s)->first[way];
+
+	queue_held(s, way, first, false);
+	queue_held(s, way, KPNP_SESSION_KINDS - 1u - first, false);
 }
 
 kpnp_result kpnp_session_flush(kpnp_session *s, kpnp_time_us now)
@@ -74,31 +127,31 @@ kpnp_result kpnp_session_flush(kpnp_session *s, kpnp_time_us now)
 		return KPNP_E_INVALID;
 	}
 	s->now = now;
-	/* the endpoint takes every action after each call, so the ring has room for both; were it short, they wait */
-	if (s->srv == NULL || s->dead || s->act_n + KPNP_SESSION_WAYS > KPNP_SESSION_ACTIONS) {
+	/* the endpoint takes every action after each call, so the ring has room for all four; were it short, they wait */
+	if (s->srv == NULL || s->dead || s->act_n + KPNP_SESSION_WAYS * KPNP_SESSION_KINDS > KPNP_SESSION_ACTIONS) {
 		return KPNP_OK;
 	}
 	for (way = 0u; way < KPNP_SESSION_WAYS; way++) {
-		queue_held(s, way, false);
+		flush_way(s, way);
 	}
 	return KPNP_OK;
 }
 
-/* The bodies' buffers, taken at the level's first event. */
-static kpnp_result take_bodies(const kpnp_session *s, struct kpnp_session_events *ev)
+/* The buffers of the bodies of kind, one a way, taken from the level's block (not NULL) at the level's first need
+   of them: KPNP_OK, or KPNP_E_NOMEM. */
+static kpnp_result take_pair(const kpnp_session *s, unsigned kind)
 {
+	struct kpnp_session_events *ev = kpnp_session_events_of(s);
 	void *p = NULL;
-	kpnp_result r;
 
-	if (ev->body[KPNP_SESSION_WAY_S0].buf != NULL) {
+	if (body_of(ev, KPNP_SESSION_WAY_S0, kind)->buf != NULL) {
 		return KPNP_OK;
 	}
-	r = kpnp_arena_alloc(kpnp_session_decl_block(s), (size_t)KPNP_SESSION_WAYS * KPNP_MTU_MAX, 1u, &p);
-	if (r != KPNP_OK) {
+	if (kpnp_arena_alloc(kpnp_session_decl_block(s), (size_t)KPNP_SESSION_WAYS * KPNP_MTU_MAX, 1u, &p) != KPNP_OK) {
 		return KPNP_E_NOMEM;
 	}
-	ev->body[KPNP_SESSION_WAY_S0].buf = p;
-	ev->body[KPNP_SESSION_WAY_DIRECT].buf = (uint8_t *)p + KPNP_MTU_MAX;
+	body_of(ev, KPNP_SESSION_WAY_S0, kind)->buf = p;
+	body_of(ev, KPNP_SESSION_WAY_DIRECT, kind)->buf = (uint8_t *)p + KPNP_MTU_MAX;
 	return KPNP_OK;
 }
 
@@ -150,18 +203,13 @@ typedef struct rec_place {
 	size_t rec;
 } rec_place;
 
-/* 9.1: where the record of q goes in the body of its way, as e asks: never joined to a body of units, which goes
-   first; the record then begins a new body when an empty one takes it with its head, else it goes alone. */
+/* 9.1: where the record of q goes in the records body of its way, as e asks: joined to it, into a new body when an
+   empty one takes it with its head, else alone. */
 static kpnp_events_place record_place(const kpnp_session *s, const rec_place *q, const kpnp_session_event_out *e)
 {
-	const struct kpnp_session_events *ev = kpnp_session_events_of(s);
-	size_t cap = body_cap(s, e->direct_max);
-	kpnp_events_place p = kpnp_events_place_of(&ev->body[q->way], e->tick, q->h, q->rec, cap);
+	const kpnp_events_body *b = body_of(kpnp_session_events_of(s), q->way, KPNP_SESSION_KIND_RECORDS);
 
-	if (p != KPNP_EVENTS_JOIN || ev->type[q->way].v == KPNP_MSG_EVENT) {
-		return p;
-	}
-	return kpnp_fits_room(q->h, q->rec, cap) ? KPNP_EVENTS_NEW : KPNP_EVENTS_ALONE;
+	return kpnp_events_place_of(b, e->tick, q->h, q->rec, body_cap(s, e->direct_max));
 }
 
 /* Whether e's room takes what the record of q adds to body b of its way. */
@@ -179,16 +227,16 @@ static bool room_for(const kpnp_events_body *b, const rec_place *q, const kpnp_s
 	return (uint64_t)(p == KPNP_EVENTS_JOIN ? q->rec : kpnp_size_add(e->entry, len)) <= e->direct;
 }
 
-/* The record of q->rec bytes at REC_AT in the scratch, its head (q->h bytes at hb), into the body of its way at
-   its place. A body that goes first is copied to the scratch's start when its buffer takes the new one, so that no
-   action points at bytes this call writes again. */
+/* The record of q->rec bytes at REC_AT in the scratch, its head (q->h bytes at hb), into the records body of its
+   way at its place. A body that goes first is copied to the scratch's start when its buffer takes the new one, so
+   that no action points at bytes this call writes again. The units body stays held. */
 static void place_record(kpnp_session *s, const rec_place *q, const uint8_t *hb, const kpnp_session_event_out *e)
 {
 	unsigned way = q->way;
 	kpnp_events_place p = q->place;
 	size_t h = q->h;
 	size_t rec = q->rec;
-	kpnp_events_body *b = &kpnp_session_events_of(s)->body[way];
+	kpnp_events_body *b = body_of(kpnp_session_events_of(s), way, KPNP_SESSION_KIND_RECORDS);
 	uint8_t *r = s->scratch + REC_AT;
 
 	if (p == KPNP_EVENTS_JOIN) {
@@ -198,18 +246,17 @@ static void place_record(kpnp_session *s, const rec_place *q, const uint8_t *hb,
 		return;
 	}
 	if (p == KPNP_EVENTS_ALONE) {
-		queue_held(s, way, false); /* its buffer is not written again in this call */
+		queue_held(s, way, KPNP_SESSION_KIND_RECORDS, false); /* its buffer is not written again in this call */
 		memcpy(r - h, hb, h);
 		queue_way(s, way, kpnp_msg_type_of(KPNP_MSG_EVENT), kpnp_span_of(r - h, h + rec), e->expires);
 		return;
 	}
-	queue_held(s, way, true);
-	kpnp_session_events_of(s)->type[way] = kpnp_msg_type_of(KPNP_MSG_EVENT);
+	queue_held(s, way, KPNP_SESSION_KIND_RECORDS, true);
+	begin_body(kpnp_session_events_of(s), way, KPNP_SESSION_KIND_RECORDS, e->expires);
 	memcpy(b->buf, hb, h);
 	memcpy(b->buf + h, r, rec);
 	b->len = h + rec;
 	b->tick = e->tick;
-	b->expires = e->expires;
 }
 
 kpnp_result kpnp_session_events_send(kpnp_session *s, const kpnp_session_event_out *e, kpnp_time_us now)
@@ -230,7 +277,7 @@ kpnp_result kpnp_session_events_send(kpnp_session *s, const kpnp_session_event_o
 	}
 	/* REQ-CLASS-015: a class the client has not acknowledged goes behind its CLASSDEF on stream 0 */
 	q.way = e->reliable || !e->acked ? KPNP_SESSION_WAY_S0 : KPNP_SESSION_WAY_DIRECT;
-	r = take_bodies(s, kpnp_session_events_of(s));
+	r = take_pair(s, KPNP_SESSION_KIND_RECORDS);
 	if (r == KPNP_OK) {
 		r = kpnp_events_record(cls, e->row, e->predicted, kpnp_mspan_of(s->scratch + REC_AT, s->scratch_cap - REC_AT),
 			&q.rec);
@@ -241,7 +288,7 @@ kpnp_result kpnp_session_events_send(kpnp_session *s, const kpnp_session_event_o
 	if (r != KPNP_OK) {
 		return r == KPNP_E_BUFFER ? KPNP_E_LIMIT : r;
 	}
-	b = &kpnp_session_events_of(s)->body[q.way];
+	b = body_of(kpnp_session_events_of(s), q.way, KPNP_SESSION_KIND_RECORDS);
 	q.place = record_place(s, &q, e);
 	if (q.place == KPNP_EVENTS_ALONE && (uint64_t)(q.h + q.rec) > kpnp_params_peer_limits(s->params)->max_message) {
 		return KPNP_E_LIMIT;
@@ -257,19 +304,19 @@ kpnp_result kpnp_session_events_send(kpnp_session *s, const kpnp_session_event_o
 
 /* ---- a server's units ---- */
 
-/* 9.2, 9.3: where a unit u, its body len bytes with the serial, goes on way: joined to the body held there when
-   that body is of its type and the cap takes it; else into a new body when one takes it (the one held goes first);
-   else alone, as no body can hold it (nor any when the level has no memory for the bodies). */
+/* 9.2, 9.3: where a unit u, its body len bytes with the serial, goes on way: joined to the units body held there
+   when that body is of its type and the cap takes it; else into a new body when one takes it (the one held goes
+   first); else alone, as no body can hold it (nor any when the level has no memory for the bodies). */
 static kpnp_events_place unit_place(const kpnp_session *s, unsigned way, const kpnp_session_unit *u, size_t len)
 {
-	const struct kpnp_session_events *ev = kpnp_session_events_of(s);
-	const kpnp_events_body *b = &ev->body[way];
+	struct kpnp_session_events *ev = kpnp_session_events_of(s);
+	const kpnp_events_body *b = body_of(ev, way, KPNP_SESSION_KIND_UNITS);
 	size_t cap = body_cap(s, u->direct_max);
 
 	if (b->buf == NULL) {
 		return KPNP_EVENTS_ALONE;
 	}
-	if (b->len != 0u && kpnp_msg_type_eq(ev->type[way], u->type) && b->len <= cap && u->bytes.n <= cap - b->len) {
+	if (b->len != 0u && ev->units[way] == u->type.v && b->len <= cap && u->bytes.n <= cap - b->len) {
 		return KPNP_EVENTS_JOIN;
 	}
 	return len <= cap ? KPNP_EVENTS_NEW : KPNP_EVENTS_ALONE;
@@ -280,7 +327,7 @@ static kpnp_events_place unit_place(const kpnp_session *s, unsigned way, const k
 static bool unit_room(const kpnp_session *s, unsigned way, const kpnp_session_unit *u, kpnp_events_place p,
 	size_t len)
 {
-	const kpnp_events_body *b = &kpnp_session_events_of(s)->body[way];
+	const kpnp_events_body *b = body_of(kpnp_session_events_of(s), way, KPNP_SESSION_KIND_UNITS);
 
 	if (p == KPNP_EVENTS_JOIN) {
 		size_t was = kpnp_framed_size(u->type, b->len);
@@ -300,11 +347,16 @@ kpnp_result kpnp_session_events_unit(kpnp_session *s, const kpnp_session_unit *u
 	struct kpnp_session_events *ev = kpnp_session_events_of(s);
 	unsigned way = u->reliable ? KPNP_SESSION_WAY_S0 : KPNP_SESSION_WAY_DIRECT;
 	kpnp_level_serial serial = kpnp_signon_serial(s->signon);
-	kpnp_events_body *b = &ev->body[way];
+	kpnp_events_body *b = body_of(ev, way, KPNP_SESSION_KIND_UNITS);
 	kpnp_events_place p;
 
-	if (kpnp_session_decl_block(s) != NULL) {
-		(void)take_bodies(s, ev); /* without them the unit goes alone */
+	/* The records' pair first: a unit never takes the memory the records need, so a record fails for memory only
+	   where one pair for both would. Without the units' pair the unit goes alone. No reserve is kept for the
+	   block's later takers (the input area at the level's first command): what they need depends on the level's
+	   classes, and a block too small for a level's areas closes that connection only, whichever area finds it
+	   short (kpnp_srv_level_block); the default block holds both pairs beside them. */
+	if (kpnp_session_decl_block(s) != NULL && take_pair(s, KPNP_SESSION_KIND_RECORDS) == KPNP_OK) {
+		(void)take_pair(s, KPNP_SESSION_KIND_UNITS);
 	}
 	p = unit_place(s, way, u, len);
 	if (!unit_room(s, way, u, p, len)) {
@@ -318,10 +370,10 @@ kpnp_result kpnp_session_events_unit(kpnp_session *s, const kpnp_session_unit *u
 		b->expires = kpnp_time_lt(u->expires, b->expires) ? u->expires : b->expires;
 		return KPNP_OK;
 	}
-	queue_held(s, way, p == KPNP_EVENTS_NEW);
+	queue_held(s, way, KPNP_SESSION_KIND_UNITS, p == KPNP_EVENTS_NEW); /* the records body stays held */
 	if (p == KPNP_EVENTS_NEW) {
-		ev->type[way] = u->type;
-		b->expires = u->expires;
+		ev->units[way] = (uint8_t)u->type.v; /* LEGACY or GAMEDATA, each within a byte */
+		begin_body(ev, way, KPNP_SESSION_KIND_UNITS, u->expires);
 		(void)kpnp_serial_body_write(serial, u->bytes, kpnp_mspan_of(b->buf, KPNP_MTU_MAX), &b->len); /* len <= cap */
 		return KPNP_OK;
 	}

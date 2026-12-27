@@ -118,10 +118,16 @@ struct kpnp_delivery {
 	uint64_t tx_queued[2];         /* bytes queued on each stream this side sends, from offset 0 */
 	kpnp_time_us tx_close_first;   /* when the first CLOSE copy left */
 	size_t direct_used;            /* bytes of direct_buf taken by waiting direct messages */
-	uint32_t tx_quiet;             /* the latest poll found nothing to send; wake is then worked out from the timers */
-	uint64_t tx_quiet_received;    /* datagrams received when it did: a later one may have made something ready */
+	uint32_t tx_quiet;             /* the latest poll found nothing to send; wake is then worked out from the timers
+	                                  until something is queued, or a datagram received acknowledges or loses stream
+	                                  bytes while a stream has bytes to send or resend, or acknowledges the last bytes
+	                                  in flight while the rate holds messages and allows them now (a datagram that
+	                                  does none of these makes nothing ready: an acknowledgement it asks for waits for
+	                                  its timer, and the held messages for tx_rate_at) */
 	kpnp_time_us tx_quiet_at;      /* the time of that poll: the timers it already dealt with are not wakes */
 	uint32_t tx_blocked;           /* the latest poll was held by the rate; tx_rate_at is when it may go on */
+	uint32_t tx_s1_idle;           /* datagrams with messages since stream 1's last turn, whether or not stream 1
+	                                  had bytes to send (at most the turn's count, kpnp_delivery_policy.c) */
 	kpnp_time_us tx_rate_at;
 	uint32_t tx_direct_first;      /* the oldest direct message did not fit beside stream 0: it goes first next */
 	uint32_t tx_stalled;           /* stream bytes wait for room in the history or the send window */
@@ -170,6 +176,12 @@ size_t kpnp_delivery_direct_bytes(const kpnp_delivery *d);
 
 /* 5.3, 5.4: hands what an acknowledgement report found to the streams that sent the bytes (the receive path). */
 void kpnp_delivery_route_report(kpnp_delivery *d, const kpnp_ack_report *rep);
+
+/* 5.5: a datagram received at now acknowledged or lost stream bytes (the receive path): whether the latest quiet
+   poll still stands. A poll may send now while a stream has bytes to send or resend (lost bytes go again, the
+   window or the history has room). Once none has, a poll the rate held for a whole datagram, which bytes in flight
+   ask for, waits only for the room of the messages left: the wake moves to that time, or to now. */
+void kpnp_delivery_acks_moved(kpnp_delivery *d, kpnp_time_us now);
 
 /* 5.6, REQ-CLOSE-006: the connection starts closing at d->now: the CLOSE copies go next, and the end reads cause,
    reason r, diag (0 for none) and text, which the caller has kept to KPNP_CLOSE_TEXT_MAX bytes. For this side's

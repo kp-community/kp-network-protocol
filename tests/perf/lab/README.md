@@ -13,7 +13,15 @@ The lab's programs build with the perf presets (configure and build only, no wor
 ```
 cmake --preset perf-msvc-x86 && cmake --build --preset perf-msvc-x86     # primary
 cmake --preset perf-msvc-x64 && cmake --build --preset perf-msvc-x64
-cmake --preset perf-wsl-clang && cmake --build --preset perf-wsl-clang  # in WSL, for profiles only
+```
+
+On a Linux host (a quiet machine for timed runs) the presets are Release with the flags an engine's Linux build uses
+(`-O2 -fno-strict-aliasing -fwrapv`, and `-DNDEBUG`), with gcc or clang:
+
+```
+cmake --preset perf-linux-gcc && cmake --build --preset perf-linux-gcc
+cmake --preset perf-linux-clang && cmake --build --preset perf-linux-clang
+cmake --preset perf-linux-profile && cmake --build --preset perf-linux-profile  # for profiles only
 ```
 
 A preset's tools are in `build/<preset>-<host>/bin`: `kpnp-esim`, `lab_load` (the load of a processor, its sibling and
@@ -35,7 +43,7 @@ python tools/kpnp_lab.py compare before.json after.json [--floor aa1.json aa2.js
 python tools/kpnp_lab.py same x86.json x64.json clang.json
 python tools/kpnp_lab.py join engine.json [--lab lab.json]
 python tools/kpnp_lab.py validate results.json [--merged]
-python tools/kpnp_lab.py profile --scene normal --clients 64 --preset perf-wsl-clang [--limits engine] --out DIR
+python tools/kpnp_lab.py profile --scene normal --clients 64 --preset perf-linux-profile [--limits engine] --out DIR
 python tools/kpnp_lab.py fill --scene normal --clients 8 --seconds 10 [--limits engine] --out normal-8.txt
 python tools/kpnp_lab.py smoke --esim build/msvc-x64-Windows/bin/kpnp-esim --out DIR
 python tools/kpnp_lab_wire.py capture.txt --json capture.wire.json --source lib
@@ -49,15 +57,27 @@ counts (`idle`, `normal` 1 to 64, `fight` 8 to 64, `stress` 64, `level` 1, 8 and
 for the noise floor; `crowd` is the crowded fight: `crowd` 8 and 16, `fight` 8 and 16, `normal` 8 and `idle` 1 at the
 lab's limits, and `crowd` 8 and 16 and `fight` 16 again at the engine's (the scenes `crowd-engine` and `fight-engine`:
 the template's clients state `rate 25000 mtu 1200 max_parts 32`, where the lab's state `mtu 1200 max_parts 4` and a rate
-of 1,000,000 B/s); `cliff` runs `crowd-level-engine` untimed at 30 clients on the links `loss1`, `loss5` and `loss10`
+of 1,000,000 B/s); `twin` is the scene shaped like an engine's scripted fight, `twin` at 16 and 32 clients, its clients
+stating the limits named `twin` (`rate 40000 mtu 1200 max_parts 32`): about 65 and 100 entities a client, sounds and
+temporary-entity units alternating (the table's "Events and units"), a snapshot of one part at 32 (fitted at 16 and
+32 clients only: other counts have no engine figure behind them); the suite also runs `twin-fresh` (`twin` with the entity
+class's old_origin fields declared fresh, 8.2, and every snapshot judged by this library's rule for them) and
+`twin-tight` (`twin` with the level stating its entity numbers as its capacity and each tick giving the rows up to the
+highest entity in use, plus one), each at 16 and 32 clients, to be read beside `twin`: the bytes a snapshot, the
+entities new to the client a snapshot (the "Snapshot loss" table's "new to the client per snapshot (judge)", counted
+by the judge in the untimed repeat: the records with head bit 1 by this library's rule, not counted on the wire), the
+server's time a tick; `twin-tight`'s world numbers at most 1,024 entities, so its rows skipped are fewer than an
+engine's at 2,048 entity numbers, and its saving scales with the rows a tick no longer walks; `cliff` runs
+`crowd-level-engine` untimed at 30 clients on the links `loss1`, `loss5` and `loss10`
 (a level change at 30 s in a 70 s run; the case fails if no level start falls inside the steady window) for the
 snapshot loss figures: made and completed in the window against what the link's loss alone leaves ((1-p)^parts), the
 parts, the records held back (and those made after a level start), the step-backs, and the time from a level start in
 the window to the client's first snapshot and first based snapshot; `wire` runs every scene at 1, 8 and 64 clients once, writes a capture of clients 0 and 1 and runs the wire accountant
 on it (`kpnp_lab_wire.py --source lib`, its result kept beside the capture as `capture.wire.json`); `link` runs the link
 scenes untimed; `soak` runs the two-hour scene untimed with the trace off. The scenes are the templates in
-`tests/perf/lab/scenes/` (`{clients}`, `{connect}`, `{link}` and, in the scenes whose clients can state the engine's
-limits, `{limits}`, filled by the runner outside comment lines); the links
+`tests/perf/lab/scenes/` (`{clients}`, `{connect}`, `{link}`, in the scenes whose clients can state the engine's
+limits `{limits}`, and numbers made from the client count, `{clients*M/D+B}`, filled by the runner outside comment
+lines); the links
 are named in `kpnp_lab.py` (`clean`, `loss1`, `loss5`, `loss10`, `loss20`, `burst`, `jitter`, `narrow`). Each template states its
 values' source in one line, `# scene_source: provisional` (first estimates, to be replaced by measured play) or
 `# scene_source: synthetic` (the classic stress world); the runner copies it into the case and refuses a template
@@ -110,7 +130,21 @@ The per-client processor time of the clients is not summarised; the side files' 
 
 The server and the clients run in one process on one core, so the server's absolute time carries the clients' cache
 traffic. Take processor figures on a quiet machine, alone: the runner holds the machine lock of `tools/check.py` for
-the whole run (`--no-lock` skips it), so no check builds beside it. WSL runs are for profiles only.
+the whole run (`--no-lock` skips it), so no check builds beside it.
+
+A Linux machine shared with other work through its job runner `kp-run` (as a quiet test box may be) has its own
+queue: work run beside it, outside the queue, would run over the other jobs there, and they over it. On such a host
+`run`, `ab` and `profile` refuse unless they run under the runner, with the weight for timed runs (it takes both of
+the runner's slots, so nothing it runs is beside the case) and a memory cap (which makes the work stop when the ssh
+session that started it ends):
+
+```
+kp-run hold --weight quiet --name kpnp-lab --memory 6G -- python3 tools/kpnp_lab.py ab A B --suite twin --out DIR
+```
+
+Building there goes through the runner too (`kp-run hold --weight light --name kpnp-build --memory 3G -- cmake
+--build --preset perf-linux-gcc`). The command waits its turn and says what it waits for; `kp-run status` lists the
+queue.
 
 The case's link is named in `link_name`; `link` holds the link figures the library writes (the schema uses the one word
 for both, so the name had to go somewhere else).
@@ -159,10 +193,9 @@ through its source file (files mapped through `tools/model.json` and `tools/mode
   it keeps the `.etl` and the raw export, and a trial reading goes to `profile-<case>.unverified.md`, marked so, until
   a real export is stored as a test fixture. An export gives a module and a function, not a source file; the trial
   reading maps a function to its file from the definitions under `src/`.
-- **WSL:** `--preset perf-wsl-clang` records with `perf record -g -F 4999` and reports with `perf report --no-children
-  --sort symbol,srcfile`, which gives each function's source file. The distribution is the one `KPNP_WSL_DISTRO` names
-  (`wsl -d`; the command refuses when it is unset); the record and the report are made in `/tmp/kpnp-lab-<pid>/` of
-  the distribution, since `perf record` cannot write to a Windows drive, and the data file and the report are copied to
-  the output folder. Where the installed `perf` is older than the WSL
+- **Linux builds:** on a Linux host, `--preset perf-linux-profile` (or any Linux build) records with `perf record -g
+  -F 4999` into the output folder and reports with `perf report --no-children --sort symbol,srcfile`, which gives each
+  function's source file. A Linux build's profile is refused on Windows: take it on the Linux host, under `kp-run
+  hold --weight quiet` where the host has that runner (see above). Where the installed `perf` does not match the
   kernel, kernel-side symbols and some events may be missing; user-space sampling of the library is what it is for.
-  WSL profiles are never timed tables.
+  Profiles are never timed tables.

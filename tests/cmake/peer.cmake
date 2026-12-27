@@ -33,7 +33,7 @@ kpnp_target_flags(kpnp_peer_net)
 
 add_library(kpnp_peer_obj OBJECT
 	peer/peer_main.c peer/peer_log.c peer/peer_links.c peer/peer_server.c peer/peer_client.c
-	peer/peer_pair.c peer/peer_judge.c
+	peer/peer_pair.c peer/peer_judge.c peer/peer_classes.c
 	support/kpnp_malloc_alloc.c support/kpnp_os_random.c support/kpnp_test_oob.c ${kpnp_peer_random})
 target_include_directories(kpnp_peer_obj PRIVATE ${kpnp_peer_includes})
 if(WIN32)

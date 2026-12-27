@@ -153,7 +153,7 @@ static bool extra_classes(kts *t)
 	       kpnp_class_compile(&g_def_extra[1], &t->profile.env, &g_class_arena, &t->cls[KTS_CLASS_OWNER]) == KPNP_OK;
 }
 
-static bool open_classes(kts *t)
+static bool open_classes(kts *t, uint32_t opts)
 {
 	kpnp_arena_config cfg = kpnp_test_arena_config(0u, 0u, kpnp_mspan_of(g_class_block, sizeof g_class_block), NULL);
 
@@ -161,7 +161,7 @@ static bool open_classes(kts *t)
 	if (kpnp_arena_init(&g_class_arena, &cfg) != KPNP_OK) {
 		return false;
 	}
-	kc_profile_init(&t->profile);
+	kc_profile_init_opts(&t->profile, opts);
 	return classic_classes(t) && extra_classes(t);
 }
 
@@ -217,6 +217,11 @@ bool kts_open(kts **out, const kts_config *cfg)
 
 bool kts_open_work(kts **out, const kts_config *cfg, size_t entities_work)
 {
+	return kts_open_opts(out, cfg, entities_work, 0u);
+}
+
+bool kts_open_opts(kts **out, const kts_config *cfg, size_t entities_work, uint32_t opts)
+{
 	kts *t = &g_t;
 	size_t c;
 	bool ok;
@@ -227,7 +232,7 @@ bool kts_open_work(kts **out, const kts_config *cfg, size_t entities_work)
 	t->ctx.user = t;
 	t->ctx.class_of = class_of;
 	t->ctx.start_of = start_baseline;
-	ok = open_classes(t) && open_model(t, cfg->max_entities) && open_store(t, cfg, entities_work) &&
+	ok = open_classes(t, opts) && open_model(t, cfg->max_entities) && open_store(t, cfg, entities_work) &&
 	     open_encoder(t, cfg, entities_work);
 	for (c = 0u; ok && c < cfg->clients; c++) {
 		ok = kpnp_tickstore_client_reset(t->ts, c, KPNP_TICKSTORE_HISTORY_MAX) == KPNP_OK;
@@ -429,6 +434,58 @@ kref_result kts_apply(kts *t, const kpnp_snapenc_out *o, const kref_map *base, k
 		at = o->part_end[i];
 	}
 	return kref_snap_apply(t->model, base, parts, o->parts, into);
+}
+
+/* 8.2: whether field f of the reference model's class c is fresh. */
+static bool ref_fresh(const kref_class *c, size_t f)
+{
+	const kref_field *x = &c->field[f];
+
+	if (c->kind != KPNP_KIND_ENTITY && c->kind != KPNP_KIND_PLAYER) {
+		return false;
+	}
+	return (x->flags & KPNP_FIELD_FRESH) != 0u && !(c->kind == KPNP_KIND_ENTITY && strcmp(x->name, "event") == 0);
+}
+
+/* want's field f of entity e takes base's value: its bytes copied into want's pool for form 2. */
+static bool fresh_from(const kref_class *c, size_t f, const kref_map *base, kref_map *want, uint32_t e)
+{
+	const kref_val *from = &base->val[(size_t)e * base->max_fields + f];
+	kref_val *to = &want->val[(size_t)e * want->max_fields + f];
+
+	*to = *from;
+	if (c->field[f].form != 2u) {
+		return true;
+	}
+	if (from->len > want->pool_cap - want->pool_used) {
+		return false;
+	}
+	if (from->len != 0u) {
+		/* NOLINTNEXTLINE: want's pool has from->len bytes free, checked above */
+		memcpy(want->pool + want->pool_used, base->pool + from->off, from->len);
+	}
+	to->off = (uint32_t)want->pool_used; /* a map's pool is below 4 GiB: its offsets are uint32_t */
+	want->pool_used += from->len;
+	return true;
+}
+
+bool kts_fresh_want(const kts *t, const kref_map *base, kref_map *want)
+{
+	uint32_t e;
+	bool ok = true;
+
+	for (e = 0u; base != NULL && e < want->max_entities && e < base->max_entities; e++) {
+		const kref_class *c = want->held[e] ? kref_class_of(t->model, want->cls[e]) : NULL;
+		size_t f;
+
+		if (c == NULL || !base->held[e] || base->cls[e] != want->cls[e]) {
+			continue;
+		}
+		for (f = 0u; f < c->field_count && f < want->max_fields && f < base->max_fields; f++) {
+			ok = ok && (!ref_fresh(c, f) || fresh_from(c, f, base, want, e));
+		}
+	}
+	return ok;
 }
 
 /* ---- the second codec's dump ---- */

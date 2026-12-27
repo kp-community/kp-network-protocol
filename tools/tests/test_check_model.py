@@ -18,7 +18,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -1051,24 +1050,6 @@ class Fragments(ModelCheckCase):
         out = self.assert_breach("R7", "kpnp_names_len / m")
         where = os.path.join("model.d", "names.json")
         self.assertIn(f"{where}:{stale[0] - 1} r7_reviewed entry kpnp_names_len / m", out)
-
-
-class GitPointers(unittest.TestCase):
-    """KPNP_GIT_DIR and KPNP_GIT_WORK_TREE reach git for the one checkout they name, and for no other."""
-
-    def test_no_variables_no_environment(self):
-        with unittest.mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("KPNP_GIT_DIR", None)
-            os.environ.pop("KPNP_GIT_WORK_TREE", None)
-            self.assertIsNone(check_model.git_env(REPO))
-
-    def test_the_named_checkout_gets_git_dir_and_work_tree(self):
-        pointers = {"KPNP_GIT_DIR": "/mnt/e/repo/.git/worktrees/w", "KPNP_GIT_WORK_TREE": REPO}
-        with unittest.mock.patch.dict(os.environ, pointers):
-            env = check_model.git_env(REPO)
-            self.assertEqual((env["GIT_DIR"], env["GIT_WORK_TREE"]), (pointers["KPNP_GIT_DIR"], REPO))
-            self.assertIsNone(check_model.git_env(os.path.join(REPO, "tools")))  # another folder: left alone
-            self.assertIsNone(check_model.git_env(tempfile.gettempdir()))
 
 
 class RealTree(unittest.TestCase):

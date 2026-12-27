@@ -75,6 +75,9 @@ bool kts_open(kts **out, const kts_config *cfg);
 /* kts_open with the encoder's entities (kpnp_snapenc_config) set to entities_work; above 0, the store's client
    block holds the ages of its entity numbers (kpnp_snapenc_ages_bytes of cfg->entities). kts_open is 0. */
 bool kts_open_work(kts **out, const kts_config *cfg, size_t entities_work);
+/* kts_open_work with the classic classes declared with the options opts (KC_OPT_*, kc_profile_init_opts); the
+   second entity class takes kp.entity's declaration with them. kts_open_work is opts 0. */
+bool kts_open_opts(kts **out, const kts_config *cfg, size_t entities_work, uint32_t opts);
 bool kts_close(void);
 
 /* A snapshot's input with the fixture's defaults: level KTS_SERIAL, history 32, max_parts 255, a player of
@@ -101,6 +104,14 @@ bool kts_baseline(kts *t, kpnp_entity e, kpnp_class_id cls, const kpnp_wval *row
 
 /* The snapshot's parts applied over base (NULL: none) by the reference model. */
 kref_result kts_apply(kts *t, const kpnp_snapenc_out *o, const kref_map *base, kref_map *into);
+
+/* 8.2: what the client is to be shown of fresh fields. want holds the world's values; each entity that base (the map
+   the snapshot was applied over; NULL: none) holds with the same class, the player at entity 0 too, gets a record
+   that starts from the base, and so takes base's value of every fresh field of its class (bit 1 in a class of kind 1
+   or 2, but "event" of kind 1): the value the client held before. Any other entity has a record with head bit 1 and
+   keeps the world's. An entity of a class with no fresh field is left as it is. False when want's pool has no room
+   for a value of form 2. */
+bool kts_fresh_want(const kts *t, const kref_map *base, kref_map *want);
 
 /* A file of the second codec's dump (NULL when it cannot be opened): the level, the client's limits, every TABLEDEF
    and CLASSDEF body, and every BASELINE body kept (kts_baseline); then kts_dump_snap for each snapshot and the map

@@ -9,6 +9,7 @@
 #include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_snap_rx.h"
 #include "endpoint/kpnp_client_impl.h"
+#include "esim_fresh.h"
 #include "esim_lab.h"
 #include "esim_repl.h"
 
@@ -58,9 +59,11 @@ static uint64_t mix_value(uint64_t h, const kref_field *f, uint64_t v, const uin
 	return mix_le(h, v, 8u);
 }
 
-static bool is_event(const kref_field *f)
+/* A field the digests leave out: "event" (not state) and a fresh field (flags bit 1), which the fresh rule follows
+   apart (esim_fresh.h). */
+static bool left_out(const kref_field *f)
 {
-	return strcmp(f->name, "event") == 0;
+	return strcmp(f->name, "event") == 0 || (f->flags & KPNP_FIELD_FRESH) != 0u;
 }
 
 uint64_t esim_repl_digest_wvals(const kref_class *c, uint32_t cls, const kpnp_wval *v)
@@ -69,7 +72,7 @@ uint64_t esim_repl_digest_wvals(const kref_class *c, uint32_t cls, const kpnp_wv
 	uint32_t i;
 
 	for (i = 0u; i < c->field_count; i++) {
-		if (!is_event(&c->field[i])) {
+		if (!left_out(&c->field[i])) {
 			h = mix_value(h, &c->field[i], v[i].v, v[i].bytes.p, v[i].bytes.n);
 		}
 	}
@@ -85,13 +88,29 @@ uint64_t esim_repl_digest_map(const kref_class *c, uint32_t cls, const kref_map 
 		const kref_val *v = kref_map_get(m, e, i);
 		kref_bytes b;
 
-		if (v == NULL || is_event(&c->field[i])) {
+		if (v == NULL || left_out(&c->field[i])) {
 			continue;
 		}
 		b = c->field[i].form == 2u ? kref_map_bytes(m, v) : (kref_bytes){NULL, 0u};
 		h = mix_value(h, &c->field[i], v->v, b.p, b.n);
 	}
 	return h != 0u ? h : 1u;
+}
+
+/* The digests of the fresh values of entity e in the tick's wire values (r->map), a field after another; 0 for an
+   entity not present. */
+static void record_fresh(const esim_repl *r, esim_tickrec *t, uint32_t e, bool present)
+{
+	const kref_class *c = &r->profile->ref[KC_ENTITY];
+	uint32_t k;
+
+	for (k = 0u; k < r->nfresh; k++) {
+		const kref_field *f = &c->field[r->fresh_ix[k]];
+		const kref_val *v = present ? kref_map_get(r->map, e, r->fresh_ix[k]) : NULL;
+		kref_bytes b = v != NULL && f->form == 2u ? kref_map_bytes(r->map, v) : (kref_bytes){NULL, 0u};
+
+		t->fresh[(size_t)e * r->nfresh + k] = v != NULL ? mix_value(FNV_BASIS, f, v->v, b.p, b.n) : 0u;
+	}
 }
 
 /* The digest of one row the game keeps (an entity's or a player's), through the reference model. */
@@ -138,6 +157,7 @@ void esim_repl_record_tick(esim_world *w)
 		t->digest[e] = cls != 0u ? esim_repl_digest_map(&r->profile->ref[KC_ENTITY], cls, r->map, e) : 0u;
 		t->event[e] = (uint8_t)(cls != 0u ? r->world->stage[e].s.event : 0);
 		t->late[e] = cls == ESIM_REPL_LATE ? 1u : 0u;
+		record_fresh(r, t, e, cls != 0u);
 	}
 }
 
@@ -196,6 +216,22 @@ void esim_repl_client_level(esim_world *w, esim_peer *p)
 
 /* ---- a held snapshot's rows ---- */
 
+/* The class of entity e in a held snapshot's row (class cls, unpacked into v) and the digests of its fresh values,
+   into the base's arrays or the judged snapshot's. */
+static void note_row(esim_repl *r, bool base, uint32_t e, uint32_t cls, const kpnp_wval *v)
+{
+	const kref_class *c = &r->profile->ref[KC_ENTITY];
+	uint64_t *f = base ? r->fvb : r->fvn;
+	uint32_t k;
+
+	(base ? r->cb : r->cn)[e] = cls;
+	for (k = 0u; k < r->nfresh; k++) {
+		const uint32_t ix = r->fresh_ix[k];
+
+		f[(size_t)e * r->nfresh + k] = mix_value(FNV_BASIS, &c->field[ix], v[ix].v, v[ix].bytes.p, v[ix].bytes.n);
+	}
+}
+
 /* The digests of held snapshot s: a base's into r->db, the judged snapshot's into r->dn with its "event"s into
    r->evn and its player's into r->dplayer. False (a breach recorded) when a row cannot be read. */
 static bool held_digests(esim_world *w, esim_peer *p, const kpnp_snapdec_snap *s, bool base)
@@ -228,6 +264,7 @@ static bool held_digests(esim_world *w, esim_peer *p, const kpnp_snapdec_snap *s
 			continue;
 		}
 		d[e] = esim_repl_digest_wvals(&r->profile->ref[KC_ENTITY], (uint32_t)row.cls.v, v);
+		note_row(r, base, e, (uint32_t)row.cls.v, v);
 		r->evn[e] = base ? r->evn[e] : row.event;
 	}
 	return true;
@@ -251,6 +288,7 @@ typedef struct judge {
 	uint32_t *vn;
 	uint64_t fresh;
 	uint64_t held;
+	bool steady;               /* the lab's steady window is open */
 } judge;
 
 static const esim_vslot *slot_of(const esim_rpeer *rp, uint64_t num)
@@ -260,14 +298,17 @@ static const esim_vslot *slot_of(const esim_rpeer *rp, uint64_t num)
 	return num != 0u && v->num == num ? v : NULL;
 }
 
-/* 16: the newest non-zero "event" of e in the ticks after prev up to the snapshot's tick (prev 0: that tick only);
-   *whole is false when a tick of the range is no longer kept. */
-static uint64_t event_due(const judge *j, uint32_t e, bool *whole)
+/* 16: the greatest "event" of e in the ticks after prev up to the snapshot's tick (prev 0: that tick only), 0 when it
+   had none, and in *newest the event of the latest of those ticks that had one; *whole is false when a tick of the
+   range is no longer kept. */
+static uint64_t event_due(const judge *j, uint32_t e, bool *whole, uint64_t *newest)
 {
 	uint64_t prev = j->m->prev_tick != 0u ? j->m->prev_tick : j->m->tick - 1u;
+	uint64_t greatest = 0u;
 	uint64_t k;
 
 	*whole = true;
+	*newest = 0u;
 	for (k = j->m->tick; k > prev; k--) {
 		const esim_tickrec *t = rec_of(j->r, j->m->gen, k);
 
@@ -275,29 +316,30 @@ static uint64_t event_due(const judge *j, uint32_t e, bool *whole)
 			*whole = false;
 			return 0u;
 		}
-		if (t->event[e] != 0u) {
-			return t->event[e];
-		}
+		*newest = *newest == 0u ? t->event[e] : *newest;
+		greatest = t->event[e] > greatest ? t->event[e] : greatest;
 	}
-	return 0u;
+	return greatest;
 }
 
 static void judge_event(judge *j, uint32_t e, bool visible)
 {
 	uint64_t carried = j->r->evn[e];
 	bool whole = true;
-	uint64_t due = event_due(j, e, &whole);
+	uint64_t newest = 0u;
+	uint64_t due = event_due(j, e, &whole, &newest);
 
 	if (!whole) {
 		return;
 	}
 	if (carried != 0u && carried != due) {
-		esim_breach(j->w, "%s: snapshot %" PRIu64 " entity %u carries event %" PRIu64 ", the newest due is %" PRIu64,
+		esim_breach(j->w, "%s: snapshot %" PRIu64 " entity %u carries event %" PRIu64 ", the greatest due is %" PRIu64,
 			j->p->cfg->name, j->n, (unsigned)e, carried, due);
 	}
 	if (due != 0u && visible && j->t->late[e] == 0u) {
 		j->rp->n.ev_arrived += carried == due ? 1u : 0u;
 		j->rp->n.ev_lost += carried == due ? 0u : 1u;
+		j->rp->n.ev_greater += carried == due && newest != due ? 1u : 0u;
 	}
 }
 
@@ -382,6 +424,41 @@ static void judge_runs(judge *j, uint32_t e, bool fresh)
 	rp->n.streak_max = rp->streak[e] > rp->n.streak_max ? rp->streak[e] : rp->n.streak_max;
 }
 
+/* The fresh rule (esim_fresh.h) on entity e of the snapshot judged: the entities new to the client are counted, and
+   where the class has fresh fields each fresh value must be the base's for an entity that stays, the world's at the
+   snapshot's tick for a new one. A wrong value is a breach naming the entity and the field. */
+static void judge_fresh(judge *j, uint32_t e)
+{
+	const esim_repl *r = j->r;
+	const size_t at = (size_t)e * r->nfresh;
+	esim_fresh_entry en;
+	uint32_t wrong;
+
+	if (r->dn[e] == 0u) {
+		return;
+	}
+	memset(&en, 0, sizeof en);
+	en.nfresh = r->nfresh;
+	en.in_base = r->db[e] != 0u;
+	en.cls = r->cn[e];
+	en.base_cls = r->cb[e];
+	j->rp->n.new_entries += esim_fresh_new(&en) ? 1u : 0u;
+	j->rp->n.steady_new += j->steady && esim_fresh_new(&en) ? 1u : 0u;
+	if (r->nfresh == 0u) {
+		return;
+	}
+	en.held = r->fvn + at;
+	en.base = r->fvb + at;
+	en.world = j->t->fresh + at;
+	j->rp->n.fresh_entries += esim_fresh_new(&en) ? 1u : 0u;
+	wrong = esim_fresh_wrong(&en);
+	if (wrong != ESIM_FRESH_NONE) {
+		esim_breach(j->w, "%s: snapshot %" PRIu64 " entity %u: fresh field %s is not %s's", j->p->cfg->name, j->n,
+			(unsigned)e, r->profile->ref[KC_ENTITY].field[r->fresh_ix[wrong]].name,
+			esim_fresh_new(&en) ? "the world" : "its base");
+	}
+}
+
 /* Fresh, held or a breach; then the versions, the run, the streak and "event". */
 static void judge_entity(judge *j, uint32_t e)
 {
@@ -409,6 +486,7 @@ static void judge_entity(judge *j, uint32_t e)
 	}
 	j->fresh += fresh ? 1u : 0u;
 	j->held += fresh ? 0u : 1u;
+	judge_fresh(j, e);
 	judge_stepback(j, e);
 	judge_runs(j, e, fresh);
 	judge_unsettled(j, e, fresh);
@@ -568,20 +646,33 @@ static bool judge_open(judge *j, const kpnp_snapdec_snap *sn)
 	return true;
 }
 
-static bool judge_rows(judge *j, const kpnp_snapdec_snap *sn)
+/* The base's digests, classes and fresh values: those the oracle kept when it judged the base, else those of the base
+   the session holds. False (a breach recorded) when it is held by neither. */
+static bool judge_base(judge *j, const kpnp_snapdec_snap *sn)
 {
+	esim_repl *r = j->r;
 	kpnp_snapdec_snap sb;
-	uint32_t e;
 
-	if (!held_digests(j->w, j->p, sn, false)) {
-		return false;
-	}
-	memset(j->r->db, 0, j->r->edicts * sizeof *j->r->db);
+	memset(r->db, 0, r->edicts * sizeof *r->db);
 	if (j->bslot != NULL) {
-		memcpy(j->r->db, j->bslot->dig, j->r->edicts * sizeof *j->r->db);
+		memcpy(r->db, j->bslot->dig, r->edicts * sizeof *r->db);
+		memcpy(r->cb, j->bslot->cls, r->edicts * sizeof *r->cb);
+		if (r->nfresh != 0u) {
+			memcpy(r->fvb, j->bslot->fval, (size_t)r->edicts * r->nfresh * sizeof *r->fvb);
+		}
 	} else if (j->b != 0u && (kpnp_session_snap_rx_get(j->p->c->conn.sess, sn->base, &sb) != KPNP_OK ||
 		!held_digests(j->w, j->p, &sb, true))) {
 		esim_breach(j->w, "%s: snapshot %" PRIu64 ": its base %" PRIu64 " is not held", j->p->cfg->name, j->n, j->b);
+		return false;
+	}
+	return true;
+}
+
+static bool judge_rows(judge *j, const kpnp_snapdec_snap *sn)
+{
+	uint32_t e;
+
+	if (!held_digests(j->w, j->p, sn, false) || !judge_base(j, sn)) {
 		return false;
 	}
 	if (j->r->dplayer != j->m->player) {
@@ -609,16 +700,27 @@ static void judge_made(judge *j, const kpnp_snapdec_snap *sn)
 	}
 }
 
+/* The slot of the snapshot judged: its digests, classes and fresh values. */
+static void slot_save(const esim_repl *r, esim_vslot *vs)
+{
+	memcpy(vs->dig, r->dn, r->edicts * sizeof *vs->dig);
+	memcpy(vs->cls, r->cn, r->edicts * sizeof *vs->cls);
+	if (r->nfresh != 0u) {
+		memcpy(vs->fval, r->fvn, (size_t)r->edicts * r->nfresh * sizeof *vs->fval);
+	}
+}
+
 static void judge_close(judge *j, const kpnp_snapdec_snap *sn)
 {
 	esim_rpeer *rp = j->rp;
 	esim_vslot *vs = &rp->slot[j->n % ESIM_REPL_SLOTS];
 
 	vs->num = j->n;
-	memcpy(vs->dig, j->r->dn, j->r->edicts * sizeof *vs->dig);
+	slot_save(j->r, vs);
 	vs->gen = j->m->gen;
 	vs->tick = sn->tick.v;
 	rp->n.judged++;
+	rp->n.steady_judged += j->steady ? 1u : 0u;
 	rp->n.fresh += j->fresh;
 	rp->n.held += j->held;
 	rp->prev_num = j->n;
@@ -640,6 +742,7 @@ void esim_repl_judge(esim_world *w, esim_peer *p, const kpnp_client_event *ev)
 	j.p = p;
 	j.rp = &w->repl->peer[p->index];
 	j.n = ev->u.snapshot.number.v;
+	j.steady = esim_lab_steady(w);
 	if (kpnp_session_snap_rx_get(p->c->conn.sess, ev->u.snapshot.number, &sn) != KPNP_OK) {
 		esim_breach(w, "%s: snapshot %" PRIu64 " of its event is not held", p->cfg->name, j.n);
 		return;

@@ -57,12 +57,21 @@ struct kpnp_demo_player {
 	bool fed;                   /* kpnp_demo_player_feed was called */
 	bool finished;              /* kpnp_demo_player_finish was called */
 	bool ended;
+	bool peeked;                /* next holds the event a peek took */
+	kpnp_client_event next;     /* that event, for the next kpnp_demo_player_next_event */
 	uint8_t hello[KPNP_HELLO_BODY_MAX]; /* the body of the record of kind 1 until the record of kind 2 is whole */
 };
 
-/* 13: plays what the player holds, record by record and message by message, while the client has room for the
-   events of one more message; the end of the bytes ends play as a cut file once the file is finished. Play that
-   ends with a result sets p->result. True when it did anything. */
+/* Whether the player may play on and move its buffer: no event a peek took waits, and the client has room for the
+   events of one more message (kpnp_cli_play_room). What a held event points to stays where it is. */
+static inline bool kpnp_demo_room(const kpnp_demo_player *p)
+{
+	return !p->peeked && kpnp_cli_play_room(p->client);
+}
+
+/* 13: plays what the player holds, record by record and message by message, while it may (kpnp_demo_room); the
+   end of the bytes ends play as a cut file once the file is finished. Play that ends with a result sets p->result.
+   True when it did anything. */
 bool kpnp_demo_play(kpnp_demo_player *p);
 
 #endif /* KPNP_DEMO_IMPL_H */

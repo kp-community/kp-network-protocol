@@ -342,6 +342,40 @@ static void reordered_datagrams_keep_the_newer_snap(void)
 	TEST_CHECK(acked() == 0u);
 }
 
+/* 10, 8.3: a command's event carries the "snap" of the INPUT it was taken from first: of a repeated command the
+   earlier INPUT's, of one that arrives behind a newer INPUT its own, and 0 when the INPUT named none. */
+static void event_carries_the_snap_of_its_input(void)
+{
+	static const uint64_t want_cmd[] = {1u, 2u, 3u, 4u, 5u};
+	static const uint64_t want_snap[] = {4u, 4u, 3u, 5u, 0u};
+	size_t n = 0u;
+	size_t i;
+
+	setup();
+	give_level(1u);
+	enter(1u);
+	kpnp_session_input_note_sent(srv()->s, kpnp_snap_num_of(5u));
+	TEST_CHECK(kpnp_session_note_datagram(srv()->s, kpnp_seq_of(10u)) == KPNP_OK);
+	TEST_CHECK(to_server(empty_commands(1u, 4u, 2u, 2u)) == KPNP_OK);
+	TEST_CHECK(kpnp_session_note_datagram(srv()->s, kpnp_seq_of(9u)) == KPNP_OK);
+	TEST_CHECK(to_server(empty_commands(1u, 3u, 3u, 3u)) == KPNP_OK); /* repeats 1 and 2: not given again */
+	TEST_CHECK(kpnp_session_note_datagram(srv()->s, kpnp_seq_of(11u)) == KPNP_OK);
+	TEST_CHECK(to_server(empty_commands(1u, 5u, 4u, 2u)) == KPNP_OK); /* repeats 3, creates 4 */
+	TEST_CHECK(kpnp_session_note_datagram(srv()->s, kpnp_seq_of(12u)) == KPNP_OK);
+	TEST_CHECK(to_server(empty_commands(1u, 0u, 5u, 1u)) == KPNP_OK);
+	for (i = 0u; i < srv()->ev_n; i++) {
+		const kpnp_session_event *e = &srv()->evs[i].e;
+
+		if (e->kind != KPNP_SESEV_INPUT) {
+			continue;
+		}
+		TEST_CHECK_(n < 5u && e->cmd.v == want_cmd[n] && e->snap.v == want_snap[n], "event %u: command %llu snap %llu",
+			(unsigned)n, (unsigned long long)e->cmd.v, (unsigned long long)e->snap.v);
+		n++;
+	}
+	TEST_CHECK(n == 5u);
+}
+
 /* 8.3: of two INPUT messages in one datagram the later is the newer. */
 static void two_inputs_in_one_datagram(void)
 {
@@ -749,6 +783,7 @@ TEST_LIST = {
 	{"records_read_alone", records_read_alone},
 	{"lower_newest_is_no_error", lower_newest_is_no_error},
 	{"reordered_datagrams_keep_the_newer_snap", reordered_datagrams_keep_the_newer_snap},
+	{"event_carries_the_snap_of_its_input", event_carries_the_snap_of_its_input},
 	{"two_inputs_in_one_datagram", two_inputs_in_one_datagram},
 	{"datagram_noted_after_counting", datagram_noted_after_counting},
 	{"ack_ahead_is_a_protocol_error", ack_ahead_is_a_protocol_error},

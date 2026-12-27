@@ -2,14 +2,15 @@
 /* kpnp-esim: runs a scenario of the endpoint simulator (esim_scenario.h describes the file, esim_world.h the run
    and its oracles).
 
-     kpnp-esim run <scenario> [--trace <file>] [--update-hash]
+     kpnp-esim run <scenario> [--trace <file>] [--update-hash] [--due-only]
      kpnp-esim lab <scenario> [--json <file>] [--ticks <file>] [--capture <file> --capture-peers <n>]
                               [--time 0|1] [--judge 0|1] [--trace 0|1] [--alloc plain|test] [--pin <cpu>]
 
    "run" exits 0 when every oracle, every expect line and the hash line hold, 1 when one does not, and 2 for a bad
    command or scenario. A scenario whose hash is pending fails and prints the hash of its run. --trace writes the
    trace (and, when the hash differs and the file held an earlier trace, prints the first line that changed).
-   --update-hash writes the hash of a run that passed into the scenario file.
+   --update-hash writes the hash of a run that passed into the scenario file. --due-only polls only the server's
+   connections its due list names, with no probe of the others, against the same hash.
 
    "lab" runs the scenario to measure the library (esim_lab.h): it checks the oracles and the expect lines, prints
    the hash of the trace when the trace is on, and does not compare it with the hash line (a lab scene may say
@@ -30,7 +31,7 @@
 
 #define EXIT_USAGE 2
 #define USAGE \
-	"usage: kpnp-esim run <scenario> [--trace <file>] [--update-hash]\n" \
+	"usage: kpnp-esim run <scenario> [--trace <file>] [--update-hash] [--due-only]\n" \
 	"       kpnp-esim lab <scenario> [--json <file>] [--ticks <file>] [--capture <file> --capture-peers <n>]\n" \
 	"                                [--time 0|1] [--judge 0|1] [--trace 0|1] [--alloc plain|test] [--pin <cpu>]\n"
 
@@ -38,6 +39,7 @@ typedef struct args {
 	const char *scenario;
 	const char *trace;
 	int update;
+	bool due_only;
 } args;
 
 static int run_scenario(const args *a)
@@ -56,7 +58,7 @@ static int run_scenario(const args *a)
 	if (a->trace != NULL) {
 		old = sim_file_read(a->trace, &old_len);
 	}
-	esim_execute(&sc, &rep);
+	esim_execute(&sc, a->due_only, &rep);
 	if (a->trace != NULL && rep.trace != NULL && !sim_file_write(a->trace, rep.trace, rep.trace_len)) {
 		fprintf(stderr, "kpnp-esim: cannot write %s\n", a->trace);
 	}
@@ -217,6 +219,8 @@ static int run_command(int argc, char **argv)
 			a.trace = argv[++i];
 		} else if (strcmp(argv[i], "--update-hash") == 0) {
 			a.update = 1;
+		} else if (strcmp(argv[i], "--due-only") == 0) {
+			a.due_only = true;
 		} else if (a.scenario == NULL) {
 			a.scenario = argv[i];
 		} else {

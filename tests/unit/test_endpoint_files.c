@@ -17,6 +17,7 @@
 #include "endpoint/kpnp_client_impl.h"
 #include "endpoint/kpnp_endmem.h"
 #include "endpoint/kpnp_endpump.h"
+#include "endpoint/kpnp_server_impl.h"
 #include "exchange_harness.h"
 #include "kpnp/codec/payload.h"
 #include "kpnp_test_alloc.h"
@@ -43,6 +44,7 @@ typedef struct fp_opts {
 	uint32_t c_window;       /* the client's window */
 	uint32_t c_max_message;  /* the client's max_message */
 	size_t urls;             /* 1 or 2: both sides offer the hash-fetch extension, the server with this many base URLs */
+	size_t s_conn_budget;    /* the server's conn_arena_budget (0, the default) */
 } fp_opts;
 
 /* The pair and what its pump saw. Events of the server are taken by the pump; the client's by the case. */
@@ -74,6 +76,8 @@ typedef struct fpair {
 	size_t want_n;
 	size_t bad_answers;             /* calls the case made that did not give KPNP_OK */
 	size_t serve_bad;               /* kpnp_server_file_bytes calls of serve_need that did not */
+	size_t polls_skipped;           /* pump_due: the server's polls left out because its due list did not name it */
+	size_t probe_bad;               /* ... of them, those whose probe gave a datagram or queued an event */
 	kpnp_result first;              /* the first result a pump saw that a working pair does not give */
 } fpair;
 
@@ -195,6 +199,7 @@ static void fp_open(const fp_opts *o)
 	p.c.lim.max_manifest = o->c_manifest != 0u ? o->c_manifest : MIB;
 	p.s.cfg.level_arena_budget = 0u;
 	p.c.cfg.level_arena_budget = 0u;
+	p.s.cfg.conn_arena_budget = o->s_conn_budget;
 	if (o->c_window != 0u) {
 		p.c.lim.window = o->c_window;
 	}
@@ -987,6 +992,315 @@ static void s1_queue_holds_full_piece(void)
 	TEST_CHECK_(cfg.send_queue[1] >= whole, "queue %u, one piece %u", (unsigned)cfg.send_queue[1], (unsigned)whole);
 }
 
+/* ---- the pieces in flight (6.4, 12.3) ---- */
+
+/* What kpnp_server.c gives a connection with a budget of 0 beyond its fixed part (S0_DEFAULT), and the least it
+   accepts (S0_MIN): stream 0's send queue. */
+#define S0_DEFAULT_BYTES ((size_t)262144u)
+#define S0_MIN_BYTES ((size_t)34816u)
+/* A file of about 24 pieces. */
+#define FETCH_BYTES 390557u
+
+/* One FILEDATA framed at its largest: what a server's stream 1 queue holds for each piece. */
+static size_t piece_bytes(void)
+{
+	kpnp_param_limits own;
+	kpnp_delivery_limits d;
+	kpnp_delivery_config cfg;
+
+	kpnp_endpump_own_limits(&p.s.lim, &own, &d);
+	cfg = kpnp_endpump_delivery_config(KPNP_FROM_SERVER, kpnp_conn_id_of(1u), &d, 4096u, false);
+	return cfg.send_queue[1];
+}
+
+/* The fixed part of the pair's server connection, at one piece: the default budget less stream 0's queue and the
+   three pieces beyond the one. */
+static size_t fixed_of_default(void)
+{
+	return p.s.s->conn_budget - p.s.s->s0_queue - 3u * piece_bytes();
+}
+
+/* File 0, in-band and size bytes, fetched: the level sent and the pump run until the game's first need. */
+static void fetch_begin(uint64_t size)
+{
+	size_t k;
+
+	file_set(0u, size, KPNP_MANIFEST_IN_BAND, NULL);
+	g_plan[0].answer = KPNP_FILE_FETCH;
+	TEST_ASSERT(give_manifest(0u, 1u) == KPNP_OK);
+	TEST_ASSERT(send_level() == KPNP_OK);
+	for (k = 0u; k < 200u && !p.has_need; k++) {
+		(void)take_all();
+		pump(1u);
+	}
+	TEST_ASSERT(p.has_need);
+}
+
+/* rounds rounds in which every need is served at once and the server's datagrams are polled and dropped: nothing
+   reaches the client, so nothing of stream 1 is acknowledged. The needs served, and in *bytes the bytes given. */
+static size_t serve_unacked(size_t rounds, uint64_t *bytes)
+{
+	size_t served = 0u;
+	size_t k;
+
+	*bytes = 0u;
+	for (k = 0u; k < rounds; k++) {
+		sh_out o;
+
+		if (p.has_need) {
+			size_t n = p.need.u.file_need.max_bytes;
+
+			if (serve_need(SIZE_MAX) == KPNP_OK) {
+				served++;
+				*bytes += n;
+			}
+		}
+		while (sh_poll(&p.s, p.cid, &o) == KPNP_OK) {
+		}
+		server_events();
+		sh_at(&p.s, STEP_US);
+		ch_at(&p.c, STEP_US);
+	}
+	return served;
+}
+
+/* The rest of the fetch begun, to the client's FILE_DONE; the rounds it took. */
+static size_t fetch_finish(uint64_t size)
+{
+	size_t k = 0u;
+
+	while (k < 6000u && !drive(1u, KPNP_CEV_FILE_DONE, 1u)) {
+		k++;
+	}
+	TEST_CHECK(p.cev[KPNP_CEV_FILE_DONE] == 1u && !g_bad && g_next == size);
+	TEST_CHECK(p.serve_bad == 0u && p.bad_answers == 0u && p.first == KPNP_OK);
+	TEST_CHECK(p.sev[KPNP_SEV_CLOSED] == 0u && p.cev[KPNP_CEV_CLOSED] == 0u);
+	return k;
+}
+
+/* 6.4, 12.3: with the default budget a server's stream 1 queue holds four pieces, and the budget grows by the three
+   beyond the one, so stream 0's queue is the default's; the game is asked again before the first piece is
+   acknowledged, four times within the client's window of 65536. */
+static void four_pieces_in_flight(void)
+{
+	fp_opts o = {0};
+	uint64_t bytes = 0u;
+
+	fp_open(&o);
+	TEST_CHECK(p.s.s->s1_queue == 4u * piece_bytes());
+	TEST_CHECK(p.s.s->s0_queue == S0_DEFAULT_BYTES);
+	fetch_begin(200000u);
+	TEST_CHECK(serve_unacked(10u, &bytes) == 4u);
+	TEST_CHECK_(bytes > 3u * KPNP_FILEDATA_MAX && bytes <= p.c.lim.window, "%u bytes in flight", (unsigned)bytes);
+	(void)fetch_finish(200000u);
+	fp_close();
+}
+
+/* kpnp/kpnp.h: a budget the caller set at the floor of one piece, the fixed part and the least stream 0 queue,
+   still creates and still transfers a file, with one piece in flight (and the few bytes of the next that the queue
+   has room for beside it); a byte less is KPNP_E_INVALID. */
+static void floor_budget_one_piece(void)
+{
+	fp_opts o = {0};
+	kpnp_server_config cfg;
+	kpnp_server *s = NULL;
+	uint64_t bytes = 0u;
+	size_t served;
+	size_t least;
+
+	fp_open(&o);
+	least = fixed_of_default() + S0_MIN_BYTES;
+	fp_close();
+	o.s_conn_budget = least;
+	fp_open(&o);
+	TEST_CHECK(p.s.s->s1_queue == piece_bytes() && p.s.s->s0_queue == S0_MIN_BYTES);
+	cfg = p.s.cfg;
+	cfg.conn_arena_budget = least - 1u;
+	TEST_CHECK(kpnp_server_create(&cfg, &s) == KPNP_E_INVALID && s == NULL);
+	fetch_begin(100000u);
+	served = serve_unacked(10u, &bytes);
+	TEST_CHECK_(served >= 1u && bytes >= KPNP_FILEDATA_MAX && bytes < piece_bytes(), "%u needs, %u bytes",
+		(unsigned)served, (unsigned)bytes);
+	(void)fetch_finish(100000u);
+	fp_close();
+}
+
+/* An explicit budget well above the floor: one piece in flight, and stream 0's queue the budget less the fixed
+   part. */
+static void explicit_budget_one_piece(void)
+{
+	fp_opts o = {0};
+	uint64_t bytes = 0u;
+	size_t served;
+	size_t fixed;
+
+	fp_open(&o);
+	fixed = fixed_of_default();
+	o.s_conn_budget = p.s.s->conn_budget + MIB;
+	fp_close();
+	fp_open(&o);
+	TEST_CHECK(p.s.s->s1_queue == piece_bytes());
+	TEST_CHECK(p.s.s->s0_queue == o.s_conn_budget - fixed);
+	fetch_begin(100000u);
+	served = serve_unacked(10u, &bytes);
+	TEST_CHECK_(served >= 1u && bytes >= KPNP_FILEDATA_MAX && bytes < piece_bytes(), "%u needs, %u bytes",
+		(unsigned)served, (unsigned)bytes);
+	(void)fetch_finish(100000u);
+	fp_close();
+}
+
+/* 6.4: a client window below the queue bounds what is in flight: with a window of 20000 one whole piece and the part
+   of a second the window leaves. */
+static void window_bounds_pieces_in_flight(void)
+{
+	fp_opts o = {0};
+	uint64_t bytes = 0u;
+	size_t served;
+
+	o.c_window = 20000u;
+	fp_open(&o);
+	fetch_begin(100000u);
+	served = serve_unacked(10u, &bytes);
+	TEST_CHECK_(served >= 2u && bytes > KPNP_FILEDATA_MAX && bytes < 20000u, "%u needs, %u bytes",
+		(unsigned)served, (unsigned)bytes);
+	(void)fetch_finish(100000u);
+	fp_close();
+}
+
+/* Whether the server's due list names the connection at the harness time. */
+static bool conn_due(void)
+{
+	kpnp_conn_id id;
+	size_t n = 0u;
+
+	return kpnp_server_due(p.s.s, p.s.now, &id, 1u, &n) == KPNP_OK && n == 1u && kpnp_conn_id_eq(id, p.cid);
+}
+
+/* pump with the server's connection polled only when its due list names it, as an engine that polls the list does.
+   probe: a poll left out is made anyway, and must give no datagram and queue no event. */
+static void pump_due(bool probe)
+{
+	sh_out o;
+	kpnp_result r;
+	size_t events;
+
+	while ((r = ch_poll(&p.c, &o)) == KPNP_OK) {
+		note(sh_dgram(&p.s, &p.from, kpnp_span_of(o.b, o.n)));
+	}
+	note(r);
+	if (conn_due()) {
+		while ((r = sh_poll(&p.s, p.cid, &o)) == KPNP_OK) {
+			note(ch_dgram(&p.c, kpnp_span_of(o.b, o.n)));
+		}
+		note(r);
+	} else {
+		p.polls_skipped++;
+		events = p.sev[KPNP_SEV_FILE_NEED];
+		if (probe) {
+			p.probe_bad += sh_poll(&p.s, p.cid, &o) == KPNP_EMPTY ? 0u : 1u;
+			server_events();
+			p.probe_bad += p.sev[KPNP_SEV_FILE_NEED] == events ? 0u : 1u;
+		}
+	}
+	server_events();
+	ch_at(&p.c, STEP_US);
+	sh_at(&p.s, STEP_US);
+}
+
+/* The rest of the fetch begun, the server polled only when due (pump_due), each need served with at most give
+   bytes (fewer than SIZE_MAX: and only every fourth round, as a slow game answers), to the client's FILE_DONE; the
+   rounds. */
+static size_t fetch_finish_due(uint64_t size, bool probe, size_t give)
+{
+	size_t k = 0u;
+
+	while (k < 6000u) {
+		(void)take_all();
+		if (p.has_need && (give == SIZE_MAX || k % 4u == 0u)) {
+			(void)serve_need(give);
+		}
+		if (p.cev[KPNP_CEV_FILE_DONE] != 0u) {
+			break;
+		}
+		pump_due(probe);
+		k++;
+	}
+	TEST_CHECK(p.cev[KPNP_CEV_FILE_DONE] == 1u && !g_bad && g_next == size);
+	TEST_CHECK(p.serve_bad == 0u && p.first == KPNP_OK);
+	return k;
+}
+
+/* 5.5, 12.3: a fetch of a file of many pieces with the server's connection polled only when its due list names it:
+   each time stream 1 has room again (the client's acknowledgements, or an answer of fewer bytes than asked) and the
+   game may be asked for more, the connection is due, and a poll it was not due for gives no datagram and asks for
+   nothing; the fetch takes the rounds and needs that a server polled every round takes. */
+static void fetch_polled_when_due(void)
+{
+	fp_opts o = {0};
+	size_t every;
+	size_t needs;
+	size_t due;
+
+	fp_open(&o);
+	fetch_begin(FETCH_BYTES);
+	every = fetch_finish(FETCH_BYTES);
+	needs = p.needs[0];
+	fp_close();
+	fp_open(&o);
+	fetch_begin(FETCH_BYTES);
+	due = fetch_finish_due(FETCH_BYTES, true, SIZE_MAX);
+	TEST_CHECK_(p.probe_bad == 0u, "%u of %u polls left out had work",
+		(unsigned)p.probe_bad, (unsigned)p.polls_skipped);
+	fp_close();
+	fp_open(&o);
+	fetch_begin(FETCH_BYTES);
+	(void)fetch_finish_due(FETCH_BYTES, true, 1000u);
+	TEST_CHECK_(p.probe_bad == 0u && p.polls_skipped != 0u, "answers of 1000 bytes: %u of %u polls left out had work",
+		(unsigned)p.probe_bad, (unsigned)p.polls_skipped);
+	fp_close();
+	fp_open(&o);
+	fetch_begin(FETCH_BYTES);
+	due = fetch_finish_due(FETCH_BYTES, false, SIZE_MAX);
+	TEST_CHECK_(due == every && p.needs[0] == needs, "%u rounds and %u needs polled when due, %u and %u polled "
+		"every round", (unsigned)due, (unsigned)p.needs[0], (unsigned)every, (unsigned)needs);
+	fp_close();
+}
+
+/* The rounds a fetch of FETCH_BYTES takes from the game's first need, with a server budget of budget (0: the
+   default). */
+static size_t fetch_rounds(size_t budget)
+{
+	fp_opts o = {0};
+	size_t k;
+
+	o.s_conn_budget = budget;
+	fp_open(&o);
+	fetch_begin(FETCH_BYTES);
+	k = fetch_finish(FETCH_BYTES);
+	fp_close();
+	return k;
+}
+
+/* At the client's acknowledgement hold of 25 ms, four pieces in flight fetch a file in at most four tenths of the
+   virtual time that one piece took (an explicit budget keeps one; two pieces would take about half). */
+static void fetch_time_halves(void)
+{
+	fp_opts o = {0};
+	size_t budget;
+	size_t four;
+	size_t one;
+
+	fp_open(&o);
+	TEST_ASSERT(p.c.lim.ack_delay.v == 25000u);
+	budget = p.s.s->conn_budget;
+	fp_close();
+	four = fetch_rounds(0u);
+	one = fetch_rounds(budget);
+	TEST_MSG("%u bytes: %u ms with four pieces in flight, %u ms with one", FETCH_BYTES,
+		(unsigned)(four * STEP_US / 1000u), (unsigned)(one * STEP_US / 1000u));
+	TEST_CHECK_(four * 10u <= one * 4u, "four pieces %u rounds, one piece %u", (unsigned)four, (unsigned)one);
+}
+
 /* ---- the game's answers ---- */
 
 /* A server and a connection played by hand, with a level sent: file 0 is in-band and 5000 bytes, file 1 is not,
@@ -1593,6 +1907,12 @@ TEST_LIST = {
 	{"small_window_big_file", small_window_big_file},
 	{"file_data_never_dropped", file_data_never_dropped},
 	{"s1_queue_holds_full_piece", s1_queue_holds_full_piece},
+	{"four_pieces_in_flight", four_pieces_in_flight},
+	{"floor_budget_one_piece", floor_budget_one_piece},
+	{"explicit_budget_one_piece", explicit_budget_one_piece},
+	{"window_bounds_pieces_in_flight", window_bounds_pieces_in_flight},
+	{"fetch_time_halves", fetch_time_halves},
+	{"fetch_polled_when_due", fetch_polled_when_due},
 	{"need_exact_max_bytes", need_exact_max_bytes},
 	{"need_one_byte_more", need_one_byte_more},
 	{"file_calls_before_hello", file_calls_before_hello},

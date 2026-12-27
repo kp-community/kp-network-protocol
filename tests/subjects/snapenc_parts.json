@@ -19,5 +19,10 @@
   {"test": "unit.snapenc_parts", "case": "selection", "level": "L2", "covers": ["type:kpnp_entity"], "presets": "all", "reference": null},
   {"test": "unit.snapenc_parts", "case": "ages_written", "level": "L2", "covers": ["type:kpnp_entity"], "presets": "all", "reference": null},
   {"test": "unit.snapenc_parts", "case": "budget_of_parts", "level": "L2", "covers": ["param:max_parts"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc_parts", "case": "direct_undo_at_budget", "level": "L2", "covers": ["REQ-PART-007", "REQ-PART-009", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc_parts", "case": "direct_undo_past_work_array", "level": "L2", "covers": ["REQ-PART-007", "REQ-BASE-001", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc_parts", "case": "records_direct_counted", "level": "L2", "covers": ["REQ-PART-009", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc_parts", "case": "part_limit_as_affordable", "level": "L2", "covers": ["REQ-PART-002", "msg:SNAP"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc_parts", "case": "alone_head_of_a_later_part", "level": "L2", "covers": ["REQ-PART-006", "msg:SNAP"], "presets": "all", "reference": null},
   {"test": "unit.snapenc_parts", "case": "dump_ranked_chain", "level": "L2x", "covers": ["msg:SNAP", "record:entity"], "presets": "all", "reference": null}
  ]}

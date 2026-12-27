@@ -33,8 +33,7 @@ static size_t head_bytes(const kpnp_snapenc_parts *p, size_t n)
 	return n == 0u ? len + kpnp_varint_size(h->input.v) : len;
 }
 
-/* Whether the current part, at len body bytes, fits out, and with the parts before it the credit and the room. */
-static bool affordable(const kpnp_snapenc_parts *p, size_t len)
+bool kpnp_snapenc_parts_affordable(const kpnp_snapenc_parts *p, size_t len)
 {
 	size_t framed = kpnp_framed_size(kpnp_msg_type_of(KPNP_MSG_SNAP), len);
 	uint64_t dgram;
@@ -49,15 +48,43 @@ static bool affordable(const kpnp_snapenc_parts *p, size_t len)
 	return dgram <= p->send.credit - p->credit_used && queue <= p->send.room - p->room_used;
 }
 
+/* One past the longest body, at most len bytes, that the room and the credit left afford, the per-part costs taken
+   off (6.2: framed, a body takes its type's bytes, its length's varint and itself); 0 when not even an empty one. */
+static uint64_t room_end(const kpnp_snapenc_room *s, uint64_t credit, uint64_t room, uint64_t len)
+{
+	uint64_t type = kpnp_varint_size(KPNP_MSG_SNAP);
+
+	if (room < s->entry || credit < s->header || credit - s->header < type + 1u) {
+		return 0u;
+	}
+	credit -= s->header;
+	len = room - s->entry < len ? room - s->entry : len;
+	len = credit - type - 1u < len ? credit - type - 1u : len; /* as if the length's varint took one byte */
+	while (type + kpnp_varint_size(len) + len > credit) {
+		len--; /* once for each byte the varint takes beyond one, at most */
+	}
+	return len + 1u;
+}
+
+size_t kpnp_snapenc_parts_limit(const kpnp_snapenc_parts *p)
+{
+	size_t out = p->out.n - p->at;
+
+	if (p->credit_used > p->send.credit || p->room_used > p->send.room) {
+		return 0u;
+	}
+	/* at most out + 1: out is the length of a buffer, below the largest size_t */
+	return (size_t)room_end(&p->send, p->send.credit - p->credit_used, p->send.room - p->room_used,
+	                        out < p->send.direct_max ? out : p->send.direct_max);
+}
+
 /* Begins part n at p->at with its head. */
 static kpnp_result begin_part(kpnp_snapenc_parts *p, size_t n)
 {
-	size_t room = p->out.n - p->at;
+	size_t room = p->out.n - p->at < p->send.direct_max ? p->out.n - p->at : p->send.direct_max;
 	kpnp_result r;
 
-	if (room > p->send.direct_max) {
-		room = p->send.direct_max;
-	}
+	p->lim = kpnp_snapenc_parts_limit(p);
 	memset(&p->w, 0, sizeof p->w);
 	p->w.size = (uint32_t)sizeof p->w;
 	r = kpnp_body_writer_init(&p->w, kpnp_mspan_of(p->out.p + p->at, room));
@@ -88,6 +115,7 @@ kpnp_result kpnp_snapenc_parts_open(kpnp_snapenc_parts *p, kpnp_span player, kpn
 	kpnp_result r;
 
 	*need = len;
+	p->alone_head = head_bytes(p, 1u);
 	if (len > p->send.direct_max) {
 		return KPNP_E_LIMIT;
 	}
@@ -104,7 +132,7 @@ kpnp_result kpnp_snapenc_parts_open(kpnp_snapenc_parts *p, kpnp_span player, kpn
 
 size_t kpnp_snapenc_parts_alone(const kpnp_snapenc_parts *p, kpnp_entity e, size_t len)
 {
-	return head_bytes(p, 1u) + kpnp_varint_size(e.v) + len;
+	return p->alone_head + kpnp_varint_size(e.v) + len;
 }
 
 /* Closes the current part: its end, and what it costs. */
@@ -116,25 +144,23 @@ static void end_part(kpnp_snapenc_parts *p)
 	p->at += p->w.len;
 }
 
-/* Writes "step" and the record into the current part. */
+/* Writes "step", straight into the current part, and the record after it. */
 static void write_record(kpnp_snapenc_parts *p, kpnp_entity e, uint64_t step, kpnp_span rec)
 {
-	uint8_t v[KPNP_VARINT_MAX_BYTES];
 	kpnp_writer t;
 	size_t n = 0u;
 
-	kpnp_writer_init(&t, kpnp_mspan_of(v, sizeof v));
+	kpnp_writer_init(&t, kpnp_mspan_of(p->w.buf.p + p->w.len, p->w.buf.n - p->w.len));
 	kpnp_write_varint(&t, step);
 	(void)kpnp_writer_finish(&t, &n);
-	append(p, kpnp_span_of(v, n));
+	p->w.len += n;
 	append(p, rec);
 	p->w.prev = e;
 }
 
 bool kpnp_snapenc_parts_put(kpnp_snapenc_parts *p, kpnp_entity e, kpnp_span rec, size_t *copied)
 {
-	bool first = p->w.prev.v == 0u;
-	uint64_t step = first ? e.v : (uint64_t)e.v - p->w.prev.v;
+	uint64_t step = p->w.prev.v == 0u ? e.v : (uint64_t)e.v - p->w.prev.v; /* the first of the part: e itself */
 	size_t here = kpnp_varint_size(step) + rec.n;
 	size_t alone = kpnp_varint_size(e.v) + rec.n;
 
@@ -142,7 +168,7 @@ bool kpnp_snapenc_parts_put(kpnp_snapenc_parts *p, kpnp_entity e, kpnp_span rec,
 	if (p->full) {
 		return false;
 	}
-	if (here <= p->w.buf.n - p->w.len && affordable(p, p->w.len + here)) {
+	if (p->w.len + here < p->lim) { /* kpnp_snapenc_parts_affordable(p, p->w.len + here) */
 		write_record(p, e, step, rec);
 		*copied = here;
 		return true;
@@ -151,7 +177,8 @@ bool kpnp_snapenc_parts_put(kpnp_snapenc_parts *p, kpnp_entity e, kpnp_span rec,
 		kpnp_snapenc_parts next = *p;
 
 		end_part(&next);
-		if (affordable(&next, head_bytes(&next, next.count) + alone) && begin_part(&next, next.count) == KPNP_OK &&
+		if (kpnp_snapenc_parts_affordable(&next, head_bytes(&next, next.count) + alone) &&
+		    begin_part(&next, next.count) == KPNP_OK &&
 		    alone <= next.w.buf.n - next.w.len) {
 			*p = next;
 			write_record(p, e, e.v, rec);
@@ -173,8 +200,9 @@ size_t kpnp_snapenc_parts_close(kpnp_snapenc_parts *p)
 	return p->count;
 }
 
-/* The largest body of a part that out, the room and the credit left afford (as affordable judges it), at most
-   direct_max; 0 for none. */
+/* The budget's conservative figure: the largest body of a part that out, the room and the credit left afford with
+   its length's varint taken at its largest (direct_max's), at most direct_max; 0 for none. A body of this length
+   always passes kpnp_snapenc_parts_affordable, which judges a body by its own length's varint. */
 static size_t body_max(const kpnp_snapenc_room *s, uint64_t credit, uint64_t room, size_t out)
 {
 	size_t len = s->direct_max < out ? s->direct_max : out;
@@ -222,12 +250,6 @@ uint64_t kpnp_snapenc_parts_budget(const kpnp_snapenc_parts *p)
 
 /* ---- hold-back with a base: the selection ---- */
 
-/* Whether bounds of sum bytes, the largest most, fit the budget with the part ends' loss. */
-static bool fits(const kpnp_snapenc_sel *s, uint64_t sum, size_t most)
-{
-	return sum + (uint64_t)(s->cap - 1u) * (most - 1u) <= s->budget;
-}
-
 /* Candidate t reached: its record staged unless it is already, then taken when it fits with those taken before. */
 static kpnp_result take(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, uint64_t *sum, size_t *most)
 {
@@ -246,7 +268,7 @@ static kpnp_result take(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, uint64_t *sum
 		s->staged++;
 	}
 	bound = kpnp_varint_size(t->e.v) + len;
-	if (fits(s, *sum + bound, bound > *most ? bound : *most)) {
+	if (kpnp_snapenc_fits(s->budget, s->cap, *sum + bound, bound > *most ? bound : *most)) {
 		*sum += bound;
 		*most = bound > *most ? bound : *most;
 		t->what = KPNP_SNAPENC_NOTE_TAKEN;

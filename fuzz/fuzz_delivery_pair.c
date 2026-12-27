@@ -387,8 +387,8 @@ static void clean_drain(pair_state *ps)
 			}
 			CHECK(res == KPNP_EMPTY);
 		}
-		if (all_received(ps) && all_acked(ps) && !moved) {
-			break;
+		if (all_received(ps) && all_acked(ps)) {
+			break; /* what goes on now is keep-alives, a second apart, which a received datagram no longer hastens */
 		}
 		for (side = 0u; side < 2u; side++) {
 			uint64_t w = kpnp_delivery_wake(ps->d[side]).v;

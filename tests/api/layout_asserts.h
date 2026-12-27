@@ -31,7 +31,7 @@
 /* T has no padding after its last member m; nocompile.tail_padding shows it fails on a struct that has. */
 #define KPNP_LAYOUT_ENDS_AT(T, m) \
 	_Static_assert(sizeof(T) == offsetof(T, m) + KPNP_LAYOUT_SIZE(T, m), #T ": ends where " #m " ends")
-#define KPNP_LAYOUT_STRUCTS 125u
+#define KPNP_LAYOUT_STRUCTS 126u
 #define KPNP_LAYOUT_SEV_KINDS {KPNP_SEV_CONNECTED, KPNP_SEV_CLOSED, KPNP_SEV_REPLACED, KPNP_SEV_ENTER, KPNP_SEV_INPUT, KPNP_SEV_COMMAND, KPNP_SEV_USERINFO, KPNP_SEV_CEVENT, KPNP_SEV_FILE_NEED, KPNP_SEV_PARAM, KPNP_SEV_DIAGNOSTIC}
 #define KPNP_LAYOUT_CEV_KINDS {KPNP_CEV_CONNECTED, KPNP_CEV_CLOSED, KPNP_CEV_LEVEL, KPNP_CEV_CLASS, KPNP_CEV_TABLE, KPNP_CEV_TABLE_SET, KPNP_CEV_BASELINE, KPNP_CEV_FILE_WANT, KPNP_CEV_FILE_HTTP, KPNP_CEV_FILE_DATA, KPNP_CEV_FILE_DONE, KPNP_CEV_FILE_FAILED, KPNP_CEV_READY, KPNP_CEV_SNAPSHOT, KPNP_CEV_EVENT, KPNP_CEV_GAME_BYTES, KPNP_CEV_PARAM, KPNP_CEV_DIAGNOSTIC, KPNP_CEV_FILE_RESUME}
 
@@ -492,7 +492,9 @@ _Static_assert(offsetof(kpnp_conn_stats, snaps_incomplete) == offsetof(kpnp_conn
 _Static_assert(offsetof(kpnp_conn_stats, levels) == offsetof(kpnp_conn_stats, snaps_incomplete) + KPNP_LAYOUT_SIZE(kpnp_conn_stats, snaps_incomplete), "kpnp_conn_stats: levels follows snaps_incomplete");
 _Static_assert(offsetof(kpnp_conn_stats, level) == offsetof(kpnp_conn_stats, levels) + KPNP_LAYOUT_SIZE(kpnp_conn_stats, levels), "kpnp_conn_stats: level follows levels");
 _Static_assert(offsetof(kpnp_conn_stats, events_dropped) == offsetof(kpnp_conn_stats, level) + KPNP_LAYOUT_SIZE(kpnp_conn_stats, level), "kpnp_conn_stats: events_dropped follows level");
-KPNP_LAYOUT_ENDS_AT(kpnp_conn_stats, events_dropped);
+_Static_assert(offsetof(kpnp_conn_stats, entities_held) == offsetof(kpnp_conn_stats, events_dropped) + KPNP_LAYOUT_SIZE(kpnp_conn_stats, events_dropped), "kpnp_conn_stats: entities_held follows events_dropped");
+_Static_assert(offsetof(kpnp_conn_stats, events_peak) == offsetof(kpnp_conn_stats, entities_held) + KPNP_LAYOUT_SIZE(kpnp_conn_stats, entities_held), "kpnp_conn_stats: events_peak follows entities_held");
+KPNP_LAYOUT_ENDS_AT(kpnp_conn_stats, events_peak);
 /* kpnp_diag_info (include/kpnp/diag.h) */
 _Static_assert(offsetof(kpnp_diag_info, size) == 0u, "kpnp_diag_info: size is the first member");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_diag_info, size) == 4u, "kpnp_diag_info: size is 32 bits");
@@ -858,7 +860,11 @@ _Static_assert(offsetof(kpnp_server_event, kind) == offsetof(kpnp_server_event, 
 _Static_assert(offsetof(kpnp_server_event, conn) == offsetof(kpnp_server_event, kind) + KPNP_LAYOUT_SIZE(kpnp_server_event, kind), "kpnp_server_event: conn follows kind");
 _Static_assert(offsetof(kpnp_server_event, pad) == offsetof(kpnp_server_event, conn) + KPNP_LAYOUT_SIZE(kpnp_server_event, conn), "kpnp_server_event: pad follows conn");
 _Static_assert(offsetof(kpnp_server_event, u) == offsetof(kpnp_server_event, pad) + KPNP_LAYOUT_SIZE(kpnp_server_event, pad), "kpnp_server_event: u follows pad");
-KPNP_LAYOUT_ENDS_AT(kpnp_server_event, u);
+_Static_assert(offsetof(kpnp_server_event, acked) == offsetof(kpnp_server_event, u) + KPNP_LAYOUT_SIZE(kpnp_server_event, u), "kpnp_server_event: acked follows u");
+_Static_assert(offsetof(kpnp_server_event, acked_tick) == offsetof(kpnp_server_event, acked) + KPNP_LAYOUT_SIZE(kpnp_server_event, acked), "kpnp_server_event: acked_tick follows acked");
+_Static_assert(offsetof(kpnp_server_event, acked_known) == offsetof(kpnp_server_event, acked_tick) + KPNP_LAYOUT_SIZE(kpnp_server_event, acked_tick), "kpnp_server_event: acked_known follows acked_tick");
+_Static_assert(offsetof(kpnp_server_event, pad_end) == offsetof(kpnp_server_event, acked_known) + KPNP_LAYOUT_SIZE(kpnp_server_event, acked_known), "kpnp_server_event: pad_end follows acked_known");
+KPNP_LAYOUT_ENDS_AT(kpnp_server_event, pad_end);
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_server_event, u) == KPNP_LAYOUT_SIZE(kpnp_server_event, u.connected) || KPNP_LAYOUT_SIZE(kpnp_server_event, u) == KPNP_LAYOUT_SIZE(kpnp_server_event, u.closed) || KPNP_LAYOUT_SIZE(kpnp_server_event, u) == KPNP_LAYOUT_SIZE(kpnp_server_event, u.replaced) || KPNP_LAYOUT_SIZE(kpnp_server_event, u) == KPNP_LAYOUT_SIZE(kpnp_server_event, u.enter) || KPNP_LAYOUT_SIZE(kpnp_server_event, u) == KPNP_LAYOUT_SIZE(kpnp_server_event, u.input) || KPNP_LAYOUT_SIZE(kpnp_server_event, u) == KPNP_LAYOUT_SIZE(kpnp_server_event, u.command) || KPNP_LAYOUT_SIZE(kpnp_server_event, u) == KPNP_LAYOUT_SIZE(kpnp_server_event, u.userinfo) || KPNP_LAYOUT_SIZE(kpnp_server_event, u) == KPNP_LAYOUT_SIZE(kpnp_server_event, u.cevent) || KPNP_LAYOUT_SIZE(kpnp_server_event, u) == KPNP_LAYOUT_SIZE(kpnp_server_event, u.file_need) || KPNP_LAYOUT_SIZE(kpnp_server_event, u) == KPNP_LAYOUT_SIZE(kpnp_server_event, u.param) || KPNP_LAYOUT_SIZE(kpnp_server_event, u) == KPNP_LAYOUT_SIZE(kpnp_server_event, u.diagnostic), "kpnp_server_event: u is as large as one of its members");
 _Static_assert(offsetof(kpnp_server_event, u.replaced.old_conn) == offsetof(kpnp_server_event, u.replaced.summary) + KPNP_LAYOUT_SIZE(kpnp_server_event, u.replaced.summary), "kpnp_server_event: u.replaced.old_conn follows u.replaced.summary");
 _Static_assert(offsetof(kpnp_server_event, u.replaced.pad) == offsetof(kpnp_server_event, u.replaced.old_conn) + KPNP_LAYOUT_SIZE(kpnp_server_event, u.replaced.old_conn), "kpnp_server_event: u.replaced.pad follows u.replaced.old_conn");
@@ -961,6 +967,16 @@ _Static_assert(KPNP_LAYOUT_SIZE(kpnp_client_event, u.event) == offsetof(kpnp_cli
 _Static_assert(offsetof(kpnp_client_event, u.game_bytes.kind) == offsetof(kpnp_client_event, u.game_bytes.unit) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.game_bytes.unit), "kpnp_client_event: u.game_bytes.kind follows u.game_bytes.unit");
 _Static_assert(offsetof(kpnp_client_event, u.game_bytes.pad) == offsetof(kpnp_client_event, u.game_bytes.kind) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.game_bytes.kind), "kpnp_client_event: u.game_bytes.pad follows u.game_bytes.kind");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_client_event, u.game_bytes) == offsetof(kpnp_client_event, u.game_bytes.pad) + KPNP_LAYOUT_SIZE(kpnp_client_event, u.game_bytes.pad) - offsetof(kpnp_client_event, u.game_bytes), "kpnp_client_event: u.game_bytes ends where u.game_bytes.pad ends");
+/* kpnp_demo_rec_stats (include/kpnp/kpnp.h) */
+_Static_assert(offsetof(kpnp_demo_rec_stats, size) == 0u, "kpnp_demo_rec_stats: size is the first member");
+_Static_assert(KPNP_LAYOUT_SIZE(kpnp_demo_rec_stats, size) == 4u, "kpnp_demo_rec_stats: size is 32 bits");
+_Static_assert(offsetof(kpnp_demo_rec_stats, pad) == offsetof(kpnp_demo_rec_stats, size) + KPNP_LAYOUT_SIZE(kpnp_demo_rec_stats, size), "kpnp_demo_rec_stats: pad follows size");
+_Static_assert(offsetof(kpnp_demo_rec_stats, snapshots) == offsetof(kpnp_demo_rec_stats, pad) + KPNP_LAYOUT_SIZE(kpnp_demo_rec_stats, pad), "kpnp_demo_rec_stats: snapshots follows pad");
+_Static_assert(offsetof(kpnp_demo_rec_stats, records) == offsetof(kpnp_demo_rec_stats, snapshots) + KPNP_LAYOUT_SIZE(kpnp_demo_rec_stats, snapshots), "kpnp_demo_rec_stats: records follows snapshots");
+_Static_assert(offsetof(kpnp_demo_rec_stats, bytes) == offsetof(kpnp_demo_rec_stats, records) + KPNP_LAYOUT_SIZE(kpnp_demo_rec_stats, records), "kpnp_demo_rec_stats: bytes follows records");
+_Static_assert(offsetof(kpnp_demo_rec_stats, held_peak) == offsetof(kpnp_demo_rec_stats, bytes) + KPNP_LAYOUT_SIZE(kpnp_demo_rec_stats, bytes), "kpnp_demo_rec_stats: held_peak follows bytes");
+_Static_assert(offsetof(kpnp_demo_rec_stats, budget) == offsetof(kpnp_demo_rec_stats, held_peak) + KPNP_LAYOUT_SIZE(kpnp_demo_rec_stats, held_peak), "kpnp_demo_rec_stats: budget follows held_peak");
+KPNP_LAYOUT_ENDS_AT(kpnp_demo_rec_stats, budget);
 /* kpnp_allocator (include/kpnp/ports.h) */
 _Static_assert(offsetof(kpnp_allocator, size) == 0u, "kpnp_allocator: size is the first member");
 _Static_assert(KPNP_LAYOUT_SIZE(kpnp_allocator, size) == 4u, "kpnp_allocator: size is 32 bits");

@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* kpnp-peer's server role (peer.h, peer_roles.h): the engine of a classic server over the library's public
-   interface. It answers the connectionless packets of the connect exchange (getchallenge and connect, 4.1 to 4.3),
-   gives each connection the level of the classic profile and the world of its seed, sends a snapshot of every tick
-   when one is due, and supplies the files of the level in-band. It can close its connections with reason 6 and
+/* kpnp-peer's server role (peer.h, peer_roles.h): the engine of a server over the library's public interface. It
+   answers the connectionless packets of the connect exchange (getchallenge and connect, 4.1 to 4.3), gives each
+   connection the level of its class profile (--classes) and the world of its seed, sends a snapshot of every tick
+   when one is due, each client's view cut to the entities below the max_entities its HELLO stated (as kpnp_view
+   asks of an engine), and supplies the files of the level in-band. It can close its connections with reason 6 and
    begin a second level halfway through a run. Time is the caller's: peer_srv_step is given a clock. */
 
 #include <stdio.h>
@@ -29,6 +30,7 @@ typedef struct srv_conn {
 	bool closing;
 	bool level_due;
 	kpnp_conn_id cid;
+	uint32_t max_entities; /* the client's stated limit (4.5) */
 } srv_conn;
 
 struct peer_srv {
@@ -39,7 +41,9 @@ struct peer_srv {
 	kpnp_random rnd;
 	kpnp_limits lim;
 	kpnp_server *s;
+	const peer_classes *pc;
 	kc_world *world;
+	peer_stage stage;
 	srv_conn conn[PEER_SLOTS];
 	uint16_t chal_port[CHALLENGES];
 	int32_t chal_value[CHALLENGES];
@@ -51,6 +55,7 @@ struct peer_srv {
 	bool mid_done;
 	uint32_t entered;
 	uint32_t bad;
+	uint64_t view_cut; /* entities left out of the views for the clients' max_entities, over the snapshots */
 	char why[160];
 	kpnp_entity cut[KC_MAX_EDICTS]; /* a view with the starved entity left out */
 	uint32_t starved[PEER_SLOTS];   /* --starve: each slot's entity that is never sent, 0 for none yet */
@@ -102,22 +107,22 @@ static kpnp_result manifest(peer_srv *s)
 	return n != 0u ? kpnp_server_manifest(s->s, e, n) : KPNP_OK;
 }
 
-/* The classic level as an engine starts it: the level, the tables, the classes, then the manifest. The level is not
-   open: this server serves KPNP clients only (4.3). */
+/* The profile's level as an engine starts it: the level, the tables, the classes, then the manifest. The level is
+   not open: this server serves KPNP clients only (4.3). */
 static kpnp_result level_begin(peer_srv *s)
 {
-	const kc_profile *p = peer_profile();
-	kpnp_level_desc d = p->level;
+	const peer_classes *p = s->pc;
+	kpnp_level_desc d = *p->level;
 	kpnp_result r;
 
 	d.tick_len = kpnp_dur_of(PEER_TICK_US);
 	d.flags &= ~(uint64_t)KPNP_LEVEL_OPEN;
 	r = kpnp_server_level_begin(s->s, &d);
 	if (r == KPNP_OK) {
-		r = kpnp_server_tables(s->s, p->table, KC_TABLES);
+		r = kpnp_server_tables(s->s, p->table, p->table_count);
 	}
 	if (r == KPNP_OK) {
-		r = kpnp_server_classes(s->s, p->cls, KC_CLASSES);
+		r = kpnp_server_classes(s->s, p->cls, p->class_count);
 	}
 	return r == KPNP_OK ? manifest(s) : r;
 }
@@ -158,7 +163,7 @@ static srv_conn *conn_of(peer_srv *s, kpnp_conn_id id)
 	return NULL;
 }
 
-static void conn_connected(peer_srv *s, kpnp_conn_id id)
+static void conn_connected(peer_srv *s, kpnp_conn_id id, const kpnp_limits *peer)
 {
 	uint32_t i;
 
@@ -168,6 +173,7 @@ static void conn_connected(peer_srv *s, kpnp_conn_id id)
 			s->conn[i].used = true;
 			s->conn[i].level_due = true;
 			s->conn[i].cid = id;
+			s->conn[i].max_entities = peer != NULL ? peer->max_entities : 0u;
 			note(s, id.v, "connected", "");
 			return;
 		}
@@ -236,7 +242,7 @@ static void server_event(peer_srv *s, const kpnp_server_event *ev)
 {
 	switch (ev->kind) {
 	case KPNP_SEV_CONNECTED:
-		conn_connected(s, ev->conn);
+		conn_connected(s, ev->conn, ev->u.connected.limits);
 		break;
 	case KPNP_SEV_ENTER:
 		s->entered++;
@@ -407,6 +413,18 @@ static void starve_view(peer_srv *s, uint32_t slot, kpnp_view *v)
 	v->visible_count = n;
 }
 
+/* The view cut to the entities below the client's max_entities (visible is in rising order); the entities left
+   out. */
+static size_t cut_view(const srv_conn *c, kpnp_view *v)
+{
+	size_t n = v->visible_count;
+
+	while (v->visible_count > 0u && v->visible[v->visible_count - 1u].v >= c->max_entities) {
+		v->visible_count--;
+	}
+	return n - v->visible_count;
+}
+
 static void snapshots(peer_srv *s)
 {
 	uint32_t i;
@@ -421,8 +439,9 @@ static void snapshots(peer_srv *s)
 			!due) {
 			continue;
 		}
-		kc_world_view(s->world, i, &v);
+		peer_stage_view(&s->stage, s->pc, s->world, i, &v);
 		starve_view(s, i, &v);
+		s->view_cut += cut_view(c, &v);
 		r = kpnp_server_snapshot(s->s, c->cid, &v);
 		if (r != KPNP_OK && r != KPNP_E_BUFFER && r != KPNP_E_CLOSED) {
 			fault(s, c->cid.v, "kpnp_server_snapshot", (int64_t)r);
@@ -443,7 +462,7 @@ static void tick(peer_srv *s)
 		s->next_tick = s->now + PEER_TICK_US;
 	}
 	kc_world_step(s->world);
-	kc_world_rows(s->world, &rows);
+	peer_stage_rows(&s->stage, s->pc, s->world, &rows);
 	r = kpnp_server_tick(s->s, kpnp_tick_of(s->world->tick), &rows);
 	if (r != KPNP_OK) {
 		fault(s, 0u, "kpnp_server_tick", (int64_t)r);
@@ -582,6 +601,7 @@ static bool server_create(peer_srv *s)
 	c.max_connections = PEER_SLOTS;
 	c.level_arena_budget = 0u; /* the default: a harness has no use for a ceiling below it */
 	c.software = "kpnp-peer";
+	s->pc = peer_classes_of(s->o->classes);
 	memset(&wc, 0, sizeof wc);
 	peer_world_config(s->o->seed, &wc);
 	s->world = kc_world_create(&wc);
@@ -652,6 +672,11 @@ void peer_srv_close(peer_srv *s)
 		(void)snprintf(detail, sizeof detail, "%llu datagrams longer than the buffer dropped",
 			(unsigned long long)peer_udp_cut(s->udp));
 		note(s, 0u, "cut", detail);
+	}
+	if (s->view_cut != 0u) {
+		(void)snprintf(detail, sizeof detail, "%llu entities at or above max_entities left out",
+			(unsigned long long)s->view_cut);
+		note(s, 0u, "view_cut", detail);
 	}
 	kpnp_server_destroy(s->s);
 	kc_world_destroy(s->world);

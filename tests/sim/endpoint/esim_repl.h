@@ -10,16 +10,19 @@
    kpnp_server_tick (ticks counted from 1 at each level), makes the snapshot of each entered connection that
    kpnp_server_snapshot_due names (the client's view cut to its max_entities, with the newest command the engine
    applied), and sends sound EVENTs of the entities that fired an "event" in that client's view, reliable or not
-   by a seeded rule; it takes KPNP_SEV_INPUT. Each client's engine gives one command a tick once it has a level,
-   reads each KPNP_CEV_SNAPSHOT and takes each KPNP_CEV_EVENT. The engines stop "settle" before the end, so that
-   what they sent can arrive.
+   by a seeded rule (all unreliable in a world of "unreliable 1"), each entity's sound followed by its
+   temporary-entity unit (LEGACY, unreliable) while the tick's "units" last; it takes KPNP_SEV_INPUT. Each
+   client's engine gives one command a tick once it has a level, reads each KPNP_CEV_SNAPSHOT and takes each
+   KPNP_CEV_EVENT and KPNP_CEV_GAME_BYTES. The engines stop "settle" before the end, so that what they sent can
+   arrive.
 
    The property, written from the RFC (8.1 to 8.5, 9.1, 10, 16) and kpnp/kpnp.h, never from the code under test.
      digests   once a tick every present entity's wire values (the reference model's, kc_world_wire) are reduced
                to a 64-bit digest over its class and its state fields in declaration order, each as fixed-width
                bytes (form 0 eight bytes, an angle modulo 2^bits; form 1 the four bytes, a value that is not
-               finite as zero; form 2 its length and bytes), never "event"; a held row of a client is reduced the
-               same way. The digests of a tick are kept while a snapshot made of it can be in flight.
+               finite as zero; form 2 its length and bytes), never "event" and never a fresh field (flags bit 1);
+               a held row of a client is reduced the same way. The digests of a tick are kept while a snapshot made
+               of it can be in flight.
      made      when kpnp_server_snapshot returns KPNP_OK for a client, the tick, the client's visible list as made
                and its player's digest are recorded, keyed by the connection's level serial and the tick (ticks
                begin again at a level).
@@ -49,9 +52,15 @@
      input     the "input" of n is the newest command the server's engine had applied when it made n (10).
      parts     n shows no more entities as its base has them than the server held back when it made n (8.4: a
                snapshot of which a part is missing is never shown).
-     "event"   the "event" a row of n carries is 0 or the newest non-zero "event" of that entity in the ticks after
-               the tick of the snapshot the server made for this client before n (16); one that was due and is not
-               carried is lost, else arrived.
+     fresh     where the entity class has fresh fields (the profile's, "fresh 1"), this library's rule for them (not
+               the protocol's: 8.2 lets a server send them in a record with head bit 1 at other times): for an entity
+               n shows that its base showed with the same class, each fresh value is the base's; for an entity new
+               to the client (not in the base, a class change, or n has no base) it is the world's at n's tick. A
+               value that is not is a breach naming the entity and the field. Entities judged new to the client are
+               counted with or without fresh fields (new_entries).
+     "event"   the "event" a row of n carries is 0 or the greatest "event" of that entity in the ticks after the tick
+               of the snapshot the server made for this client before n, up to n's tick (16; with no snapshot before,
+               that tick's own); one that was due and is not carried is lost, else arrived.
      events    each reliable EVENT is taken once and in the order sent, an unreliable one at most once; at the end
                the reliable ones sent are those taken plus at most the client's events_dropped.
      commands  the server's KPNP_SEV_INPUT numbers rise on each connection.
@@ -74,7 +83,11 @@
    connection's arena and two level blocks; 0 within), c_closed, incomplete, direct_dropped, events_dropped (the
    clients'), first_based (first snapshots of a level after the first that had a base), cap4 (snapshots made at four
    parts with a base), parts_max, kept_max (the most snapshots a client held at once), above_max (entities at or above a
-   client's max_entities in a held snapshot), read (snapshots whose public read was compared). */
+   client's max_entities in a held snapshot), read (snapshots whose public read was compared), new_entries (entities
+   judged that the snapshot's base did not hold, or held with another class) and fresh_entries (of them, those whose
+   fresh values were checked, in a world with fresh fields), steady_judged and steady_new (the snapshots judged in the
+   steady window of a lab run, and their entities new to the client), ev_greater (of ev_arrived, the events whose
+   window between two snapshots held a newer event that was smaller: where the greatest and the newest differ). */
 
 #ifndef ESIM_REPL_H
 #define ESIM_REPL_H
@@ -96,6 +109,8 @@
 #define ESIM_REPL_LATE_TABLE 40u /* the table number of the table declared after READY */
 #define ESIM_REPL_LATE_ENTRIES 64u
 #define ESIM_REPL_PARTS 64u  /* the parts of a snapshot the dump keeps */
+#define ESIM_REPL_UNIT_BYTES 8u /* a unit the server's engine sends: protocol 32's temporary entity, an explosion */
+#define ESIM_REPL_FRESH_MAX 16u /* the fresh fields of the entity class that the judge follows */
 
 /* One tick of the world as the oracle keeps it. tick 0: unused. */
 typedef struct esim_tickrec {
@@ -104,6 +119,7 @@ typedef struct esim_tickrec {
 	uint64_t *digest; /* [edicts]: 0 for an entity not present */
 	uint8_t *event;   /* [edicts]: its "event" at this tick */
 	uint8_t *late;    /* [edicts]: 1 for an entity of the late class */
+	uint64_t *fresh;  /* [edicts x nfresh]: the digests of an entity's fresh values; NULL without fresh fields */
 } esim_tickrec;
 
 /* A snapshot the server made for a client. serial 0: unused. */
@@ -125,12 +141,15 @@ typedef struct esim_vslot {
 	uint64_t tick;
 	uint32_t *ver; /* [edicts]: 0 for an entity not shown */
 	uint64_t *dig; /* [edicts]: the digests of its rows (a held snapshot does not change) */
+	uint32_t *cls; /* [edicts]: the class of each row shown */
+	uint64_t *fval; /* [edicts x nfresh]: the digests of the fresh values of each row shown; NULL without them */
 } esim_vslot;
 
 /* What the property counts for one client. */
 typedef struct esim_rcount {
 	uint64_t judged, fresh, held, stepbacks, deep, protected_, streak_max, unsettled, g_max;
-	uint64_t ev_arrived, ev_lost, rel_sent, rel_taken, unrel_sent, unrel_taken, ev_refused;
+	uint64_t ev_arrived, ev_lost, rel_sent, rel_taken, unrel_sent, unrel_taken;
+	uint64_t ev_refused;      /* events, and units, the server's engine dropped for want of room (KPNP_E_BUFFER) */
 	uint64_t cmds_sent, cmds_taken, nobase_after, read, kept_max, above_max, first_based, nover;
 	uint64_t parts_max, cap4, cap4_held, late_after, first_bytes;
 	uint64_t read_gone; /* frame reads that found their snapshot given up (8.3: KPNP_E_STATE), and events that found
@@ -138,6 +157,10 @@ typedef struct esim_rcount {
 	uint64_t snap_events, frame_reads, frames_multi; /* a frame client's snapshot events, the snapshots its frames
 	                                                    read, and the frames that read two or more */
 	uint64_t level_dropped; /* snapshot events a LEVEL event dropped before a frame read them */
+	uint64_t new_entries;   /* entities judged that the snapshot's base did not hold, or held with another class */
+	uint64_t fresh_entries; /* of them, in a world with fresh fields, those whose fresh values were checked */
+	uint64_t steady_judged, steady_new; /* the snapshots judged, and the new entities of them, in the steady window */
+	uint64_t ev_greater;    /* events that arrived whose window held a newer, smaller event (16: the greatest) */
 } esim_rcount;
 
 /* One peer's side of the world: the server's engine's and the client's engine's. */
@@ -220,6 +243,12 @@ typedef struct esim_repl {
 	uint64_t *dn;              /* [edicts]: the digests of the snapshot judged, 0 for an entity not shown */
 	uint64_t *db;              /* [edicts]: and of its base */
 	uint64_t *evn;             /* [edicts]: the "event" each row of the snapshot judged carries */
+	uint32_t *cn;              /* [edicts]: the class of each row of the snapshot judged, and of its base (cb) */
+	uint32_t *cb;
+	uint64_t *fvn;             /* [edicts x nfresh]: the digests of its rows' fresh values, and of its base's (fvb) */
+	uint64_t *fvb;
+	uint32_t nfresh;           /* the fresh fields of the entity class, at most ESIM_REPL_FRESH_MAX */
+	uint32_t fresh_ix[ESIM_REPL_FRESH_MAX]; /* their indexes among the class's fields */
 	uint64_t dplayer;          /* the player's digest in the snapshot judged */
 	kref_map *map;             /* the world's wire values of a tick */
 	kref_map *one;             /* one row's wire values */
@@ -263,7 +292,8 @@ kpnp_result esim_repl_begin_level(esim_world *w);
 kpnp_result esim_repl_client_bind(esim_world *w, esim_peer *p);
 /* The player of the peer's client. */
 kpnp_entity esim_repl_player(const esim_world *w, const esim_peer *p);
-/* Whether the EVENT of entity e at tick t goes reliably: a seeded rule both engines know. */
+/* Whether the EVENT of entity e at tick t goes reliably: never in a world of "unreliable 1", else by a seeded rule;
+   both engines know it. */
 bool esim_repl_reliable(const esim_repl *r, uint64_t t, uint32_t e);
 /* The tick the clock gave: the world steps and the engines act. */
 void esim_repl_tick(esim_world *w);

@@ -268,6 +268,7 @@ kpnp_result kpnp_session_input_next_event(kpnp_session *s, kpnp_session_event *o
 	memset(out, 0, sizeof *out);
 	out->kind = KPNP_SESEV_INPUT;
 	out->cmd = num;
+	out->snap = in->cur.snap;
 	out->record = kpnp_span_of(in->out, len);
 	in->has_given = true;
 	in->given = num;

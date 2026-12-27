@@ -11,10 +11,12 @@
    Records (8.2). Against the base, an entity of visible that the newest tick holds and whose class is acknowledged
    gets a record when it is new to the client (head bit 1, from zero), of another class than the base holds (head bit
    1), or changed (the fields that differ, from the base's row); an entity the base holds that the snapshot does not
-   is removed. An entity whose row the base holds unchanged costs one comparison of row references, or of packed
-   bytes once a tick for every client with the same base row, and no field is decoded: the record of a pair of rows
-   is computed once a tick and shared by every client whose base holds the same row (kpnp_snapenc_stats). An entity
-   of visible that the newest tick does not hold is not shown; one whose class is not acknowledged is left out.
+   is removed. A record from the base leaves out every fresh field (8.2), even one that differs: an entity whose only
+   change is in fresh fields gets no record, and the snapshot holds its newest row. An entity whose row the base
+   holds unchanged costs one comparison of row references, or of packed bytes once a tick for every client with the
+   same base row, and no field is decoded: the record of a pair of rows is computed once a tick and shared by every
+   client whose base holds the same row (kpnp_snapenc_stats). An entity of visible that the newest tick does not
+   hold is not shown; one whose class is not acknowledged is left out.
 
    "event" (16). The field is kept out of the packed rows; an entity carries the newest "event" the tick store holds
    for it when that was given after the tick of the client's snapshot before in this level (the first snapshot of a
@@ -31,11 +33,12 @@
    Without a base the first record that does not fit ends the snapshot: it and every record above it are held back,
    and are neither computed nor judged, so that the same entities, the highest numbers, are left out each time.
 
-   With a base, hold-back ranks (kpnp_snapenc_parts.c). The walk notes each entity in the work array without encoding
-   a record: nothing to send, held (its class not acknowledged: kept as the base has it, its state kept), or a
-   candidate. The candidates are encoded in rising order, each once, into the staging buffer, and when they all fit
-   the budget (kpnp_snapenc_parts_budget, less the part ends' loss) they all go, as without a base. Otherwise they
-   are taken in rank order while each fits: first an entity whose "event" is due; then one whose turn came while its
+   With a base, hold-back ranks (kpnp_snapenc_parts.c). The walk notes each entity in the work array: nothing to
+   send, held (its class not acknowledged: kept as the base has it, its state kept), or a candidate. While every
+   candidate so far fits the budget (kpnp_snapenc_parts_budget, less the part ends' loss), the walk encodes each in
+   rising order and writes it straight into its part, as without a base. At the first that does not fit, the parts
+   are as part 0 left them again, and the candidates are encoded into the staging buffer, each once, and taken in
+   rank order while each fits: first an entity whose "event" is due; then one whose turn came while its
    base held its newest row; then one that is protected, its run (the consecutive snapshots that carried its newest
    row) shorter than g, the snapshots from the base to this one, since the base does not yet carry it and holding it
    back would undo at the client what it was sent; then the one that has waited the most snapshots; ties to the lower
@@ -102,7 +105,7 @@ typedef struct kpnp_snapenc_config {
 typedef struct kpnp_snapenc_room {
 	uint64_t credit;   /* datagram bytes */
 	uint64_t room;     /* queue bytes */
-	size_t direct_max; /* body bytes of one part */
+	size_t direct_max; /* body bytes of one part, at most KPNP_MTU_MAX (the staging of a rank is sized by it) */
 	size_t header;
 	size_t entry;
 } kpnp_snapenc_room;
@@ -188,6 +191,7 @@ typedef struct kpnp_snapenc_stats {
 	uint64_t events_lost;   /* records with a due "event" held back (16) */
 	uint64_t unranked;      /* snapshots with a base made by the rule with no base */
 	uint64_t records_staged; /* records encoded into the staging buffer for hold-back with a base: each once */
+	uint64_t records_direct; /* records written straight into parts, with no staging, in snapshots kept */
 } kpnp_snapenc_stats;
 
 /* The ages of hold-back with a base: one uint16_t for each of entities entity numbers, the first bytes of the tick

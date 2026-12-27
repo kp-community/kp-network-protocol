@@ -186,6 +186,18 @@ static bool field_exact(const kpnp_class *c, const kpnp_lfield *f)
 	return c->kind == KPNP_KIND_PLAYER && (f->flags & KPNP_FIELD_EXACT) != 0u;
 }
 
+/* 8.2: a field of an entity or player class declared with flags bit 1 is fresh, but for an entity class's "event",
+   which every record starts from its start value (bind_registry gives it as stateless). The bit has no effect in any
+   other kind. An entity class's "event" in an encoding the registry does not define is not bound, so not stateless,
+   and is fresh like any other field when declared so. */
+static bool field_fresh(const kpnp_class *c, const kpnp_lfield *f)
+{
+	if (c->kind != KPNP_KIND_ENTITY && c->kind != KPNP_KIND_PLAYER) {
+		return false;
+	}
+	return (f->flags & KPNP_FIELD_FRESH) != 0u && !f->stateless;
+}
+
 /* Whether one of the first upto fields of the class has the name n. */
 static bool name_seen(const kpnp_class *c, size_t upto, const kpnp_name *n)
 {
@@ -222,7 +234,9 @@ static kpnp_result compile_field(compile_ctx *x, size_t i)
 		return r;
 	}
 	f->exact = field_exact(x->cls, f);
-	return bind_registry(x, f);
+	r = bind_registry(x, f);
+	f->fresh = field_fresh(x->cls, f);
+	return r;
 }
 
 /* ---- the bound on a record (9.1, 9.5) ---- */
@@ -353,6 +367,7 @@ static kpnp_result fill_class(compile_ctx *x)
 	c->field_count = d->field_count;
 	for (i = 0u; i < d->field_count && r == KPNP_OK; i++) {
 		r = compile_field(x, i);
+		c->has_fresh = c->has_fresh || c->fields[i].fresh;
 	}
 	c->max_record = max_record_of(c);
 	return r;

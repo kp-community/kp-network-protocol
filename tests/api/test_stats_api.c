@@ -38,7 +38,8 @@ static void stats_members_are_eight_bytes(void)
 	EIGHT(rtt_latest); EIGHT(rtt_min); EIGHT(rtt_max); EIGHT(rtt_smoothed); EIGHT(rtt_sum); EIGHT(rtt_samples);
 	EIGHT(peer_ack_delay_max); EIGHT(paced); EIGHT(window_stalled); EIGHT(direct_dropped);
 	EIGHT(direct_to_stream); EIGHT(diagnostics); EIGHT(snaps_sent); EIGHT(snaps_dropped); EIGHT(snaps_received);
-	EIGHT(snaps_incomplete); EIGHT(levels); EIGHT(level); EIGHT(events_dropped);
+	EIGHT(snaps_incomplete); EIGHT(levels); EIGHT(level); EIGHT(events_dropped); EIGHT(entities_held);
+	EIGHT(events_peak);
 	TEST_CHECK(offsetof(kpnp_conn_stats, opened) == 8u);
 	TEST_CHECK(sizeof(kpnp_conn_stats) % 8u == 0u);
 }
@@ -50,7 +51,7 @@ static void struct_sizes(void)
 	const int wide = sizeof(void *) == 8u;
 
 	TEST_ASSERT(sizeof(void *) == 4u || wide);
-	TEST_CHECK(sizeof(kpnp_conn_stats) == 304u);
+	TEST_CHECK(sizeof(kpnp_conn_stats) == 320u);
 	TEST_CHECK(sizeof(kpnp_conn_summary) == (wide ? 88u : 56u));
 	TEST_CHECK(sizeof(kpnp_ev_closed) == (wide ? 48u : 32u));
 	TEST_CHECK(sizeof(kpnp_ev_diag) == (wide ? 40u : 32u));
@@ -60,6 +61,9 @@ static void struct_sizes(void)
 /* ---- the pull functions ---- */
 
 #define T1 kpnp_time_of(1000000u)
+
+/* The first size of kpnp_conn_stats, which every later library accepts: its members up to events_dropped. */
+#define FIRST ((uint32_t)offsetof(kpnp_conn_stats, entities_held))
 
 /* A real server with a level begun and one connection accepted at T1 from 127.0.0.1, pending; its id in *c. NULL
    when any step fails. */
@@ -155,7 +159,7 @@ static void pull_checks_arguments(void)
 static void pull_refuses_sizes(void)
 {
 	kpnp_conn_stats st;
-	const uint32_t bad[] = {0u, 4u, 8u, SZ(st) - 8u, SZ(st) + 8u, SZ(st) + 1u, SZ(st) - 4u, 0xFFFFFFF8u};
+	const uint32_t bad[] = {0u, 4u, 8u, FIRST - 8u, FIRST + 4u, SZ(st) + 8u, SZ(st) + 1u, SZ(st) - 4u, 0xFFFFFFF8u};
 	kpnp_conn_id id = C0;
 	kpnp_server *s = server_pending(&id);
 	kpnp_client *c = client_accepted();
@@ -210,6 +214,47 @@ static void pull_fills_size_and_canary(void)
 	api_real_client_end();
 }
 
+/* A caller built with an older struct: the first size (304) and the one between (312) are accepted by both pull
+   functions, which write that many bytes and none after; a size below the first (296) is refused. */
+static void pull_accepts_older_sizes(void)
+{
+	const uint32_t good[] = {FIRST, FIRST + 8u};
+	union {
+		kpnp_conn_stats st;
+		unsigned char bytes[sizeof(kpnp_conn_stats) + 8u];
+	} buf;
+	kpnp_conn_id id = C0;
+	kpnp_server *s = server_pending(&id);
+	kpnp_client *c = client_accepted();
+	size_t i;
+	size_t k;
+
+	TEST_ASSERT(s != NULL && c != NULL);
+	TEST_CHECK(FIRST == 304u);
+	for (i = 0u; i < COUNT_OF(good); i++) {
+		memset(&buf, 0xC5, sizeof buf);
+		buf.st.size = good[i];
+		EXPECT(kpnp_server_conn_stats(s, id, &buf.st), KPNP_OK);
+		TEST_CHECK(buf.st.size == good[i] && buf.st.pad == 0u && kpnp_time_eq(buf.st.opened, T1));
+		for (k = good[i]; k < sizeof buf.bytes; k++) {
+			TEST_CHECK_(buf.bytes[k] == 0xC5u, "size %u: byte %u untouched", (unsigned)good[i], (unsigned)k);
+		}
+		memset(&buf, 0xC5, sizeof buf);
+		buf.st.size = good[i];
+		EXPECT(kpnp_client_conn_stats(c, &buf.st), KPNP_OK);
+		TEST_CHECK(buf.st.size == good[i] && buf.st.pad == 0u && kpnp_time_eq(buf.st.opened, T1));
+		for (k = good[i]; k < sizeof buf.bytes; k++) {
+			TEST_CHECK_(buf.bytes[k] == 0xC5u, "size %u: byte %u untouched", (unsigned)good[i], (unsigned)k);
+		}
+	}
+	memset(&buf, 0xC5, sizeof buf);
+	buf.st.size = FIRST - 8u;
+	EXPECT(kpnp_server_conn_stats(s, id, &buf.st), KPNP_E_STRUCT_SIZE);
+	EXPECT(kpnp_client_conn_stats(c, &buf.st), KPNP_E_STRUCT_SIZE);
+	api_real_server_end();
+	api_real_client_end();
+}
+
 /* ---- the input rule, through the library's own fill ---- */
 
 /* The library's statistics, each byte its own index plus one, so that a prefix is told from a canary. */
@@ -224,10 +269,10 @@ static void make_source(kpnp_conn_stats *src)
 	src->size = SZ(*src);
 }
 
-/* A caller built with a struct of v1 bytes: the prefix is filled, a canary after it is untouched. */
+/* A caller built with the first struct: the prefix is filled, a canary after it is untouched. */
 static void fill_older_caller(void)
 {
-	const size_t v1 = offsetof(kpnp_conn_stats, rtt_latest);
+	const size_t v1 = FIRST;
 	union {
 		kpnp_conn_stats st;
 		unsigned char bytes[sizeof(kpnp_conn_stats) + 8u];
@@ -238,7 +283,7 @@ static void fill_older_caller(void)
 	make_source(&src);
 	memset(&buf, 0xC5, sizeof buf);
 	buf.st.size = (uint32_t)v1;
-	TEST_CHECK(kpnp_stats_fill(&buf.st, &src, v1, sizeof src) == KPNP_OK);
+	TEST_CHECK(kpnp_stats_fill(&buf.st, &src) == KPNP_OK);
 	TEST_CHECK(buf.st.size == v1);
 	TEST_CHECK(buf.st.pad == 0u);
 	TEST_CHECK(memcmp(buf.bytes + 8, (const unsigned char *)&src + 8, v1 - 8u) == 0);
@@ -256,7 +301,7 @@ static void fill_current_caller(void)
 	make_source(&src);
 	memset(&out, 0xC5, sizeof out);
 	out.size = SZ(out);
-	TEST_CHECK(kpnp_stats_fill(&out, &src, sizeof src, sizeof src) == KPNP_OK);
+	TEST_CHECK(kpnp_stats_fill(&out, &src) == KPNP_OK);
 	TEST_CHECK(out.size == sizeof out);
 	TEST_CHECK(out.pad == 0u);
 	TEST_CHECK(memcmp((const unsigned char *)&out + 8, (const unsigned char *)&src + 8, sizeof out - 8u) == 0);
@@ -266,7 +311,7 @@ static void fill_current_caller(void)
    8: KPNP_E_STRUCT_SIZE, and the struct untouched. */
 static void fill_refuses_sizes(void)
 {
-	const size_t v1 = offsetof(kpnp_conn_stats, rtt_latest);
+	const size_t v1 = FIRST;
 	union {
 		kpnp_conn_stats st;
 		unsigned char bytes[sizeof(kpnp_conn_stats) + 16u];
@@ -282,16 +327,21 @@ static void fill_refuses_sizes(void)
 		memset(&buf, 0xC5, sizeof buf);
 		buf.st.size = bad[i];
 		memcpy(before, buf.bytes, sizeof buf);
-		TEST_CHECK(kpnp_stats_fill(&buf.st, &src, v1, sizeof src) == KPNP_E_STRUCT_SIZE);
+		TEST_CHECK(kpnp_stats_fill(&buf.st, &src) == KPNP_E_STRUCT_SIZE);
 		TEST_CHECK_(memcmp(before, buf.bytes, sizeof buf) == 0, "size %u left the struct as it was",
 		            (unsigned)bad[i]);
 	}
 }
 
-/* The size a pull function accepts: the library's own, a multiple of 8, and the check is the same one. */
+/* The size a pull function accepts: from the first size to the library's own, a multiple of 8, and the check is the
+   same one. */
 static void stats_check_is_the_input_rule(void)
 {
 	TEST_CHECK(kpnp_stats_check(SZ(kpnp_conn_stats)) == KPNP_OK);
+	TEST_CHECK(kpnp_stats_check(FIRST) == KPNP_OK);
+	TEST_CHECK(kpnp_stats_check(FIRST + 8u) == KPNP_OK);
+	TEST_CHECK(kpnp_stats_check(FIRST - 8u) == KPNP_E_STRUCT_SIZE);
+	TEST_CHECK(kpnp_stats_check(FIRST + 4u) == KPNP_E_STRUCT_SIZE);
 	TEST_CHECK(kpnp_stats_check(SZ(kpnp_conn_stats) + 8u) == KPNP_E_STRUCT_SIZE);
 	TEST_CHECK(kpnp_stats_check(0u) == KPNP_E_STRUCT_SIZE);
 	TEST_CHECK(kpnp_stats_size_ok(24u, 16u, 32u) == KPNP_OK);
@@ -389,6 +439,7 @@ static const struct {
 	CODE(KPNP_DIAG_DEMO_EXT, KPNP_DIAGK_ENDED, KPNP_E_CLOSED, "13", ""),
 	CODE(KPNP_DIAG_DEMO_LIMIT, KPNP_DIAGK_ENDED, KPNP_E_LIMIT, "13", ""),
 	CODE(KPNP_DIAG_DEMO_DGRAM, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "13", "REQ-DEMO-002"),
+	CODE(KPNP_DIAG_DEMO_ORDER, KPNP_DIAGK_PROTOCOL, KPNP_E_PROTOCOL, "13", "REQ-DEMO-011"),
 };
 
 static bool span_is(kpnp_span s, const char *text)
@@ -399,7 +450,7 @@ static bool span_is(kpnp_span s, const char *text)
 static void diag_count_is_the_last_code(void)
 {
 	TEST_CHECK(kpnp_diag_count() == COUNT_OF(codes));
-	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_DEMO_DGRAM);
+	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_DEMO_ORDER);
 	TEST_CHECK(kpnp_diag_count() == KPNP_DIAG_LAST);
 }
 
@@ -487,6 +538,7 @@ TEST_LIST = {
 	{"pull_checks_arguments", pull_checks_arguments},
 	{"pull_refuses_sizes", pull_refuses_sizes},
 	{"pull_fills_size_and_canary", pull_fills_size_and_canary},
+	{"pull_accepts_older_sizes", pull_accepts_older_sizes},
 	{"fill_older_caller", fill_older_caller},
 	{"fill_current_caller", fill_current_caller},
 	{"fill_refuses_sizes", fill_refuses_sizes},

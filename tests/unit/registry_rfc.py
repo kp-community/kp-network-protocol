@@ -20,7 +20,8 @@ field, what it finds with the tables file:
   names         16: class names and kinds, table names, the movement name, the stuffed-text words with what each
                 takes, and the 110 field names with kind, class, type, flags, table, default and range (the event
                 class's names are registered for every class of kind 3)
-  orders        16: the four recommended field orders, in sequence
+  orders        16: the five recommended field orders, in sequence; one given as another's ("as kp.entity") is
+                that class's order
 
 Where the specification states a value only in prose, the prose is parsed, and the sentence that gives the rule is
 asserted. The tables file also carries each entry's meaning, and a unit for each field name (stated by Section 16
@@ -58,7 +59,8 @@ FIELD_HEADS = (
 )
 # the body kinds of 6.2, as 6.5's Body column writes them
 BODY_KINDS = ("fixed", "counted", "rest", "params", "run", "none")
-ORDER_CLASSES = ("kp.entity", "kp.player", "kp.sound", "kp.usercmd")
+# a class whose order 16 gives as another's ("as kp.entity") follows that class here
+ORDER_CLASSES = ("kp.entity", "kp.beam", "kp.player", "kp.sound", "kp.usercmd")
 
 
 class Text:
@@ -347,8 +349,18 @@ def read_classdef(rfc):
     i = next(k for k, ln in enumerate(sec) if ln.strip().startswith("kind ") and "varint" in ln)
     text = " ".join(sec[i].split()[2:]) + " " + sec[i + 1].strip()
     kinds = [(int(v), n.strip()) for v, n in re.findall(r"(\d+) ([a-z ]+?)(?:,|$)", text)]
-    flags_line = next(ln for ln in sec if ln.strip().startswith("flags ") and "bit" in ln)
-    flags = [(int(b), m) for b, m in re.findall(r"bit (\d+): (.+?)(?: \(Section [\d.]+\))?$", flags_line.strip())]
+    # the "flags" row and the lines under it that each give one more bit ("bit 1: ... (Section 8.2)")
+    f = next(k for k, ln in enumerate(sec) if ln.strip().startswith("flags ") and "bit" in ln)
+    flag_lines = [sec[f].split(None, 2)[2]]
+    for ln in sec[f + 1 :]:
+        if not ln.strip().startswith("bit "):
+            break
+        flag_lines.append(ln.strip())
+    flags = [
+        (int(b), m)
+        for ln in flag_lines
+        for b, m in re.findall(r"^bit (\d+): (.+?)(?: \(Section [\d.]+\))?;?$", ln.strip())
+    ]
     return kinds, flags
 
 
@@ -366,7 +378,8 @@ def read_registry_lists(rfc):
     versions = [
         int(v) for v in re.findall(r"\d+", rfc.find("16", r"Protocol versions: ([\d, ]+?), this document").group(1))
     ]
-    flags = [(int(b), n) for b, n in re.findall(r"Field flags: bit (\d+), (\w+)\.", s)]
+    flags_text = rfc.find("16", r"Field flags: (bit \d+, \w+(?:; bit \d+, \w+)*)\.").group(1)
+    flags = [(int(b), n) for b, n in re.findall(r"bit (\d+), (\w+)", flags_text)]
     buttons_text = rfc.find("16", r'Bits of "buttons": (.*?)\. The other bits').group(1)
     buttons = [(int(b), n.strip()) for b, n in re.findall(r"bit (\d+), ([^;]+)", buttons_text)]
     classes = [(n, int(k)) for n, k in re.findall(r'"(kp\.\w+)" \(kind (\d+)\)', s)]
@@ -449,6 +462,10 @@ def read_orders(rfc):
     for cls in ORDER_CLASSES:
         m = re.search(re.escape(cls) + r":\s+(.+?)(?=\n\s+kp\.\w+:|\Z)", block, re.S)
         text = " ".join(m.group(1).split())
+        same = re.fullmatch(r"as (kp\.\w+)", text)
+        if same:
+            out[cls] = list(out[same.group(1)])
+            continue
         rest = text.endswith(", and then the remaining fields in any order")
         if rest:
             text = text[: -len(", and then the remaining fields in any order")]

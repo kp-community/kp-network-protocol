@@ -161,6 +161,7 @@ struct kpnp_client {
 	kpnp_time_us ack_from;           /* 8.3: when the oldest snapshot no INPUT has named became complete; valid when
 	                                    ack_open */
 	bool ack_open;
+	kpnp_snap_num ack_polled;        /* 8.3: the newest snapshot held when the latest poll judged the acknowledgement */
 	size_t conn_budget;
 	size_t s0_queue;                 /* stream 0's send queue: what the budget leaves */
 	uint8_t *conn_block;             /* conn_budget bytes: conn_arena's one fixed block */
@@ -180,6 +181,8 @@ struct kpnp_client {
 	kpnp_cli_hellos hellos;          /* 13: the two HELLO bodies, kept for a recording */
 	kpnp_cli_demo *demo;             /* 13: NULL: never recorded */
 	kpnp_dur_us play_time;           /* a player's client: the demo time; 0 otherwise */
+	uint32_t play_lowered;           /* a player's client: the limits of the record of kind 1 it holds lower
+	                                    (kpnp_client_play.c) */
 	bool player;                     /* inside a demo player: no peer, nothing polled */
 	kpnp_endsum sum;                 /* ENDED: what the CLOSED event points to */
 	uint64_t counts_none[KPNP_DIAG_LAST + 1u]; /* ENDED before the answer: the summary's counts */
@@ -236,7 +239,9 @@ void kpnp_cli_snap_poll(kpnp_client *c, kpnp_time_us now);
    given (kpnp_client_snap.c has the rule). */
 kpnp_dur_us kpnp_cli_hold_room(kpnp_dur_us interval, kpnp_dur_us rtt, kpnp_dur_us least);
 
-/* The time a held acknowledgement is sent alone, or kpnp_time_never() when none is held. */
+/* The time a held acknowledgement is sent alone; the latest time the client was given when a snapshot became
+   complete that no poll has judged the acknowledgement of since (that poll sends it or holds it); else
+   kpnp_time_never(). */
 kpnp_time_us kpnp_cli_snap_wake(const kpnp_client *c);
 
 /* ---- kpnp_client_demo.c ---- */

@@ -208,6 +208,37 @@ static void from_the_connections_start(void)
 	close_pair();
 }
 
+/* 13: an event peeked is held while feed takes the next piece of the file, then taken: snapshots, events of a bound
+   class, units and the rest are still the live client's, each at the time its peek gave, whatever the pieces. */
+static void peek_holds_while_fed(void)
+{
+	static const size_t pieces[] = {1u, 64u, 4096u};
+	klive_cfg c = cfg_of(11u, 0u, 0u, false);
+	klive_play_cfg pc;
+	size_t i;
+
+	record_from_connected(&c, 24u);
+	for (i = 0u; i < sizeof pieces / sizeof pieces[0]; i++) {
+		const char *why;
+
+		klive_player_limits(&g_l, &g_limits);
+		kpnp_test_alloc_init(&g_play_alloc, 0u, 0u);
+		memset(&pc, 0, sizeof pc);
+		pc.piece = pieces[i];
+		pc.take_each = true;
+		pc.peek_each = true;
+		pc.alloc = &g_play_alloc.port;
+		pc.limits = &g_limits;
+		klive_play(g_l.file, g_l.file_n, &pc, &g_play, &g_end);
+		TEST_CHECK(kpnp_test_alloc_clean(&g_play_alloc) && kpnp_test_alloc_drain(&g_play_alloc) == 0u);
+		TEST_CHECK_(!g_end.peek_wrong, "pieces of %u: a peek's time was not the event's", (unsigned)pieces[i]);
+		why = klive_judge(&g_l, &g_play, &g_end, KLIVE_STOPPED);
+		TEST_CHECK_(why == NULL, "pieces of %u: %s", (unsigned)pieces[i], why);
+		TEST_CHECK(count_kind(&g_play, KPNP_CEV_SNAPSHOT) >= 20u && count_kind(&g_play, KPNP_CEV_EVENT) != 0u);
+	}
+	close_pair();
+}
+
 /* 13, 8.3: a recording that begins in the middle of a level (the client keeps its table values for it): the start
    set the file writes gives the events the live client gave for the level (its level, tables, classes and READY,
    each table entry as it stands, the server's rate), and what follows is the live client's, but for the snapshots
@@ -852,6 +883,7 @@ static void demo_time_runs_from_the_first_record(void)
 
 TEST_LIST = {
 	{"from_the_connections_start", from_the_connections_start},
+	{"peek_holds_while_fed", peek_holds_while_fed},
 	{"mid_level", mid_level},
 	{"start_set_as_the_client_held_it", start_set_as_the_client_held_it},
 	{"start_after_the_tick_grew", start_after_the_tick_grew},

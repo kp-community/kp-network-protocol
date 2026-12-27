@@ -11,6 +11,7 @@
   {"test": "unit.decl_class", "case": "compile_errors_reach_the_reader", "level": "L2", "covers": ["msg:CLASSDEF", "REQ-FORM-003", "REQ-FORM-004", "api:kpnp_classdef_read"], "presets": "all", "reference": null},
   {"test": "unit.decl_class", "case": "class_number_range", "level": "L2", "covers": ["REQ-CLASS-010", "REQ-CLASS-020", "msg:CLASSDEF", "api:kpnp_classdef_read"], "presets": "all", "reference": null},
   {"test": "unit.decl_class", "case": "unknown_bits_and_rate_ignored", "level": "L2", "covers": ["REQ-CLASS-001", "api:kpnp_classdef_read"], "presets": "all", "reference": null},
+  {"test": "unit.decl_class", "case": "fresh_by_kind", "level": "L2", "covers": ["REQ-RECORD-013", "msg:CLASSDEF", "api:kpnp_classdef_read"], "presets": "all", "reference": null},
   {"test": "unit.decl_class", "case": "trailing_bytes_ignored", "level": "L2", "covers": ["msg:CLASSDEF", "api:kpnp_classdef_read"], "presets": "all", "reference": null},
   {"test": "unit.decl_class", "case": "bad_field_name", "level": "L2", "covers": ["REQ-INT-007", "msg:CLASSDEF", "api:kpnp_classdef_read"], "presets": "all", "reference": null},
   {"test": "unit.decl_class", "case": "arena_full", "level": "L2", "covers": ["msg:CLASSDEF", "api:kpnp_classdef_read"], "presets": "all", "reference": null},

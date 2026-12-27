@@ -14,7 +14,8 @@
    default budget. The pump's tap is called by a pump of its own to show its order. A real server and client joined in
    memory (kpnp_test_repl.h) give the SNAP parts: held until their snapshot is complete, written before the datagram
    that completes it, the first snapshot of the file with no base, and the file played into a second client that ends
-   with the snapshot the first holds. Files are read back with kpnp_test_demo.h. */
+   with the snapshot the first holds. The recording's figures (kpnp_client_demo_stats) count what take gives, each
+   snapshot once, and stay until the next start. Files are read back with kpnp_test_demo.h. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -1836,6 +1837,167 @@ static void take_while_a_run_waits(void)
 	hand_close();
 }
 
+/* ---- the figures ---- */
+
+/* The figures of the recording of g_h's client, at their full size. */
+static kpnp_demo_rec_stats rec_stats(void)
+{
+	kpnp_demo_rec_stats st;
+
+	memset(&st, 0, sizeof st);
+	st.size = (uint32_t)sizeof st;
+	TEST_ASSERT(kpnp_client_demo_stats(g_h.c, &st) == KPNP_OK);
+	return st;
+}
+
+/* What take gives into g_file, from its start, in pieces of at most 64 bytes more than the first record with the
+   signature; the largest piece. */
+static size_t take_pieces(void)
+{
+	size_t largest = 0u;
+	size_t n = 0u;
+	kpnp_result r;
+
+	g_file_n = 0u;
+	r = kpnp_client_demo_take(g_h.c, kpnp_mspan_of(g_chunk, 0u), &n);
+	TEST_ASSERT(r == KPNP_E_BUFFER && n != 0u);
+	for (;;) {
+		size_t cap = n + 64u;
+
+		n = 0u;
+		r = kpnp_client_demo_take(g_h.c, kpnp_mspan_of(g_file + g_file_n, cap), &n);
+		if (r == KPNP_E_BUFFER) {
+			continue; /* n is the room the next record takes */
+		}
+		if (r != KPNP_OK) {
+			TEST_CHECK(r == KPNP_EMPTY);
+			return largest;
+		}
+		largest = n > largest ? n : largest;
+		g_file_n += n;
+		n = 0u;
+	}
+}
+
+/* 13, kpnp_client_demo_stats: a size the rule of kpnp_conn_stats refuses is KPNP_E_STRUCT_SIZE with nothing
+   written. */
+static void refused_sizes(void)
+{
+	static const uint32_t refused[] = {0u, 8u, (uint32_t)sizeof(kpnp_demo_rec_stats) - 8u,
+	                                   (uint32_t)sizeof(kpnp_demo_rec_stats) + 1u,
+	                                   (uint32_t)sizeof(kpnp_demo_rec_stats) + 8u};
+	union {
+		kpnp_demo_rec_stats st;
+		uint8_t raw[sizeof(kpnp_demo_rec_stats) + 16u];
+	} u;
+	size_t i;
+
+	for (i = 0u; i < sizeof refused / sizeof refused[0]; i++) {
+		memset(&u, 0x5A, sizeof u);
+		u.st.size = refused[i];
+		TEST_CHECK_(kpnp_client_demo_stats(g_h.c, &u.st) == KPNP_E_STRUCT_SIZE, "size %u", (unsigned)refused[i]);
+		TEST_CHECK(u.st.size == refused[i] && u.raw[sizeof u.st.size] == 0x5Au && u.raw[sizeof u.raw - 1u] == 0x5Au);
+	}
+}
+
+/* 13, kpnp_client_demo_stats, by the size rule of kpnp_conn_stats: after a start the size is kept, the pad is 0 and
+   budget is the buffer's size, the default worked out for a start that gave 0, and nothing past the first size is
+   written; a size the rule refuses writes nothing (refused_sizes). The records and bytes are those take
+   gives, the signature among the bytes and not the records, and the peak is at least each take. The figures stay
+   after the recording ends and after a start that fails, until the next start; and after the connection ends. */
+static void figures_after_a_start(void)
+{
+	union {
+		kpnp_demo_rec_stats st;
+		uint8_t raw[sizeof(kpnp_demo_rec_stats) + 16u];
+	} u;
+	kpnp_demo_rec_stats st;
+	kpnp_demo_rec_stats kept;
+	size_t before;
+	size_t block;
+	size_t largest;
+	size_t i;
+
+	hand_open(true);
+	TEST_ASSERT(ch_signon(&g_h, 1u) == KPNP_OK);
+	before = g_hand_alloc.live_bytes;
+	TEST_ASSERT(kpnp_client_demo_start(g_h.c, 0u, g_h.now) == KPNP_OK);
+	block = g_hand_alloc.live_bytes - before;
+	memset(&u, 0xA5, sizeof u);
+	u.st.size = (uint32_t)sizeof u.st;
+	TEST_ASSERT(kpnp_client_demo_stats(g_h.c, &u.st) == KPNP_OK);
+	TEST_CHECK(u.st.size == sizeof u.st && u.st.pad == 0u);
+	TEST_CHECK_(u.st.budget < block && block - u.st.budget < 512u, "budget %llu of a block of %u bytes",
+	            (unsigned long long)u.st.budget, (unsigned)block);
+	TEST_CHECK(u.st.records >= 2u && u.st.bytes > 8u && u.st.held_peak == u.st.bytes && u.st.snapshots == 0u);
+	for (i = sizeof u.st; i < sizeof u.raw; i++) {
+		TEST_CHECK_(u.raw[i] == 0xA5u, "byte %u past the first size written", (unsigned)i);
+	}
+	refused_sizes();
+	ch_at(&g_h, 1000u);
+	TEST_ASSERT(ch_send(&g_h, KPNP_MSG_LEGACY, LEGACY_BODY, 2u) == KPNP_OK);
+	ch_at(&g_h, 2000u);
+	TEST_ASSERT(ch_send(&g_h, KPNP_MSG_LEGACY, LEGACY_BODY, 2u) == KPNP_OK);
+	TEST_ASSERT(kpnp_client_demo_stop(g_h.c) == KPNP_OK);
+	largest = take_pieces();
+	kept = rec_stats();
+	TEST_CHECK_(kept.records == kpnp_test_demo_count(file_span()), "%llu records, %u in the file",
+	            (unsigned long long)kept.records, (unsigned)kpnp_test_demo_count(file_span()));
+	TEST_CHECK_(kept.bytes == g_file_n, "%llu bytes, %u taken", (unsigned long long)kept.bytes, (unsigned)g_file_n);
+	TEST_CHECK(kept.held_peak >= largest && kept.held_peak <= kept.bytes && kept.budget == u.st.budget);
+	TEST_CHECK(kpnp_client_demo_start(g_h.c, 20u, g_h.now) == KPNP_E_NOMEM);
+	st = rec_stats();
+	TEST_CHECK(memcmp(&st, &kept, sizeof st) == 0);
+	TEST_ASSERT(kpnp_client_demo_start(g_h.c, 100000u, g_h.now) == KPNP_OK);
+	st = rec_stats();
+	TEST_CHECK(st.budget == 100000u && st.held_peak == st.bytes && st.records < kept.records);
+	ch_at(&g_h, 3000u);
+	TEST_ASSERT(ch_send_close(&g_h, KPNP_CLOSE_FINISHED, "bye") == KPNP_OK);
+	TEST_CHECK(ch_drain(&g_h, KPNP_CEV_CLOSED) == 1u);
+	TEST_CHECK(take_all(g_h.c) == KPNP_EMPTY);
+	kept = rec_stats();
+	TEST_CHECK(kept.records == kpnp_test_demo_count(file_span()) && kept.bytes == g_file_n);
+	TEST_CHECK(kept.budget == 100000u && kept.held_peak == g_file_n);
+	hand_close();
+}
+
+/* 8.4, 13: snapshots counts each snapshot written once, however many records its parts took: a recording of
+   snapshots of several parts, nothing taken until it ends, counts the whole snapshots of the file, its records, and
+   its bytes, which all waited at once. */
+static void figures_count_snapshots_once(void)
+{
+	krepl_alloc al = {&g_pair_alloc.port, pair_clean, &g_pair_alloc};
+	kpnp_demo_rec_stats st;
+	size_t whole;
+	uint64_t t;
+
+	kpnp_test_alloc_init(&g_pair_alloc, 0u, 0u);
+	TEST_ASSERT(krepl_open_keep(&g_r, 31u, KPNP_MTU_MIN, 0u, &al) == KPNP_OK);
+	for (t = 0u; t < WARM; t++) {
+		TEST_ASSERT(krepl_tick(&g_r) == KPNP_OK && krepl_snapshot(&g_r) == KPNP_OK);
+		krepl_pump(&g_r, 1u);
+	}
+	TEST_ASSERT(kpnp_client_demo_start(g_r.c.c, 0u, g_r.c.now) == KPNP_OK);
+	for (t = 0u; t < TICKS; t++) {
+		TEST_ASSERT(krepl_tick(&g_r) == KPNP_OK && krepl_snapshot(&g_r) == KPNP_OK);
+		krepl_pump(&g_r, 1u);
+	}
+	krepl_pump(&g_r, 3u);
+	TEST_ASSERT(kpnp_client_demo_stop(g_r.c.c) == KPNP_OK);
+	TEST_ASSERT(take_all(g_r.c.c) == KPNP_EMPTY);
+	read_snaps();
+	whole = check_groups();
+	TEST_CHECK(whole >= TICKS / 2u && g_snap_n > whole); /* some snapshot took more than one part */
+	memset(&st, 0, sizeof st);
+	st.size = (uint32_t)sizeof st;
+	TEST_ASSERT(kpnp_client_demo_stats(g_r.c.c, &st) == KPNP_OK);
+	TEST_CHECK_(st.snapshots == whole, "%llu snapshots, %u whole in the file", (unsigned long long)st.snapshots,
+	            (unsigned)whole);
+	TEST_CHECK(st.records == kpnp_test_demo_count(file_span()) && st.bytes == g_file_n);
+	TEST_CHECK(st.held_peak == g_file_n && st.budget >= g_file_n);
+	TEST_CHECK(krepl_close(&g_r));
+}
+
 TEST_LIST = {
 	{"from_the_connections_start", from_the_connections_start},
 	{"own_param_rate_as_sent", own_param_rate_as_sent},
@@ -1864,5 +2026,7 @@ TEST_LIST = {
 	{"parts_directly_before_the_completing_snap", parts_directly_before_the_completing_snap},
 	{"based_snapshot_left_out_while_waiting", based_snapshot_left_out_while_waiting},
 	{"own_messages_not_recorded", own_messages_not_recorded},
+	{"figures_after_a_start", figures_after_a_start},
+	{"figures_count_snapshots_once", figures_count_snapshots_once},
 	{NULL, NULL}
 };

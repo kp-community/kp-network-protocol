@@ -4,13 +4,14 @@
 On Windows check.py puts itself in a job object that kills its members when the last handle to it closes (enter_job),
 so that every command it starts, and what those start, dies when check.py ends for any reason, killed or not. On
 Linux each command leads a session, kill_all signals it, and where setpriv is installed the command also gets SIGKILL
-when the thread that started it ends. kill_all also runs the cleanups registered with on_kill (the WSL lanes' process
-groups live inside WSL, out of the reach of a Windows job) and then refuses every later start: a lane that is still
+when the thread that started it ends. kill_all also runs the cleanups registered with on_kill (the remote steps' work
+runs on another machine, out of the reach of a Windows job) and then refuses every later start: a lane that is still
 between two of its commands cannot begin the next one after the check let go of its locks. Standard library only.
 """
 
 import contextlib
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -18,7 +19,7 @@ import threading
 import time
 from collections import namedtuple
 
-LOG_DIR = "build/check-logs"  # under the checkout: every step's log and the scripts WSL steps run
+LOG_DIR = "build/check-logs"  # under the checkout: every step's log and the scripts steps run
 Result = namedtuple("Result", "returncode seconds text")  # text: what this command wrote (stdout and stderr)
 
 
@@ -116,11 +117,22 @@ def enter_job():
     return ""
 
 
-def start(argv, *, shell=False, cwd=None, env=None, out=None):
-    """Popen with output to the open file OUT (stderr merged in). Raises Cancelled once kill_all was called."""
+def script(root, name, lines):
+    """Write the bash script build/check-logs/<name>.sh and give its path from the root."""
+    relative = f"{LOG_DIR}/{re.sub(r'[^A-Za-z0-9._-]+', '-', name)}.sh"
+    path = os.path.join(root, *relative.split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    return relative
+
+
+def start(argv, *, shell=False, cwd=None, env=None, out=None, stdin=None, stderr=None):
+    """Popen with output to the open file OUT (stderr merged in, unless STDERR says where it goes) and its input from
+    the open file STDIN (default: none). Raises Cancelled once kill_all was called."""
     raise_if_cancelled()
-    kwargs = {"cwd": cwd, "shell": shell, "env": env, "stdin": subprocess.DEVNULL, "stdout": out}
-    kwargs["stderr"] = subprocess.STDOUT
+    kwargs = {"cwd": cwd, "shell": shell, "env": env, "stdin": stdin or subprocess.DEVNULL, "stdout": out}
+    kwargs["stderr"] = subprocess.STDOUT if stderr is None else stderr
     if os.name != "nt":
         kwargs["start_new_session"] = True
         if (
@@ -165,19 +177,20 @@ def tail(text, lines=25):
     return "\n".join(text.strip().splitlines()[-lines:])
 
 
-def run(command, *, log, shell=False, cwd=None, env=None):
-    """Run COMMAND (an argv list, or a string with shell=True), appending a header and its output to the file LOG.
-    Returns Result(returncode, seconds, text); returncode is None when the command could not start (text says why).
-    Raises Cancelled once kill_all was called."""
+def run(command, *, log, shell=False, cwd=None, env=None, stdin=None):
+    """Run COMMAND (an argv list, or a string with shell=True), appending a header and its output to the file LOG;
+    STDIN names a file to give it as its input. Returns Result(returncode, seconds, text); returncode is None when
+    the command could not start (text says why). Raises Cancelled once kill_all was called."""
     os.makedirs(os.path.dirname(log), exist_ok=True)
     shown = command if isinstance(command, str) else " ".join(command)
     start_time = time.monotonic()
-    with open(log, "ab") as out:
+    with open(log, "ab") as out, contextlib.ExitStack() as stack:
         out.write(f"$ {shown}\n".encode())
         out.flush()
         begin = out.tell()
         try:
-            proc = start(command, shell=shell, cwd=cwd, env=env, out=out)
+            given = stack.enter_context(open(stdin, "rb")) if stdin else None
+            proc = start(command, shell=shell, cwd=cwd, env=env, out=out, stdin=given)
         except OSError as err:
             return Result(None, 0.0, str(err))
         try:

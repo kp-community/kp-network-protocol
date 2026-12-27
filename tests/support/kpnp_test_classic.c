@@ -252,10 +252,21 @@ static kref_ctype ref_ctype(uint32_t ct)
 	return ct < COUNT_OF(map) && map[ct] != 0 ? map[ct] : KREF_CT_BYTES;
 }
 
+/* The flags field f of class k is declared with: its own, and KPNP_FIELD_FRESH on the entity class's old origin
+   with KC_OPT_FRESH_OLD_ORIGIN. */
+static uint64_t field_flags(size_t k, const kc_field *f, uint32_t opts)
+{
+	bool fresh = (opts & KC_OPT_FRESH_OLD_ORIGIN) != 0u && k == KC_ENTITY &&
+	             strncmp(f->name, "old_origin.", 11u) == 0;
+
+	return f->flags | (fresh ? (uint64_t)KPNP_FIELD_FRESH : 0u);
+}
+
 /* Field i of class k in every shape. */
-static void field_init(kc_profile *p, size_t k, size_t i)
+static void field_init(kc_profile *p, size_t k, size_t i, uint32_t opts)
 {
 	const kc_field *f = &classes[k].fields[i];
+	uint64_t flags = field_flags(k, f, opts);
 	kpnp_field_bind *b = &p->bind[k][i];
 	kpnp_field_desc *d = &p->desc[k][i];
 	kpnp_fielddef *fd = &p->fdef[k][i];
@@ -272,31 +283,31 @@ static void field_init(kc_profile *p, size_t k, size_t i)
 	d->form = f->form;
 	d->enc = f->enc;
 	d->param = f->param;
-	d->flags = f->flags;
+	d->flags = flags;
 	d->bind = b;
 	fd->size = sizeof *fd;
 	fd->form = f->form;
 	fd->enc = f->enc;
 	fd->param = f->param;
-	fd->flags = f->flags;
+	fd->flags = flags;
 	name_set(&fd->name, f->name);
 	(void)snprintf(rf->name, sizeof rf->name, "%s", f->name);
 	rf->form = f->form;
 	rf->enc = f->enc;
 	rf->param = f->param;
-	rf->flags = f->flags;
+	rf->flags = flags;
 	p->member[k][i].ctype = ref_ctype(f->ctype);
 	p->member[k][i].scale = f->scale;
 	p->member[k][i].offset = f->offset;
 }
 
-static void class_init(kc_profile *p, size_t k)
+static void class_init(kc_profile *p, size_t k, uint32_t opts)
 {
 	const class_src *c = &classes[k];
 	size_t i;
 
 	for (i = 0u; i < c->count; i++) {
-		field_init(p, k, i);
+		field_init(p, k, i, opts);
 	}
 	p->cls[k].size = sizeof p->cls[k];
 	p->cls[k].id = kpnp_class_id_of((uint32_t)k + 1u);
@@ -363,11 +374,16 @@ static void tables_init(kc_profile *p)
 
 void kc_profile_init(kc_profile *p)
 {
+	kc_profile_init_opts(p, 0u);
+}
+
+void kc_profile_init_opts(kc_profile *p, uint32_t opts)
+{
 	size_t k;
 
 	memset(p, 0, sizeof *p);
 	for (k = 0u; k < KC_CLASSES; k++) {
-		class_init(p, k);
+		class_init(p, k, opts);
 	}
 	tables_init(p);
 	/* 14.3: "kp.pmove" with an empty move_id; 7.1: an open level */

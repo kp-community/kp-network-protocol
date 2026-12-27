@@ -236,7 +236,6 @@ static kpnp_result quiet(kpnp_delivery *d, size_t *len)
 	*len = 0u;
 	d->tx_quiet = 1u;
 	d->tx_quiet_at = d->now;
-	d->tx_quiet_received = d->rx_received;
 	return KPNP_EMPTY;
 }
 
@@ -440,6 +439,36 @@ static kpnp_result send_without_messages(kpnp_delivery *d, kpnp_delivery_build *
 	return emit(d, b, hlen, now, len);
 }
 
+/* Whether a datagram has messages to carry: direct messages, the GREASE still to go, or, when streams is true,
+   stream bytes to send or resend that the history has room for. */
+static bool has_messages(const kpnp_delivery *d, bool streams)
+{
+	return kpnp_delivery_direct_bytes(d) > 0u || streams ||
+	       (d->cfg.grease != 0u && d->tx_hello_done != 0u && d->tx_grease_sent == 0u);
+}
+
+void kpnp_delivery_acks_moved(kpnp_delivery *d, kpnp_time_us now)
+{
+	size_t hlen = header_len(d);
+	kpnp_time_us at;
+
+	if (streams_pending(d)) {
+		d->tx_quiet = 0u; /* lost bytes go again, the window or the history has room */
+		return;
+	}
+	if (d->tx_quiet == 0u || d->tx_blocked == 0u || d->state != KPNP_DSTATE_OPEN || !has_messages(d, false)) {
+		return;
+	}
+	/* the rate held the latest poll, and its wait was for room for a whole datagram while bytes in flight might be
+	   lost (wanted_bytes): with all of them acknowledged, the messages that wait ask the rate for less. The sender is
+	   already held (the poll's refusal), so asking again changes nothing but the wake. */
+	if (kpnp_pacing_may_send(d->pacing, hlen + wanted_bytes(d, kpnp_pacing_mtu(d->pacing) - hlen), now, &at)) {
+		d->tx_quiet = 0u;
+	} else if (kpnp_time_lt(at, d->tx_rate_at)) {
+		d->tx_rate_at = at;
+	}
+}
+
 static kpnp_result poll_open(kpnp_delivery *d, kpnp_time_us now, kpnp_mspan out, size_t *len)
 {
 	kpnp_delivery_build b;
@@ -455,8 +484,7 @@ static kpnp_result poll_open(kpnp_delivery *d, kpnp_time_us now, kpnp_mspan out,
 	pending = streams_pending(d);
 	d->tx_blocked = 0u;
 	b.limit = hlen;
-	if (kpnp_delivery_direct_bytes(d) > 0u || (b.streams_ok != 0u && pending) ||
-		(d->cfg.grease != 0u && d->tx_hello_done != 0u && d->tx_grease_sent == 0u)) {
+	if (has_messages(d, b.streams_ok != 0u && pending)) {
 		b.limit = rate_room(d, hlen + wanted_bytes(d, kpnp_pacing_mtu(d->pacing) - hlen), now);
 		if (b.limit > hlen) {
 			kpnp_delivery_compose(d, &b);
@@ -561,7 +589,7 @@ kpnp_time_us kpnp_delivery_wake(const kpnp_delivery *d)
 	if (d == NULL || d->state == KPNP_DSTATE_ENDED) {
 		return kpnp_time_never();
 	}
-	if (d->tx_quiet == 0u || d->tx_quiet_received != d->rx_received) {
+	if (d->tx_quiet == 0u) {
 		return d->now;
 	}
 	if (d->tx_blocked != 0u) {

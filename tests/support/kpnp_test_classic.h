@@ -80,8 +80,13 @@ typedef struct kc_profile {
 /* The fields of class k (KC_ENTITY ...) in declaration order, and their number. */
 const kc_field *kc_fields(size_t k, size_t *count);
 
-/* Fills every shape of the profile. */
+/* The options of kc_profile_init_opts, each off by default. */
+#define KC_OPT_FRESH_OLD_ORIGIN 1u /* old_origin.x, .y and .z of the entity class carry KPNP_FIELD_FRESH (16) */
+
+/* Fills every shape of the profile: kc_profile_init_opts with no option. */
 void kc_profile_init(kc_profile *p);
+/* Fills every shape of the profile from its one source, with the options opts (KC_OPT_*). */
+void kc_profile_init_opts(kc_profile *p, uint32_t opts);
 
 /* As an engine starts a classic level: kpnp_server_level_begin with the profile's level, then the tables, then the
    classes; the first result that is not KPNP_OK, else KPNP_OK. */

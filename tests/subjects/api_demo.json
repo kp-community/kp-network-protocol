@@ -1,8 +1,9 @@
 {"schema": 1,
  "subjects": [
-  {"test": "unit.api_demo", "case": "arguments_refused_first", "level": "L2", "covers": ["tb:TB7", "api:kpnp_demo_player_bind", "api:kpnp_demo_player_client", "api:kpnp_demo_player_create", "api:kpnp_demo_player_destroy", "api:kpnp_demo_player_feed", "api:kpnp_demo_player_finish", "api:kpnp_demo_player_next_event"], "presets": "all", "reference": null},
+  {"test": "unit.api_demo", "case": "arguments_refused_first", "level": "L2", "covers": ["tb:TB7", "api:kpnp_demo_player_bind", "api:kpnp_demo_player_client", "api:kpnp_demo_player_create", "api:kpnp_demo_player_destroy", "api:kpnp_demo_player_feed", "api:kpnp_demo_player_finish", "api:kpnp_demo_player_next_event", "api:kpnp_demo_player_peek_time", "api:kpnp_client_demo_stats"], "presets": "all", "reference": null},
   {"test": "unit.api_demo", "case": "create_arguments", "level": "L2", "covers": ["tb:TB7", "api:kpnp_demo_player_create"], "presets": "all", "reference": null},
   {"test": "unit.api_demo", "case": "bind_arguments", "level": "L2", "covers": ["tb:TB7", "api:kpnp_demo_player_bind"], "presets": "all", "reference": null},
   {"test": "unit.api_demo", "case": "next_event_arguments", "level": "L2", "covers": ["tb:TB7", "api:kpnp_demo_player_next_event"], "presets": "all", "reference": null},
-  {"test": "unit.api_demo", "case": "calls_on_a_new_player", "level": "L2", "covers": ["api:kpnp_demo_player_bind", "api:kpnp_demo_player_client", "api:kpnp_demo_player_create", "api:kpnp_demo_player_feed", "api:kpnp_demo_player_finish", "api:kpnp_demo_player_next_event"], "presets": "all", "reference": null}
+  {"test": "unit.api_demo", "case": "demo_stats_arguments", "level": "L2", "covers": ["tb:TB7", "api:kpnp_client_demo_stats", "type:kpnp_demo_rec_stats"], "presets": "all", "reference": null},
+  {"test": "unit.api_demo", "case": "calls_on_a_new_player", "level": "L2", "covers": ["api:kpnp_demo_player_bind", "api:kpnp_demo_player_client", "api:kpnp_demo_player_create", "api:kpnp_demo_player_feed", "api:kpnp_demo_player_finish", "api:kpnp_demo_player_next_event", "api:kpnp_demo_player_peek_time", "api:kpnp_client_demo_stats"], "presets": "all", "reference": null}
  ]}

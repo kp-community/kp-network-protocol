@@ -53,10 +53,11 @@ void esim_lab_work_free(lab_work *k)
 
 enum {
 	WK_ROWS_PACKED, WK_ROWS_COPIED, WK_ROWS_COMPARED, WK_ROWS_COMPARE_SKIPPED, WK_BYTES_COMPARED, WK_ROWS_READ,
-	WK_EVICTIONS, WK_ROWS_UNPACKED, WK_RECORDS_ENCODED, WK_RECORDS_REMEMBERED, WK_HELD
+	WK_EVICTIONS, WK_ROWS_UNPACKED, WK_RECORDS_ENCODED, WK_RECORDS_REMEMBERED, WK_HELD, WK_RECORDS_STAGED,
+	WK_RECORDS_DIRECT
 };
 
-_Static_assert(WK_HELD + 1u == LAB_WORK, "the counts of the work figures");
+_Static_assert(WK_RECORDS_DIRECT + 1u == LAB_WORK, "the counts of the work figures");
 
 /* The library's own counts, in the order of the enum above (zero before the first tick). */
 static void work_read(const kpnp_server *s, uint64_t out[LAB_WORK])
@@ -83,6 +84,8 @@ static void work_read(const kpnp_server *s, uint64_t out[LAB_WORK])
 		out[WK_RECORDS_ENCODED] = en.records_encoded;
 		out[WK_RECORDS_REMEMBERED] = en.records_remembered;
 		out[WK_HELD] = en.held;
+		out[WK_RECORDS_STAGED] = en.records_staged;
+		out[WK_RECORDS_DIRECT] = en.records_direct;
 	}
 }
 
@@ -188,6 +191,8 @@ void esim_lab_work_json(const esim_world *w, lab_json *j)
 	work_series(j, "records_encoded", &k->per_tick[WK_RECORDS_ENCODED]);
 	work_series(j, "records_remembered", &k->per_tick[WK_RECORDS_REMEMBERED]);
 	work_series(j, "held", &k->per_tick[WK_HELD]);
+	work_series(j, "records_staged", &k->per_tick[WK_RECORDS_STAGED]);
+	work_series(j, "records_direct", &k->per_tick[WK_RECORDS_DIRECT]);
 	lab_json_end(j);
 	lab_json_object(j, "snapshots");
 	lab_json_u64(j, "made", k->snapshots);

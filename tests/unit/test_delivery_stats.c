@@ -130,7 +130,7 @@ static void stats_input_rule_and_canary(void)
 		0u,
 		(uint32_t)sizeof(kpnp_conn_stats) - 1u,
 		(uint32_t)sizeof(kpnp_conn_stats) - 4u,
-		(uint32_t)sizeof(kpnp_conn_stats) - 8u,
+		(uint32_t)offsetof(kpnp_conn_stats, entities_held) - 8u,
 		(uint32_t)sizeof(kpnp_conn_stats) + 1u,
 		(uint32_t)sizeof(kpnp_conn_stats) + 8u,
 	};

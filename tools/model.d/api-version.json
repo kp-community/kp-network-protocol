@@ -1,0 +1,7 @@
+{"component": "api",
+ "r7_reviewed": [
+  {"function": "kpnp_api_compatible", "param": "version",
+   "reason": "the KPNP_API_VERSION the library reports, compared with the header's: an interface number, not a quantity with a unit"},
+  {"function": "kpnp_api_compatible", "param": "revision",
+   "reason": "the KPNP_API_REVISION the library reports, compared with the header's: an interface number, not a quantity with a unit"}
+ ]}

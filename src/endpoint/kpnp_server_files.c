@@ -80,6 +80,12 @@ void kpnp_srv_files_poll(kpnp_server *s, kpnp_srv_slot *x)
 	}
 }
 
+bool kpnp_srv_files_due(const kpnp_srv_slot *x)
+{
+	return !kpnp_srv_ending(x) && x->connected &&
+	       kpnp_session_files_step_due(x->conn.sess, kpnp_endpump_s1_room(&x->conn));
+}
+
 /* ---- the calls ---- */
 
 /* 12.1: entry e of the call as the next entry of the table. */

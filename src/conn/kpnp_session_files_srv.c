@@ -129,6 +129,14 @@ kpnp_result kpnp_session_files_send_step(kpnp_session *s, uint64_t room, kpnp_ti
 	return KPNP_OK;
 }
 
+bool kpnp_session_files_step_due(const kpnp_session *s, uint64_t room)
+{
+	if (s == NULL || s->srv == NULL || kpnp_session_gate(s, s->now) != KPNP_OK) {
+		return false;
+	}
+	return kpnp_files_send_due(&files_of(s)->send, body_room(s, room));
+}
+
 kpnp_result kpnp_session_files_send_bytes(kpnp_session *s, const kpnp_files_piece *p, uint64_t room, kpnp_time_us now)
 {
 	kpnp_result r = kpnp_session_gate_send(s, now);

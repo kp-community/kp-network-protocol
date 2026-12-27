@@ -22,8 +22,9 @@
 /* ---- the rings ---- */
 
 /* The most one call queues: an action for a protocol error or a diagnostic, or the peer's limits and the server's
-   HELLO answer, or a send; and events for every held message released plus one more. */
-_Static_assert(KPNP_SESSION_ACTIONS >= 2u, "the most actions one call queues");
+   HELLO answer, or a send and the body it makes go first, or the four bodies a server's flush queues (a body of
+   records and one of units on each way); and events for every held message released plus one more. */
+_Static_assert(KPNP_SESSION_ACTIONS >= 4u, "the most actions one call queues");
 _Static_assert(KPNP_SESSION_EVENTS >= KPNP_SESSION_HOLD + 1u, "the most events one call queues");
 _Static_assert(KPNP_SESSION_EVENTS >= KPNP_SESSION_FILES_EVENTS, "the most events one file call queues");
 

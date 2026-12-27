@@ -5,6 +5,7 @@
   {"test": "api.stats", "case": "pull_checks_arguments", "level": "L2", "covers": ["api:kpnp_server_conn_stats", "api:kpnp_client_conn_stats"], "presets": "all", "reference": null},
   {"test": "api.stats", "case": "pull_refuses_sizes", "level": "L2", "covers": ["api:kpnp_server_conn_stats", "api:kpnp_client_conn_stats", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
   {"test": "api.stats", "case": "pull_fills_size_and_canary", "level": "L2", "covers": ["api:kpnp_server_conn_stats", "api:kpnp_client_conn_stats", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
+  {"test": "api.stats", "case": "pull_accepts_older_sizes", "level": "L2", "covers": ["api:kpnp_server_conn_stats", "api:kpnp_client_conn_stats", "type:kpnp_conn_stats"], "presets": "all", "reference": null},
   {"test": "api.stats", "case": "fill_older_caller", "level": "L2", "covers": ["type:kpnp_conn_stats"], "presets": "all", "reference": null},
   {"test": "api.stats", "case": "fill_current_caller", "level": "L2", "covers": ["type:kpnp_conn_stats"], "presets": "all", "reference": null},
   {"test": "api.stats", "case": "fill_refuses_sizes", "level": "L2", "covers": ["type:kpnp_conn_stats"], "presets": "all", "reference": null},

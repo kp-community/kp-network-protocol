@@ -1,0 +1,43 @@
+# repl-fresh: four clients follow a classic world whose entity class declares old_origin fresh (8.2), and whose
+# level states its entity numbers as the capacity of a tick that gives the rows up to the highest entity in use, plus
+# one. Every snapshot a client completes is judged as in the other worlds, and its fresh values by this library's
+# rule: an entity that stays has its base's value, an entity new to the client the world's at the snapshot's tick.
+#
+# a0 and a1 are on a link that loses and delays, so their bases are often older than one snapshot and entities come
+# and go between a base and a snapshot. b0 loses every datagram it sends for four seconds: it gets no acknowledgement,
+# so the server sends it snapshots with no base, each with every fresh value of the entities it shows, until the
+# acknowledgements get through again. s0 states a snapshot interval of three ticks, so its snapshots skip ticks and
+# an entity's event in one is the greatest it had since the snapshot before (16): ev_greater counts the events that
+# arrived where that was not the newest (7 here). The level change at 8 s starts every client afresh. The bounds
+# show each part: s0 judges about a third of the others' snapshots, b0 completes snapshots with no base in mid-level,
+# and the entries with fresh values pass what the first snapshots of the two levels give (2 x 4 x 60).
+scenario: repl-fresh
+seed: 15
+
+server: conns 4
+world: classic present 100 visible 60 seed 15 edicts 192 settle 2s fresh 1 count tight
+link: delay 30ms jitter 10ms loss 80
+clients a 2: host 1 retry 500ms
+clients b 1: host 3 retry 500ms
+clients s 1: host 4 retry 500ms snap 3
+at 0 connect a0
+at 0 connect a1
+at 0 connect b0
+at 0 connect s0
+at 3s link b0 c>s loss 1000
+at 7s link b0 c>s loss 0
+at 8s newlevel
+
+run until 14s
+
+expect world c_closed = 0
+expect world judged_min > 20
+expect world judged_min <= 60
+expect world fresh_min > 0
+expect world fresh_entries > 480
+expect world nobase_after >= 3
+expect world ev_lost = 0
+expect world ev_greater > 0
+expect world no_room = 0
+
+hash: 654ee7b5ea7d1371038a287c3cc8c61f057acdc39193ff749902a30a716d29b4

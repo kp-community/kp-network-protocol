@@ -12,7 +12,7 @@
 #include "sim_file.h"
 #include "sim_text.h"
 
-#define MAX_WORDS 32
+#define MAX_WORDS 48
 #define LINE_BYTES 512u
 
 /* One line being read: its words (cut in place in buf), and the line as it was, for a text to its end. */
@@ -806,7 +806,7 @@ int esim_scenario_parse(const char *text, esim_scenario *sc, char *err, size_t e
 		if (cut_words(&ln, p, len)) {
 			ok = ln.n == 0 || parse_line(&c);
 		} else {
-			ok = fail(&c, "a line is at most 511 bytes and 32 words", "");
+			ok = fail(&c, "a line is at most 511 bytes and 48 words", "");
 		}
 		if (!ok) {
 			char why[256];

@@ -61,8 +61,22 @@ typedef struct ts_rec {
 	uint32_t player; /* the bytes of its player row */
 } ts_rec;
 
+/* A client slot's kept events (16): the entity numbers whose entry has turned non-zero since the slot's last snapshot
+   kept, at most KPNP_TICKSTORE_EVENT_LIST of them (full past that), and whether a snapshot was kept for the slot in
+   this level. */
+typedef struct ts_evlist {
+	uint32_t e[KPNP_TICKSTORE_EVENT_LIST];
+	uint32_t n;
+	uint8_t full;
+	uint8_t kept;
+	uint8_t pad[2];
+} ts_evlist;
+
+_Static_assert(sizeof(ts_evlist) == KPNP_TICKSTORE_EVENT_HEAD, "the list of kept events of the formula");
+
 typedef struct ts_client {
 	ts_rec rec[KPNP_TICKSTORE_HISTORY_MAX]; /* rec[0] to rec[n - 1], in rising number */
+	ts_evlist ev;
 	uint32_t n;
 	uint32_t cap;
 	kpnp_snap_num last;  /* the newest number made */
@@ -116,6 +130,8 @@ struct kpnp_tickstore {
 	uint64_t *ev_build;     /* [entities]: "event" values of the tick being built */
 	ts_event *ev;           /* [entities] */
 	ts_client *client;      /* [clients] */
+	uint8_t *ev_signed;     /* [entities / 8, rounded up]: bit e, whether entity e's "event" compares signed */
+	uint64_t *ev_kept;      /* [clients x entities]: each slot's greatest event of each entity (ts_evlist) */
 	ts_open open;
 	kpnp_tickstore_stats st;
 };
@@ -146,8 +162,10 @@ static bool config_ok(const kpnp_tickstore_config *cfg)
 size_t kpnp_tickstore_default_budget(size_t max_connections, size_t entities)
 {
 	size_t n = 0u;
+	size_t kept = KPNP_TICKSTORE_EVENT_HEAD;
 
-	if (!add_mul(&n, max_connections, KPNP_TICKSTORE_CLIENT_BUDGET) ||
+	if (!add_mul(&kept, entities, sizeof(uint64_t)) || !add_mul(&n, max_connections, KPNP_TICKSTORE_CLIENT_BUDGET) ||
+	    !add_mul(&n, max_connections, kept) ||
 	    !add_mul(&n, entities, (size_t)KPNP_TICKSTORE_TICKS_HELD * KPNP_TICKSTORE_ROW_BUDGET)) {
 		return SIZE_MAX;
 	}
@@ -173,7 +191,7 @@ size_t kpnp_tickstore_page_bytes(const kpnp_tickstore_config *cfg)
 
 /* The parts of the fixed block, in bytes, in the order they are laid out. */
 typedef struct ts_layout {
-	size_t part[8];
+	size_t part[10];
 	size_t total;
 } ts_layout;
 
@@ -195,6 +213,7 @@ static bool layout_of(const kpnp_tickstore_config *cfg, size_t page, ts_layout *
 {
 	static const size_t per_entity[4] = {sizeof(uint32_t), sizeof(uint32_t), sizeof(uint64_t), sizeof(ts_event)};
 	size_t client = sizeof(ts_client);
+	size_t kept = 0u;
 	size_t k;
 	bool ok;
 
@@ -207,7 +226,9 @@ static bool layout_of(const kpnp_tickstore_config *cfg, size_t page, ts_layout *
 		ok = ok && add_mul(&l->part[3u + k], cfg->entities, per_entity[k]);
 	}
 	ok = ok && add_mul(&l->part[7], cfg->clients, client);
-	for (k = 0u; k < 8u && ok; k++) {
+	ok = ok && add_mul(&l->part[8], (cfg->entities + 7u) / 8u, 1u);
+	ok = ok && add_mul(&kept, cfg->entities, sizeof(uint64_t)) && add_mul(&l->part[9], cfg->clients, kept);
+	for (k = 0u; k < 10u && ok; k++) {
 		ok = l->part[k] <= SIZE_MAX - ALIGN_FIXED;
 		l->part[k] = ok ? round_to(l->part[k], ALIGN_FIXED) : 0u;
 		ok = ok && add_mul(&l->total, l->part[k], 1u);
@@ -549,6 +570,95 @@ static ts_client *client_at(const kpnp_tickstore *ts, size_t client)
 	return ts != NULL && client < ts->cfg.clients ? &ts->client[client] : NULL;
 }
 
+/* ---- kept events (16) ---- */
+
+/* The kept events of client slot k: one entry an entity number. */
+static uint64_t *kept_of(const kpnp_tickstore *ts, size_t k)
+{
+	return ts->ev_kept + k * ts->cfg.entities;
+}
+
+/* Whether entity e's "event" compares signed: set by kpnp_tickstore_tick_row from the class it is given, so it is
+   that of the newest class whenever entity e has an event in the tick being kept. */
+static bool event_signed(const kpnp_tickstore *ts, size_t e)
+{
+	return ((ts->ev_signed[e / 8u] >> (e % 8u)) & 1u) != 0u;
+}
+
+static void event_sign_set(kpnp_tickstore *ts, size_t e, const kpnp_class *c, size_t field)
+{
+	uint8_t bit = (uint8_t)(1u << (e % 8u));
+	const kpnp_lfield *f = field != KPNP_ROWPACK_NONE ? kpnp_class_lfield(c, field) : NULL;
+
+	/* 7.3, 7.4: "event" is of type integer, two's complement in encodings 1 and 2, unsigned in encoding 0 */
+	if (f != NULL && (f->enc == 1u || f->enc == 2u)) {
+		ts->ev_signed[e / 8u] |= bit;
+	} else {
+		ts->ev_signed[e / 8u] &= (uint8_t)~bit;
+	}
+}
+
+/* Whether event a is greater than event b, as the field holds them. */
+static bool event_greater(uint64_t a, uint64_t b, bool sign)
+{
+	uint64_t flip = sign ? UINT64_C(1) << 63 : 0u;
+
+	return (a ^ flip) > (b ^ flip);
+}
+
+/* Entity e's event v (not 0) of the tick being kept, into every client slot with a snapshot kept in this level: an
+   entry of zero takes it, any other becomes the greater of the two, compared as the entity's class of this tick holds
+   them (the newer class when it changed). An entry that turns non-zero joins the slot's list, which past
+   KPNP_TICKSTORE_EVENT_LIST is marked full. A slot whose connection has ended is folded until the slot is reset (no
+   call says that a connection ended): the work is bounded by the slots, and its list may fill with no client behind
+   it. Protocol 32 keeps the greatest event of the frames a client is not sent in the same way. */
+static void events_fold(kpnp_tickstore *ts, size_t e, uint64_t v)
+{
+	bool sign = event_signed(ts, e);
+	size_t k;
+
+	for (k = 0u; k < ts->cfg.clients; k++) {
+		ts_evlist *l = &ts->client[k].ev;
+		uint64_t *x = kept_of(ts, k) + e;
+
+		if (l->kept == 0u) {
+			continue;
+		}
+		if (*x == 0u && l->full == 0u) {
+			if (l->n < KPNP_TICKSTORE_EVENT_LIST) {
+				l->e[l->n++] = (uint32_t)e; /* e is below the entities, at most 2^21 - 1 */
+			} else {
+				l->full = 1u;
+			}
+		}
+		if (*x == 0u || event_greater(v, *x, sign)) {
+			*x = v;
+		}
+	}
+}
+
+/* Every kept event of client slot k is zero again: the listed entries, or the whole array when the list is full
+   (counted in event_lists_full only when kept, a snapshot kept for the slot). kept says whether the slot then has a
+   snapshot kept in this level, and so is folded. */
+static void events_clear(kpnp_tickstore *ts, size_t k, bool kept)
+{
+	ts_evlist *l = &ts->client[k].ev;
+	uint64_t *x = kept_of(ts, k);
+	uint32_t i;
+
+	if (l->full != 0u) {
+		memset(x, 0, ts->cfg.entities * sizeof x[0]);
+		ts->st.event_lists_full += kept ? 1u : 0u;
+	} else {
+		for (i = 0u; i < l->n; i++) {
+			x[l->e[i]] = 0u;
+		}
+	}
+	l->n = 0u;
+	l->full = 0u;
+	l->kept = kept ? 1u : 0u;
+}
+
 /* ---- create, reset ---- */
 
 static void level_clear(kpnp_tickstore *ts)
@@ -577,6 +687,7 @@ static void level_clear(kpnp_tickstore *ts)
 		ts_client *c = &ts->client[k];
 		uint8_t *block = c->block;
 
+		events_clear(ts, k, false);
 		memset(c, 0, sizeof *c);
 		c->block = block;
 		c->tail = NONE;
@@ -594,6 +705,7 @@ static void level_clear(kpnp_tickstore *ts)
 static void lay_out(kpnp_tickstore *ts, uint8_t *base, const ts_layout *l)
 {
 	size_t at = l->part[0];
+	size_t block;
 	size_t k;
 
 	ts->dir = place(base, at);
@@ -609,11 +721,14 @@ static void lay_out(kpnp_tickstore *ts, uint8_t *base, const ts_layout *l)
 	ts->ev = place(base, at);
 	at += l->part[6];
 	ts->client = place(base, at);
-	at += ts->cfg.clients * sizeof(ts_client);
+	block = at + ts->cfg.clients * sizeof(ts_client);
 	for (k = 0u; k < ts->cfg.clients; k++) {
-		ts->client[k].block = ts->cfg.client_block != 0u ? base + at : NULL;
-		at += round_to(ts->cfg.client_block, ALIGN_FIXED);
+		ts->client[k].block = ts->cfg.client_block != 0u ? base + block : NULL;
+		block += round_to(ts->cfg.client_block, ALIGN_FIXED);
 	}
+	at += l->part[7];
+	ts->ev_signed = place(base, at);
+	ts->ev_kept = place(base, at + l->part[8]);
 }
 
 kpnp_result kpnp_tickstore_create(kpnp_arena *a, const kpnp_tickstore_config *cfg, kpnp_tickstore **out)
@@ -706,6 +821,7 @@ kpnp_result kpnp_tickstore_tick_row(kpnp_tickstore *ts, kpnp_entity e, const kpn
 	}
 	ts->idx_build[e.v] = ref.h;
 	ev = kpnp_rowpack_kept_out(c);
+	event_sign_set(ts, e.v, c, ev);
 	if (ev != KPNP_ROWPACK_NONE) {
 		ts->ev_build[e.v] = row[ev].v;
 	}
@@ -772,6 +888,7 @@ static void tick_keep(kpnp_tickstore *ts)
 		if (ts->ev_build[e] != 0u) {
 			ts->ev[e].v = ts->ev_build[e];
 			ts->ev[e].t = t;
+			events_fold(ts, e, ts->ev_build[e]);
 		}
 	}
 	ts->newest = ts->building;
@@ -882,6 +999,33 @@ kpnp_result kpnp_tickstore_event(const kpnp_tickstore *ts, kpnp_entity e, uint64
 	return KPNP_OK;
 }
 
+/* The contract is the header's. A slot with a snapshot kept in this level gives its kept event (events_fold), which
+   *last does not change. Any other slot gives the newest event when its tick is after *last (with last NULL, at the
+   newest tick), as a caller that sets the last tick by hand has it. */
+kpnp_result kpnp_tickstore_event_due(const kpnp_tickstore *ts, size_t client, kpnp_entity e, const kpnp_tick *last,
+                                     uint64_t *value)
+{
+	const ts_client *c = client_at(ts, client);
+	const ts_event *x;
+	bool due;
+
+	if (c == NULL || value == NULL || e.v >= ts->cfg.entities) {
+		return KPNP_E_INVALID;
+	}
+	if (c->ev.kept != 0u) {
+		*value = kept_of(ts, client)[e.v];
+		return KPNP_OK;
+	}
+	x = &ts->ev[e.v];
+	if (last != NULL) {
+		due = x->t.v > last->v;
+	} else {
+		due = ts->newest != NONE && x->t.v == ts->slot[ts->newest].t.v;
+	}
+	*value = x->v != 0u && due ? x->v : 0u;
+	return KPNP_OK;
+}
+
 /* ---- histories: the calls ---- */
 
 static void client_drop_all(kpnp_tickstore *ts, ts_client *c)
@@ -902,6 +1046,7 @@ kpnp_result kpnp_tickstore_client_reset(kpnp_tickstore *ts, size_t client, uint3
 		return KPNP_E_STATE;
 	}
 	client_drop_all(ts, c);
+	events_clear(ts, client, false);
 	c->cap = history < KPNP_TICKSTORE_HISTORY_MAX ? history : KPNP_TICKSTORE_HISTORY_MAX;
 	c->last.v = 0u;
 	c->base.v = 0u;
@@ -1074,6 +1219,7 @@ kpnp_result kpnp_tickstore_snap_end(kpnp_tickstore *ts, bool keep)
 	c->rec[c->n++] = o->rec;
 	c->last = o->rec.num;
 	ts->st.snaps_kept++;
+	events_clear(ts, o->client, true);
 	return KPNP_OK;
 }
 
