@@ -61,6 +61,7 @@
 #include "fuzz_check.h"
 #include "kpnp/diag.h"
 #include "kpnp_test_repl.h"
+#include "kpnp_test_wake_oracle.h"
 
 #define MAX_INPUT 4096u
 #define MAX_OPS 64u
@@ -1037,6 +1038,19 @@ static void closed_as_told(void)
 	CHECK(g_o.c_closed);
 }
 
+/* The server's wake time and due list against a scan of every connection (kpnp_test_wake_oracle.h), at the server's
+   time. */
+static void check_wake(const kpnp_server *s, kpnp_time_us now)
+{
+	char why[160];
+	bool same = kto_compare(s, now, why, sizeof why);
+
+	if (!same) {
+		(void)fprintf(stderr, "%s\n", why);
+	}
+	CHECK(same);
+}
+
 typedef void (*op_fn)(reader *in);
 
 static const op_fn g_ops[] = {
@@ -1065,6 +1079,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	for (ops = 0u; ops < MAX_OPS && in.at < in.n && !g_o.ended; ops++) {
 		g_ops[next_byte(&in) % COUNT_OF(g_ops)](&in);
 		take_events();
+		if (ops % (1u + data[0] % 3u) == 0u) { /* every operation, every second or every third, by the first byte */
+			check_wake(g_r.s.s, g_r.s.now);
+		}
 	}
 	closed_as_told();
 	kpnp_client_destroy(g_r.c.c);

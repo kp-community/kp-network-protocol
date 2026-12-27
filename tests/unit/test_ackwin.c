@@ -9,6 +9,7 @@
 #include "acutest.h"
 #include "base/kpnp_arith.h"
 #include "base/kpnp_count.h"
+#include "kpnp_test_rand.h"
 #include "sm/kpnp_ackwin.h"
 
 #define AT(us) kpnp_time_of(us)
@@ -1124,6 +1125,118 @@ static void wrap_of_the_period(void)
 	close_win();
 }
 
+/* ---- the earliest deadline the window keeps ---- */
+
+#define WAKE_SEEDS 8u
+#define WAKE_OPS 3000u
+#define WAKE_HISTORY 24u
+
+/* kpnp_ackwin_wake is the least of the acknowledgement due and every deadline of the datagrams the window still
+   tracks, and a deadline is asked for only below the count. */
+static bool wake_is_least(void)
+{
+	kpnp_time_us t = kpnp_ackwin_ack_due(win);
+	size_t n = kpnp_ackwin_pending(win);
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		kpnp_time_us d = kpnp_ackwin_pending_deadline(win, i);
+
+		t = kpnp_time_lt(d, t) ? d : t;
+	}
+	return kpnp_ackwin_wake(win).v == t.v && kpnp_ackwin_pending_deadline(win, n).v == UINT64_MAX &&
+		kpnp_ackwin_pending_deadline(win, n + 1u).v == UINT64_MAX;
+}
+
+/* One datagram sent at t: with a range or without, the period of the moment or one the caller gives. */
+static void wake_send(kpnp_test_rand *g, uint64_t t)
+{
+	uint64_t seq = kpnp_ackwin_next_seq(win).v;
+	uint64_t pick = kpnp_test_rand_next(g);
+	kpnp_dur_us period = pick % 3u == 0u ? DUR(100000u + pick / 3u % 1900000u) : NO_PERIOD;
+	kpnp_result r = pick / 7u % 4u == 0u ? send_plain(seq, t) : send_rng(seq, t, period);
+
+	TEST_CHECK(r == KPNP_OK || r == KPNP_E_LIMIT || r == KPNP_E_CLOSED);
+	if (r == KPNP_E_LIMIT) {
+		TEST_CHECK(send_plain(seq, t) == KPNP_OK);
+	}
+}
+
+/* An acknowledgement of a datagram not far below the last sent (now and then one not sent), its bits at random; the
+   call is repeated while the report says there is more. */
+static void wake_ack(kpnp_test_rand *g, uint64_t t)
+{
+	uint64_t next = kpnp_ackwin_next_seq(win).v;
+	uint64_t pick = kpnp_test_rand_next(g);
+	uint64_t back = pick % 8u;
+	uint32_t ack = (uint32_t)((next > back ? next - back : 0u) + (pick / 8u % 16u == 0u ? 3u : 0u));
+	uint32_t bits = (uint32_t)(kpnp_test_rand_next(g) & kpnp_test_rand_next(g));
+	size_t k;
+
+	ack_at(t, ack & 0xFFFFu, bits, (uint32_t)(pick / 128u % 30u));
+	TEST_CHECK(wake_is_least());
+	for (k = 0u; report.more && k < 64u; k++) {
+		ack_at(t, ack & 0xFFFFu, bits, (uint32_t)(pick / 128u % 30u));
+		TEST_CHECK(wake_is_least());
+	}
+}
+
+static void wake_time(uint64_t t)
+{
+	size_t k;
+
+	time_at(t);
+	TEST_CHECK(wake_is_least());
+	for (k = 0u; report.more && k < 64u; k++) {
+		time_at(t);
+		TEST_CHECK(wake_is_least());
+	}
+}
+
+/* One seeded sequence of sends, acknowledgements, datagrams received, time passing and loss by count and by time:
+   after each operation the kept earliest deadline answers as the walk over the entries does. */
+static void wake_seed(uint64_t seed)
+{
+	kpnp_test_rand g = kpnp_test_rand_seed(seed);
+	uint64_t t = 1000u;
+	uint16_t rx = 0u;
+	unsigned i;
+
+	open_win(WAKE_HISTORY);
+	TEST_CHECK(wake_is_least());
+	for (i = 0u; i < WAKE_OPS; i++) {
+		uint64_t pick = kpnp_test_rand_next(&g);
+
+		t += pick % 7u == 0u ? 0u : pick / 7u % 400000u;
+		switch (pick / 3000u % 5u) {
+		case 0:
+		case 1:
+			wake_send(&g, t);
+			break;
+		case 2:
+			wake_ack(&g, t);
+			break;
+		case 3:
+			wake_time(t);
+			break;
+		default:
+			rec(rx++, pick / 11u % 2u == 0u, t);
+			break;
+		}
+		TEST_CHECK(wake_is_least());
+	}
+	close_win();
+}
+
+static void wake_is_the_least_deadline(void)
+{
+	uint64_t seed;
+
+	for (seed = 1u; seed <= WAKE_SEEDS; seed++) {
+		wake_seed(seed);
+	}
+}
+
 TEST_LIST = {
 	{ "rx_classify_wrap", rx_classify_wrap },
 	{ "rx_duplicates_and_the_highest", rx_duplicates_and_the_highest },
@@ -1172,5 +1285,6 @@ TEST_LIST = {
 	{ "rtt_ring_of_send_times", rtt_ring_of_send_times },
 	{ "wrap_of_the_sequence", wrap_of_the_sequence },
 	{ "wrap_of_the_period", wrap_of_the_period },
+	{ "wake_is_the_least_deadline", wake_is_the_least_deadline },
 	{ NULL, NULL }
 };

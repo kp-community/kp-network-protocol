@@ -61,6 +61,7 @@
 #include "kpnp_test_alloc.h"
 #include "kpnp_test_dgram.h"
 #include "kpnp_test_random.h"
+#include "kpnp_test_wake_oracle.h"
 
 #define MAX_INPUT 4096u
 #define MAX_OPS 160u
@@ -902,6 +903,23 @@ static void no_silent_pending(void)
 	}
 }
 
+/* The server's wake time and due list against a scan of every connection (kpnp_test_wake_oracle.h), at the server's
+   time. */
+static void check_wake(const kpnp_server *s, kpnp_time_us now)
+{
+	char why[160];
+	bool same = kto_compare(s, now, why, sizeof why);
+
+	if (!same) {
+		(void)fprintf(stderr, "%s\n", why);
+	}
+	CHECK(same);
+}
+
+/* The comparison runs after every operation when the first byte's bit 7 is set (wake_each), else where an operation
+   settles the server, as a loop that asks for its wake. */
+static bool wake_each;
+
 /* 5.5, 5.6: every connection polled and every event taken, twice (the events taken may have let a backlog through):
    the wake is later than now, unless a poll stopped at POLL_MAX. Returns the wake. */
 static uint64_t settle(void)
@@ -913,6 +931,7 @@ static uint64_t settle(void)
 	g.poll_capped = false;
 	poll_all();
 	take_events();
+	check_wake(g.s, kpnp_time_of(g.now));
 	w = kpnp_server_wake(g.s).v;
 	CHECK(w > g.now || g.poll_capped);
 	return w;
@@ -1071,9 +1090,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	cur.n = size;
 	cur.at = 2u;
 	init_run(data[0], data[1]);
+	wake_each = (data[0] & 0x80u) != 0u;
 	while (ops < MAX_OPS && fz_cur_u8(&cur, &op)) {
 		ops++;
 		g_ops[op & 0x0Fu](&cur, op);
+		if (wake_each) {
+			check_wake(g.s, kpnp_time_of(g.now));
+		}
 	}
 	end_run();
 	return 0;

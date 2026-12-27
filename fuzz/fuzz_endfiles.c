@@ -51,6 +51,7 @@
 #include "fuzz_check.h"
 #include "kpnp/kpnp.h"
 #include "kpnp_test_files.h"
+#include "kpnp_test_wake_oracle.h"
 #include "server_harness.h"
 #include "sm/kpnp_params.h"
 
@@ -839,6 +840,19 @@ static const op_fn g_ops[16] = {
 	op_serve_fail_fn, op_level_fn, op_close_fn, op_natural, op_run_fn, op_probe_fn, op_round, op_round,
 };
 
+/* The server's wake time and due list against a scan of every connection (kpnp_test_wake_oracle.h), at the server's
+   time. */
+static void check_wake(const kpnp_server *s, kpnp_time_us now)
+{
+	char why[160];
+	bool same = kto_compare(s, now, why, sizeof why);
+
+	if (!same) {
+		(void)fprintf(stderr, "%s\n", why);
+	}
+	CHECK(same);
+}
+
 static void end_run(void)
 {
 	kpnp_conn_stats st;
@@ -884,6 +898,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	while (ops < MAX_OPS && cur_u8(&cur, &op)) {
 		ops++;
 		g_ops[op & 0x0Fu](&cur);
+		if (ops % (1u + data[0] % 3u) == 0u) { /* every operation, every second or every third, by the first byte */
+			check_wake(g.s.s, g.s.now);
+		}
 	}
 	end_run();
 	return 0;

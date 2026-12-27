@@ -948,7 +948,8 @@ static void lab_switches(esim_world *w, const esim_lab_cfg *lab)
 	w->plain_alloc = lab->plain_alloc;
 }
 
-static void execute(const esim_scenario *sc, const esim_lab_cfg *lab, bool due_only, esim_report *rep)
+static void execute(const esim_scenario *sc, const esim_lab_cfg *lab, bool due_only, uint32_t wake_oracle,
+	esim_report *rep)
 {
 	esim_world *w = calloc(1u, sizeof *w);
 	kpnp_test_alloc *a = calloc(1u, sizeof *a);
@@ -964,6 +965,7 @@ static void execute(const esim_scenario *sc, const esim_lab_cfg *lab, bool due_o
 	w->sc = sc;
 	w->alloc = a;
 	w->due_only = due_only;
+	w->wake_every = wake_oracle;
 	kpnp_test_alloc_init(a, 0u, 0u);
 	sim_clock_init(&w->clock);
 	sim_trace_init(&w->trace);
@@ -1007,12 +1009,12 @@ static void execute(const esim_scenario *sc, const esim_lab_cfg *lab, bool due_o
 	free(a);
 }
 
-void esim_execute(const esim_scenario *sc, bool due_only, esim_report *rep)
+void esim_execute(const esim_scenario *sc, bool due_only, uint32_t wake_oracle, esim_report *rep)
 {
-	execute(sc, NULL, due_only, rep);
+	execute(sc, NULL, due_only, wake_oracle, rep);
 }
 
 void esim_execute_lab(const esim_scenario *sc, const esim_lab_cfg *lab, esim_report *rep)
 {
-	execute(sc, lab, false, rep);
+	execute(sc, lab, false, 0u, rep);
 }
