@@ -475,10 +475,11 @@ static void page_from_the_classes(void)
 
 /* ---- memory ---- */
 
-/* What a store of the least entity numbers (2048) takes in its fixed part for the kept events of conns client
-   slots: E x 8 + KPNP_TICKSTORE_EVENT_HEAD bytes a slot, and a bit an entity number for whether its "event"
-   compares signed. A configured budget not raised by as much leaves the store fewer pages. */
-#define KEPT_EVENTS(conns) ((size_t)(conns) * (2048u * 8u + KPNP_TICKSTORE_EVENT_HEAD) + 2048u / 8u)
+/* What a store of the least entity numbers (2048) takes in its fixed part beyond its rows: the kept events of conns
+   client slots, E x 8 + KPNP_TICKSTORE_EVENT_HEAD bytes a slot; a bit an entity number for whether its "event"
+   compares signed; and KPNP_TICKSTORE_AFRESH_BYTES an entity number for its afresh mark. A configured budget not
+   raised by as much leaves the store fewer pages. */
+#define KEPT_EVENTS(conns) 	((size_t)(conns) * (2048u * 8u + KPNP_TICKSTORE_EVENT_HEAD) + 2048u / 8u + 2048u * KPNP_TICKSTORE_AFRESH_BYTES)
 
 /* tick_store_budget holds the level blocks, two a connection of at most a quarter of its share each, and the store
    the rest; 0 gives each block the default. */
