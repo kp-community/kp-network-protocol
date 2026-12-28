@@ -12,7 +12,10 @@
    gets a record when it is new to the client (head bit 1, from zero), of another class than the base holds (head bit
    1), or changed (the fields that differ, from the base's row); an entity the base holds that the snapshot does not
    is removed. A record from the base leaves out every fresh field (8.2), even one that differs: an entity whose only
-   change is in fresh fields gets no record, and the snapshot holds its newest row. An entity whose row the base
+   change is in fresh fields gets no record, and the snapshot holds its newest row. An entity of a class with a fresh
+   field that the base holds but that a snapshot kept for the client above the base did not hold gets a record with
+   head bit 1 (kpnp_tickstore_absent_after), even when its row is the base's, as one marked afresh does, so that the
+   client starts it from its present fresh values; held back, it shows the base's (8.4). An entity whose row the base
    holds unchanged costs one comparison of row references, or of packed bytes once a tick for every client with the
    same base row, and no field is decoded: the record of a pair of rows is computed once a tick and shared by every
    client whose base holds the same row (kpnp_snapenc_stats). An entity of visible that the newest tick does not

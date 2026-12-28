@@ -223,6 +223,7 @@ struct kpnp_server {
 	uint64_t shadow_skipped;         /* rows judged and packed with no compare because their entity rests */
 	uint64_t ts_level;               /* the level_gen whose ticks it holds */
 	size_t ts_entities;              /* the entity numbers it was made for */
+	bool ts_presence;                /* it keeps presence (a class of the level had a fresh field when it was made) */
 	size_t ts_page;                  /* its page */
 	bool ts_fixed;                   /* a tick of the level is stored, and ts_count is the level's capacity */
 	size_t ts_count;                 /* the level's capacity: its entity_capacity, else the first stored tick's count */

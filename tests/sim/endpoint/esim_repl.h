@@ -91,7 +91,12 @@
    steady window of a lab run, and their entities new to the client), ev_greater (of ev_arrived, the events whose
    window between two snapshots held a newer event that was smaller: where the greatest and the newest differ),
    afresh_taken, afresh_deferred and afresh_streak (in a world of "afresh 1": the records of entities that stay that
-   started afresh, the snapshots that deferred one, and the most consecutive deferrals of one entity, esim_fresh.h). */
+   started afresh, the snapshots that deferred one, and the most consecutive deferrals of one entity, esim_fresh.h),
+   returned_taken, returned_stale, returned_held and stale_starts (in a world with fresh fields: the entities that
+   returned to a client's view, a snapshot made for it after the base not holding them, whose record was sent, of those
+   the ones whose base's fresh values were not the world's, and the ones whose record was held back, 8.4; and the
+   entities shown that the client's snapshot before did not show, with fresh values that are not the tick's, a held
+   return apart: zero where the rule holds). A fact of one client is named with its name before it: "c0.g_max". */
 
 #ifndef ESIM_REPL_H
 #define ESIM_REPL_H
@@ -108,6 +113,7 @@
 #include "lab_alloc.h"
 
 #define ESIM_REPL_RING 64u   /* ticks and made views kept: 6.4 s at the classic tick */
+#define ESIM_REPL_PRES 64u   /* the newest snapshots made for a client whose entities are kept (esim_rpeer.pres) */
 #define ESIM_REPL_SLOTS 34u  /* version slots: a base is at most 32 below a snapshot (history kept at 32) */
 #define ESIM_REPL_LATE 9u    /* the class number of the late class */
 #define ESIM_REPL_LATE_TABLE 40u /* the table number of the table declared after READY */
@@ -168,6 +174,11 @@ typedef struct esim_rcount {
 	uint64_t afresh_taken;  /* "afresh 1": entities that stay whose record started afresh (esim_fresh_taken) */
 	uint64_t afresh_deferred; /* and the snapshots that showed one deferred (esim_fresh_deferred) */
 	uint64_t afresh_streak; /* the most consecutive snapshots one entity was deferred in */
+	uint64_t returned_taken; /* entities that returned (8.2) whose record was sent: shown with the world's values */
+	uint64_t returned_stale; /* of those, the ones whose base's fresh values were not the world's */
+	uint64_t returned_held;  /* entities that returned whose record was held back (8.4): shown as the base has them */
+	uint64_t stale_starts;   /* entities not in the client's snapshot before, shown with fresh values that are not the
+	                            tick's, and not held back: the rule failing */
 } esim_rcount;
 
 /* One peer's side of the world: the server's engine's and the client's engine's. */
@@ -183,6 +194,10 @@ typedef struct esim_rpeer {
 	                              PARAM); 0: none */
 	kpnp_session_snap_counts counts; /* the connection's, as last read (white-box) */
 	esim_made made[ESIM_REPL_RING];
+	uint8_t *pres;             /* [ESIM_REPL_PRES][2][edicts / 8 + 1]: for each of the newest snapshots made, by number
+	                              modulo ESIM_REPL_PRES, the entities its entries hold, and of those the ones that
+	                              are the base's row (held back); filled from the store's entries (white-box) */
+	uint64_t pnum[ESIM_REPL_PRES]; /* the number each of them is of; 0: none */
 	/* the client's engine */
 	uint64_t level;            /* the serial of its newest LEVEL */
 	esim_rqueue reads;         /* the snapshot events its next frame reads (a client with frames) */

@@ -531,12 +531,21 @@ static kpnp_result record_faults(se_walk *w, kpnp_entity e, const kpnp_class *cl
 	return KPNP_OK;
 }
 
-/* Whether the record of entity x starts from the base: the base holds a row of it, of class cls (read into *rb), and
-   the entity was not marked afresh at a tick after that row's own (8.2, kpnp_tickstore_afresh_after). */
+/* 8.2: entity e, which the base holds, was missing from a snapshot kept for the client above the base, in a class
+   with a fresh field: the fresh fields the client holds for it can be older than the base's row
+   (kpnp_tickstore_absent_after). */
+static bool returned(const se_walk *w, kpnp_entity e, const kpnp_class *cls)
+{
+	return cls->has_fresh && kpnp_tickstore_absent_after(w->ts, w->in->client, e, w->base.num);
+}
+
+/* Whether the record of entity x starts from the base: the base holds a row of it, of class cls (read into *rb), the
+   entity was not marked afresh at a tick after that row's own (8.2, kpnp_tickstore_afresh_after), and it did not
+   return to the client's view after the base (returned). */
 static bool from_base(const se_walk *w, const se_ent *x, const kpnp_class *cls, kpnp_tickstore_row *rb)
 {
 	return x->b.h != 0u && kpnp_tickstore_row_get(w->ts, x->b, rb) == KPNP_OK && rb->cls.v == cls->id.v &&
-	       !kpnp_tickstore_afresh_after(w->ts, x->e, rb->tick);
+	       !kpnp_tickstore_afresh_after(w->ts, x->e, rb->tick) && !returned(w, x->e, cls);
 }
 
 /* An entity the newest tick holds as row n of class cls, the base holding row b of it or not. */

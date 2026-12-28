@@ -1,7 +1,9 @@
 # repl-fresh: four clients follow a classic world whose entity class declares old_origin fresh (8.2), and whose
 # level states its entity numbers as the capacity of a tick that gives the rows up to the highest entity in use, plus
 # one. Every snapshot a client completes is judged as in the other worlds, and its fresh values by this library's
-# rule: an entity that stays has its base's value, an entity new to the client the world's at the snapshot's tick.
+# rule: an entity that stays has its base's value, an entity new to the client the world's at the snapshot's tick,
+# and so has one that returned: a snapshot made for the client after the base did not hold it (8.2), whether that
+# snapshot reached the client or not, where its record was not held back (8.4).
 #
 # a0 and a1 are on a link that loses and delays, so their bases are often older than one snapshot and entities come
 # and go between a base and a snapshot. b0 loses every datagram it sends for four seconds: it gets no acknowledgement,
@@ -40,4 +42,4 @@ expect world ev_lost = 0
 expect world ev_greater > 0
 expect world no_room = 0
 
-hash: 654ee7b5ea7d1371038a287c3cc8c61f057acdc39193ff749902a30a716d29b4
+hash: pending

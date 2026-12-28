@@ -3,7 +3,8 @@
 # tick before, or its number had no row of its class then, as an engine marks a beam (16). The judge's rule for the
 # fresh values is then that a client shows those of the tick of the row it holds: the world's at the snapshot's tick
 # for a record of that tick, its base's for a record held back (8.4); an ordinary record sent after a mark is a
-# breach, and so is a deferral that is never ended.
+# breach, and so is a deferral that is never ended. An entity that returned to a client's view, a snapshot made for it
+# after the base not holding it (8.2), is judged as one marked, whether its row was marked or not.
 #
 # h0 and h1 state the smallest mtu and see more of the world than four parts of a snapshot with a base carry: the
 # server holds records back, marked ones among them, and each is taken within the bound. l0 and l1 are on a link
@@ -42,4 +43,4 @@ expect world evictions > 0
 expect world no_base > 0
 expect world no_room = 0
 
-hash: c0b8567c2ea71919217339c50fcf5c1327e990de9bb40a9898898dc163f016ae
+hash: pending
