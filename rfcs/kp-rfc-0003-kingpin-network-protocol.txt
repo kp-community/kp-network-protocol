@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -19
+Category: Standards Track                                      Draft -20
 Updates: none                                              December 2026
 
 
@@ -255,7 +255,7 @@ Table of Contents
 
    Argument split:  The rules by which a line of bytes is cut into
       arguments, used for the connect request and for stuffed text
-      (Section 4.1.1).
+      read by the registry (Section 4.1.1).
 
    Connection:  The association between one client and one server from
       the server's answer (Section 4.2) until it is closed.
@@ -432,7 +432,7 @@ Table of Contents
    arguments as protocol 32 for every request a conforming client
    sends.  The split cuts a line of bytes into arguments.  Section 4.1
    says what the line of a connect request is, and Section 9.4 uses
-   the split for stuffed text.
+   the split for stuffed text that a client reads by the registry.
 
    o  The bytes 0x01 to 0x20 separate arguments.  Several of them in a
       row are one separation, and those before the first argument and
@@ -833,7 +833,10 @@ Table of Contents
    prefix "KP" is reserved for extensions defined by the Community
    Kingpin project.  Examples: "KP_SEAL_V1", "MYMOD_DRAFT_RAGDOLL_2".  A
    final name identifies one contract for ever; a changed contract
-   takes a name with a higher version.  Features are named, and not
+   takes a name with a higher version.  A draft name's contract can
+   change only under a new draft number; an addition that only its
+   users observe MAY instead take a draft name of its own, leaving the
+   first name's contract as it was.  Features are named, and not
    given bits in a fixed word, because small fixed spaces of that kind
    run out [RFC6709].
 
@@ -1896,6 +1899,13 @@ Table of Contents
    client shows a field that refers to an empty entry as it shows
    "none", until the entry is set.
 
+   A server MAY set an entry for one client only, and MAY set it again
+   for that client.  Its next TABLESET of that entry for every client
+   replaces the value, and a new level starts from the values that
+   every client is sent.  The value counts against that client's
+   limits (Section 7.6).  A client cannot tell such a TABLESET from
+   one that every client is sent, and applies it in the same way.
+
    Neither side waits for a TABLESET: the server does not hold a
    snapshot or an event back until one is acknowledged, and the client
    does not hold one back until it arrives.  A snapshot, or an event
@@ -1961,7 +1971,7 @@ Table of Contents
       ranges of [P32] count in the same sum);
 
    o  let the bytes of all the table values that are set at one time
-      pass "max_table_bytes".
+      on a connection pass "max_table_bytes".
 
    Every class counts against "max_classes", whatever its kind, a kind
    the client does not know included.
@@ -2302,9 +2312,11 @@ Table of Contents
    by the client and readable by a tool that knows nothing of the mod.
 
    The sounds that a server's own code starts for the game travel as
-   events of the class "kp.sound" on every level.  Section 16 gives
-   its fields and says how the sound message of protocol 32 maps onto
-   them.
+   events of the class "kp.sound" on every level, and so does a sound
+   message that a game module writes itself, when the server carries
+   the meaning of its unit (Section 9.2).  Section 16 gives the
+   fields of "kp.sound" and says how the sound message of protocol 32
+   maps onto them.
 
 9.2.  Legacy Messages
 
@@ -2338,12 +2350,35 @@ Table of Contents
    The unit that a server handles is the bytes that the game module
    handed over in one send call of [GAMEAPI].  The server looks at the
    first byte of each unit, as protocol 32 servers do, and at nothing
-   else in it.  When the first byte is 9 the server closes the
-   client's connection with reason 0, and when it is 10 with reason 6,
-   which is what those two messages make a protocol 32 client do.
-   When it is another number that the table does not list, the server
-   MUST NOT send the unit.  A send call that hands over no byte makes
-   no unit, and the server sends nothing for it.
+   else in it, but for the carrying below.  When the first byte is 9
+   the server closes the client's connection with reason 0, and when
+   it is 10 with reason 6, which is what those two messages make a
+   protocol 32 client do.  When it is another number that the table
+   does not list, the server MUST NOT send the unit.  A send call that
+   hands over no byte makes no unit, and the server sends nothing for
+   it.
+
+   A server MAY instead carry the meaning of such a unit when the unit
+   holds exactly one message, of one of these two kinds:
+
+   o  a sound message (11), as an event of "kp.sound" to that client,
+      by the mapping of Section 16;
+
+   o  a configuration-string message (15), as a TABLESET to that client
+      only (Section 7.5) of the registered table whose range of
+      configuration strings of [P32] holds the index (Section 14.3).
+      For an index within a text that protocol 32 lays across several
+      configuration strings, such as the status bar, the value is the
+      entry of that text as the client would read it after the
+      message.
+
+   The server reads the message as a client reads it, and cuts a
+   string as a protocol 32 client cuts the string of that index.  A
+   unit that holds more than the one message, whose message the server
+   cannot read, or whose values the event or the table cannot hold, is
+   not sent.  The event travels in stream 0 when the game module sent
+   the unit reliably, and directly in a datagram otherwise; a TABLESET
+   always travels in stream 0.
 
    A LEGACY body holds one or more units, each unchanged, in the order
    of their send calls.  A server SHOULD join into one LEGACY the
@@ -2352,7 +2387,10 @@ Table of Contents
    length and a serial.  The server applies the test of the first byte
    to each unit before it joins them, so a joined body never hides a
    unit from the test.  A server MUST NOT change the order in which
-   units sent in the same way, reliably or not, reach the client.
+   units sent in the same way, reliably or not, reach the client.  A
+   unit whose meaning the server carries is not among those units: its
+   event or TABLESET can reach the client before or after the units
+   sent beside it in the same way, as any event or TABLESET can.
 
    A client MUST treat a LEGACY body that does not end exactly at the
    end of a protocol 32 message, or that holds a message the table
@@ -2454,17 +2492,20 @@ Table of Contents
    item is of another kind, or that has no item, is not sent.  The
    write calls make no unit whose first item is cut short or
    malformed.  Such a unit is not sent, and the server reports the
-   fault; it is not a result of the test of Section 9.2.  A server MAY
-   use GAMEDATA on an open level too.  It SHOULD use LEGACY there,
-   because every item is a byte longer than the value protocol 32
-   sends for it.  The same holds for a level that is not open only
-   because of its map.
+   fault; it is not a result of the test of Section 9.2.  A server
+   that carries a unit's meaning (Section 9.2) reads its items as a
+   client reads them.  A server MAY use GAMEDATA on an open level too.
+   It SHOULD use LEGACY there, because every item is a byte longer
+   than the value protocol 32 sends for it.  The same holds for a
+   level that is not open only because of its map.
 
 9.4.  Stuffed Text
 
    Message 13 of protocol 32 hands a client text to run as console
-   commands.  A KPNP client MUST NOT run that text as console text.  It
-   reads the text in the following steps.
+   commands.  A KPNP client MUST NOT run that text as console text,
+   except as this section allows below for a client that would
+   continue as a protocol 32 client.  A client that does not run it
+   acts on the registry: it reads the text in the following steps.
 
    1.  It takes the text of each message 13 on its own.  A command
        never continues from one message into the next: the end of a
@@ -2493,20 +2534,40 @@ Table of Contents
        registry of Section 16, each of which has one fixed action and
        the words it takes there.
 
-   The client MUST act only on a command whose first word is in the
-   registry and whose further words are those its entry takes.  It
-   MUST discard any other command without running any part of it.  A
-   client SHOULD tell the user once in each level that a command was
-   discarded and which, because a mod that relies on it will not
-   behave as its author meant and the user would otherwise have no
-   way to see why.
+   A client that acts on the registry MUST act only on a command whose
+   first word is in the registry and whose further words are those its
+   entry takes.  It MUST discard any other command without running any
+   part of it.  It SHOULD tell the user once in each level that a
+   command was discarded and which, because a mod that relies on it
+   will not behave as its author meant and the user would otherwise
+   have no way to see why.
+
+   A client that would continue as a protocol 32 client on this
+   server's answer, had the server not answered its connect word
+   (Section 4.3), MAY instead run the text of message 13 as it runs
+   that message on protocol 32, under the restrictions it applies
+   there, since the server can have it do so by not answering.  Such a
+   client applies this to every message 13 of the connection and runs
+   each as protocol 32 does.  The steps above do not apply to it:
+   whether a command continues from one message into the next is as
+   its protocol 32 has it, and a server that wants a command acted on
+   sends it whole in one message, as step 1 says.  On a KPNP connection
+   such a client MUST NOT run "changing" and "precache", the commands
+   with which protocol 32 drives its sign-on and level change, because
+   Section 11 replaces them.  It MUST NOT run or act on a text that
+   begins with the byte 0x7F followed by "p" and a space: that is not
+   console text on protocol 32 either, but a message that kpded2 sends
+   to the clients that ask for it, and kpded2 does not speak KPNP.  A
+   client playing a demo acts only on the registry.  A server MUST NOT
+   rely on a client running, or not running, stuffed text outside the
+   registry.
 
    A KPNP server MUST NOT run the sign-on and level change of protocol
    32 on a KPNP connection, because Section 11 replaces them, and so
    sends none of the stuffed text with which it would drive them itself.
    Stuffed text that a game module writes is carried as the module gave
-   it (Section 9.2), and a KPNP client discards what the registry does
-   not hold.
+   it (Section 9.2), and a client that acts on the registry discards
+   what it does not hold.
 
 9.5.  Client Events
 
@@ -3150,7 +3211,12 @@ Table of Contents
    LEGACY, except on a level beyond protocol 32, where they are
    delivered as GAMEDATA items (Section 9.2).  A server MUST NOT
    alter, reorder or reinterpret those bytes for a KPNP client, beyond
-   the test of their first byte in Section 9.2.  A classic module that
+   the test of their first byte and the carrying of a unit's meaning,
+   both in Section 9.2.  A client that would continue as a protocol 32
+   client can run the stuffed text that the module writes as it runs
+   it on protocol 32 (Section 9.4), so that the text has the effect on
+   it that it has on a protocol 32 client; a client that acts on the
+   registry acts only on the registered words.  A classic module that
    a 64-bit server runs in the game host is treated in the same way.
 
    For a level run by a classic module the server declares the classes
@@ -3307,11 +3373,17 @@ Table of Contents
    Sections 7 to 9 have already bounded.
 
    A protocol 32 server can make a client run console commands of the
-   server's choosing.  A KPNP client does not run such text: it acts
-   only on a short list of words whose actions are fixed and cannot
-   change a setting, a key binding or a file (Section 9.4).  The list
-   is part of the registry, and the policy for adding to it is in
-   Section 16.
+   server's choosing.  A client that acts on the registry does not run
+   such text: it acts only on a short list of words whose actions are
+   fixed and cannot change a setting, a key binding or a file
+   (Section 9.4).  The list is part of the registry, and the policy for
+   adding to it is in Section 16.  A client that would continue as a
+   protocol 32 client gains nothing from that rule, since a server can
+   have it take protocol 32 by not answering its connect word
+   (Section 4.3, its first reading).  Section 9.4 lets such a client
+   run the text under the restrictions it applies to protocol 32,
+   which are then its protection: a KPNP server's text reaches no
+   further than a protocol 32 server's.
 
    Files reach a client only through the manifest.  Section 12.5
    limits their names, types and total size and checks their content
@@ -3402,8 +3474,9 @@ Table of Contents
    from its base (Section 4.7) and the names under its prefix need no
    registration; a party MAY register them so that others can find
    them.  Extension names and prefixes are registered in the registry
-   of [KPRFC2], not here.  A name that is also listed in HELLO is
-   marked as such in that registry.
+   of [KPRFC2], not here, those that only HELLO carries included; each
+   entry there says whether its name is passed to the game interface's
+   lookup, listed in HELLO, or both.
 
    An entry for a field name gives its type (Section 7.4), its unit
    and its meaning, and it can give the range of values the field
@@ -3643,10 +3716,11 @@ Table of Contents
       split (Section 4.1.1) sends nothing.  Otherwise the text is the
       bytes of the command after the first word, without the separator
       bytes that precede and follow it; double quotes and every other
-      byte are kept as they are, and nothing is expanded.  The client
-      sends the text to the server as a COMMAND (Section 10).  A text
-      longer than the 1023 bytes that COMMAND can carry makes the
-      command a discarded one (Section 9.4), and nothing is sent.
+      byte are kept as they are.  A client that acts on the registry
+      expands nothing (Section 9.4).  The client sends the text to the
+      server as a COMMAND (Section 10).  A text longer than the 1023
+      bytes that COMMAND can carry makes the command a discarded one
+      (Section 9.4), and nothing is sent.
       Appendix A.2 has examples.
 
    disconnect:  "disconnect", and any further words, which the client
@@ -4187,11 +4261,13 @@ Appendix B.  Open Issues
 
    B.32 to B.49 were resolved on 2026-12-20 by the editor on the
    owner's delegation; the owner may reverse any of them.  B.45 has a
-   second resolution of 2026-12-23 by the owner.  B.50 to B.66 are
-   open; B.54 asks again the question that B.31 settled, and B.57 has
-   been put to the owner.  B.65 and B.66 were opened as B.62 and B.63
-   by the Draft -16 of 2026-12-24, whose numbers the Draft -16 of
-   2026-12-25 gave to two other items (Appendix C, Draft -19).
+   second resolution of 2026-12-23 by the owner, and B.22 a second
+   resolution of 2026-12-27 by the owner.  B.50 to B.66 are open but
+   B.59, which the owner resolved on 2026-12-27; B.54 asks again the
+   question that B.31 settled, and B.57 has been put to the owner.
+   B.65 and B.66 were opened as B.62 and B.63 by the Draft -16 of
+   2026-12-24, whose numbers the Draft -16 of 2026-12-25 gave to two
+   other items (Appendix C, Draft -19).
 
    B.1.  Name and identifier.  The text uses the name "Kingpin Network
          Protocol", the word "kpnp", the demo signature "KPNP" and
@@ -4534,6 +4610,17 @@ Appendix B.  Open Issues
          that needs a setting changed asks the player.
          Resolved (2026-12-16): the owner adopted the recommendation;
          the follow-up it names (the survey of mods) stays open.
+         Resolved again (2026-12-27), by the owner's decision, which
+         reverses the first: a live KPNP connection runs a server's
+         stuffed text as protocol 32 does, with protocol 32's
+         refusals.  The survey found that the multiplayer mods stuff
+         settings, setting and version checks answered as commands,
+         configuration files and an error exit; the stock game stuffs
+         "play".  Section 9.4 lets a client that would continue as
+         protocol 32 run such text as it does on protocol 32; a client
+         that is not also a protocol 32 client, and a client playing a
+         demo, keep the registry.  The 1.23.0 client expanded "$" in a
+         registry "cmd", against Section 16's text.
 
    B.23. Fixed ceilings as parameters.  The owner asked whether the
          fixed numbers of Draft -00 fit "don't be held in bounds" and
@@ -5206,6 +5293,10 @@ Appendix B.  Open Issues
          Recommendation: the second, because it carries what the game
          module meant by the route that the rest of the document uses,
          and a unit that holds anything else is still dropped.
+         Resolved (2026-12-27), by the owner: the second option,
+         extended to a unit of one sound message, carried as a sound
+         event, and to one client's entry: the TABLESET goes to the
+         client the unit was for (Sections 7.5 and 9.2).
 
    B.60. Registered layouts of "parts" and "lighting".  A value of
          these fields is the run of bytes that protocol 32 sends for
@@ -6393,3 +6484,75 @@ Appendix C.  Change Log
       for the game interface and for KPNP) and B.63 (a movement name of
       a draft extension), are B.65 and B.66 here.  B.64 keeps its
       number.  No other item is renumbered, and B.62 to B.66 are open.
+
+   Draft -20 (2026-12-28): the owner's decisions of 2026-12-27 on
+   stuffed text (B.22, resolved again) and on a game module's own sound
+   and configuration-string messages (B.59), and a rule for draft
+   extension names.  Between two peers built to Draft -19 no byte on
+   the wire changes.  A server built to this draft can send a sound
+   event, or a TABLESET for one client, in place of a unit that a
+   server built to Draft -19 drops; a client built to Draft -19 reads
+   each as any event or TABLESET.  A client built to this draft that
+   would continue as a protocol 32 client can act on more of a
+   server's stuffed text than one built to Draft -19.
+
+   o  Sections 2 and 4.1.1: the argument split is used for stuffed
+      text that a client reads by the registry.
+
+   o  Section 4.7: a draft name's contract changes only under a new
+      draft number; an addition that only its users observe can take a
+      draft name of its own instead.
+
+   o  Section 7.5: a server may set an entry for one client only, and
+      set it again; its next TABLESET of the entry for every client
+      replaces it, a new level starts from the values every client is
+      sent, and the value counts against that client's limits.
+      Section 7.6: "max_table_bytes" counts the values set on a
+      connection.
+
+   o  Section 9.1: a sound message that a game module writes itself
+      travels as an event of "kp.sound" when the server carries its
+      unit.
+
+   o  Section 9.2: the server looks past the first byte of a unit only
+      to carry its meaning.  A server may carry a unit whose first
+      byte the table does not list, when it holds exactly one sound
+      message or one configuration-string message, as a "kp.sound"
+      event or as a TABLESET to that client only, a string within the
+      status bar as the status bar's entry as that client would read
+      it, cut as a protocol 32 client cuts the string; a unit it
+      cannot carry so is not sent.  A carried unit does not keep its
+      place among the units of LEGACY or GAMEDATA.
+
+   o  Section 9.3: a server that carries a unit's meaning reads its
+      items as a client reads them.
+
+   o  Section 9.4: the requirements of the steps bind a client that
+      acts on the registry.  A client that would continue as a
+      protocol 32 client on the server's answer, had the server not
+      answered its connect word, may run the text of every message 13
+      as it runs it on protocol 32, under the restrictions it applies
+      there; it does not run "changing" and "precache" on a KPNP
+      connection, nor run or act on text that begins with the byte
+      0x7F followed by "p" and a space.  A client playing a demo acts
+      only on the registry.  A server does not rely on a client
+      running, or not running, stuffed text outside the registry.
+
+   o  Section 14.3: a server alters a classic module's bytes for a
+      KPNP client only by the test of their first byte and the
+      carrying of a unit's meaning; a client that would continue as a
+      protocol 32 client can run the module's stuffed text as protocol
+      32 does.
+
+   o  Section 15: the registry rule protects a client that acts on the
+      registry; a client that would continue as a protocol 32 client
+      is protected by its restrictions on protocol 32.
+
+   o  Section 16: a client that acts on the registry expands nothing
+      in "cmd".  The registry of KP-RFC 0002 holds the extension names
+      that only HELLO carries too, and each entry there says whether
+      its name is passed to the game interface's lookup, listed in
+      HELLO, or both.
+
+   o  Appendix B: B.22 resolved again and B.59 resolved, both by the
+      owner on 2026-12-27.
