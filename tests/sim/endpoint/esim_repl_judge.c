@@ -546,18 +546,22 @@ static bool removed_return(const judge *j, uint32_t e)
 }
 
 /* An entity neither the snapshot (dn) nor the tick (want) nor the base holds is judged by nothing: its run and wait
-   close. So is one the tick holds and the base holds that the snapshot does not when it returned (8.2): the server
-   removed it, its record being left out (counted). Anything else is for judge_entity to judge. */
+   close. One the tick holds and the base holds that the snapshot does not, when it returned (8.2), was removed, its
+   record being left out (counted): it waits as a held entity does, its streak and its unsettled count running on, so
+   that the bound applies to it. Anything else is for judge_entity to judge. */
 static bool judge_unseen(judge *j, uint32_t e, uint64_t dn, uint64_t want)
 {
 	esim_rpeer *rp = j->rp;
-	bool gone = want == 0u && dn == 0u && j->r->db[e] == 0u;
-	bool removed = !gone && dn == 0u && want != 0u && removed_return(j, e);
 
-	if (!gone && !removed) {
+	if (dn == 0u && want != 0u && removed_return(j, e)) {
+		rp->n.returned_removed++;
+		judge_runs(j, e, false);
+		judge_unsettled(j, e, false);
+		return true;
+	}
+	if (want != 0u || dn != 0u || j->r->db[e] != 0u) {
 		return false;
 	}
-	rp->n.returned_removed += removed ? 1u : 0u;
 	rp->run[e] = rp->last_run[e] = rp->streak[e] = 0u;
 	rp->unset[e] = 0u;
 	return true;

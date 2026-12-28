@@ -2,10 +2,11 @@
 # visible set changes as its players move. An entity that comes back into a client's view brings its present fresh
 # values: a snapshot made for the client after the base that did not hold the entity makes the record of it start
 # afresh, whether that snapshot reached the client or not, and even when no other field of the entity differs from the
-# base's. The judge's rule is that the snapshot shows the world's values at its tick for such an entity, or its base's
-# where its record was held back (8.4); a record sent from the base with the base's fresh values is a breach, which
-# stale_starts counts: entities shown that the client's snapshot before did not show, with fresh values that are not
-# the tick's, a held return apart.
+# base's. The judge's rule is that the snapshot shows the world's values at its tick for such an entity, or does not
+# show it (removed, 8.2: no client of this scene is held back, so none is); a record sent from the base with the base's
+# fresh values is a breach, which stale_starts counts: entities shown that the client's snapshot before did not show,
+# with fresh values that are not the tick's. held_starts counts the same for an entity held as its base has it, which
+# is left to a record that does not fit where even its removal does not.
 #
 # l0 and l1 are on a link of 112 ms and 10 ms of jitter that loses five datagrams in a hundred, so their bases are
 # often several snapshots old and entities leave and return between a base and a snapshot. l0 also loses every
@@ -41,6 +42,8 @@ run until 14s
 expect world c_closed = 0
 expect world judged_min > 20
 expect world stale_starts = 0
+expect world held_starts = 0
+expect world returned_held = 0
 expect world returned_taken > 0
 expect world returned_stale > 0
 expect h0 g_max = 1

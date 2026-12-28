@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "base/kpnp_bytes.h"
 #include "kpnp/codec/payload.h"
 #include "sm/kpnp_snapenc.h"
 #include "sm/kpnp_tickstore.h"
@@ -111,18 +112,43 @@ typedef struct kpnp_snapenc_note {
 	uint16_t len;
 	uint8_t what;           /* KPNP_SNAPENC_NOTE_* */
 	uint8_t start;          /* the record's start (KPNP_START_*) */
-	uint8_t back;           /* the entity returned (8.2): left out, it is removed, not held */
+	bool returned;          /* the entity returned to the client's view (8.2): left out, it is removed, not held */
 	uint8_t pad;
 } kpnp_snapenc_note;
 
 _Static_assert(sizeof(kpnp_snapenc_note) <= KPNP_SNAPENC_WORK_ENTRY, "a note fits a work entry");
 _Static_assert(KPNP_SNAPENC_STAGE_BYTES <= 65535u, "a staged record's place fits its note");
 
-/* Whether in-part bounds of sum bytes, the largest most, fit budget over cap parts with the part ends' loss:
-   sum + (cap - 1) x (most - 1). The selection's test, and the direct path's (kpnp_snapenc.c). */
-static inline bool kpnp_snapenc_fits(uint64_t budget, size_t cap, uint64_t sum, size_t most)
+/* In-part bounds (the entity number's varint and the record's bytes), their sum and the largest: the records taken
+   so far, or the removals held in the budget. */
+typedef struct kpnp_snapenc_load {
+	uint64_t sum;
+	size_t most;
+} kpnp_snapenc_load;
+
+/* The in-part bound of the removal of a candidate that returned (the entity number's varint and the removal's byte,
+   as the codec writes it); 0 for any other. */
+static inline size_t kpnp_snapenc_removal_bound(const kpnp_snapenc_note *t)
 {
-	return sum + (uint64_t)(cap - 1u) * (most - 1u) <= budget;
+	return t->returned ? kpnp_varint_size(t->e.v) + 1u : 0u;
+}
+
+/* Whether the load l with a record of in-part bound "bound" added (and "release", the bound of that record's own
+   removal when l holds it, taken off) fits budget over cap parts with the part ends' loss: sum + (cap - 1) x
+   (most - 1). The selection's test, and the direct path's (kpnp_snapenc.c). */
+static inline bool kpnp_snapenc_load_fits(const kpnp_snapenc_load *l, uint64_t budget, size_t cap, size_t bound,
+                                          size_t release)
+{
+	size_t most = bound > l->most ? bound : l->most;
+
+	return l->sum + bound - release + (uint64_t)(cap - 1u) * (most - 1u) <= budget;
+}
+
+/* The load l with a record of in-part bound "bound" added, and "release" taken off (kpnp_snapenc_load_fits). */
+static inline void kpnp_snapenc_load_add(kpnp_snapenc_load *l, size_t bound, size_t release)
+{
+	l->sum = l->sum + bound - release;
+	l->most = bound > l->most ? bound : l->most;
 }
 
 static inline uint64_t kpnp_snapenc_key(bool due, uint16_t state, uint64_t g, kpnp_entity e)
@@ -143,15 +169,14 @@ static inline uint64_t kpnp_snapenc_key(bool due, uint16_t state, uint64_t g, kp
 typedef kpnp_result (*kpnp_snapenc_stage_fn)(void *user, kpnp_snapenc_note *t, kpnp_mspan room, size_t *len);
 
 /* The selection of one snapshot with a base. The caller sets notes (rising entity order), count, stage, budget,
-   cap, stage_fn and user, the rest zeroed; reserve and reserve_most when the removals of some candidates are to
-   fit whatever is taken. */
+   cap, stage_fn and user, the rest zeroed; reserve is the bounds of the removals of the candidates that returned,
+   which are to fit whatever is taken (the ranked pass holds them until their record is taken). */
 typedef struct kpnp_snapenc_sel {
 	kpnp_snapenc_note *notes;
 	size_t count;
 	kpnp_mspan stage;
 	uint64_t budget;
-	uint64_t reserve;      /* the in-part bounds already spoken for in the budget, and the largest of them */
-	size_t reserve_most;
+	kpnp_snapenc_load reserve;
 	size_t cap;
 	kpnp_snapenc_stage_fn stage_fn;
 	void *user;
@@ -162,9 +187,11 @@ typedef struct kpnp_snapenc_sel {
 
 /* Marks the candidates taken (KPNP_SNAPENC_NOTE_TAKEN), each staged: in rising order while all fit; at the first
    that does not, by rank (heap order of the keys) while each fits with those taken before it: the taken records'
-   in-part bounds (the entity number's varint and the record) and the reserve, plus (cap - 1) x (the largest bound -
-   1) for the part ends, within the budget. A candidate is encoded when it is reached, and once; the first that
-   does not fit ends the selection. Any result but KPNP_OK is stage_fn's fault. */
+   in-part bounds (the entity number's varint and the record) and the reserve (less the removal of each candidate
+   that returned and is taken: that removal is not written), plus (cap - 1) x (the largest bound - 1) for the part
+   ends, within the budget. When every candidate is taken in rising order, no removal is owed. A candidate is
+   encoded when it is reached, and once; the first that does not fit ends the selection. Any result but KPNP_OK is
+   stage_fn's fault. */
 kpnp_result kpnp_snapenc_select(kpnp_snapenc_sel *s);
 
 /* The states after a snapshot with a base is kept: a candidate taken runs on (r + 1, or 1 after a wait; the turn

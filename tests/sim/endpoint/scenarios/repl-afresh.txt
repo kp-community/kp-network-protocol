@@ -4,7 +4,8 @@
 # fresh values is then that a client shows those of the tick of the row it holds: the world's at the snapshot's tick
 # for a record of that tick, its base's for a record held back (8.4); an ordinary record sent after a mark is a
 # breach, and so is a deferral that is never ended. An entity that returned to a client's view, a snapshot made for it
-# after the base not holding it (8.2), is judged as one marked, whether its row was marked or not.
+# after the base not holding it (8.2), is judged as one marked, whether its row was marked or not, except that a
+# record that is left out removes it, where a marked row's is deferred; none returns in this scene.
 #
 # h0 and h1 state the smallest mtu and see more of the world than four parts of a snapshot with a base carry: the
 # server holds records back, marked ones among them, and each is taken within the bound. l0 and l1 are on a link
@@ -42,5 +43,9 @@ expect world afresh_streak <= 40
 expect world evictions > 0
 expect world no_base > 0
 expect world no_room = 0
+expect world stale_starts = 0
+expect world held_starts = 0
+expect world returned_held = 0
+expect world returned_taken = 0
 
 hash: pending

@@ -400,19 +400,24 @@ static gap base_gap(const peer_judge *j, uint32_t e)
 	return g;
 }
 
-/* Whether entity e, which the judge's base holds in a class with a fresh old origin, was removed because it returned
-   to the client's view: a snapshot the client completed between the base and this one did not hold it, so no record
-   from the base would give it the old origin it missed (8.2, 8.4). */
+/* Whether the judge holds the snapshot that is the base of the one judged (what it showed, kept in the ring). */
+static bool holds_base(const peer_judge *j)
+{
+	return j->base != 0u && (size_t)(j->base % SNAP_RING) != j->ring && j->snap_no[j->base % SNAP_RING] == j->base;
+}
+
+/* Whether the entity e, which the judge's base holds in a class with a fresh old origin, may be left out of the
+   snapshot because it returned to the client's view: a snapshot the client completed between the base and this one did
+   not hold it, so that a record from the base would not give it the old origin it missed (8.2, 8.4). An entity that
+   returned and has its record taken is shown and not asked about. */
 static bool removed_return(const peer_judge *j, uint32_t e)
 {
-	size_t slot = (size_t)(j->base % SNAP_RING);
 	kpnp_class_id cls;
 
-	if (!j->pc->fresh_old_origin || j->fresh_val == NULL || j->shown_cls == NULL || j->base == 0u ||
-	    slot == j->ring || j->snap_no[slot] != j->base) {
+	if (!j->pc->fresh_old_origin || j->fresh_val == NULL || j->shown_cls == NULL || !holds_base(j)) {
 		return false;
 	}
-	cls = j->shown_cls[slot * j->edicts + e];
+	cls = j->shown_cls[(size_t)(j->base % SNAP_RING) * j->edicts + e];
 	return cls.v != 0u && cls.v != j->pc->beam_class.v && base_gap(j, e) == GAP_LACKS;
 }
 
@@ -426,8 +431,7 @@ static void held_absent(peer_judge *j, uint32_t e)
 	}
 }
 
-/* The old origins the rule allows for a fresh old origin: the one it gives, a second it allows, and what the entity
-   is (for the failure's name). */
+/* What judges an entity's fresh old origin: how the entity stands to the client. */
 typedef enum fresh_kind {
 	FRESH_UNJUDGED,
 	FRESH_BASE,      /* the base's value */
@@ -436,6 +440,8 @@ typedef enum fresh_kind {
 	FRESH_RETURNED   /* the world's, for an entity that returned to the client's view */
 } fresh_kind;
 
+/* The old origins the rule allows for a fresh old origin: the one it gives, a second it allows, what the entity is
+   (for the failure's name) and how it stands. */
 typedef struct fresh_want {
 	const float *want;
 	const float *other;
@@ -452,7 +458,7 @@ static fresh_want fresh_want_of(const peer_judge *j, uint32_t e, kpnp_class_id c
 {
 	size_t slot = (size_t)(j->base % SNAP_RING);
 	size_t from = slot * j->edicts + e;
-	bool known = j->base != 0u && slot != j->ring && j->snap_no[slot] == j->base;
+	bool known = holds_base(j);
 	fresh_want x = {NULL, NULL, "a fresh field that is not the world's for an entity new to the client", FRESH_UNJUDGED};
 	const float *world = old_origin_of(past_row(j, (size_t)((j->world->tick - age) % RING_TICKS), e));
 	gap g;

@@ -33,6 +33,8 @@
 #include "sm/kpnp_tickstore.h"
 
 #define PART_ALIGN 16u /* the store's fixed part's parts are multiples of this many bytes */
+#define FILLERS_LEAST 10u /* the counts of entities that change at every tick that the case without hold-back's */
+#define FILLERS_MOST 120u /* memory tries */
 #define CONNS 64u      /* the connections of the server whose caller sets a budget */
 #define STORE_SMALL ((size_t)300000u) /* a store share that holds the store but not hold-back's memory */
 
@@ -318,10 +320,9 @@ static void held_removal(void)
 }
 
 /* 8.2, 8.4: the mover is out of view in a snapshot that is lost and back in the next, whose whole record does not
-   fit: that snapshot does not show the mover (it is removed, not held as the base has it, which would leave the old
-   origin at 0 for good); its record is sent whole when it fits, with the old origin it has now. The first snapshots
-   of its return, as many as lost, do not reach the client: its base then stays the one that holds the mover at old
-   origin 0, and the record is whole all the same. */
+   fit: that snapshot does not show the mover (it is removed); its record is sent whole when it fits, with the old
+   origin it has now. The first snapshots of its return, as many as lost, do not reach the client: its base then
+   stays the one that holds the mover at old origin 0, and the record is whole all the same. */
 static void held_return(uint64_t lost)
 {
 	size_t all;
@@ -451,7 +452,8 @@ static size_t presence_part(void)
 }
 
 /* Whether a fixed part of with bytes is one of without bytes and presence: its part, and what the page directory takes
-   for the pages that the larger default budget adds (a few entries, as many as the 32-bit and 64-bit builds round to). */
+   for the pages that the larger default budget adds (a few entries, as many as the 32-bit and 64-bit builds round
+   to). */
 static bool grown_by_presence(size_t with, size_t without)
 {
 	return with >= without + presence_part() && with < without + presence_part() + 256u;
@@ -601,13 +603,13 @@ static size_t g_presence_seen;
 
 /* What a level of opts on a server of CONNS connections, whose caller set a tick_store_budget with the store a
    share of "share" bytes, has at its first tick. */
-static budget_effect effect_of(uint32_t opts, size_t share)
+static budget_effect effect_of(uint32_t opts, size_t conns, size_t share)
 {
 	kpnp_server *s;
 	budget_effect e = BUDGET_NOMEM;
 
 	memset(&g_r, 0, sizeof g_r);
-	g_r.conns = CONNS;
+	g_r.conns = conns;
 	TEST_ASSERT(krepl_connect(&g_r, 41u) == KPNP_OK);
 	TEST_ASSERT(krepl_enter(&g_r) == KPNP_OK);
 	g_r.hooks = &HOOKS;
@@ -623,16 +625,16 @@ static budget_effect effect_of(uint32_t opts, size_t share)
 }
 
 /* The least share, in 256-byte steps, from which a level of opts has at least the effect "least". */
-static size_t least_share(uint32_t opts, budget_effect least)
+static size_t least_share(uint32_t opts, size_t conns, budget_effect least)
 {
 	size_t lo = 0u;
 	size_t hi = (size_t)8 << 20;
 
-	TEST_ASSERT(effect_of(opts, lo) < least && effect_of(opts, hi) >= least);
+	TEST_ASSERT(effect_of(opts, conns, lo) < least && effect_of(opts, conns, hi) >= least);
 	while (hi - lo > 256u) {
 		size_t mid = lo + (hi - lo) / 2u;
 
-		if (effect_of(opts, mid) >= least) {
+		if (effect_of(opts, conns, mid) >= least) {
 			hi = mid;
 		} else {
 			lo = mid;
@@ -647,10 +649,10 @@ static size_t least_share(uint32_t opts, budget_effect least)
    work array (it ranks nothing), or no store at all (the tick is refused). */
 static void caller_budget_may_lose_hold_back(void)
 {
-	size_t store_plain = least_share(0u, BUDGET_UNRANKED);
-	size_t store_fresh = least_share(KC_OPT_FRESH_OLD_ORIGIN, BUDGET_UNRANKED);
-	size_t ranked_plain = least_share(0u, BUDGET_RANKED);
-	size_t ranked_fresh = least_share(KC_OPT_FRESH_OLD_ORIGIN, BUDGET_RANKED);
+	size_t store_plain = least_share(0u, CONNS, BUDGET_UNRANKED);
+	size_t store_fresh = least_share(KC_OPT_FRESH_OLD_ORIGIN, CONNS, BUDGET_UNRANKED);
+	size_t ranked_plain = least_share(0u, CONNS, BUDGET_RANKED);
+	size_t ranked_fresh = least_share(KC_OPT_FRESH_OLD_ORIGIN, CONNS, BUDGET_RANKED);
 	size_t presence = g_presence_seen;
 
 	TEST_MSG("least share for a store: %llu, %llu with a fresh class; for hold-back's memory: %llu, %llu; "
@@ -661,9 +663,104 @@ static void caller_budget_may_lose_hold_back(void)
 	            (unsigned long long)store_fresh);
 	TEST_CHECK_(ranked_fresh >= ranked_plain + presence, "hold-back's memory: %llu and %llu",
 	            (unsigned long long)ranked_plain, (unsigned long long)ranked_fresh);
-	TEST_CHECK(effect_of(KC_OPT_FRESH_OLD_ORIGIN, store_plain) == BUDGET_NOMEM);
-	TEST_CHECK(effect_of(KC_OPT_FRESH_OLD_ORIGIN, ranked_plain) == BUDGET_UNRANKED);
-	TEST_CHECK(effect_of(KC_OPT_FRESH_OLD_ORIGIN, ranked_fresh) == BUDGET_RANKED);
+	TEST_CHECK(effect_of(KC_OPT_FRESH_OLD_ORIGIN, CONNS, store_plain) == BUDGET_NOMEM);
+	TEST_CHECK(effect_of(KC_OPT_FRESH_OLD_ORIGIN, CONNS, ranked_plain) == BUDGET_UNRANKED);
+	TEST_CHECK(effect_of(KC_OPT_FRESH_OLD_ORIGIN, CONNS, ranked_fresh) == BUDGET_RANKED);
+}
+
+/* The visible list: the entities FIRST_FILL up to FIRST_FILL + fillers - 1, and the mover. */
+static void vis_fillers(size_t fillers)
+{
+	size_t n = 0u;
+	uint32_t e;
+
+	for (e = FIRST_FILL; e < FIRST_FILL + fillers; e++) {
+		g_vis[n++] = kpnp_entity_of(e);
+	}
+	g_vis[n++] = kpnp_entity_of(MOVER);
+	g_vis_count = n;
+}
+
+/* How the mover shows after a return: never as the base held it. */
+typedef struct unranked_return {
+	bool settled;  /* the client held every entity before the return */
+	size_t absent; /* snapshots after the return that did not show the mover */
+	bool whole;    /* a snapshot showed it whole */
+	size_t stale;  /* snapshots after the return that showed the mover as the base holds it */
+} unranked_return;
+
+/* 8.2, 8.4: the encoder has no hold-back memory (the rule with no base holds back what does not fit, the highest
+   entity numbers first; a budget the caller set that holds the store but not that memory), the mover is the highest
+   entity and returns after a lost snapshot that did not show it, with
+   "fillers" other entities that change at every tick in a part at the least mtu. The mover is shown whole or not at
+   all: removed when its record does not fit and its removal does. The counts of fillers the part has room for the
+   removal at the end of are those up to the last that removes it. */
+static unranked_return unranked_return_with(size_t fillers, size_t share)
+{
+	unranked_return out = {false, 0u, false, 0u};
+	size_t k;
+	float x = 0.0f;
+	float px = 0.0f;
+
+	open_fresh(KPNP_MTU_MIN, 1u);
+	g_r.s.s->tick_budget = share + 2u * g_r.s.s->max_conn * g_r.s.s->block_budget;
+	vis_fillers(fillers);
+	mover_set(100.0f, 0.0f);
+	fillers_move(0u);
+	for (k = 0u; k < 40u && !out.settled; k++) {
+		tick_carried();
+		out.settled = read_snapshot() == g_vis_count;
+	}
+	for (k = 1u; k <= 6u && out.settled; k++) {
+		fillers_move(k);
+		tick_carried();
+	}
+	if (out.settled) {
+		size_t all = g_vis_count;
+
+		g_vis_count = all - 1u;
+		g_lose = true;
+		fillers_move(7u);
+		tick_carried(); /* the snapshot without the mover is lost: the base still holds it */
+		g_lose = false;
+		g_vis_count = all;
+		mover_set(160.0f, 55.0f);
+		for (k = 8u; k < 30u; k++) {
+			fillers_move(k);
+			tick_carried();
+			if (mover_read(&x, &px)) {
+				out.whole = out.whole || (x == 160.0f && px == 55.0f);
+				out.stale += x == 160.0f && px == 55.0f ? 0u : 1u;
+			} else {
+				out.absent++;
+			}
+		}
+	}
+	close_pair();
+	return out;
+}
+
+static void held_return_without_hold_back_memory(void)
+{
+	size_t share = least_share(KC_OPT_FRESH_OLD_ORIGIN, 1u, BUDGET_RANKED) - 256u; /* the most share without it */
+	size_t stale_at[FILLERS_MOST + 1u];
+	size_t last_removed = 0u;
+	size_t whole = 0u;
+	size_t fillers;
+
+	for (fillers = FILLERS_LEAST; fillers <= FILLERS_MOST; fillers++) {
+		unranked_return r = unranked_return_with(fillers, share);
+
+		stale_at[fillers] = r.stale;
+		last_removed = r.absent != 0u ? fillers : last_removed;
+		whole += r.whole ? 1u : 0u;
+	}
+	TEST_CHECK_(last_removed != 0u && whole != 0u, "the mover is removed for some counts of fillers, and shown whole");
+	for (fillers = FILLERS_LEAST; fillers <= last_removed; fillers++) {
+		TEST_CHECK_(stale_at[fillers] == 0u, "%u fillers: the mover shown as the base holds it in %u snapshots, "
+		            "though its removal fits for %u fillers", (unsigned)fillers, (unsigned)stale_at[fillers],
+		            (unsigned)last_removed);
+	}
 }
 
 TEST_LIST = {
@@ -679,6 +776,7 @@ TEST_LIST = {
 	{"held_removal", held_removal},
 	{"held_return", held_return_acknowledged},
 	{"held_return_unacknowledged", held_return_unacknowledged},
+	{"held_return_without_hold_back_memory", held_return_without_hold_back_memory},
 	{"level_change", level_change},
 	{"new_connection_in_the_slot", new_connection_in_the_slot},
 	{"late_fresh_class", late_fresh_class},

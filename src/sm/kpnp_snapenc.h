@@ -15,7 +15,9 @@
    change is in fresh fields gets no record, and the snapshot holds its newest row. An entity of a class with a fresh
    field that the base holds but that a snapshot kept for the client above the base did not hold gets a record with
    head bit 1 (kpnp_tickstore_absent_after), even when its row is the base's, as one marked afresh does, so that the
-   client starts it from its present fresh values; held back, it shows the base's (8.4). An entity whose row the base
+   client starts it from its present fresh values; when that record is left out the entity is removed, not held back
+   (8.4): the client shows it absent until the record fits, as it shows an entity that did not fit, and the base's row
+   never stands for fresh values it missed. An entity whose row the base
    holds unchanged costs one comparison of row references, or of packed bytes once a tick for every client with the
    same base row, and no field is decoded: the record of a pair of rows is computed once a tick and shared by every
    client whose base holds the same row (kpnp_snapenc_stats). An entity of visible that the newest tick does not
@@ -31,7 +33,8 @@
    in rising entity order, a part after another, as long as the parts fit the credit (datagram bytes), the room
    (queue bytes) and out, and their count is at most the client's "max_parts" and, with a base,
    KPNP_SNAPENC_BASE_PARTS. A record that is not sent is held back (8.4): with a base the client keeps what the base
-   holds for that entity, and so does the store; without a base the entity is not in the snapshot.
+   holds for that entity, and so does the store; without a base the entity is not in the snapshot. An entity that
+   returned (8.2) is removed instead, and held back only when even its removal does not fit.
 
    Without a base the first record that does not fit ends the snapshot: it and every record above it are held back,
    and are neither computed nor judged, so that the same entities, the highest numbers, are left out each time.
@@ -45,26 +48,28 @@
    base held its newest row; then one that is protected, its run (the consecutive snapshots that carried its newest
    row) shorter than g, the snapshots from the base to this one, since the base does not yet carry it and holding it
    back would undo at the client what it was sent; then the one that has waited the most snapshots; ties to the lower
-   entity number. The first that does not fit ends the choice; the records taken are placed in rising order, and one
-   its part has no room for after all is held back too. Each entity's state, two bytes an entity number at the start
-   of the client's block in the tick store, is its run or its wait (kpnp_snapenc_impl.h). A snapshot whose base
+   entity number. Each choice holds in the budget the removal of every entity that returned (8.2) and is not yet
+   taken, so that its removal fits when its record does not. The first that does not fit ends the choice; the records
+   taken are placed in rising order, and one its part has no room for after all is held back too. Each entity's state,
+   two bytes an entity number at the start of the client's block in the tick store, is its run or its wait
+   (kpnp_snapenc_impl.h). A snapshot whose base
    already holds the entity's newest row keeps its run or its wait going; a state of 0 stays 0. A wait in such a
    snapshot that ranks above a record the snapshot took by age is owed its turn (KPNP_SNAPENC_TURN), kept while it
    waits and cleared when it is taken. The rule without a base is used instead, counted in unranked, when the encoder
    has no work array (config.entities 0), the client's block does not hold the states, or the walk meets an entity
    number at or above config.entities.
 
-   Bound. With the figures constant (U the budget, U' = U - cap x (the largest bound - 1) after the part ends' loss,
-   C the candidates' bytes of in-part bounds, g the snapshots from the base to this one), every candidate is taken
-   within ceil(C / U') x g snapshots, and the base holds it g snapshots later; this holds while every entity keeps
-   changing. An entity that has stopped changing shows its last g sent values in turn (after a drop, its value from
-   before its run) until its next turn, at most ceil(C / U') x g + g - 1 snapshots after it began to wait (U' less
-   what due "events" take); every snapshot from that turn shows its last row. One that is released at the end of its
-   run while it still changes shows values at most g - 1 snapshots older than its newest until its next turn, and one
-   dropped while protected (displaced by a due "event", or by a record that grew) shows its value from before its run
-   until then. Without a base the parts are packed to the last byte; with one, the choice is made against a
-   conservative budget, so the first snapshot with a base can take fewer records than the one before it sent without
-   one.
+   Bound. With the figures constant (U the budget less the removals of the entities that returned, U' = U - cap x (the
+   largest bound - 1) after the part ends' loss, C the candidates' bytes of in-part bounds, g the snapshots from the
+   base to this one), every candidate is taken within ceil(C / U') x g snapshots, and the base holds it g snapshots
+   later; this holds while every entity keeps changing. An entity that has stopped changing shows its last g sent
+   values in turn (after a drop, its value from before its run) until its next turn, at most ceil(C / U') x g + g - 1
+   snapshots after it began to wait (U' less what due "events" take); every snapshot from that turn shows its last
+   row. One that is released at the end of its run while it still changes shows values at most g - 1 snapshots older
+   than its newest until its next turn, and one dropped while protected (displaced by a due "event", or by a record
+   that grew) shows its value from before its run until then. Without a base the parts are packed to the last byte;
+   with one, the choice is made against a conservative budget, so the first snapshot with a base can take fewer
+   records than the one before it sent without one.
 
    Faults. KPNP_E_LIMIT with out->fault filled, and nothing kept: an entity number in visible at or above the
    client's "max_entities" (7.6), the value of an entity field (7.3, encoding 5) a record would send at or above it,

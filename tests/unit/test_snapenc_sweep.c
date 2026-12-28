@@ -16,7 +16,7 @@
    classes fresh (8.2), each row's the origin of the tick before: bases 1 to 3 back, none, and changing, budgets that
    rank, class changes, baselines and field faults; the others carry no old origin and keep their hashes. In those
    five every snapshot is applied by the reference model over the client's map of its base: an entity the base holds
-   in the same class shows the base's old origin, unless a snapshot the client was made between the base and this
+   in the same class shows the base's old origin, unless a snapshot made for the client between the base and this
    one did not hold it and its record is sent, when it shows the world's, and when it is not, the entity is not
    shown (removed); any other entity the world's; any other record held back shows the base's. Each case occurs
    (the first in the runs with bases), the first also where the world's value has changed, and entities that
@@ -54,6 +54,10 @@
 
 enum { SW_FAULT_NONE = 0, SW_FAULT_FIELD = 1, SW_FAULT_SIZE = 2 };
 
+/* What a fresh run sees of the entities that return to a client's view: none; some, each sent whole; some, with
+   some of them removed and some sent whole with an old origin that is not the base's. */
+enum { SW_RETURNS_NONE = 0, SW_RETURNS_SENT = 1, SW_RETURNS_REMOVED = 2 };
+
 typedef struct sw_config {
 	const char *name;
 	size_t direct_max;
@@ -69,6 +73,7 @@ typedef struct sw_config {
 	bool credit_low;       /* the budget's mode 5 gives a credit below part 0's cost (else every record fits) */
 	uint32_t opts;         /* the classic options (KC_OPT_*): with KC_OPT_FRESH_OLD_ORIGIN the rows carry an old
 	                          origin, fresh */
+	uint32_t returns;      /* of a fresh run, what the reference model sees of the entities that return (SW_RETURNS_*) */
 } sw_config;
 
 /* An entity of the world. */
@@ -132,7 +137,6 @@ static kpnp_snapenc_out g_out;
 static bool g_fresh; /* the run's rows carry the old origin (KC_OPT_FRESH_OLD_ORIGIN) */
 static kref_map *g_maps[CLIENTS][RING]; /* a fresh run's maps of each client, by snapshot number modulo RING */
 static sw_fresh g_fc;
-static sw_fresh g_total; /* g_fc of every fresh run so far */
 
 static const size_t WANTS[6] = {40u, 90u, 160u, 260u, 420u, 700u};
 
@@ -507,23 +511,27 @@ static bool shows_newest(size_t i, uint64_t n, uint32_t e)
 	return false;
 }
 
-/* The old origin 8.2 gives entity e of client i's snapshot n, whose base holds it in the same class: the world's
-   when a snapshot of the client above the base did not hold e and its record was sent, else the base's (a record
-   held back leaves the client the base's). */
-static uint64_t kept_want(const kref_map *base, size_t i, uint64_t n, uint32_t e)
-{
-	uint64_t was = base->val[(size_t)e * base->max_fields + OLD_ORIGIN_Y].v;
+/* How client i's snapshot n shows entity e, which its base holds in the same class. */
+typedef enum kept_how {
+	KEPT_BASE,          /* no snapshot of the client above the base lacked e */
+	KEPT_RETURNED_SENT, /* one did (e returned), and the record was sent */
+	KEPT_RETURNED_HELD  /* one did, and the snapshot shows e as the base holds it */
+} kept_how;
 
+static kept_how kept_how_of(const kref_map *base, size_t i, uint64_t n, uint32_t e)
+{
 	if (!missing_between(i, base->number, n, e)) {
-		return was;
+		return KEPT_BASE;
 	}
-	g_fc.returned++;
-	if (!shows_newest(i, n, e)) {
-		g_fc.returned_held += g_world[e].present && g_world[e].cls == base->cls[e] ? 1u : 0u;
-		return was;
-	}
-	g_fc.returned_stale += was != g_world[e].old_origin ? 1u : 0u;
-	return g_world[e].old_origin;
+	return shows_newest(i, n, e) ? KEPT_RETURNED_SENT : KEPT_RETURNED_HELD;
+}
+
+/* The old origin 8.2 gives an entity the base holds in the same class with old origin "was": the world's when a
+   snapshot of the client above the base did not hold it and its record was sent, else the base's (a record held back
+   leaves the client the base's). */
+static uint64_t kept_want(kept_how how, uint64_t was, uint32_t e)
+{
+	return how == KEPT_RETURNED_SENT ? g_world[e].old_origin : was;
 }
 
 /* Whether entity e is in client i's visible list. */
@@ -547,15 +555,30 @@ static bool old_origin_fresh(uint32_t id)
 	return c != NULL && c->field_count > OLD_ORIGIN_Y && (c->field[OLD_ORIGIN_Y].flags & KPNP_FIELD_FRESH) != 0u;
 }
 
-/* 8.2: entity e of client i's snapshot, map m, applied over base (NULL: none): an entity that the base holds in the
+/* 8.2: entity e of client i's snapshot n, map m, applied over base (NULL: none): an entity that the base holds in the
    class the newest tick gives it, with a fresh old origin, visible, and not in the snapshot, was removed: its
-   record was left out, and no snapshot holds it as the base has it. */
-static void fresh_removed(const kref_map *base, const kref_map *m, uint32_t e, size_t i)
+   record was left out, and no snapshot holds it as the base has it. Only an entity that returned is removed: a
+   snapshot of the client between the base and this one lacked it. */
+static void fresh_removed(const kref_map *base, const kref_map *m, uint32_t e, size_t i, uint64_t n)
 {
 	if (base != NULL && base->held[e] && !m->held[e] && g_world[e].present && base->cls[e] == g_world[e].cls &&
 	    old_origin_fresh(base->cls[e]) && is_visible(i, e)) {
+		TEST_CHECK_(missing_between(i, base->number, n, e), "client %llu snapshot %llu: entity %u removed, though it "
+		            "did not return", (unsigned long long)i, (unsigned long long)n, (unsigned)e);
 		g_fc.returned_removed++;
 	}
+}
+
+/* The counts of entity e, which the snapshot shows as how says with old origin v, and whose base holds the old origin
+   "was" in the class it has. */
+static void fresh_count_kept(const kref_map *base, uint32_t e, kept_how how, uint64_t was, uint64_t v)
+{
+	g_fc.kept++;
+	g_fc.kept_changed += v != g_world[e].old_origin ? 1u : 0u;
+	g_fc.wrong += v != kept_want(how, was, e) ? 1u : 0u;
+	g_fc.returned += how != KEPT_BASE ? 1u : 0u;
+	g_fc.returned_stale += how == KEPT_RETURNED_SENT && was != g_world[e].old_origin ? 1u : 0u;
+	g_fc.returned_held += how == KEPT_RETURNED_HELD && g_world[e].present && g_world[e].cls == base->cls[e] ? 1u : 0u;
 }
 
 /* 8.2: entity e of client i's snapshot n, map m, applied over base (NULL: none). */
@@ -570,9 +593,7 @@ static void fresh_entity(const kref_map *base, const kref_map *m, uint32_t e, si
 	}
 	v = m->val[at].v;
 	if (base != NULL && base->held[e] && base->cls[e] == m->cls[e]) {
-		g_fc.kept++;
-		g_fc.kept_changed += v != g_world[e].old_origin ? 1u : 0u;
-		g_fc.wrong += v != kept_want(base, i, n, e) ? 1u : 0u;
+		fresh_count_kept(base, e, kept_how_of(base, i, n, e), base->val[(size_t)e * base->max_fields + OLD_ORIGIN_Y].v, v);
 	} else {
 		g_fc.afresh++;
 		g_fc.wrong += v != g_world[e].old_origin ? 1u : 0u;
@@ -595,7 +616,7 @@ static void fresh_check(const sw_config *c, size_t i, uint64_t n)
 	            (unsigned long long)i, (int)r, g->model->why != NULL ? g->model->why : "-");
 	for (e = 1u; r == KREF_OK && e < ENTITIES; e++) {
 		fresh_entity(base, m, e, i, n);
-		fresh_removed(base, m, e, i);
+		fresh_removed(base, m, e, i, n);
 	}
 }
 
@@ -636,51 +657,52 @@ static void one_snapshot(kpnp_sha256_ctx *h, const sw_config *c, size_t i, uint6
 
 static const sw_config CONFIGS[] = {
 	{"mtu576_parts1_ages123", 558u, 1u, {1u, 2u, 3u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 11u,
-	 "08ba1a448b9b99daf66a0c7ed1b8cc05162a8104ac36c4e5d2d22c9ce2127057", false, 0u},
+	 "08ba1a448b9b99daf66a0c7ed1b8cc05162a8104ac36c4e5d2d22c9ce2127057", false, 0u, SW_RETURNS_NONE},
 	{"mtu1200_parts4_ages12_none", 1182u, 4u, {1u, 2u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 12u,
-	 "4ddae953067b4a69d6e49a7f903a3f237d16b29915859b8e20248bcb3951853a", false, 0u},
+	 "4ddae953067b4a69d6e49a7f903a3f237d16b29915859b8e20248bcb3951853a", false, 0u, SW_RETURNS_NONE},
 	{"mtu1392_parts32_ages31_none", 1374u, 32u, {3u, 1u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 13u,
-	 "16dd90078c5ef39050c699a81bcd521345b36ccd036fa2f80bf078700d0d4022", false, 0u},
+	 "16dd90078c5ef39050c699a81bcd521345b36ccd036fa2f80bf078700d0d4022", false, 0u, SW_RETURNS_NONE},
 	{"mtu576_parts32_lag_changing", 558u, 32u, {LAG_CYCLE, LAG_CYCLE, LAG_CYCLE}, 3u, WORK, SLOTS, POOL,
 	 SW_FAULT_NONE, 14u,
-	 "80c607459663b9cfd92e4150df97cb9e268e83b220f24fd46ce639bd76365fee", false, 0u},
+	 "80c607459663b9cfd92e4150df97cb9e268e83b220f24fd46ce639bd76365fee", false, 0u, SW_RETURNS_NONE},
 	{"mtu1200_parts1_no_base", 1182u, 1u, {0u, 0u, 0u}, 2u, WORK, SLOTS, POOL, SW_FAULT_NONE, 15u,
-	 "fa725a01ac8fbf6b1fd234c3522bb584e989ac5f10ba0d48b95b285cb6cf83f0", false, 0u},
+	 "fa725a01ac8fbf6b1fd234c3522bb584e989ac5f10ba0d48b95b285cb6cf83f0", false, 0u, SW_RETURNS_NONE},
 	{"mtu1392_parts4_lag_changing", 1374u, 4u, {LAG_CYCLE, LAG_CYCLE, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE,
 	 16u,
-	 "a681295c1364a1aa14ba4f99f75b270b062a604ed58d7d456641b2d69a7ccaab", false, 0u},
+	 "a681295c1364a1aa14ba4f99f75b270b062a604ed58d7d456641b2d69a7ccaab", false, 0u, SW_RETURNS_NONE},
 	{"mtu576_parts4_ages2", 558u, 4u, {2u, 2u, 2u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 17u,
-	 "d992af0aaba0e8bc1664e7ccf4b396ee902874413c8195c1536fa46d4a05d0f8", false, 0u},
+	 "d992af0aaba0e8bc1664e7ccf4b396ee902874413c8195c1536fa46d4a05d0f8", false, 0u, SW_RETURNS_NONE},
 	{"memo_too_small", 1182u, 4u, {1u, 2u, 3u}, 3u, WORK, KPNP_SNAPENC_SLOTS_MIN, 512u, SW_FAULT_NONE, 18u,
-	 "4a04e845616dff6affeb23d3a808f34d0665a9bb1da8b2f3c92b9578689662de", false, 0u},
+	 "4a04e845616dff6affeb23d3a808f34d0665a9bb1da8b2f3c92b9578689662de", false, 0u, SW_RETURNS_NONE},
 	{"past_the_work_array", 1182u, 4u, {1u, 2u, 0u}, 3u, WORK_SHORT, SLOTS, POOL, SW_FAULT_NONE, 19u,
-	 "3d9360d098e2bdfc01748ba2365a15520a78b72a93c6f0fcf64163674816ea57", false, 0u},
+	 "3d9360d098e2bdfc01748ba2365a15520a78b72a93c6f0fcf64163674816ea57", false, 0u, SW_RETURNS_NONE},
 	{"field_faults", 1182u, 4u, {1u, 1u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_FIELD, 20u,
-	 "4077ee68a2bbbff1c62ac3bc85d66d8d7a028bdb90125dbcfac56b88fa16b4bd", false, 0u},
+	 "4077ee68a2bbbff1c62ac3bc85d66d8d7a028bdb90125dbcfac56b88fa16b4bd", false, 0u, SW_RETURNS_NONE},
 	{"record_larger_than_direct_max", 120u, 4u, {1u, 2u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_SIZE, 21u,
-	 "9ecd3d1f975ef08dcd3f2fc0aa748c55afdd884d1a3efb9500faacb3bc24bf2b", false, 0u},
+	 "9ecd3d1f975ef08dcd3f2fc0aa748c55afdd884d1a3efb9500faacb3bc24bf2b", false, 0u, SW_RETURNS_NONE},
 	{"field_faults_past_the_work_array", 1182u, 4u, {1u, 1u, 0u}, 3u, WORK_SHORT, SLOTS, POOL, SW_FAULT_FIELD, 22u,
-	 "9bb82c90414dd3148be241a206df18c1e6555667d4fc8d0518bba3c00ffd053c", false, 0u},
+	 "9bb82c90414dd3148be241a206df18c1e6555667d4fc8d0518bba3c00ffd053c", false, 0u, SW_RETURNS_NONE},
 	{"credit_below_part_0", 1182u, 4u, {1u, 2u, 3u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 23u,
-	 "cb4e849d9699d56ebc9d44eba08dbeaff6925c53c9510c682d8596eb1c774fa5", true, 0u},
-	/* The first three fresh hashes hold the records an entity of a fresh class gets when it returns to a client's view
-	   (8.2): a client's snapshot above the base did not hold it, so its record starts afresh and its bytes are more
-	   than those of a record from the base; and when the record is not taken (8.4), the entity is removed, so the
-	   snapshot's entries and bytes lack it where they held the base's row of it. The first two leave such records
-	   out and their hashes are those of the runs with removals (268 and 81, none held as the base has them); the
-	   third leaves none out, and keeps its hash.
-	   The last two have no such entity (no base; faults that stop the snapshots first), and keep theirs. */
+	 "cb4e849d9699d56ebc9d44eba08dbeaff6925c53c9510c682d8596eb1c774fa5", true, 0u, SW_RETURNS_NONE},
+	/* The first three fresh runs have entities that return to a client's view (8.2): a snapshot of the client above the
+	   base did not hold the entity, so its record starts afresh and is longer than a record from the base; where it
+	   is not taken (8.4) the entity is removed, so that the snapshot's entries and bytes lack it where they would hold
+	   the base's row of it. The first two remove some (255 and 81 records) and send others whole with an old origin
+	   that is not the base's; the third removes none. The last two have no such entity (no base; faults that stop the
+	   snapshots first). */
 	{"fresh_mtu1200_parts4_ages123", 1182u, 4u, {1u, 2u, 3u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 24u,
-	 "3c3a17f435bec01b254d396e567f22659e4278b7c9dcfc871be7512559d78749", false, KC_OPT_FRESH_OLD_ORIGIN},
+	 "3fbf31f88a79deca545c68b003b42659bffed77f57aa5539cf86254a2245c371", false, KC_OPT_FRESH_OLD_ORIGIN,
+	 SW_RETURNS_REMOVED},
 	{"fresh_mtu576_parts32_ages13_none", 558u, 32u, {1u, 3u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 25u,
-	 "c18a5ded775587a3e99ebad09a4768accad5d6e39ec4e4f7069d688572574fc6", false, KC_OPT_FRESH_OLD_ORIGIN},
+	 "c18a5ded775587a3e99ebad09a4768accad5d6e39ec4e4f7069d688572574fc6", false, KC_OPT_FRESH_OLD_ORIGIN,
+	 SW_RETURNS_REMOVED},
 	{"fresh_mtu1392_parts4_lag_changing", 1374u, 4u, {LAG_CYCLE, LAG_CYCLE, LAG_CYCLE}, 3u, WORK, SLOTS, POOL,
 	 SW_FAULT_NONE, 26u,
-	 "5a1ee3d31f8762e85cddff70153b99355da852b6b05c578fc61878654a3d1aaf", false, KC_OPT_FRESH_OLD_ORIGIN},
+	 "5a1ee3d31f8762e85cddff70153b99355da852b6b05c578fc61878654a3d1aaf", false, KC_OPT_FRESH_OLD_ORIGIN, SW_RETURNS_SENT},
 	{"fresh_mtu1200_parts1_no_base", 1182u, 1u, {0u, 0u, 0u}, 2u, WORK, SLOTS, POOL, SW_FAULT_NONE, 27u,
-	 "34e7ad2e1fda889717f76d2e0dceecaa04a9b00beb5de65a09dcedc79b99daf4", false, KC_OPT_FRESH_OLD_ORIGIN},
+	 "34e7ad2e1fda889717f76d2e0dceecaa04a9b00beb5de65a09dcedc79b99daf4", false, KC_OPT_FRESH_OLD_ORIGIN, SW_RETURNS_NONE},
 	{"fresh_field_faults", 1182u, 4u, {1u, 1u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_FIELD, 28u,
-	 "6928bc167ebfd7a2afd85bc369654cd777fa80b8679a49900b1b3d7e81c89898", false, KC_OPT_FRESH_OLD_ORIGIN},
+	 "6928bc167ebfd7a2afd85bc369654cd777fa80b8679a49900b1b3d7e81c89898", false, KC_OPT_FRESH_OLD_ORIGIN, SW_RETURNS_NONE},
 };
 
 static void check_seen(const sw_config *c, const sw_seen *s)
@@ -772,10 +794,12 @@ static void fresh_close(const sw_config *c)
 		            "%s: 8.2 held, each case seen", c->name);
 		TEST_CHECK_(g_fc.returned_held == 0u, "%s: %llu returned entities held as the base has them, none removed",
 		            c->name, (unsigned long long)g_fc.returned_held);
-		g_total.returned += g_fc.returned;
-		g_total.returned_stale += g_fc.returned_stale;
-		g_total.returned_held += g_fc.returned_held;
-		g_total.returned_removed += g_fc.returned_removed;
+		TEST_CHECK_((g_fc.returned != 0u) == (c->returns != SW_RETURNS_NONE) &&
+		            (g_fc.returned_removed != 0u) == (c->returns == SW_RETURNS_REMOVED) &&
+		            (c->returns != SW_RETURNS_REMOVED || g_fc.returned_stale != 0u),
+		            "%s: entities that returned %llu (stale %llu), removed %llu, as the run has them (%u)", c->name,
+		            (unsigned long long)g_fc.returned, (unsigned long long)g_fc.returned_stale,
+		            (unsigned long long)g_fc.returned_removed, (unsigned)c->returns);
 	}
 	for (i = 0u; i < CLIENTS; i++) {
 		for (k = 0u; k < RING; k++) {
@@ -830,17 +854,12 @@ static void sweep(void)
 	for (k = 0u; k < sizeof CONFIGS / sizeof CONFIGS[0]; k++) {
 		run(&CONFIGS[k]);
 	}
-	TEST_CHECK_(g_total.returned != 0u && g_total.returned_stale != 0u,
-	            "returned entities seen in the fresh runs: %llu, of them with a stale old origin %llu",
-	            (unsigned long long)g_total.returned, (unsigned long long)g_total.returned_stale);
-	TEST_CHECK_(g_total.returned_removed != 0u, "returned entities removed in the fresh runs: %llu, held back %llu",
-	            (unsigned long long)g_total.returned_removed, (unsigned long long)g_total.returned_held);
 }
 
 /* How a snapshot of client 0 shows entity 1. */
-enum { SHOWN_HELD = 0, SHOWN_REMOVED = 1, SHOWN_WHOLE = 2 };
+typedef enum shown_how { SHOWN_HELD = 0, SHOWN_REMOVED = 1, SHOWN_WHOLE = 2 } shown_how;
 
-static int shown_as(uint64_t n)
+static shown_how shown_as(uint64_t n)
 {
 	kpnp_tickstore_snap s;
 	kpnp_tickstore_ref newest;
@@ -870,14 +889,14 @@ static void returned_removal_or_hold(void)
 	size_t over;
 	size_t part0 = 0u;
 	size_t seen[3] = {0u, 0u, 0u};
-	int last = SHOWN_HELD;
+	shown_how last = SHOWN_HELD;
 	size_t b;
 
 	TEST_ASSERT(kts_open_opts(&g, &kc, WORK, KC_OPT_FRESH_OLD_ORIGIN));
 	cls = g->cls[KC_ENTITY + 1u];
 	over = HEADER + (kpnp_framed_size(kpnp_msg_type_of(KPNP_MSG_SNAP), 1200u) - 1200u);
 	for (b = 1u; b <= 3u; b++) {
-		kpnp_snapenc_in in = kts_in(g, 0u, b, b == 3u ? 1u : (b == 2u ? 1u : 0u));
+		kpnp_snapenc_in in = kts_in(g, 0u, b, b >= 2u ? 1u : 0u);
 
 		kts_tick(g, b, cls, 1u, 100u * b);
 		in.visible = b == 2u ? NULL : &vis; /* snapshot 2 does not show the entity */
@@ -892,7 +911,7 @@ static void returned_removal_or_hold(void)
 	for (b = 1u; b <= 28u && last != SHOWN_WHOLE; b++) {
 		uint64_t n = 3u + b;
 		kpnp_snapenc_in in = kts_in(g, 0u, n, 1u);
-		int how;
+		shown_how how;
 
 		in.visible = &vis;
 		in.visible_count = 1u;
@@ -901,7 +920,7 @@ static void returned_removal_or_hold(void)
 		CHECK_R(kpnp_snapenc_make(g->enc, g->ts, &in, &g_out), KPNP_OK);
 		how = shown_as(n);
 		TEST_CHECK_(how >= last, "snapshot %llu, %llu bytes: shown as %d after %d", (unsigned long long)n,
-		            (unsigned long long)b, how, last);
+		            (unsigned long long)b, (int)how, (int)last);
 		TEST_CHECK_(how != SHOWN_HELD || g_out.held == 1u, "held: the snapshot counts it");
 		TEST_CHECK_(how != SHOWN_REMOVED || (g_out.held == 0u && g_out.records == 1u), "removed: one record, none held");
 		last = how > last ? how : last;

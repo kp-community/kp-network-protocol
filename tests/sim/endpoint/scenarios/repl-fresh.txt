@@ -3,7 +3,7 @@
 # one. Every snapshot a client completes is judged as in the other worlds, and its fresh values by this library's
 # rule: an entity that stays has its base's value, an entity new to the client the world's at the snapshot's tick,
 # and so has one that returned: a snapshot made for the client after the base did not hold it (8.2), whether that
-# snapshot reached the client or not, where its record was not held back (8.4).
+# snapshot reached the client or not; where its record is left out (8.4), the entity is removed, not held.
 #
 # a0 and a1 are on a link that loses and delays, so their bases are often older than one snapshot and entities come
 # and go between a base and a snapshot. b0 loses every datagram it sends for four seconds: it gets no acknowledgement,
@@ -41,5 +41,8 @@ expect world nobase_after >= 3
 expect world ev_lost = 0
 expect world ev_greater > 0
 expect world no_room = 0
+expect world stale_starts = 0
+expect world held_starts = 0
+expect world returned_held = 0
 
 hash: pending

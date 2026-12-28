@@ -94,11 +94,11 @@
    started afresh, the snapshots that deferred one, and the most consecutive deferrals of one entity, esim_fresh.h),
    returned_taken, returned_stale, returned_held, returned_removed, held_starts and stale_starts (in a world with
    fresh fields: the entities that returned to a client's view, a snapshot made for it after the base not holding
-   them, whose record was sent, of those the ones whose base's fresh values were not the world's, the ones whose
-   record was left out and that were removed, and the ones held back, 8.4, where not even the removal fitted, of those
-   the ones the client's snapshot before did not show, with fresh values that are not the tick's; and the entities
-   shown that the client's snapshot before did not show, with fresh values that are not the tick's, a held return
-   apart: zero where the rule holds). A fact of one client is named with its name before it: "c0.g_max". */
+   them, whose record was sent; of those, the ones whose base's fresh values were not the world's; the ones whose
+   record was left out and that were removed; the ones held back, 8.4, where not even the removal fitted; and of
+   those, the ones the client's snapshot before did not show, with fresh values that are not the tick's; and the
+   entities shown that the client's snapshot before did not show, with fresh values that are not the tick's, a held
+   return apart: zero where the rule holds). The line "expect <client> <fact>" gives the fact of one client. */
 
 #ifndef ESIM_REPL_H
 #define ESIM_REPL_H
