@@ -172,7 +172,7 @@ static bool open_model(kts *t, uint64_t max_entities)
 	       kref_class_add(t->model, &g_ref_extra[0]) == KREF_OK && kref_class_add(t->model, &g_ref_extra[1]) == KREF_OK;
 }
 
-static bool open_store(kts *t, const kts_config *c, size_t work)
+static bool open_store(kts *t, const kts_config *c, size_t work, uint32_t opts)
 {
 	kpnp_arena_config ac;
 	kpnp_tickstore_config sc;
@@ -189,6 +189,7 @@ static bool open_store(kts *t, const kts_config *c, size_t work)
 	sc.clients = c->clients;
 	sc.entities = c->entities;
 	sc.client_block = work != 0u ? kpnp_snapenc_ages_bytes(c->entities) : 0u;
+	sc.presence = (opts & KC_OPT_FRESH_OLD_ORIGIN) != 0u; /* a level whose classes have a fresh field keeps presence */
 	return kpnp_tickstore_create(&g_store_arena, &sc, &t->ts) == KPNP_OK;
 }
 
@@ -232,7 +233,7 @@ bool kts_open_opts(kts **out, const kts_config *cfg, size_t entities_work, uint3
 	t->ctx.user = t;
 	t->ctx.class_of = class_of;
 	t->ctx.start_of = start_baseline;
-	ok = open_classes(t, opts) && open_model(t, cfg->max_entities) && open_store(t, cfg, entities_work) &&
+	ok = open_classes(t, opts) && open_model(t, cfg->max_entities) && open_store(t, cfg, entities_work, opts) &&
 	     open_encoder(t, cfg, entities_work);
 	for (c = 0u; ok && c < cfg->clients; c++) {
 		ok = kpnp_tickstore_client_reset(t->ts, c, KPNP_TICKSTORE_HISTORY_MAX) == KPNP_OK;

@@ -21,10 +21,14 @@
    Fresh fields (8.2). When the profile declares old_origin of its entity class fresh (not its beam class's, whose old
    origin is the beam's other end and is judged in every snapshot like any field), the judge holds that field to the
    rule this library's server follows: the value changes only when the entity is new to the client (not in the
-   snapshot's base, or of another class there), and then equals the world's; for an entity the base holds the value
-   is the base's. 8.2 allows a server to exceed that rule (to set head bit 1 and send the value again, so that it
-   equals the world's), and a run against such a server fails here: the check is this library's rule, no rule for
-   other servers. */
+   snapshot's base, or of another class there, or one that returned to the client's view: a snapshot the client
+   completed between the base and this one did not hold it), and then equals the world's; for an entity the base holds
+   the value is the base's. An entity the base holds that a snapshot completed between did not hold has the world's
+   value when the snapshot shows the tick's row of it (its record was sent), and the base's when it shows an older
+   row (the record was held back, 8.4); when the client missed a number between, and every snapshot it completed
+   held the entity, either value stands, since the missed snapshot may have lacked it. 8.2 allows a server to
+   exceed that rule (to set head bit 1 and send the value again, so that it equals the world's), and a run against
+   such a server fails here: the check is this library's rule, no rule for other servers. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,9 +68,10 @@ struct peer_judge {
 	size_t ring;                    /* the place of the snapshot being judged in the snapshot ring */
 	uint32_t shift;                 /* snapshots each base is read too old: a run that must fail (peer.h) */
 	uint64_t base;                  /* the base of the snapshot judged: 0 for none */
+	uint64_t number;                /* its number */
 	uint64_t held;                  /* the entities held to a base, over the snapshots judged */
 	uint64_t fresh_base;            /* fresh old origins held to the base's value */
-	uint64_t fresh_world;           /* fresh old origins held to the world's, an entity new to the client */
+	uint64_t fresh_world;           /* fresh old origins held to the world's, an entity new to the client or returned */
 	uint64_t fresh_class;           /* of those, an entity the base holds in another class */
 	uint64_t beam_rows;             /* rows read in the beam class */
 	uint64_t wait_most;             /* the longest wait of a visible entity, in snapshots */
@@ -382,18 +387,73 @@ static bool triple_equal(const float *a, const float *b)
 	return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
 }
 
-/* A fresh old origin (8.2): the client read `row` for entity e in class cls, from the world's tick - age. It must be
-   the base's when the base holds the entity in the same class, else (a new entity, or none held in the base) the
-   world's. Nothing is judged when the judge does not hold the base. What the snapshot shows is kept for the
-   snapshots that have it as their base. */
-static void fresh_judge(peer_judge *j, uint32_t e, kpnp_class_id cls, const void *row, uint64_t age)
+/* How the snapshots the client completed after the base, numbered below the one judged, stand to entity e: every
+   one held it (GAP_HELD), one did not (GAP_LACKS), or none lacked it and the client missed a number (GAP_MISSED). */
+typedef enum gap { GAP_HELD, GAP_LACKS, GAP_MISSED } gap;
+
+static gap base_gap(const peer_judge *j, uint32_t e)
 {
-	size_t at = j->ring * j->edicts + e;
+	gap g = GAP_HELD;
+	uint64_t k;
+
+	for (k = j->base + 1u; k < j->number && k - j->base < SNAP_RING; k++) {
+		size_t slot = (size_t)(k % SNAP_RING);
+
+		if (j->snap_no[slot] != k) {
+			g = GAP_MISSED;
+		} else if (j->shown_cls[slot * j->edicts + e].v == 0u) {
+			return GAP_LACKS;
+		}
+	}
+	return g;
+}
+
+/* The old origins the rule allows for a fresh old origin: the one it gives, a second it allows, and what the entity
+   is (for the failure's name). */
+typedef struct fresh_want {
+	const float *want;
+	const float *other;
+	const char *what;
+} fresh_want;
+
+/* The old origin the client's row of entity e in class cls (read from the world's tick - age) may have (8.2): the
+   base's when the base holds it in that class and every snapshot after it held it, or when the row shown is an
+   older one (the record was held back); the world's for an entity new to the client and for one that returned to its
+   view with the tick's row, with the base's too when the client missed a number. Nothing is judged when the judge
+   does not hold the base. */
+static fresh_want fresh_want_of(peer_judge *j, uint32_t e, kpnp_class_id cls, uint64_t age)
+{
 	size_t slot = (size_t)(j->base % SNAP_RING);
 	size_t from = slot * j->edicts + e;
 	bool known = j->base != 0u && slot != j->ring && j->snap_no[slot] == j->base;
 	bool kept = known && j->shown_cls[from].v == cls.v;
-	const float *want = NULL;
+	gap g = kept ? base_gap(j, e) : GAP_LACKS;
+	fresh_want x = {NULL, NULL, "a fresh field that is not the world's for an entity new to the client"};
+	const float *world = old_origin_of(past_row(j, (size_t)((j->world->tick - age) % RING_TICKS), e));
+
+	if (kept && (g == GAP_HELD || age != 0u)) {
+		x.want = j->fresh_val + from * 3u;
+		x.what = "a fresh field changed for an entity the base holds";
+		j->fresh_base++;
+	} else if (kept) {
+		x.want = world;
+		x.other = g == GAP_MISSED ? j->fresh_val + from * 3u : NULL;
+		x.what = "a fresh field that is not the world's for an entity that returned to the client's view";
+		j->fresh_world++;
+	} else if (known || j->base == 0u) {
+		x.want = world;
+		j->fresh_world++;
+		j->fresh_class += known && j->shown_cls[from].v != 0u ? 1u : 0u;
+	}
+	return x;
+}
+
+/* A fresh old origin (8.2): the client read `row` for entity e in class cls, from the world's tick - age; what
+   fresh_want_of allows. What the snapshot shows is kept for the snapshots that have it as their base. */
+static void fresh_judge(peer_judge *j, uint32_t e, kpnp_class_id cls, const void *row, uint64_t age)
+{
+	size_t at = j->ring * j->edicts + e;
+	fresh_want x;
 
 	if (!j->pc->fresh_old_origin || j->fresh_val == NULL || j->shown_cls == NULL) {
 		return;
@@ -401,18 +461,10 @@ static void fresh_judge(peer_judge *j, uint32_t e, kpnp_class_id cls, const void
 	if (cls.v == j->pc->beam_class.v) {
 		j->beam_rows++;
 	} else {
-		if (kept) {
-			want = j->fresh_val + from * 3u;
-			j->fresh_base++;
-		} else if (known || j->base == 0u) {
-			want = old_origin_of(past_row(j, (size_t)((j->world->tick - age) % RING_TICKS), e));
-			j->fresh_world++;
-			j->fresh_class += known && j->shown_cls[from].v != 0u ? 1u : 0u;
-		}
-		if (want != NULL && !triple_equal(old_origin_of(row), want)) {
-			fail(j, kept ? "a fresh field changed for an entity the base holds"
-			             : "a fresh field that is not the world's for an entity new to the client",
-				e, j->base);
+		x = fresh_want_of(j, e, cls, age);
+		if (x.want != NULL && !triple_equal(old_origin_of(row), x.want) &&
+		    (x.other == NULL || !triple_equal(old_origin_of(row), x.other))) {
+			fail(j, x.what, e, j->base);
 		}
 	}
 	memcpy(j->fresh_val + at * 3u, old_origin_of(row), 3u * sizeof(float));
@@ -573,6 +625,7 @@ void peer_judge_snapshot(peer_judge *j, const kpnp_client *c, kpnp_snap_num n, k
 		j->dist_most = n.v - base.v;
 	}
 	j->ring = (size_t)(n.v % SNAP_RING);
+	j->number = n.v;
 	judge_rows(j, &out, tick.v);
 	j->snap_no[j->ring] = n.v;
 	j->judged++;

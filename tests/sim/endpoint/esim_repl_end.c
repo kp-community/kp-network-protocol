@@ -46,7 +46,9 @@ static const count_fact COUNT_FACTS[] = {
 	CF("fresh_entries", fresh_entries, AGG_SUM), CF("steady_judged", steady_judged, AGG_SUM),
 	CF("steady_new", steady_new, AGG_SUM), CF("ev_greater", ev_greater, AGG_SUM),
 	CF("afresh_taken", afresh_taken, AGG_SUM), CF("afresh_deferred", afresh_deferred, AGG_SUM),
-	CF("afresh_streak", afresh_streak, AGG_MAX)};
+	CF("afresh_streak", afresh_streak, AGG_MAX), CF("returned_taken", returned_taken, AGG_SUM),
+	CF("returned_stale", returned_stale, AGG_SUM), CF("returned_held", returned_held, AGG_SUM),
+	CF("stale_starts", stale_starts, AGG_SUM)};
 
 static uint64_t count_of(const esim_rcount *n, size_t off)
 {
@@ -56,11 +58,42 @@ static uint64_t count_of(const esim_rcount *n, size_t off)
 	return v;
 }
 
+/* The clients a fact covers: all, or the one a name and a dot before it name ("c0.g_max"; *fact then starts after the
+   dot). False when the name is no client's. */
+static bool facts_of(const esim_world *w, const char **fact, uint32_t *from, uint32_t *to)
+{
+	const char *dot = strchr(*fact, '.');
+	uint32_t k;
+
+	*from = 0u;
+	*to = w->sc->npeers;
+	if (dot == NULL) {
+		return true;
+	}
+	for (k = 0u; k < w->sc->npeers; k++) {
+		const char *name = w->peer[k].cfg->name;
+		size_t n = strlen(name);
+
+		if (n == (size_t)(dot - *fact) && strncmp(name, *fact, n) == 0) {
+			*from = k;
+			*to = k + 1u;
+			*fact = dot + 1;
+			return true;
+		}
+	}
+	return false;
+}
+
 static bool count_fact_value(const esim_world *w, const char *fact, uint64_t *out)
 {
 	size_t i;
 	uint32_t k;
+	uint32_t from;
+	uint32_t to;
 
+	if (!facts_of(w, &fact, &from, &to)) {
+		return false;
+	}
 	for (i = 0u; i < sizeof COUNT_FACTS / sizeof COUNT_FACTS[0]; i++) {
 		const count_fact *f = &COUNT_FACTS[i];
 		uint64_t v = f->how == AGG_MIN ? UINT64_MAX : 0u;
@@ -68,7 +101,7 @@ static bool count_fact_value(const esim_world *w, const char *fact, uint64_t *ou
 		if (strcmp(f->name, fact) != 0) {
 			continue;
 		}
-		for (k = 0u; k < w->sc->npeers; k++) {
+		for (k = from; k < to; k++) {
 			uint64_t x = count_of(&w->repl->peer[k].n, f->off);
 
 			v = f->how == AGG_SUM ? v + x : (f->how == AGG_MAX ? (x > v ? x : v) : (x < v ? x : v));
@@ -243,15 +276,20 @@ static void check_peer(esim_world *w, const esim_peer *p)
 static void trace_peer(esim_world *w, const esim_peer *p)
 {
 	const esim_rcount *n = &w->repl->peer[p->index].n;
-	char entries[120] = "";
+	char entries[200] = "";
+	size_t at = 0u;
 
 	if (w->sc->world.afresh != 0u) {
 		/* only where the world marks rows, so that the trace of every other scenario is as it was */
-		snprintf(entries, sizeof entries, " fresh_entries %" PRIu64 " afresh %" PRIu64 " deferred %" PRIu64
-			" afresh_streak %" PRIu64, n->fresh_entries, n->afresh_taken, n->afresh_deferred, n->afresh_streak);
+		at = (size_t)snprintf(entries, sizeof entries, " fresh_entries %" PRIu64 " afresh %" PRIu64 " deferred %"
+			PRIu64 " afresh_streak %" PRIu64, n->fresh_entries, n->afresh_taken, n->afresh_deferred, n->afresh_streak);
 	} else if (w->sc->world.fresh != 0u) {
 		/* only where the world has fresh fields, so that the trace of every other scenario is as it was */
-		snprintf(entries, sizeof entries, " fresh_entries %" PRIu64, n->fresh_entries);
+		at = (size_t)snprintf(entries, sizeof entries, " fresh_entries %" PRIu64, n->fresh_entries);
+	}
+	if (w->sc->world.fresh != 0u) {
+		snprintf(entries + at, sizeof entries - at, " returned %" PRIu64 " stale %" PRIu64 " held %" PRIu64
+			" stale_starts %" PRIu64, n->returned_taken, n->returned_stale, n->returned_held, n->stale_starts);
 	}
 	esim_line(w, "end %s world: judged %" PRIu64 " fresh %" PRIu64 " held %" PRIu64 " back %" PRIu64
 		" deep %" PRIu64 " protected %" PRIu64 " streak %" PRIu64 " unsettled %" PRIu64 " g_max %" PRIu64 "%s",

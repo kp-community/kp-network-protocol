@@ -128,6 +128,7 @@ static bool peer_create(esim_world *w, esim_repl *r, uint32_t i)
 	rp->streak = zalloc(r->edicts, sizeof *rp->streak, &ok);
 	rp->unset = zalloc(r->edicts, sizeof *rp->unset, &ok);
 	rp->afs = zalloc(r->edicts, sizeof *rp->afs, &ok);
+	rp->pres = zalloc((size_t)ESIM_REPL_PRES * 2u * bits, 1u, &ok);
 	for (k = 0u; k < ESIM_REPL_SLOTS; k++) {
 		rp->slot[k].ver = zalloc(r->edicts, sizeof *rp->slot[k].ver, &ok);
 		rp->slot[k].dig = zalloc(r->edicts, sizeof *rp->slot[k].dig, &ok);
@@ -320,6 +321,7 @@ static void peer_free(esim_world *w, esim_rpeer *rp, const char *name)
 	free(rp->streak);
 	free(rp->unset);
 	free(rp->afs);
+	free(rp->pres);
 	for (k = 0u; k < ESIM_REPL_SLOTS; k++) {
 		free(rp->slot[k].ver);
 		free(rp->slot[k].dig);

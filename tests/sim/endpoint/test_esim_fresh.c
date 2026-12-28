@@ -2,7 +2,9 @@
 /* esim.fresh: the judge's rule of fresh fields (esim_fresh.h), without the encoder: an entity that stays has the
    value its base holds, an entity new to the client the world's, a class change makes an entity new, and a value
    that is not what the rule gives is found by its field; in a world that marks rows afresh, an entity that stays
-   has the values of the row shown, and a deferral is told from a record sent without its fresh fields. */
+   has the values of the row shown, and a deferral is told from a record sent without its fresh fields; an entity
+   that returned (a snapshot made for the client after its base did not hold it) is judged as one marked, a held
+   return told from a record sent from the base. */
 
 #include "acutest.h"
 #include "esim_fresh.h"
@@ -19,6 +21,7 @@ static esim_fresh_entry entry_of(const uint64_t *held)
 	e.nfresh = NF;
 	e.in_base = true;
 	e.marked = false;
+	e.returned = false;
 	e.as_base = false;
 	e.as_tick = false;
 	e.cls = 1u;
@@ -118,7 +121,38 @@ static void a_marked_entity_with_unchanged_values(void)
 	TEST_CHECK(esim_fresh_wrong(&e) == ESIM_FRESH_NONE && !esim_fresh_taken(&e) && !esim_fresh_deferred(&e));
 }
 
+/* An entity that returned, in a world that marks nothing: the tick's row with the world's values is a record started
+   afresh; the tick's row with the base's values (a record sent from the base, as a server with no such rule would)
+   is wrong, in the field named; a record held back shows the base's row with the base's values, which passes and is
+   counted as a deferral; held back with the world's values is wrong too; where the world's values are the base's
+   nothing is taken, deferred or stale. */
+static void a_returned_entity_is_judged_as_marked(void)
+{
+	const uint64_t world[NF] = {11u, 21u, 31u};
+	const uint64_t basal[NF] = {10u, 20u, 30u};
+	esim_fresh_entry e = entry_of(world);
+
+	e.returned = true;
+	e.as_tick = true;
+	TEST_CHECK(esim_fresh_wrong(&e) == ESIM_FRESH_NONE && esim_fresh_taken(&e) && !esim_fresh_deferred(&e));
+	TEST_CHECK(esim_fresh_current(&e) && esim_fresh_stale(&e));
+	e.held = basal;
+	TEST_CHECK(esim_fresh_wrong(&e) == 0u && !esim_fresh_current(&e));
+	e.as_tick = false;
+	e.as_base = true;
+	TEST_CHECK(esim_fresh_wrong(&e) == ESIM_FRESH_NONE && esim_fresh_deferred(&e) && !esim_fresh_taken(&e));
+	e.held = world;
+	TEST_CHECK(esim_fresh_wrong(&e) == 0u);
+	e.held = basal;
+	e.returned = false;
+	TEST_CHECK(esim_fresh_wrong(&e) == ESIM_FRESH_NONE && !esim_fresh_deferred(&e)); /* ordinary: the base's values */
+	e.world = e.base;
+	e.returned = true;
+	TEST_CHECK(esim_fresh_wrong(&e) == ESIM_FRESH_NONE && !esim_fresh_stale(&e));
+}
+
 TEST_LIST = {
+	{ "a_returned_entity_is_judged_as_marked", a_returned_entity_is_judged_as_marked },
 	{ "a_marked_entity_shows_the_values_of_its_row", a_marked_entity_shows_the_values_of_its_row },
 	{ "a_marked_entity_with_unchanged_values", a_marked_entity_with_unchanged_values },
 	{ "a_staying_entity_keeps_its_bases_values", a_staying_entity_keeps_its_bases_values },

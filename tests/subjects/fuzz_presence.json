@@ -1,0 +1,4 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "fuzz.presence.smoke", "case": null, "level": "L1", "covers": ["tb:TB1", "REQ-RECORD-015"], "presets": "all", "reference": null}
+ ]}

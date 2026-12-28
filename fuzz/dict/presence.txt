@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The libFuzzer dictionary of fuzz_presence.
+op_keep_entity_1="\x00\x01\x00\x00\x00\x00"
+op_keep_none="\x00\x00\x00\x00\x00\x00"
+op_keep_all="\x00\xFF\xFF\xFF\xFF\xFF"
+op_repeat_300="\x10\x01\x2C"
+op_repeat_256="\x10\x01\x00"
+op_repeat_255="\x10\x00\xFF"
+op_skip_255="\x20\xFF"
+op_skip_256_numbers="\x30\x00\x06"
+op_skip_long="\x30\x00\x00"
+op_drop="\x40\x01\x00\x00\x00\x00"
+op_ack="\x50\x03"
+op_tick="\x60"
+op_reset_slot="\x70"
+op_reset_level="\x80"

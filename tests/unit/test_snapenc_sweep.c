@@ -16,8 +16,11 @@
    classes fresh (8.2), each row's the origin of the tick before: bases 1 to 3 back, none, and changing, budgets that
    rank, class changes, baselines and field faults; the others carry no old origin and keep their hashes. In those
    five every snapshot is applied by the reference model over the client's map of its base: an entity the base holds
-   in the same class shows the base's old origin, any other the world's, and both cases occur (the first in the runs
-   with bases), the first also where the world's value has changed. */
+   in the same class shows the base's old origin, unless a snapshot the client was made between the base and this
+   one did not hold it and its record is sent, when it shows the world's; any other entity the world's; a record
+   held back shows the base's. Each case occurs (the first in the runs with bases), the first also where the world's
+   value has changed, and entities that returned, with an old origin that differs from the base's, in the runs
+   that rank. */
 
 #include <stdio.h>
 #include <string.h>
@@ -106,6 +109,9 @@ typedef struct sw_fresh {
 	size_t kept_changed; /* of those, the world's old origin no longer the base's */
 	size_t afresh;       /* entities the base did not hold, or held in another class */
 	size_t wrong;        /* entities whose old origin was not what 8.2 gives */
+	size_t returned;     /* of those kept, entities a snapshot of the client above the base did not hold */
+	size_t returned_stale; /* of those, shown with the world's old origin, which differs from the base's */
+	size_t returned_held;  /* of those, held back: shown as the base holds them (8.4) */
 } sw_fresh;
 
 static kts *g;
@@ -120,6 +126,7 @@ static kpnp_snapenc_out g_out;
 static bool g_fresh; /* the run's rows carry the old origin (KC_OPT_FRESH_OLD_ORIGIN) */
 static kref_map *g_maps[CLIENTS][RING]; /* a fresh run's maps of each client, by snapshot number modulo RING */
 static sw_fresh g_fc;
+static sw_fresh g_total; /* g_fc of every fresh run so far */
 
 static const size_t WANTS[6] = {40u, 90u, 160u, 260u, 420u, 700u};
 
@@ -458,8 +465,63 @@ static void note_seen(sw_seen *s, kpnp_result r, const kpnp_snapenc_in *in, bool
 	s->late_survived += in->client == 0u && g_world[FAULT_HIGH].owner >= ENTITIES && o->held != 0u ? 1u : 0u;
 }
 
-/* 8.2: entity e of map m, applied over base (NULL: none). */
-static void fresh_entity(const kref_map *base, const kref_map *m, uint32_t e)
+/* Whether a snapshot of client i numbered above from and below n, which the client's ring still has, did not hold
+   entity e. */
+static bool missing_between(size_t i, uint64_t from, uint64_t n, uint32_t e)
+{
+	uint64_t k;
+
+	for (k = from + 1u; k < n; k++) {
+		const kref_map *p = g_maps[i][k % RING];
+
+		if (p->number == k && !p->held[e]) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Whether client i's snapshot n holds entity e as the newest tick's row (its record was sent) and not as its base
+   holds it (the record was held back, 8.4). */
+static bool shows_newest(size_t i, uint64_t n, uint32_t e)
+{
+	kpnp_tickstore_snap s;
+	kpnp_tickstore_ref newest;
+	size_t k;
+
+	if (kpnp_tickstore_get(g->ts, i, kpnp_snap_num_of(n), &s) != KPNP_OK ||
+	    kpnp_tickstore_row_of(g->ts, kpnp_entity_of(e), &newest) != KPNP_OK) {
+		return false;
+	}
+	for (k = 0u; k < s.count; k++) {
+		if (s.entries[k].e.v == e) {
+			return kpnp_tickstore_ref_eq(s.entries[k].ref, newest);
+		}
+	}
+	return false;
+}
+
+/* The old origin 8.2 gives entity e of client i's snapshot n, whose base holds it in the same class: the world's
+   when a snapshot of the client above the base did not hold e and its record was sent, else the base's (a record
+   held back leaves the client the base's). */
+static uint64_t kept_want(const kref_map *base, size_t i, uint64_t n, uint32_t e)
+{
+	uint64_t was = base->val[(size_t)e * base->max_fields + OLD_ORIGIN_Y].v;
+
+	if (!missing_between(i, base->number, n, e)) {
+		return was;
+	}
+	g_fc.returned++;
+	if (!shows_newest(i, n, e)) {
+		g_fc.returned_held++;
+		return was;
+	}
+	g_fc.returned_stale += was != g_world[e].old_origin ? 1u : 0u;
+	return g_world[e].old_origin;
+}
+
+/* 8.2: entity e of client i's snapshot n, map m, applied over base (NULL: none). */
+static void fresh_entity(const kref_map *base, const kref_map *m, uint32_t e, size_t i, uint64_t n)
 {
 	const kref_class *c = m->held[e] ? kref_class_of(g->model, m->cls[e]) : NULL;
 	size_t at = (size_t)e * m->max_fields + OLD_ORIGIN_Y;
@@ -472,7 +534,7 @@ static void fresh_entity(const kref_map *base, const kref_map *m, uint32_t e)
 	if (base != NULL && base->held[e] && base->cls[e] == m->cls[e]) {
 		g_fc.kept++;
 		g_fc.kept_changed += v != g_world[e].old_origin ? 1u : 0u;
-		g_fc.wrong += v != base->val[(size_t)e * base->max_fields + OLD_ORIGIN_Y].v ? 1u : 0u;
+		g_fc.wrong += v != kept_want(base, i, n, e) ? 1u : 0u;
 	} else {
 		g_fc.afresh++;
 		g_fc.wrong += v != g_world[e].old_origin ? 1u : 0u;
@@ -494,7 +556,7 @@ static void fresh_check(const sw_config *c, size_t i, uint64_t n)
 	TEST_CHECK_(r == KREF_OK, "%s: snapshot %llu of client %llu applied: %d (%s)", c->name, (unsigned long long)n,
 	            (unsigned long long)i, (int)r, g->model->why != NULL ? g->model->why : "-");
 	for (e = 1u; r == KREF_OK && e < ENTITIES; e++) {
-		fresh_entity(base, m, e);
+		fresh_entity(base, m, e, i, n);
 	}
 }
 
@@ -562,13 +624,17 @@ static const sw_config CONFIGS[] = {
 	 "9bb82c90414dd3148be241a206df18c1e6555667d4fc8d0518bba3c00ffd053c", false, 0u},
 	{"credit_below_part_0", 1182u, 4u, {1u, 2u, 3u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 23u,
 	 "cb4e849d9699d56ebc9d44eba08dbeaff6925c53c9510c682d8596eb1c774fa5", true, 0u},
+	/* The first three fresh hashes hold the records an entity of a fresh class gets when it returns to a client's view
+	   (8.2): a client's snapshot above the base did not hold it, so its record starts afresh and its bytes are more
+	   than those of a record from the base. The last two have no such entity (no base; faults that stop the
+	   snapshots first), and keep their hashes. */
 	{"fresh_mtu1200_parts4_ages123", 1182u, 4u, {1u, 2u, 3u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 24u,
-	 "738b18b0438787d43610b906a6918019abbb5cde83d5f2aa8c7a3015b3b045b2", false, KC_OPT_FRESH_OLD_ORIGIN},
+	 "d5d08070372e1c87ead5cb53c396efc93393829fa010ef007d5786fd76d6674c", false, KC_OPT_FRESH_OLD_ORIGIN},
 	{"fresh_mtu576_parts32_ages13_none", 558u, 32u, {1u, 3u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_NONE, 25u,
-	 "118f840c7789e0499fc428cca0c740ea1863b1042a638925e78a10c757d1cf29", false, KC_OPT_FRESH_OLD_ORIGIN},
+	 "e9a8421cc04cd5d428af08752606add1ab6a3977f28ce369026e5ef61f0d5570", false, KC_OPT_FRESH_OLD_ORIGIN},
 	{"fresh_mtu1392_parts4_lag_changing", 1374u, 4u, {LAG_CYCLE, LAG_CYCLE, LAG_CYCLE}, 3u, WORK, SLOTS, POOL,
 	 SW_FAULT_NONE, 26u,
-	 "15ac347f03f1d033d2393e6f255fe9485958dee898edc9810b51607fdb93e581", false, KC_OPT_FRESH_OLD_ORIGIN},
+	 "5a1ee3d31f8762e85cddff70153b99355da852b6b05c578fc61878654a3d1aaf", false, KC_OPT_FRESH_OLD_ORIGIN},
 	{"fresh_mtu1200_parts1_no_base", 1182u, 1u, {0u, 0u, 0u}, 2u, WORK, SLOTS, POOL, SW_FAULT_NONE, 27u,
 	 "34e7ad2e1fda889717f76d2e0dceecaa04a9b00beb5de65a09dcedc79b99daf4", false, KC_OPT_FRESH_OLD_ORIGIN},
 	{"fresh_field_faults", 1182u, 4u, {1u, 1u, 0u}, 3u, WORK, SLOTS, POOL, SW_FAULT_FIELD, 28u,
@@ -654,11 +720,15 @@ static void fresh_close(const sw_config *c)
 	size_t k;
 
 	if (g_fresh) {
-		printf("%s: fresh old origins kept %llu (changed in the world %llu), afresh %llu, wrong %llu\n", c->name,
-		       (unsigned long long)g_fc.kept, (unsigned long long)g_fc.kept_changed,
-		       (unsigned long long)g_fc.afresh, (unsigned long long)g_fc.wrong);
+		printf("%s: fresh old origins kept %llu (changed in the world %llu), afresh %llu, returned %llu (stale %llu, "
+		       "held back %llu), wrong %llu\n", c->name, (unsigned long long)g_fc.kept,
+		       (unsigned long long)g_fc.kept_changed, (unsigned long long)g_fc.afresh,
+		       (unsigned long long)g_fc.returned, (unsigned long long)g_fc.returned_stale,
+		       (unsigned long long)g_fc.returned_held, (unsigned long long)g_fc.wrong);
 		TEST_CHECK_(g_fc.wrong == 0u && (g_fc.kept_changed != 0u) == has_bases(c) && g_fc.afresh != 0u,
 		            "%s: 8.2 held, each case seen", c->name);
+		g_total.returned += g_fc.returned;
+		g_total.returned_stale += g_fc.returned_stale;
 	}
 	for (i = 0u; i < CLIENTS; i++) {
 		for (k = 0u; k < RING; k++) {
@@ -713,6 +783,9 @@ static void sweep(void)
 	for (k = 0u; k < sizeof CONFIGS / sizeof CONFIGS[0]; k++) {
 		run(&CONFIGS[k]);
 	}
+	TEST_CHECK_(g_total.returned != 0u && g_total.returned_stale != 0u,
+	            "returned entities seen in the fresh runs: %llu, of them with a stale old origin %llu",
+	            (unsigned long long)g_total.returned, (unsigned long long)g_total.returned_stale);
 }
 
 TEST_LIST = {

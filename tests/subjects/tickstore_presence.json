@@ -1,0 +1,18 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.tickstore_presence", "case": "no_snapshot_above_the_base", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "absent_from_the_newest_or_the_middle", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "present_throughout", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "lost_snapshot_after_an_absence", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "run_of_300", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "absent_exactly_256_then_back", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "absent_255_and_257_then_back", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "skipped_numbers", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "presence_off", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "entity_past_the_count", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "resets", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "eviction_under_a_tight_budget", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "snapshot_not_kept", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "fixed_bytes", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "seeded_sweep", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null}
+ ]}
