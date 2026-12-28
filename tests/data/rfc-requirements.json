@@ -2,7 +2,7 @@
  "schema": 1,
  "rfc": "KP-RFC 0003",
  "draft": "-18",
- "source_sha256": "13ed335df962e8d1d738cadb460869031612d48bec4f6c9c931dc71d0bc0f154",
+ "source_sha256": "6bf14df39e44473e1aebc9989218556fc0fd56b0e09207f2c56c449ce098e778",
  "requirements": [
   {
    "id": "REQ-TERM-001",

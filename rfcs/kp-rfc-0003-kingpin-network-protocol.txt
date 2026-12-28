@@ -2178,7 +2178,7 @@ Table of Contents
    back the player record.  A server MUST NOT write a record for an
    entity for which it has nothing to send.  An entity for which
    Section 8.2 asks a record with head bit 1 has something to send,
-   though no field differs from the base. A server that holds that
+   though no field differs from the base.  A server that holds that
    record back can remove the entity from the snapshot instead of
    holding it as the base has it, which Section 8.2 allows; the client
    then shows the entity absent until the record is sent, and not with
@@ -4126,8 +4126,9 @@ Appendix B.  Open Issues
    owner's delegation; the owner may reverse any of them.  B.45 has a
    second resolution of 2026-12-23 by the owner, and B.62 was resolved
    by the owner on 2026-12-28.  B.50 to B.61 and B.63 to B.67 are
-   open; B.54 asks again the question that B.31 settled, and B.57 has
-   been put to the owner.
+   open; B.54 asks again the question that B.31 settled, B.57 has
+   been put to the owner, and B.67 has the owner's word on the removal
+   but stays open.
 
    B.1.  Name and identifier.  The text uses the name "Kingpin Network
          Protocol", the word "kpnp", the demo signature "KPNP" and
