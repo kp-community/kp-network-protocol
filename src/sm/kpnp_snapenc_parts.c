@@ -318,8 +318,8 @@ static size_t rank_heap(kpnp_snapenc_sel *s)
 
 kpnp_result kpnp_snapenc_select(kpnp_snapenc_sel *s)
 {
-	uint64_t sum = 0u;
-	size_t most = 0u;
+	uint64_t sum = s->reserve;
+	size_t most = s->reserve_most;
 	size_t m;
 	size_t i;
 	kpnp_result r = KPNP_OK;
@@ -336,8 +336,8 @@ kpnp_result kpnp_snapenc_select(kpnp_snapenc_sel *s)
 		return r;
 	}
 	s->ranked = true;
-	sum = 0u;
-	most = 0u;
+	sum = s->reserve;
+	most = s->reserve_most;
 	for (m = rank_heap(s); m > 0u && r == KPNP_OK; m--) {
 		kpnp_snapenc_note *t = &s->notes[s->notes[0].order];
 

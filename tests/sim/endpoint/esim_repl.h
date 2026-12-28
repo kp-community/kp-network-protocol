@@ -92,11 +92,13 @@
    window between two snapshots held a newer event that was smaller: where the greatest and the newest differ),
    afresh_taken, afresh_deferred and afresh_streak (in a world of "afresh 1": the records of entities that stay that
    started afresh, the snapshots that deferred one, and the most consecutive deferrals of one entity, esim_fresh.h),
-   returned_taken, returned_stale, returned_held and stale_starts (in a world with fresh fields: the entities that
-   returned to a client's view, a snapshot made for it after the base not holding them, whose record was sent, of those
-   the ones whose base's fresh values were not the world's, and the ones whose record was held back, 8.4; and the
-   entities shown that the client's snapshot before did not show, with fresh values that are not the tick's, a held
-   return apart: zero where the rule holds). A fact of one client is named with its name before it: "c0.g_max". */
+   returned_taken, returned_stale, returned_held, returned_removed, held_starts and stale_starts (in a world with
+   fresh fields: the entities that returned to a client's view, a snapshot made for it after the base not holding
+   them, whose record was sent, of those the ones whose base's fresh values were not the world's, the ones whose
+   record was left out and that were removed, and the ones held back, 8.4, where not even the removal fitted, of those
+   the ones the client's snapshot before did not show, with fresh values that are not the tick's; and the entities
+   shown that the client's snapshot before did not show, with fresh values that are not the tick's, a held return
+   apart: zero where the rule holds). A fact of one client is named with its name before it: "c0.g_max". */
 
 #ifndef ESIM_REPL_H
 #define ESIM_REPL_H
@@ -176,7 +178,12 @@ typedef struct esim_rcount {
 	uint64_t afresh_streak; /* the most consecutive snapshots one entity was deferred in */
 	uint64_t returned_taken; /* entities that returned (8.2) whose record was sent: shown with the world's values */
 	uint64_t returned_stale; /* of those, the ones whose base's fresh values were not the world's */
-	uint64_t returned_held;  /* entities that returned whose record was held back (8.4): shown as the base has them */
+	uint64_t returned_held;  /* entities that returned whose record was held back (8.4): shown as the base has them,
+	                            which is only where not even their removal fitted */
+	uint64_t returned_removed; /* entities that returned whose record was left out and that the snapshot removed: not
+	                              shown, the world's values to come with the record */
+	uint64_t held_starts;    /* of returned_held, those the client's snapshot before did not show, with fresh values that
+	                            are not the tick's: the client starts from stale values */
 	uint64_t stale_starts;   /* entities not in the client's snapshot before, shown with fresh values that are not the
 	                            tick's, and not held back: the rule failing */
 } esim_rcount;

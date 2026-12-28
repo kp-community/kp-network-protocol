@@ -25,7 +25,8 @@
    completed between the base and this one did not hold it), and then equals the world's; for an entity the base holds
    the value is the base's. An entity the base holds that a snapshot completed between did not hold has the world's
    value when the snapshot shows the tick's row of it (its record was sent), and the base's when it shows an older
-   row (the record was held back, 8.4); when the client missed a number between, and every snapshot it completed
+   row (the record was held back, 8.4), or the entity is not in the snapshot at all (the record was left out and the
+   entity removed); when the client missed a number between, and every snapshot it completed
    held the entity, either value stands, since the missed snapshot may have lacked it. 8.2 allows a server to
    exceed that rule (to set head bit 1 and send the value again, so that it equals the world's), and a run against
    such a server fails here: the check is this library's rule, no rule for other servers. */
@@ -329,16 +330,6 @@ static void held_shown(peer_judge *j, uint32_t e, kpnp_class_id cls, const void 
 	}
 }
 
-/* An entity held back and left out: the base holds none of it. */
-static void held_absent(peer_judge *j, uint32_t e)
-{
-	bool known;
-
-	if (j->base != 0u && shown_of(j, j->base, e, &known) != NO_TICK) {
-		fail(j, "an entity of the base left out", e, j->base);
-	}
-}
-
 /* An entity the world shows the client that has waited too many snapshots for its turn. */
 static void held_wait(peer_judge *j, uint32_t e, uint32_t waiting, const char *what)
 {
@@ -406,6 +397,32 @@ static gap base_gap(const peer_judge *j, uint32_t e)
 		}
 	}
 	return g;
+}
+
+/* Whether entity e, which the judge's base holds in a class with a fresh old origin, was removed because it returned
+   to the client's view: a snapshot the client completed between the base and this one did not hold it, so no record
+   from the base would give it the old origin it missed (8.2, 8.4). */
+static bool removed_return(const peer_judge *j, uint32_t e)
+{
+	size_t slot = (size_t)(j->base % SNAP_RING);
+	kpnp_class_id cls;
+
+	if (!j->pc->fresh_old_origin || j->fresh_val == NULL || j->shown_cls == NULL || j->base == 0u ||
+	    slot == j->ring || j->snap_no[slot] != j->base) {
+		return false;
+	}
+	cls = j->shown_cls[slot * j->edicts + e];
+	return cls.v != 0u && cls.v != j->pc->beam_class.v && base_gap(j, e) == GAP_LACKS;
+}
+
+/* An entity held back and left out: the base holds none of it, or it returned and its record is left out (removed). */
+static void held_absent(peer_judge *j, uint32_t e)
+{
+	bool known;
+
+	if (j->base != 0u && shown_of(j, j->base, e, &known) != NO_TICK && !removed_return(j, e)) {
+		fail(j, "an entity of the base left out", e, j->base);
+	}
 }
 
 /* The old origins the rule allows for a fresh old origin: the one it gives, a second it allows, and what the entity

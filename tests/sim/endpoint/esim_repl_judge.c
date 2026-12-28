@@ -510,20 +510,57 @@ static bool held_back(const judge *j, uint32_t e)
 	return j->rp->pnum[j->n % ESIM_REPL_PRES] == j->n && bit_of(pres_set(j->r, j->rp, j->n, true), e);
 }
 
-/* The entity that returned (8.2): en->returned, and for it as_base is the server's own fact (held back). The
-   records sent and held back are counted, and the entities shown that the client's snapshot before did not show with
-   fresh values that are not the tick's, a held return apart. */
-static void judge_returned(judge *j, uint32_t e, esim_fresh_entry *en)
+/* The records of an entity that returned (8.2) counted: sent, stale, or held back (where not even the removal fitted),
+   and a held one that starts the entity at the client from fresh values that are not the tick's. */
+static void count_returned(esim_rcount *n, const esim_fresh_entry *en, bool held, bool start)
 {
-	esim_rcount *n = &j->rp->n;
-	bool held = held_back(j, e);
+	n->returned_held += held ? 1u : 0u;
+	n->held_starts += held && start && !esim_fresh_current(en) ? 1u : 0u;
+	n->returned_taken += held ? 0u : 1u;
+	n->returned_stale += !held && esim_fresh_stale(en) ? 1u : 0u;
+}
 
-	en->returned = !esim_fresh_new(en) && returned_since(j, e);
+/* The entity that returned (8.2): en->returned, and for it as_base is the server's own fact (held back: where not
+   even its removal fitted). An entity the tick does not hold (want 0) has no record to send: the snapshot that holds
+   it holds its removal back (8.4), and it has not returned. The records sent and held back are counted, and the
+   entities shown that the client's snapshot before did not show with fresh values that are not the tick's, a held
+   return apart, which has its own count (held_starts). */
+static void judge_returned(judge *j, uint32_t e, uint64_t want, esim_fresh_entry *en)
+{
+	bool held = held_back(j, e);
+	bool start = j->dprev == NULL || j->dprev[e] == 0u;
+
+	en->returned = !esim_fresh_new(en) && want != 0u && returned_since(j, e);
 	en->as_base = en->returned ? held : en->as_base;
-	n->returned_held += en->returned && held ? 1u : 0u;
-	n->returned_taken += en->returned && !held ? 1u : 0u;
-	n->returned_stale += en->returned && !held && esim_fresh_stale(en) ? 1u : 0u;
-	n->stale_starts += (j->dprev == NULL || j->dprev[e] == 0u) && !held && !esim_fresh_current(en) ? 1u : 0u;
+	if (en->returned) {
+		count_returned(&j->rp->n, en, held, start);
+	}
+	j->rp->n.stale_starts += start && !held && !esim_fresh_current(en) ? 1u : 0u;
+}
+
+/* Whether entity e, which the snapshot's base holds and the world shows the client, is not in the snapshot because
+   it returned (8.2) and its record was left out: the server removed it. Only in a world with fresh fields. */
+static bool removed_return(const judge *j, uint32_t e)
+{
+	return j->r->nfresh != 0u && j->r->db[e] != 0u && returned_since(j, e);
+}
+
+/* An entity neither the snapshot (dn) nor the tick (want) nor the base holds is judged by nothing: its run and wait
+   close. So is one the tick holds and the base holds that the snapshot does not when it returned (8.2): the server
+   removed it, its record being left out (counted). Anything else is for judge_entity to judge. */
+static bool judge_unseen(judge *j, uint32_t e, uint64_t dn, uint64_t want)
+{
+	esim_rpeer *rp = j->rp;
+	bool gone = want == 0u && dn == 0u && j->r->db[e] == 0u;
+	bool removed = !gone && dn == 0u && want != 0u && removed_return(j, e);
+
+	if (!gone && !removed) {
+		return false;
+	}
+	rp->n.returned_removed += removed ? 1u : 0u;
+	rp->run[e] = rp->last_run[e] = rp->streak[e] = 0u;
+	rp->unset[e] = 0u;
+	return true;
 }
 
 /* What a wrong fresh value of the entity en is compared with, for the breach. */
@@ -565,7 +602,7 @@ static void judge_fresh(judge *j, uint32_t e, uint64_t want)
 	en.held = r->fvn + at;
 	en.base = r->fvb + at;
 	en.world = j->t->fresh + at;
-	judge_returned(j, e, &en);
+	judge_returned(j, e, want, &en);
 	j->rp->n.fresh_entries += esim_fresh_new(&en) ? 1u : 0u;
 	if (en.marked) {
 		judge_afresh(j, e, &en);
@@ -588,9 +625,7 @@ static void judge_entity(judge *j, uint32_t e)
 	bool fresh = dn == want;
 
 	j->vn[e] = 0u;
-	if (want == 0u && dn == 0u && j->r->db[e] == 0u) {
-		rp->run[e] = rp->last_run[e] = rp->streak[e] = 0u;
-		rp->unset[e] = 0u;
+	if (judge_unseen(j, e, dn, want)) {
 		return;
 	}
 	if (!fresh && dn != j->r->db[e]) {

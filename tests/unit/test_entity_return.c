@@ -8,7 +8,8 @@
    same), when two snapshots after the absence were lost, and when the entity is marked afresh as well. It does not
    fire for an entity that never left, for one whose removal was held back (the client still holds it), for a base
    made after the absence, nor on a level with no fresh field, whose record bytes stay. An entity whose whole record
-   is itself held back shows the base's row (8.4). Each of
+   does not fit is not shown (removed, not held as the base has it) until the record is sent whole, whether the
+   snapshot that removed it was acknowledged or not. Each of
    the first two runs by both callers of the rule, with the encoder's hold-back memory and without it. Then a level
    change, a connection that takes the slot afterwards, and the server's store: presence for the slots of a level
    with a fresh entity class, as the level has it, in the fixed part and the default budget, none for a class
@@ -532,29 +533,53 @@ static void held_removal(void)
 	close_pair();
 }
 
-/* 8.4: the mover is out of view in a snapshot that is lost and back in the next, whose whole record does not fit: the
-   snapshot shows the mover as its base holds it, old origin 0, though the row has changed. */
-static void held_return(void)
+/* 8.2, 8.4: the mover is out of view in a snapshot that is lost and back in the next, whose whole record does not
+   fit: that snapshot does not show the mover (it is removed, not held as the base has it, which would leave the old
+   origin at 0 for good); its record is sent whole when it fits, with the old origin it has now. The first snapshots
+   of its return, as many as lost, do not reach the client: its base then stays the one that holds the mover at old
+   origin 0, and the record is whole all the same. */
+static void held_return(uint64_t lost)
 {
 	size_t all;
+	size_t k;
 	float x = 0.0f;
 	float px = 0.0f;
+	bool shown = false;
 
 	crowd_settled();
+	for (k = 0u; k < 60u; k++) {
+		tick_carried(); /* the client holds every row as it is now */
+	}
 	all = g_vis_count;
 	g_vis_count = all - 1u;
 	g_lose = true;
-	fillers_move(13u);
-	tick_carried();
-	g_lose = false;
+	tick_carried(); /* the removal fits: nothing else changes */
 	g_vis_count = all;
 	mover_set(160.0f, 55.0f);
-	fillers_move(14u);
-	tick_carried();
-	TEST_ASSERT(mover_read(&x, &px));
-	TEST_CHECK_(x == 100.0f && px == 0.0f, "the record is held back: the mover shows %g from %g, want 100 from 0",
-	            (double)x, (double)px);
+	for (k = 14u; k < 200u && !shown; k++) {
+		g_lose = k < 14u + lost;
+		fillers_move(k);
+		tick_carried();
+		if (k == 14u && lost == 0u) {
+			TEST_CHECK_(!mover_read(&x, &px), "the record does not fit: the mover is shown at %g from %g", (double)x,
+			            (double)px);
+		}
+		shown = mover_read(&x, &px) && x == 160.0f;
+	}
+	g_lose = false;
+	TEST_CHECK_(shown, "the mover's record is sent");
+	TEST_CHECK_(px == 55.0f, "the record is whole: the mover shows old origin %g, want 55", (double)px);
 	close_pair();
+}
+
+static void held_return_acknowledged(void)
+{
+	held_return(0u);
+}
+
+static void held_return_unacknowledged(void)
+{
+	held_return(3u);
 }
 
 /* ---- levels and connections ---- */
@@ -791,7 +816,8 @@ TEST_LIST = {
 	{"afresh_mark_and_absence_together", afresh_mark_and_absence_together},
 	{"no_fresh_field", no_fresh_field},
 	{"held_removal", held_removal},
-	{"held_return", held_return},
+	{"held_return", held_return_acknowledged},
+	{"held_return_unacknowledged", held_return_unacknowledged},
 	{"level_change", level_change},
 	{"new_connection_in_the_slot", new_connection_in_the_slot},
 	{"late_fresh_class", late_fresh_class},
