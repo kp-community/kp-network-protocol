@@ -39,12 +39,12 @@
 
    The budget. kpnp_tickstore_default_budget gives each client slot KPNP_TICKSTORE_CLIENT_BUDGET and its kept events
    (E x 8 + KPNP_TICKSTORE_EVENT_HEAD bytes, in the fixed part), and each entity number KPNP_TICKSTORE_TICKS_HELD rows
-   of KPNP_TICKSTORE_ROW_BUDGET bytes, at least KPNP_TICKSTORE_BUDGET_MIN in all (a store given that floor has fewer
-   pages beside its kept events): with no eviction it holds acknowledgements up to 4 ticks late at intervals up to 3
-   ticks with entries held back up to 8 ticks (and three snapshots lost in a row), every entity number present at
-   rows of up to 304 bytes stored, and a client of up to 256 KiB (K below: V up to 682 visible with a history of 32
-   and the default page). More, larger rows, or a budget set lower reach the ceiling: the store evicts as above, and
-   only then refuses.
+   of KPNP_TICKSTORE_ROW_BUDGET bytes and KPNP_TICKSTORE_AFRESH_BYTES for its afresh mark, at least
+   KPNP_TICKSTORE_BUDGET_MIN in all (a store given that floor has fewer pages beside its kept events): with no
+   eviction it holds acknowledgements up to 4 ticks late at intervals up to 3 ticks with entries held back up to 8
+   ticks (and three snapshots lost in a row), every entity number present at rows of up to 304 bytes stored, and a
+   client of up to 256 KiB (K below: V up to 682 visible with a history of 32 and the default page). More,
+   larger rows, or a budget set lower reach the ceiling: the store evicts as above, and only then refuses.
 
    The byte formula. For a level whose entity rows pack to R bytes (kpnp_rowpack_size) and whose player rows to Rp,
    with P entities present, C client slots each seeing V entities, a history H = min(history, 32), E entity numbers,
@@ -55,10 +55,11 @@
      a snapshot's entries  s  = 8 x (V + 1), at most floor(G / s) snapshots in one of its client's pages
      one client, n held    K  = B + (ceil(n / floor(G / s)) + 1) x G + n x rp, n up to H + 1 (the one built)
      the fixed part        F  = kpnp_tickstore_fixed_bytes: the store, the page directory, 32 x E for the newest
-                                and the building tick's indexes and the events, E / 8 (rounded up) for whether each
-                                entity's "event" compares signed, a tick slot of 32 bytes for each of C x 32 + 2
-                                ticks, and C x (B + the client slot + E x 8 for its kept events), the client slot
-                                holding the list of KPNP_TICKSTORE_EVENT_HEAD bytes
+                                and the building tick's indexes and the events, 9 x E for the tick of each
+                                entity's newest afresh mark and the mark being built, E / 8 (rounded up) for
+                                whether each entity's "event" compares signed, a tick slot of 32 bytes for each
+                                of C x 32 + 2 ticks, and C x (B + the client slot + E x 8 for its kept
+                                events), the client slot holding the list of KPNP_TICKSTORE_EVENT_HEAD bytes
      in all                F + (ticks kept) x T + C x K, each page with its arena chunk's head.
    A tick is kept while a snapshot refers to it: with acknowledgements d ticks late at a snapshot interval i, and
    entries held back up to h ticks, about d + 2 x i + h ticks; with none, up to 32 x i ticks, and then the budget
@@ -82,6 +83,7 @@
 #define KPNP_TICKSTORE_ENTRY_BYTES 8u        /* one history entry */
 #define KPNP_TICKSTORE_CLIENT_BUDGET 262144u /* the default budget gives this much to each client slot */
 #define KPNP_TICKSTORE_TICKS_HELD 28u        /* and this many ticks of each entity number */
+#define KPNP_TICKSTORE_AFRESH_BYTES 9u       /* an entity number's afresh mark in the fixed part: a tick, a byte */
 #define KPNP_TICKSTORE_ROW_BUDGET 320u       /* at this many bytes a row, its head and a page's end included */
 #define KPNP_TICKSTORE_BUDGET_MIN 4194304u   /* and never less than this in all */
 #define KPNP_TICKSTORE_PAGE_MAX ((size_t)1u << 24) /* the largest page_bytes */
@@ -162,8 +164,8 @@ typedef struct kpnp_tickstore_stats {
 
 /* The default tick_store_budget for max_connections client slots and entities entity numbers ("The budget" above):
    max_connections x (KPNP_TICKSTORE_CLIENT_BUDGET + entities x 8 + KPNP_TICKSTORE_EVENT_HEAD) + entities x
-   KPNP_TICKSTORE_TICKS_HELD x KPNP_TICKSTORE_ROW_BUDGET, at least KPNP_TICKSTORE_BUDGET_MIN; the largest size_t when
-   that passes it. */
+   KPNP_TICKSTORE_TICKS_HELD x KPNP_TICKSTORE_ROW_BUDGET + entities x KPNP_TICKSTORE_AFRESH_BYTES, at least
+   KPNP_TICKSTORE_BUDGET_MIN; the largest size_t when that passes it. */
 size_t kpnp_tickstore_default_budget(size_t max_connections, size_t entities);
 
 /* The page size and the fixed part a configuration gives (the formula above); 0 for a configuration create would
@@ -209,8 +211,18 @@ kpnp_result kpnp_tickstore_tick_row(kpnp_tickstore *ts, kpnp_entity e, const kpn
    rows_copied. */
 kpnp_result kpnp_tickstore_tick_same(kpnp_tickstore *ts, kpnp_entity e);
 
-/* Keeps the tick being built as the newest (keep), or drops it and every row given for it. KPNP_E_STATE: no tick is
-   being built. */
+/* 8.2: entity e's row in the tick being built is marked afresh (kpnp_rows.afresh): a record of e whose base holds a
+   row of e of an earlier tick starts afresh. The mark is kept with the tick (it becomes e's newest mark) and dropped
+   with a tick that is refused. KPNP_E_INVALID for entity 0 or one at or past the configured count; KPNP_E_STATE with
+   no tick being built. */
+kpnp_result kpnp_tickstore_mark_afresh(kpnp_tickstore *ts, kpnp_entity e);
+
+/* Whether entity e was marked afresh at a tick the store kept after row_tick, the tick of the row of e the client
+   holds. */
+bool kpnp_tickstore_afresh_after(const kpnp_tickstore *ts, kpnp_entity e, kpnp_tick row_tick);
+
+/* Keeps the tick being built as the newest (keep), with its afresh marks, or drops it and every row and mark given
+   for it. KPNP_E_STATE: no tick is being built. */
 kpnp_result kpnp_tickstore_tick_end(kpnp_tickstore *ts, bool keep);
 
 /* The newest tick: KPNP_EMPTY when none is kept in this level. */

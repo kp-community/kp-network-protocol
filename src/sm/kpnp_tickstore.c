@@ -17,6 +17,7 @@
 #define PAGE_MAX KPNP_TICKSTORE_PAGE_MAX
 #define ENTITIES_MAX KPNP_TICKSTORE_ENTITIES_MAX
 _Static_assert((KPNP_TICKSTORE_ENTITIES_MAX + 1u) * UNIT == KPNP_TICKSTORE_PAGE_MAX, "(E + 1) x 8 fits a page");
+_Static_assert(KPNP_TICKSTORE_AFRESH_BYTES == sizeof(kpnp_tick) + 1u, "an afresh mark is a tick and a byte");
 #define REF_SPACE ((size_t)UINT32_MAX - 1u)
 
 enum { PAGE_FREE = 0, PAGE_ROWS = 1, PAGE_ENTRIES = 2 };
@@ -132,6 +133,9 @@ struct kpnp_tickstore {
 	ts_client *client;      /* [clients] */
 	uint8_t *ev_signed;     /* [entities / 8, rounded up]: bit e, whether entity e's "event" compares signed */
 	uint64_t *ev_kept;      /* [clients x entities]: each slot's greatest event of each entity (ts_evlist) */
+	kpnp_tick *afresh_at;   /* [entities]: the newest tick that marked the entity afresh; 0: none (a mark at tick 0
+	                           is before every row, so it needs no other value) */
+	uint8_t *afresh_build;  /* [entities]: 1 where the tick being built marks the entity afresh */
 	ts_open open;
 	kpnp_tickstore_stats st;
 };
@@ -165,7 +169,7 @@ size_t kpnp_tickstore_default_budget(size_t max_connections, size_t entities)
 	size_t kept = KPNP_TICKSTORE_EVENT_HEAD;
 
 	if (!add_mul(&kept, entities, sizeof(uint64_t)) || !add_mul(&n, max_connections, KPNP_TICKSTORE_CLIENT_BUDGET) ||
-	    !add_mul(&n, max_connections, kept) ||
+	    !add_mul(&n, max_connections, kept) || !add_mul(&n, entities, KPNP_TICKSTORE_AFRESH_BYTES) ||
 	    !add_mul(&n, entities, (size_t)KPNP_TICKSTORE_TICKS_HELD * KPNP_TICKSTORE_ROW_BUDGET)) {
 		return SIZE_MAX;
 	}
@@ -191,7 +195,7 @@ size_t kpnp_tickstore_page_bytes(const kpnp_tickstore_config *cfg)
 
 /* The parts of the fixed block, in bytes, in the order they are laid out. */
 typedef struct ts_layout {
-	size_t part[10];
+	size_t part[11];
 	size_t total;
 } ts_layout;
 
@@ -211,7 +215,8 @@ static size_t page_cap(const kpnp_tickstore_config *cfg, size_t page)
 /* Every product and sum checked: a configuration whose fixed part passes the largest size_t has none. */
 static bool layout_of(const kpnp_tickstore_config *cfg, size_t page, ts_layout *l)
 {
-	static const size_t per_entity[4] = {sizeof(uint32_t), sizeof(uint32_t), sizeof(uint64_t), sizeof(ts_event)};
+	static const size_t per_entity[5] = {sizeof(uint32_t), sizeof(uint32_t), sizeof(uint64_t), sizeof(ts_event),
+	                                     KPNP_TICKSTORE_AFRESH_BYTES};
 	size_t client = sizeof(ts_client);
 	size_t kept = 0u;
 	size_t k;
@@ -222,13 +227,13 @@ static bool layout_of(const kpnp_tickstore_config *cfg, size_t page, ts_layout *
 	l->part[0] = sizeof(kpnp_tickstore);
 	ok = ok && add_mul(&l->part[1], page_cap(cfg, page), sizeof(ts_page));
 	ok = ok && add_mul(&l->part[2], slot_count(cfg), sizeof(ts_slot));
-	for (k = 0u; k < 4u; k++) {
+	for (k = 0u; k < 5u; k++) {
 		ok = ok && add_mul(&l->part[3u + k], cfg->entities, per_entity[k]);
 	}
-	ok = ok && add_mul(&l->part[7], cfg->clients, client);
-	ok = ok && add_mul(&l->part[8], (cfg->entities + 7u) / 8u, 1u);
-	ok = ok && add_mul(&kept, cfg->entities, sizeof(uint64_t)) && add_mul(&l->part[9], cfg->clients, kept);
-	for (k = 0u; k < 10u && ok; k++) {
+	ok = ok && add_mul(&l->part[8], cfg->clients, client);
+	ok = ok && add_mul(&l->part[9], (cfg->entities + 7u) / 8u, 1u);
+	ok = ok && add_mul(&kept, cfg->entities, sizeof(uint64_t)) && add_mul(&l->part[10], cfg->clients, kept);
+	for (k = 0u; k < 11u && ok; k++) {
 		ok = l->part[k] <= SIZE_MAX - ALIGN_FIXED;
 		l->part[k] = ok ? round_to(l->part[k], ALIGN_FIXED) : 0u;
 		ok = ok && add_mul(&l->total, l->part[k], 1u);
@@ -683,6 +688,7 @@ static void level_clear(kpnp_tickstore *ts)
 	}
 	memset(ts->idx_new, 0, ts->cfg.entities * sizeof ts->idx_new[0]);
 	memset(ts->ev, 0, ts->cfg.entities * sizeof ts->ev[0]);
+	memset(ts->afresh_at, 0, ts->cfg.entities * sizeof ts->afresh_at[0]);
 	for (k = 0u; k < ts->cfg.clients; k++) {
 		ts_client *c = &ts->client[k];
 		uint8_t *block = c->block;
@@ -720,15 +726,18 @@ static void lay_out(kpnp_tickstore *ts, uint8_t *base, const ts_layout *l)
 	at += l->part[5];
 	ts->ev = place(base, at);
 	at += l->part[6];
+	ts->afresh_at = place(base, at);
+	ts->afresh_build = place(base, at + ts->cfg.entities * sizeof ts->afresh_at[0]);
+	at += l->part[7];
 	ts->client = place(base, at);
 	block = at + ts->cfg.clients * sizeof(ts_client);
 	for (k = 0u; k < ts->cfg.clients; k++) {
 		ts->client[k].block = ts->cfg.client_block != 0u ? base + block : NULL;
 		block += round_to(ts->cfg.client_block, ALIGN_FIXED);
 	}
-	at += l->part[7];
+	at += l->part[8];
 	ts->ev_signed = place(base, at);
-	ts->ev_kept = place(base, at + l->part[8]);
+	ts->ev_kept = place(base, at + l->part[9]);
 }
 
 kpnp_result kpnp_tickstore_create(kpnp_arena *a, const kpnp_tickstore_config *cfg, kpnp_tickstore **out)
@@ -797,6 +806,7 @@ kpnp_result kpnp_tickstore_tick_begin(kpnp_tickstore *ts, kpnp_tick t)
 	ts->saved_at = ts->row_at;
 	memset(ts->idx_build, 0, ts->cfg.entities * sizeof ts->idx_build[0]);
 	memset(ts->ev_build, 0, ts->cfg.entities * sizeof ts->ev_build[0]);
+	memset(ts->afresh_build, 0, ts->cfg.entities);
 	return KPNP_OK;
 }
 
@@ -875,6 +885,36 @@ kpnp_result kpnp_tickstore_tick_same(kpnp_tickstore *ts, kpnp_entity e)
 	return r;
 }
 
+kpnp_result kpnp_tickstore_mark_afresh(kpnp_tickstore *ts, kpnp_entity e)
+{
+	if (ts == NULL || e.v == 0u || e.v >= ts->cfg.entities) {
+		return KPNP_E_INVALID;
+	}
+	if (ts->building == NONE) {
+		return KPNP_E_STATE;
+	}
+	ts->afresh_build[e.v] = 1u;
+	return KPNP_OK;
+}
+
+bool kpnp_tickstore_afresh_after(const kpnp_tickstore *ts, kpnp_entity e, kpnp_tick row_tick)
+{
+	return ts != NULL && e.v < ts->cfg.entities && ts->afresh_at[e.v].v > row_tick.v;
+}
+
+/* Entity e of the tick being kept at tick t: its "event" is folded, and a mark of the tick becomes the entity's. */
+static void entity_keep(kpnp_tickstore *ts, size_t e, kpnp_tick t)
+{
+	if (ts->ev_build[e] != 0u) {
+		ts->ev[e].v = ts->ev_build[e];
+		ts->ev[e].t = t;
+		events_fold(ts, e, ts->ev_build[e]);
+	}
+	if (ts->afresh_build[e] != 0u) {
+		ts->afresh_at[e] = t;
+	}
+}
+
 static void tick_keep(kpnp_tickstore *ts)
 {
 	uint32_t *idx = ts->idx_new;
@@ -885,11 +925,7 @@ static void tick_keep(kpnp_tickstore *ts)
 	ts->idx_new = ts->idx_build;
 	ts->idx_build = idx;
 	for (e = 0u; e < ts->cfg.entities; e++) {
-		if (ts->ev_build[e] != 0u) {
-			ts->ev[e].v = ts->ev_build[e];
-			ts->ev[e].t = t;
-			events_fold(ts, e, ts->ev_build[e]);
-		}
+		entity_keep(ts, e, t);
 	}
 	ts->newest = ts->building;
 	ts->building = NONE;

@@ -335,6 +335,7 @@ static void take_new(kpnp_server *s, kpnp_srv_slot *x, const request *q, const k
 	n->addr = *from;
 	n->opened = s->now;
 	n->deadline = kpnp_endpump_hold_end(s->now);
+	kpnp_srv_touch(s, n);
 	n->offered = q->offered;
 	n->version = q->version;
 	n->word_n = q->word.n;
@@ -353,6 +354,7 @@ static kpnp_result answer_kpnp(kpnp_server *s, kpnp_srv_slot *x, const request *
 	if (x != NULL && x->state == KPNP_SLOT_PENDING && kpnp_span_eq(kpnp_span_of(x->word, x->word_n), q->word)) {
 		/* REQ-XLOSS-001: one attempt, the same answer; the first answer lifted the quarantine already */
 		x->deadline = kpnp_endpump_hold_end(s->now);
+		kpnp_srv_touch(s, x);
 		ans_accept(ans, x->version, x->cid);
 		return KPNP_OK;
 	}

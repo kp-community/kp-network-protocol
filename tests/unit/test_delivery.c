@@ -36,9 +36,8 @@ typedef struct got {
 	uint8_t body[BODY_MAX];
 } got;
 
-static void open_side(kpnp_reg_from side, uint64_t window, uint64_t max_message)
+static kpnp_delivery_config config_of(kpnp_reg_from side, uint64_t window, uint64_t max_message)
 {
-	kpnp_arena_config ac = kpnp_test_arena_config(0, 0, kpnp_mspan_of(storage, sizeof storage), NULL);
 	kpnp_delivery_config cfg;
 
 	memset(&cfg, 0, sizeof cfg);
@@ -56,9 +55,32 @@ static void open_side(kpnp_reg_from side, uint64_t window, uint64_t max_message)
 	cfg.pacing.keepalive = kpnp_dur_of(1000000u);
 	cfg.pacing.idle = kpnp_dur_of(30000000u);
 	cfg.pacing.close_gap = kpnp_dur_of(50000u);
+	return cfg;
+}
+
+static void open_with(const kpnp_delivery_config *cfg)
+{
+	kpnp_arena_config ac = kpnp_test_arena_config(0, 0, kpnp_mspan_of(storage, sizeof storage), NULL);
+
 	kpnp_test_arena_start(&arena);
 	TEST_ASSERT(kpnp_arena_init(&arena, &ac) == KPNP_OK);
-	TEST_ASSERT(kpnp_delivery_create(&arena, &cfg, AT(0u), &dl) == KPNP_OK);
+	TEST_ASSERT(kpnp_delivery_create(&arena, cfg, AT(0u), &dl) == KPNP_OK);
+}
+
+static void open_side(kpnp_reg_from side, uint64_t window, uint64_t max_message)
+{
+	kpnp_delivery_config cfg = config_of(side, window, max_message);
+
+	open_with(&cfg);
+}
+
+/* A side whose extensions need blocks of their own (4.7): room for blocks of them, pending on a client. */
+static void open_blocks(kpnp_reg_from side, uint32_t blocks)
+{
+	kpnp_delivery_config cfg = config_of(side, 4096u, 4096u);
+
+	cfg.ext_blocks = blocks;
+	open_with(&cfg);
 }
 
 /* The common setup: a server whose window and largest message are the least 4.5 allows. */
@@ -1524,6 +1546,112 @@ static void create_starts_open_with_the_pre_hello_limits(void)
 	TEST_CHECK(kpnp_delivery_create(&arena, &cfg, AT(0u), &d) == KPNP_E_INVALID && d == NULL);
 }
 
+/* ---- an extension's blocks (4.7) ---- */
+
+/* 4.7: the blocks are judged whole before any is kept: NULL, a base below 64 or not a multiple of 32, and more than
+   the side's extensions that need one are KPNP_E_INVALID with nothing changed; the blocks are given once. A side with
+   no such extension takes none. */
+static void ext_blocks_refusals(void)
+{
+	static const uint64_t bad_low[1] = {32u};
+	static const uint64_t bad_odd[2] = {64u, 70u};
+	static const uint64_t good[2] = {64u, 96u};
+	static const uint64_t three[3] = {64u, 96u, 128u};
+
+	open_blocks(KPNP_FROM_CLIENT, 2u);
+	TEST_CHECK(kpnp_delivery_ext_blocks(NULL, good, 2u) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_ext_blocks(dl, NULL, 1u) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_ext_blocks(dl, bad_low, 1u) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_ext_blocks(dl, bad_odd, 2u) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_ext_blocks(dl, three, 3u) == KPNP_E_INVALID);
+	TEST_CHECK(dl->ext_given == 0u && dl->ext_n == 0u && dl->ext_base[0] == 0u);
+	TEST_CHECK(kpnp_delivery_ext_blocks(dl, good, 2u) == KPNP_OK && dl->ext_n == 2u && dl->ext_base[1] == 96u);
+	TEST_CHECK(kpnp_delivery_ext_blocks(dl, good, 2u) == KPNP_E_STATE);
+	open_blocks(KPNP_FROM_SERVER, 0u);
+	TEST_CHECK(dl->ext_base == NULL);
+	TEST_CHECK(kpnp_delivery_ext_blocks(dl, good, 1u) == KPNP_E_INVALID);
+	TEST_CHECK(kpnp_delivery_ext_blocks(dl, NULL, 0u) == KPNP_OK);
+}
+
+/* 4.7: the HELLO is acknowledged only once one was queued and its bytes acknowledged; NULL gives false, and the
+   largest direct body of NULL is 0. */
+static void hello_acked_before_a_hello(void)
+{
+	open_client();
+	TEST_CHECK(!kpnp_delivery_hello_acked(dl) && !kpnp_delivery_hello_acked(NULL));
+	TEST_CHECK(kpnp_delivery_direct_max_for(NULL, kpnp_msg_type_of(64u)) == 0u);
+	TEST_CHECK(kpnp_delivery_direct_max_for(dl, kpnp_msg_type_of(64u)) == kpnp_delivery_direct_max(dl));
+}
+
+/* 4.7, 6.3: a datagram is judged, when it arrives and when its messages are handed up, by the blocks as they stood
+   when it arrived. A server that learns its blocks after the stream message of a client's HELLO is handed up does not
+   hand up the even type 64 it skipped on arrival, and hands up the INPUT after it. */
+static void a_server_judges_a_datagram_by_its_arrival(void)
+{
+	static const uint64_t base[1] = {64u};
+	kpnp_dg g;
+	got msgs[3];
+	kpnp_result last;
+
+	open_blocks(KPNP_FROM_SERVER, 1u);
+	start(&g, 0u);
+	kpnp_dg_stream(&g, 0u, 0u, hello_msg, sizeof hello_msg);
+	kpnp_dg_msg(&g, 64u, "e", 1u);
+	kpnp_dg_msg(&g, KPNP_MSG_INPUT, "x", 1u);
+	TEST_ASSERT(feed(&g, 10u) == KPNP_OK);
+	TEST_ASSERT(take_all(msgs, 1u, &last) == 1u && msgs[0].type == KPNP_MSG_HELLO);
+	TEST_ASSERT(kpnp_delivery_ext_blocks(dl, base, 1u) == KPNP_OK);
+	TEST_CHECK(take_all(msgs, 3u, &last) == 1u && last == KPNP_EMPTY && msgs[0].type == KPNP_MSG_INPUT &&
+	           msgs[0].body[0] == 'x');
+	TEST_CHECK(!kpnp_delivery_has_untaken(dl));
+	start(&g, 1u);
+	kpnp_dg_msg(&g, 64u, "f", 1u); /* the next datagram arrives under the block */
+	TEST_ASSERT(feed(&g, 20u) == KPNP_OK);
+	TEST_CHECK(take_all(msgs, 3u, &last) == 1u && msgs[0].type == 64u && msgs[0].body[0] == 'f');
+}
+
+/* 4.7, 6.3: a client whose blocks were pending when a datagram arrived hands up every type of 64 and above of it,
+   for its session to judge, even once the blocks are given, and nothing of it is left waiting; the next datagram is
+   judged by the blocks: an even type in none is skipped, an odd one is a protocol error. */
+static void a_pending_client_hands_up_what_it_read(void)
+{
+	static const uint64_t base[1] = {64u};
+	kpnp_dg g;
+	got msgs[3];
+	kpnp_result last;
+
+	open_blocks(KPNP_FROM_CLIENT, 1u);
+	start(&g, 0u);
+	kpnp_dg_stream(&g, 0u, 0u, hello_msg, sizeof hello_msg);
+	kpnp_dg_msg(&g, 100u, "w", 1u);
+	TEST_ASSERT(feed(&g, 10u) == KPNP_OK);
+	TEST_ASSERT(take_all(msgs, 1u, &last) == 1u && msgs[0].type == KPNP_MSG_HELLO);
+	TEST_ASSERT(kpnp_delivery_ext_blocks(dl, base, 1u) == KPNP_OK);
+	TEST_CHECK(take_all(msgs, 3u, &last) == 1u && last == KPNP_EMPTY && msgs[0].type == 100u);
+	TEST_CHECK(!kpnp_delivery_has_untaken(dl));
+	start(&g, 1u);
+	kpnp_dg_msg(&g, 100u, "v", 1u);
+	kpnp_dg_msg(&g, 65u, "b", 1u);
+	TEST_ASSERT(feed(&g, 20u) == KPNP_OK);
+	TEST_CHECK(take_all(msgs, 3u, &last) == 1u && msgs[0].type == 65u);
+	start(&g, 2u);
+	kpnp_dg_msg(&g, 97u, "c", 1u);
+	TEST_CHECK(feed(&g, 30u) == KPNP_E_PROTOCOL);
+}
+
+/* 4.7, 6.3: the pending state is the receiver's: a pending client may not send an odd type of no block it knows,
+   and may once the block is given. */
+static void pending_opens_no_send(void)
+{
+	static const uint64_t base[1] = {64u};
+
+	open_blocks(KPNP_FROM_CLIENT, 1u);
+	TEST_CHECK(kpnp_delivery_direct(dl, kpnp_msg_type_of(65u), kpnp_span_of("a", 1u), AT(1000000u)) ==
+	           KPNP_E_INVALID);
+	TEST_ASSERT(kpnp_delivery_ext_blocks(dl, base, 1u) == KPNP_OK);
+	TEST_CHECK(kpnp_delivery_direct(dl, kpnp_msg_type_of(65u), kpnp_span_of("a", 1u), AT(1000000u)) == KPNP_OK);
+}
+
 TEST_LIST = {
 	{ "receive_order_table", receive_order_table },
 	{ "received_datagram_is_recorded", received_datagram_is_recorded },
@@ -1571,5 +1699,10 @@ TEST_LIST = {
 	{ "stream_message_length_and_form", stream_message_length_and_form },
 	{ "the_first_fault_wins", the_first_fault_wins },
 	{ "create_starts_open_with_the_pre_hello_limits", create_starts_open_with_the_pre_hello_limits },
+	{ "ext_blocks_refusals", ext_blocks_refusals },
+	{ "hello_acked_before_a_hello", hello_acked_before_a_hello },
+	{ "a_server_judges_a_datagram_by_its_arrival", a_server_judges_a_datagram_by_its_arrival },
+	{ "a_pending_client_hands_up_what_it_read", a_pending_client_hands_up_what_it_read },
+	{ "pending_opens_no_send", pending_opens_no_send },
 	{ NULL, NULL }
 };

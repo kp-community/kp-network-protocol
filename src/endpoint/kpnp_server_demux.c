@@ -116,6 +116,7 @@ static kpnp_result deliver(kpnp_server *s, kpnp_srv_slot *x, const kpnp_addr *fr
 	if (d.n > KPNP_ENDPUMP_DGRAM_MAX) {
 		return KPNP_DISCARDED;
 	}
+	kpnp_srv_touch(s, x);
 	if (x->state == KPNP_SLOT_PENDING) {
 		r = deliver_pending(s, x, d);
 	} else {

@@ -117,12 +117,14 @@ static kpnp_result step_server_call(esim_world *w, esim_peer *p, const esim_step
 
 	if (s->kind == ESIM_ST_SCLOSE) {
 		r = kpnp_server_close(w->s, p->cid, kpnp_close_reason_of(s->arg), "bye");
+		esim_wake_check(w);
 		if (r == KPNP_OK && w->now < p->ended_at) {
 			p->ended_at = w->now;
 		}
 		return r;
 	}
 	r = kpnp_server_cancel(w->s, p->cid);
+	esim_wake_check(w);
 	if (r == KPNP_OK) {
 		p->srv_live = false;
 		p->srv_end_at = w->now;

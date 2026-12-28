@@ -131,10 +131,23 @@ static bool ext_known(kpnp_span name)
 	return kpnp_span_eq(name, kpnp_span_of(KPNP_HASHFETCH_EXT, sizeof KPNP_HASHFETCH_EXT - 1u));
 }
 
-/* 4.7, 13: every extension the server's HELLO activates is one the library implements or one it lists with a base
-   of 0, which numbers nothing and so has no message a reader could fail to skip. One the library lacks with any
-   other base may hold a type the reader cannot skip, and the file is not played. */
-static bool exts_playable(const kpnp_hello *sh)
+/* Whether the player's list names an extension with a block (needs_block 1) called name. */
+static bool lists_block(const kpnp_client *c, kpnp_span name)
+{
+	size_t i;
+
+	for (i = 0u; i < c->offer.ext_n; i++) {
+		if (c->offer.ext[i].needs_block && kpnp_span_eq(kpnp_ext_name_span(&c->offer.ext[i].name), name)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* 4.7, 13: every extension the server's HELLO activates is one the library implements, one the player's list names
+   with a block, or one with a base of 0, which numbers nothing and so has no message a reader could fail to skip.
+   One the library lacks that has any other base may hold a type the reader cannot skip, and the file is not played. */
+static bool exts_playable(const kpnp_client *c, const kpnp_hello *sh)
 {
 	size_t i;
 
@@ -143,11 +156,28 @@ static bool exts_playable(const kpnp_hello *sh)
 
 		memset(&v, 0, sizeof v);
 		v.size = (uint32_t)sizeof v;
-		if (kpnp_hello_ext(sh, i, &v) != KPNP_OK || (v.base != 0u && !ext_known(v.name))) {
+		if (kpnp_hello_ext(sh, i, &v) != KPNP_OK || (v.base != 0u && !ext_known(v.name) && !lists_block(c, v.name))) {
 			return false;
 		}
 	}
 	return true;
+}
+
+/* The base the server's HELLO gives the extension called name; 0 when it lists none of that name or gives it none. */
+static uint64_t server_base(const kpnp_hello *sh, kpnp_span name)
+{
+	size_t i;
+
+	for (i = 0u; i < sh->ext_count; i++) {
+		kpnp_ext_view v;
+
+		memset(&v, 0, sizeof v);
+		v.size = (uint32_t)sizeof v;
+		if (kpnp_hello_ext(sh, i, &v) == KPNP_OK && kpnp_span_eq(v.name, name)) {
+			return v.base;
+		}
+	}
+	return 0u;
 }
 
 /* Whether the server's HELLO lists name. */
@@ -251,17 +281,32 @@ static size_t offered_add(const kpnp_hello *ch, const kpnp_hello *sh, bool liste
 }
 
 /* 4.5, 4.7: every extension the recorded client offered whose name has the syntax of 4.7, into ext (their bytes in
-   the HELLO's body), none needing a block: exts_playable let through only those the library implements, which need
-   none, and those at base 0. A client may have listed more than the parameter state holds, so those the server's
-   HELLO lists come first and every one it activates is in the offer; how many. */
+   the HELLO's body), each as needing no block; mark_blocks then marks those the player's list names with a block
+   (exts_playable let through only those, those the library implements, which need none, and those at base 0). A
+   client may have listed more than the parameter state holds, so those the server's HELLO lists come first and every
+   one it activates is in the offer; how many. */
 static size_t offered_exts(const kpnp_hello *ch, const kpnp_hello *sh, kpnp_param_ext *ext)
 {
 	return offered_add(ch, sh, false, ext, offered_add(ch, sh, true, ext, 0u));
 }
 
+/* 4.7: the first n offers in ext that the server's HELLO gave a base, and the player's list names with a block, are
+   offered as needing one, so that the parameter state keeps the server's base; every other needs none. */
+static void mark_blocks(const kpnp_client *c, const kpnp_hello *sh, kpnp_param_ext *ext, size_t n)
+{
+	size_t i;
+
+	for (i = 0u; i < n; i++) {
+		kpnp_span name = kpnp_ext_name_span(&ext[i].name);
+
+		ext[i].needs_block = server_base(sh, name) != 0u && lists_block(c, name);
+	}
+}
+
 /* 4.1, 4.5: what the recorded client stated: its limits, the versions it offered, its software and the extensions
    it offered. The spans point into its HELLO's body. */
-static void offer_of(const kpnp_hello *ch, const kpnp_hello *sh, kpnp_param_ext *ext, kpnp_cli_offer *off)
+static void offer_of(const kpnp_client *c, const kpnp_hello *ch, const kpnp_hello *sh, kpnp_param_ext *ext,
+	kpnp_cli_offer *off)
 {
 	size_t i;
 
@@ -275,6 +320,7 @@ static void offer_of(const kpnp_hello *ch, const kpnp_hello *sh, kpnp_param_ext 
 	off->software = ch->software;
 	off->ext = ext;
 	off->ext_n = offered_exts(ch, sh, ext);
+	mark_blocks(c, sh, ext, off->ext_n);
 }
 
 /* Both bodies read: the client's as a client's, the server's as a server's. */
@@ -372,11 +418,11 @@ kpnp_result kpnp_cli_play_hello(kpnp_client *c, kpnp_span client_hello, kpnp_spa
 		kpnp_cli_play_end(c, KPNP_DIAG_DEMO_LIMIT, c->now);
 		return KPNP_E_LIMIT;
 	}
-	if (!exts_playable(&sh)) {
+	if (!exts_playable(c, &sh)) {
 		kpnp_cli_play_end(c, KPNP_DIAG_DEMO_EXT, c->now);
 		return KPNP_E_CLOSED;
 	}
-	offer_of(&ch, &sh, ext, &off);
+	offer_of(c, &ch, &sh, ext, &off);
 	lower_limits(c, &off.own, max_message);
 	r = open_with_offer(c, &sh, &off);
 	return r == KPNP_OK ? give_hello(c, server_hello) : r;

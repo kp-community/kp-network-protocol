@@ -564,10 +564,20 @@ static kpnp_result walk_class(const kpnp_server *s, walk_state *ws, kpnp_class_i
 	return KPNP_OK;
 }
 
+/* Entity i, a row taken: its byte of afresh (NULL: none) marks the entity afresh in the tick being built when it is 1;
+   KPNP_E_INVALID for a byte above 1. */
+static kpnp_result row_mark(kpnp_server *s, const uint8_t *afresh, size_t i)
+{
+	if (afresh == NULL || afresh[i] == 0u) {
+		return KPNP_OK;
+	}
+	return afresh[i] == 1u ? kpnp_tickstore_mark_afresh(s->ts, kpnp_entity_of((uint32_t)i)) : KPNP_E_INVALID;
+}
+
 /* Every present row but row 0, in entity order. A present row at or beyond limit (the level's capacity), or of a
-   class the level does not declare or not of kind 1, is KPNP_E_INVALID; an entity number past what the store was
-   made for, KPNP_E_NOMEM. */
-static kpnp_result rows_walk(kpnp_server *s, const kpnp_rows *w, size_t limit)
+   class the level does not declare or not of kind 1, or whose afresh byte is above 1, is KPNP_E_INVALID; an entity
+   number past what the store was made for, KPNP_E_NOMEM. The bytes of afresh are read for present rows only. */
+static kpnp_result rows_walk(kpnp_server *s, const kpnp_rows *w, const uint8_t *afresh, size_t limit)
 {
 	walk_state ws;
 	size_t i;
@@ -591,6 +601,7 @@ static kpnp_result rows_walk(kpnp_server *s, const kpnp_rows *w, size_t limit)
 		}
 		if (r == KPNP_OK) {
 			r = row_take(s, &ws, i, (const uint8_t *)w->base + i * w->stride);
+			r = r == KPNP_OK ? row_mark(s, afresh, i) : r;
 		}
 		if (r != KPNP_OK) {
 			return r;
@@ -613,9 +624,9 @@ static void forget_past(kpnp_server *s, size_t count)
 
 /* The rows of the tick being built (rows_walk); a walk that fails leaves the shadow unusable, since the tick is
    dropped. */
-static kpnp_result rows_put(kpnp_server *s, const kpnp_rows *w, size_t limit)
+static kpnp_result rows_put(kpnp_server *s, const kpnp_rows *w, const uint8_t *afresh, size_t limit)
 {
-	kpnp_result r = rows_walk(s, w, limit);
+	kpnp_result r = rows_walk(s, w, afresh, limit);
 
 	if (r != KPNP_OK) {
 		shadow_forget(s);
@@ -635,13 +646,14 @@ static size_t tick_capacity(const kpnp_server *s, const kpnp_rows *w)
 /* 8.1 */
 kpnp_result kpnp_server_tick(kpnp_server *s, kpnp_tick t, const kpnp_rows *world)
 {
+	const uint8_t *afresh;
 	kpnp_result kept;
 	kpnp_result r;
 
 	if (s == NULL || world == NULL) {
 		return KPNP_E_INVALID;
 	}
-	r = kpnp_srv_check_rows(world);
+	r = kpnp_srv_check_rows(world, &afresh);
 	if (r != KPNP_OK) {
 		return r;
 	}
@@ -659,7 +671,7 @@ kpnp_result kpnp_server_tick(kpnp_server *s, kpnp_tick t, const kpnp_rows *world
 	if (r != KPNP_OK) {
 		return r;
 	}
-	r = rows_put(s, world, s->ts_fixed ? s->ts_count : world->count);
+	r = rows_put(s, world, afresh, s->ts_fixed ? s->ts_count : world->count);
 	/* a tick refused is dropped whole and leaves the newest as it was */
 	kept = kpnp_tickstore_tick_end(s->ts, r == KPNP_OK);
 	r = r == KPNP_OK ? kept : r;

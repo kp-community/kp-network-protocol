@@ -23,18 +23,21 @@ static const kpnp_dur_us hold_wait = {1000000u};
 /* 10, REQ-INPUT-007: the window KPNP_SESSION_CMD_PER_SEC counts in. */
 static const kpnp_dur_us rate_window = {1000000u};
 
-/* A COMMAND, USERINFO or CEVENT a server holds until it may act on it (10); its text is len bytes at off in bytes,
-   or at ext for a CEVENT given at once (not copied). A CEVENT's text is count records. dropped: a CEVENT of a level
-   that has ended, released as nothing. */
+/* A COMMAND, USERINFO or CEVENT a server holds until it may act on it (10), or an extension's message behind them
+   (4.7); its text is len bytes at off in bytes, or at ext for a CEVENT or an extension's message given at once (not
+   copied). dropped: a CEVENT of a level that has ended, released as nothing. */
 typedef struct hold_slot {
 	kpnp_session_ev_kind kind;
+	bool dropped;
 	kpnp_cmd_num after;
 	kpnp_time_us arrival;
 	size_t off;
 	size_t len;
 	const uint8_t *ext;
-	uint32_t count;
-	bool dropped;
+	union {
+		uint32_t count;     /* CEVENT: its text is this many records */
+		kpnp_msg_type type; /* EXT_MESSAGE: its type */
+	} of;
 } hold_slot;
 
 struct kpnp_session_hold {
@@ -101,8 +104,14 @@ static void release_head(kpnp_session *s)
 
 	if (h->kind == KPNP_SESEV_CEVENT) {
 		if (!h->dropped) {
-			kpnp_session_events_cevent_start(s, h->after, text, h->count, h->ext != NULL);
+			kpnp_session_events_cevent_start(s, h->after, text, h->of.count, h->ext != NULL);
 		}
+	} else if (h->kind == KPNP_SESEV_EXT_MESSAGE) {
+		kpnp_session_event *e = kpnp_session_event_push(s, h->kind);
+
+		e->type = h->of.type;
+		e->place = KPNP_PLACE_S0;
+		e->record = text;
 	} else {
 		kpnp_session_event *e = kpnp_session_event_push(s, h->kind);
 
@@ -198,7 +207,7 @@ static hold_slot *hold_admit(kpnp_session *s, kpnp_session_ev_kind kind, kpnp_cm
 
 void kpnp_session_hold_cevent(kpnp_session *s, kpnp_cmd_num after, kpnp_span records, uint32_t count)
 {
-	hold_admit(s, KPNP_SESEV_CEVENT, after, records)->count = count;
+	hold_admit(s, KPNP_SESEV_CEVENT, after, records)->of.count = count;
 }
 
 void kpnp_session_hold_cevent_now(kpnp_session *s, kpnp_cmd_num after, kpnp_span records, uint32_t count)
@@ -208,8 +217,28 @@ void kpnp_session_hold_cevent_now(kpnp_session *s, kpnp_cmd_num after, kpnp_span
 
 	h->len = records.n;
 	h->ext = records.p;
-	h->count = count;
+	h->of.count = count;
 	q->force = q->n; /* every message held, and then this one */
+}
+
+bool kpnp_session_hold_ext(kpnp_session *s, kpnp_msg_type t, kpnp_span body)
+{
+	struct kpnp_session_hold *q = s->hold;
+	hold_slot *h;
+
+	if (q == NULL || q->n == 0u) {
+		return false;
+	}
+	if (body.n <= KPNP_SESSION_HOLD_TEXT) {
+		hold_admit(s, KPNP_SESEV_EXT_MESSAGE, kpnp_cmd_num_of(0u), body)->of.type = t;
+		return true;
+	}
+	h = hold_admit(s, KPNP_SESEV_EXT_MESSAGE, kpnp_cmd_num_of(0u), kpnp_span_of(NULL, 0u));
+	h->of.type = t;
+	h->len = body.n;
+	h->ext = body.p;
+	q->force = q->n; /* every message held, and then this one */
+	return true;
 }
 
 void kpnp_session_hold_level(kpnp_session *s)

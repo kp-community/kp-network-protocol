@@ -1,7 +1,9 @@
 # repl-4-frames-jitter: four clients whose engines run frames at 60 fps, on links of 50 ms with 60 ms of jitter and
 # reordering, so that two snapshots sometimes complete between two frames. A frame reads every snapshot whose event
 # came since the frame before, oldest first: some frames read two, every snapshot event is read once (none is given
-# up), and the end check accounts for each event.
+# up), and the end check accounts for each event. The jitter carries a client's smoothed round trip past two snapshot
+# intervals at times (above 200 ms, from about 1 s on), where a completed snapshot's acknowledgement rides the INPUT of
+# the client's next command, within 25 ms, instead of an INPUT of its own (8.3).
 scenario: repl-4-frames-jitter
 seed: 7
 
@@ -21,4 +23,4 @@ expect world read_gone = 0
 expect world frames_multi > 0
 expect world frame_reads > 250
 
-hash: 9bd7785e9459946a90c1bee62e5912c8a5d8e5b98ec53cabff157093b367af38
+hash: 09c3f665651da67ffed2864145bbd8c11c1648b2b5cd7b6d3ba4c337e68e18d8

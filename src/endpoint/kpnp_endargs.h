@@ -16,6 +16,7 @@
 #include "base/kpnp_ctype.h"
 #include "codec/kpnp_control.h"
 #include "kpnp/kpnp.h"
+#include "kpnp/registry.h"
 
 /* Who states a kpnp_limits (kpnp/kpnp.h, kpnp_limits). */
 typedef enum kpnp_args_side { KPNP_ARGS_SERVER, KPNP_ARGS_CLIENT, KPNP_ARGS_PLAYER } kpnp_args_side;
@@ -507,6 +508,35 @@ static inline kpnp_result kpnp_args_ext_offers(const kpnp_ext_offer *ext, size_t
 		}
 	}
 	return r;
+}
+
+/* The size member of a struct that gained members after its first version: the first size or the struct's own, and
+   none between, which would hold part of the first member added (kpnp_check_size alone takes the whole range). */
+static inline kpnp_result kpnp_args_size_either(uint32_t given, size_t first, size_t now)
+{
+	return given == first || given == now ? KPNP_OK : KPNP_E_STRUCT_SIZE;
+}
+
+/* The places of an extension's message are the registry's. */
+_Static_assert(KPNP_EXT_DIRECT == 1 && KPNP_PLACE_D == 1 && KPNP_EXT_STREAM0 == 2 && KPNP_PLACE_S0 == 2 &&
+	KPNP_EXT_STREAM1 == 4 && KPNP_PLACE_S1 == 4, "the places of an extension's message are those of the registry");
+
+/* 4.7: a message of an extension's block the caller sends: its size, a zero pad, a name, an offset below 32, a body,
+   and one place of places, the KPNP_EXT_* values this side has (a client has no stream 1, 6.4). Whether the name is
+   active, and the connection's state, are judged after. */
+static inline kpnp_result kpnp_args_ext_msg(const kpnp_ext_msg_out *m, uint32_t places)
+{
+	kpnp_result r = kpnp_check_size(m->size, sizeof *m, sizeof *m);
+
+	if (r != KPNP_OK) {
+		return r;
+	}
+	if (!kpnp_arg_pad_zero(&m->pad, sizeof m->pad) || !kpnp_arg_text(m->ext, 1u, KPNP_EXT_NAME_MAX) ||
+	    m->offset > 31u || !kpnp_span_valid(m->body) || (m->place & (m->place - 1u)) != 0u ||
+	    (m->place & places) == 0u) {
+		return KPNP_E_INVALID;
+	}
+	return KPNP_OK;
 }
 
 /* 7.2: a field of a class a client has read: the caller's struct for it, and an index (any value: past the last

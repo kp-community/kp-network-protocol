@@ -55,9 +55,11 @@
      fresh     where the entity class has fresh fields (the profile's, "fresh 1"), this library's rule for them (not
                the protocol's: 8.2 lets a server send them in a record with head bit 1 at other times): for an entity
                n shows that its base showed with the same class, each fresh value is the base's; for an entity new
-               to the client (not in the base, a class change, or n has no base) it is the world's at n's tick. A
-               value that is not is a breach naming the entity and the field. Entities judged new to the client are
-               counted with or without fresh fields (new_entries).
+               to the client (not in the base, a class change, or n has no base) it is the world's at n's tick. In a
+               world of "afresh 1" an entity that stays shows the fresh values of the tick of the row n shows: the
+               world's at n's tick, or the base's with the base's row (a record deferred, 8.4), counted with the
+               streak of deferrals (esim_fresh.h). A value that is not is a breach naming the entity and the field.
+               Entities judged new to the client are counted with or without fresh fields (new_entries).
      "event"   the "event" a row of n carries is 0 or the greatest "event" of that entity in the ticks after the tick
                of the snapshot the server made for this client before n, up to n's tick (16; with no snapshot before,
                that tick's own); one that was due and is not carried is lost, else arrived.
@@ -87,7 +89,9 @@
    judged that the snapshot's base did not hold, or held with another class) and fresh_entries (of them, those whose
    fresh values were checked, in a world with fresh fields), steady_judged and steady_new (the snapshots judged in the
    steady window of a lab run, and their entities new to the client), ev_greater (of ev_arrived, the events whose
-   window between two snapshots held a newer event that was smaller: where the greatest and the newest differ). */
+   window between two snapshots held a newer event that was smaller: where the greatest and the newest differ),
+   afresh_taken, afresh_deferred and afresh_streak (in a world of "afresh 1": the records of entities that stay that
+   started afresh, the snapshots that deferred one, and the most consecutive deferrals of one entity, esim_fresh.h). */
 
 #ifndef ESIM_REPL_H
 #define ESIM_REPL_H
@@ -161,6 +165,9 @@ typedef struct esim_rcount {
 	uint64_t fresh_entries; /* of them, in a world with fresh fields, those whose fresh values were checked */
 	uint64_t steady_judged, steady_new; /* the snapshots judged, and the new entities of them, in the steady window */
 	uint64_t ev_greater;    /* events that arrived whose window held a newer, smaller event (16: the greatest) */
+	uint64_t afresh_taken;  /* "afresh 1": entities that stay whose record started afresh (esim_fresh_taken) */
+	uint64_t afresh_deferred; /* and the snapshots that showed one deferred (esim_fresh_deferred) */
+	uint64_t afresh_streak; /* the most consecutive snapshots one entity was deferred in */
 } esim_rcount;
 
 /* One peer's side of the world: the server's engine's and the client's engine's. */
@@ -195,6 +202,7 @@ typedef struct esim_rpeer {
 	uint32_t *last_run;        /* [edicts]: the length of the run before, once it ended */
 	uint32_t *streak;          /* [edicts]: consecutive held snapshots */
 	uint64_t *unset;           /* [edicts]: the judged snapshot whose hold-back unsettled it; 0: settled */
+	uint32_t *afs;             /* [edicts]: consecutive snapshots that deferred its record afresh ("afresh 1") */
 	uint64_t late_class_at;    /* judged snapshots when its CLASS event of the late class came */
 	uint64_t late_class_t;     /* and when */
 	bool late_class;
@@ -239,6 +247,9 @@ typedef struct esim_repl {
 	kc_profile *profile;
 	kc_world *world;
 	kpnp_class_id *cls;        /* [edicts]: the class of each entity as the server's engine gives it */
+	uint8_t *mark;             /* [edicts]: the tick's afresh marks ("afresh 1"); NULL without */
+	float *prev_old;           /* [edicts x 3]: each entity's old origin at the tick before, for the marks */
+	uint32_t *prev_cls;        /* [edicts]: its class then; 0: no row (and at a level's first tick) */
 	kpnp_entity *cut;          /* [edicts]: a client's visible list cut to its max_entities */
 	uint64_t *dn;              /* [edicts]: the digests of the snapshot judged, 0 for an entity not shown */
 	uint64_t *db;              /* [edicts]: and of its base */

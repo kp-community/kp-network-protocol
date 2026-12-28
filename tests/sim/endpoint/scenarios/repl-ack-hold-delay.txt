@@ -1,0 +1,31 @@
+# repl-ack-hold-delay: two clients whose engines run frames at 60 fps, on links of 145 ms each way: a round trip of
+# about 290 ms, more than two of the server's snapshot intervals of 100 ms, with a snapshot reaching the client about
+# 90 ms past a build. At that round trip a client holds the acknowledgement of each snapshot the whole 25 ms for the
+# next command to carry it, whatever the phase (8.3), where the rule of a shorter round trip would send it at once,
+# alone, with too little of the interval left before the next build. Every snapshot a client completes is judged
+# against the world's tick and its base and none steps back. The clients close at the end, so that their summaries
+# give the least round trip each saw.
+scenario: repl-ack-hold-delay
+seed: 11
+
+server: conns 2
+world: classic present 120 visible 60 seed 11
+link: delay 145ms jitter 5ms
+clients c 2: host 1 fps 60
+
+at 0 connect c0
+at 0 connect c1
+at 11s close c0 reason 0
+at 11s close c1 reason 0
+
+run until 12s
+
+expect c0 c.sum.rtt_min > 200000
+expect c1 c.sum.rtt_min > 200000
+expect c0 c.cause = caller
+expect c1 c.cause = caller
+expect world judged_min > 50
+expect world stepbacks = 0
+expect world no_room = 0
+
+hash: c7daa23d28d6c24aabdca6c8bbe8cd5e77afbb7d5fd82a7559365faecff31aeb

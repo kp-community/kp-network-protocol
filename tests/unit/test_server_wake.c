@@ -157,9 +157,11 @@ static void dead_session_not_due(void)
 	TEST_ASSERT(send_sound() == KPNP_OK);
 	TEST_CHECK(kpnp_session_flush_due(x->conn.sess));
 	x->conn.sess->dead = true;
+	kpnp_srv_touch(g_r.s.s, x); /* the test writes a slot's state behind the library's calls: it marks it */
 	TEST_CHECK(!kpnp_session_flush_due(x->conn.sess));
 	TEST_CHECK(kpnp_time_lt(g_r.s.now, kpnp_server_wake(g_r.s.s)) && due_none(&g_r.s));
 	x->conn.sess->dead = false;
+	kpnp_srv_touch(g_r.s.s, x); /* and marks it again when it writes the state back */
 	TEST_CHECK(kpnp_server_wake(g_r.s.s).v == g_r.s.now.v);
 	TEST_CHECK(!kpnp_session_flush_due(NULL));
 	TEST_CHECK(!kpnp_session_flush_due(g_r.c.c->conn.sess));

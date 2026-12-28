@@ -85,11 +85,15 @@ static int play_ok(const esim_world_cfg *wc, char *err, size_t errsize)
 }
 
 /* One of the keys that choose how the profile and the rows are given: "fresh 1" (the entity class's old origin is
-   fresh) and "count tight|full" (see esim_scenario.h). 1 when read, 0 with err set, -1 when it is neither. */
+   fresh), "afresh 1" (rows marked afresh) and "count tight|full" (see esim_scenario.h). 1 when read, 0 with err set,
+   -1 when it is none of them. */
 static int mode_key(esim_world_cfg *wc, const char *k, const char *v, char *err, size_t errsize)
 {
 	if (strcmp(k, "fresh") == 0) {
 		return num32(v, &wc->fresh, err, errsize) && (wc->fresh <= 1u || bad(err, errsize, "fresh: 0 or 1", v));
+	}
+	if (strcmp(k, "afresh") == 0) {
+		return num32(v, &wc->afresh, err, errsize) && (wc->afresh <= 1u || bad(err, errsize, "afresh: 0 or 1", v));
 	}
 	if (strcmp(k, "count") != 0) {
 		return -1;
@@ -130,6 +134,18 @@ static int world_key(esim_world_cfg *wc, const char *k, const char *v, char *err
 	return bad(err, errsize, "unknown world key", k);
 }
 
+/* The keys of a world line taken together: the counts in range, and marks only with fresh fields. */
+static int world_whole(const esim_world_cfg *wc, char *err, size_t errsize)
+{
+	if (wc->edicts < 3u || wc->edicts > REPL_EDICTS_MAX || wc->present == 0u || wc->visible == 0u) {
+		return bad(err, errsize, "world", "present and visible above 0, edicts 3 to 1024");
+	}
+	if (wc->afresh != 0u && wc->fresh == 0u) {
+		return bad(err, errsize, "afresh", "marks need fresh fields: fresh 1");
+	}
+	return 1;
+}
+
 /* world: classic|play <key> <value> ... */
 static int parse_world(esim_scenario *sc, char **w, int n, char *err, size_t errsize)
 {
@@ -156,8 +172,8 @@ static int parse_world(esim_scenario *sc, char **w, int n, char *err, size_t err
 		return bad(err, errsize, "a key without a value", w[i]);
 	}
 	wc->visible = play && wc->visible == 0u ? wc->present : wc->visible;
-	if (wc->edicts < 3u || wc->edicts > REPL_EDICTS_MAX || wc->present == 0u || wc->visible == 0u) {
-		return bad(err, errsize, "world", "present and visible above 0, edicts 3 to 1024");
+	if (!world_whole(wc, err, errsize)) {
+		return 0;
 	}
 	return play ? play_ok(wc, err, errsize) : 1;
 }

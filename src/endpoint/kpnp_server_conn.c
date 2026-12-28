@@ -37,6 +37,26 @@ typedef struct srv_pump {
 	kpnp_srv_slot *x;
 } srv_pump;
 
+/* 4.7: a message of an extension's block, as the caller's event: the body in the store, the extension's name (in the
+   connection's memory), the offset and the place. The session gives the event only for a type of an active block;
+   a body the store cannot take is dropped and counted (kpnp_srv_bytes_in), as a record is. */
+static void ext_message_in(kpnp_server *s, kpnp_srv_slot *x, const kpnp_session_event *v)
+{
+	const kpnp_param_ext *a = kpnp_params_ext_of(kpnp_session_params(x->conn.sess), v->type.v);
+	kpnp_srv_event *e;
+
+	if (a == NULL) {
+		kpnp_endpump_fault(&x->conn, KPNP_E_STATE, s->now);
+		return;
+	}
+	e = kpnp_srv_bytes_in(s, x, KPNP_SEV_EXT_MESSAGE, v->record);
+	if (e != NULL) {
+		e->ev.u.ext_message.ext = &a->name;
+		e->ev.u.ext_message.offset = (uint32_t)(v->type.v - a->base); /* below 32: the type lies in its block */
+		e->ev.u.ext_message.place = (uint32_t)v->place;                /* the values of KPNP_EXT_* (kpnp_endargs.h) */
+	}
+}
+
 static void event_in(void *owner, const kpnp_session_event *v)
 {
 	const srv_pump *q = owner;
@@ -48,6 +68,7 @@ static void event_in(void *owner, const kpnp_session_event *v)
 	case KPNP_SESEV_CONNECTED:
 		e = kpnp_srv_push(s, x, KPNP_SEV_CONNECTED, false);
 		kpnp_endpump_hello(&x->conn, &e->ev.u.connected);
+		kpnp_endpump_ext_blocks(&x->conn, s->now);
 		x->connected = true;
 		break;
 	case KPNP_SESEV_PARAM:
@@ -74,6 +95,9 @@ static void event_in(void *owner, const kpnp_session_event *v)
 	case KPNP_SESEV_FILE_NEED:
 		kpnp_srv_files_event(s, x, v);
 		break;
+	case KPNP_SESEV_EXT_MESSAGE:
+		ext_message_in(s, x, v);
+		break;
 	default:
 		break; /* LEVEL, CLASS and READY are a client's */
 	}
@@ -84,6 +108,7 @@ void kpnp_srv_drain(kpnp_server *s, kpnp_srv_slot *x)
 	srv_pump q = {s, x};
 	const kpnp_endsink k = {.f = event_in, .owner = &q, .ring = &s->ring, .store = &s->store, .tap = NULL};
 
+	kpnp_srv_touch(s, x);
 	kpnp_endpump_drain(&x->conn, s->now, &k);
 	kpnp_srv_expire_note(s, kpnp_srv_end_due(x)); /* a refused action or a dead session faults the connection */
 	if (x->conn.backlog) {
@@ -96,6 +121,7 @@ void kpnp_srv_feed(kpnp_server *s, kpnp_srv_slot *x)
 	srv_pump q = {s, x};
 	const kpnp_endsink k = {.f = event_in, .owner = &q, .ring = &s->ring, .store = &s->store, .tap = NULL};
 
+	kpnp_srv_touch(s, x);
 	if (x->state != KPNP_SLOT_ACTIVE) {
 		x->conn.backlog = false;
 		return;
@@ -142,6 +168,7 @@ void kpnp_srv_check_end(kpnp_server *s, kpnp_srv_slot *x)
 	if (x->state != KPNP_SLOT_ACTIVE) {
 		return;
 	}
+	kpnp_srv_touch(s, x);
 	kpnp_srv_expire_note(s, kpnp_srv_end_due(x)); /* a close or protocol error just made may be due */
 	kpnp_endpump_diags(&x->conn, &s->ring, diag_in, &q);
 	if (x->conn.backlog || x->conn.diag_wait) {

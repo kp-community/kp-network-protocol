@@ -20,6 +20,7 @@
 #include "base/kpnp_bytes.h"
 #include "base/kpnp_diag.h"
 #include "conn/kpnp_session_decl.h"
+#include "conn/kpnp_session_ext.h"
 #include "conn/kpnp_session_files.h"
 #include "conn/kpnp_session_snap_rx.h"
 #include "endpoint/kpnp_client_impl.h"
@@ -382,11 +383,17 @@ static bool snap_msg(kpnp_client *c, kpnp_cli_demo *d, const kpnp_delivery_msg *
 
 /* ---- the tap ---- */
 
-/* A message the session took, but the server's HELLO, into the record of its datagram. S1 (FILEDATA) is not
-   recorded. */
+/* 4.7: a type of 64 and above that lies in no active block, which the session skipped: not in the recording. */
+static bool skipped_ext(const kpnp_client *c, const kpnp_delivery_msg *m)
+{
+	return m->type.v >= KPNP_EXT_BASE_MIN && !kpnp_session_ext_owns(c->conn.sess, m->type, m->place);
+}
+
+/* A message the session took, but the server's HELLO, into the record of its datagram. S1 (FILEDATA, and an
+   extension's messages on stream 1) is not recorded, nor is a message of a type the session skipped. */
 static bool tap_msg(kpnp_client *c, kpnp_cli_demo *d, const kpnp_delivery_msg *m, kpnp_time_us now)
 {
-	if (m->place == KPNP_PLACE_S1) {
+	if (m->place == KPNP_PLACE_S1 || skipped_ext(c, m)) {
 		return true;
 	}
 	if (m->type.v == KPNP_MSG_SNAP && m->place == KPNP_PLACE_D) {

@@ -424,10 +424,27 @@ static void judge_runs(judge *j, uint32_t e, bool fresh)
 	rp->n.streak_max = rp->streak[e] > rp->n.streak_max ? rp->streak[e] : rp->n.streak_max;
 }
 
-/* The fresh rule (esim_fresh.h) on entity e of the snapshot judged: the entities new to the client are counted, and
-   where the class has fresh fields each fresh value must be the base's for an entity that stays, the world's at the
-   snapshot's tick for a new one. A wrong value is a breach naming the entity and the field. */
-static void judge_fresh(judge *j, uint32_t e)
+/* The afresh counts of entity e (esim_fresh.h), in a world that marks rows: a record started afresh is counted, and
+   so is each snapshot that defers one, with the entity's streak of deferrals. */
+static void judge_afresh(judge *j, uint32_t e, const esim_fresh_entry *en)
+{
+	esim_rpeer *rp = j->rp;
+
+	rp->n.afresh_taken += esim_fresh_taken(en) ? 1u : 0u;
+	if (!esim_fresh_deferred(en)) {
+		rp->afs[e] = 0u;
+		return;
+	}
+	rp->n.afresh_deferred++;
+	rp->afs[e]++;
+	rp->n.afresh_streak = rp->afs[e] > rp->n.afresh_streak ? rp->afs[e] : rp->n.afresh_streak;
+}
+
+/* The fresh rule (esim_fresh.h) on entity e of the snapshot judged, whose row of the tick has the digest want: the
+   entities new to the client are counted, and where the class has fresh fields each fresh value must be the world's
+   at the snapshot's tick for a new one; for one that stays, the base's, or in a world that marks rows afresh, the
+   values of the tick of the row shown. A wrong value is a breach naming the entity and the field. */
+static void judge_fresh(judge *j, uint32_t e, uint64_t want)
 {
 	const esim_repl *r = j->r;
 	const size_t at = (size_t)e * r->nfresh;
@@ -442,6 +459,9 @@ static void judge_fresh(judge *j, uint32_t e)
 	en.in_base = r->db[e] != 0u;
 	en.cls = r->cn[e];
 	en.base_cls = r->cb[e];
+	en.marked = r->mark != NULL;
+	en.as_base = r->dn[e] == r->db[e];
+	en.as_tick = r->dn[e] == want;
 	j->rp->n.new_entries += esim_fresh_new(&en) ? 1u : 0u;
 	j->rp->n.steady_new += j->steady && esim_fresh_new(&en) ? 1u : 0u;
 	if (r->nfresh == 0u) {
@@ -451,11 +471,14 @@ static void judge_fresh(judge *j, uint32_t e)
 	en.base = r->fvb + at;
 	en.world = j->t->fresh + at;
 	j->rp->n.fresh_entries += esim_fresh_new(&en) ? 1u : 0u;
+	if (en.marked) {
+		judge_afresh(j, e, &en);
+	}
 	wrong = esim_fresh_wrong(&en);
 	if (wrong != ESIM_FRESH_NONE) {
 		esim_breach(j->w, "%s: snapshot %" PRIu64 " entity %u: fresh field %s is not %s's", j->p->cfg->name, j->n,
 			(unsigned)e, r->profile->ref[KC_ENTITY].field[r->fresh_ix[wrong]].name,
-			esim_fresh_new(&en) ? "the world" : "its base");
+			esim_fresh_new(&en) ? "the world" : en.marked ? "the row shown" : "its base");
 	}
 }
 
@@ -486,7 +509,7 @@ static void judge_entity(judge *j, uint32_t e)
 	}
 	j->fresh += fresh ? 1u : 0u;
 	j->held += fresh ? 0u : 1u;
-	judge_fresh(j, e);
+	judge_fresh(j, e, want);
 	judge_stepback(j, e);
 	judge_runs(j, e, fresh);
 	judge_unsettled(j, e, fresh);

@@ -51,6 +51,7 @@
 #include "fuzz_check.h"
 #include "kpnp/kpnp.h"
 #include "kpnp_test_files.h"
+#include "kpnp_test_wake_oracle.h"
 #include "server_harness.h"
 #include "sm/kpnp_params.h"
 
@@ -884,6 +885,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	while (ops < MAX_OPS && cur_u8(&cur, &op)) {
 		ops++;
 		g_ops[op & 0x0Fu](&cur);
+		if (ops % (1u + data[0] % 3u) == 0u) { /* every operation, every second or every third, by the first byte */
+			CHECK(kto_check(g.s.s, g.s.now));
+		}
 	}
 	end_run();
 	return 0;

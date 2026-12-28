@@ -891,19 +891,56 @@ const kpnp_param_ext *kpnp_params_active_ext_at(const kpnp_params *p, size_t i)
 /* 4.7, REQ-EXT-002 */
 bool kpnp_params_ext_owns(const kpnp_params *p, uint64_t number)
 {
+	return kpnp_params_ext_of(p, number) != NULL;
+}
+
+const kpnp_param_ext *kpnp_params_ext_of(const kpnp_params *p, uint64_t number)
+{
 	size_t i;
 
-	if (p == NULL) {
-		return false;
+	if (p == NULL || number < KPNP_EXT_BASE_MIN) {
+		return NULL;
 	}
 	for (i = 0u; i < p->active_count; i++) {
 		uint64_t base = p->active[i].base;
 
 		if (base != 0u && number >= base && number - base < KPNP_EXT_BLOCK) {
-			return true;
+			return &p->active[i];
 		}
 	}
-	return false;
+	return NULL;
+}
+
+const kpnp_param_ext *kpnp_params_ext_named(const kpnp_params *p, kpnp_span name)
+{
+	size_t i;
+
+	if (p == NULL) {
+		return NULL;
+	}
+	for (i = 0u; i < p->active_count; i++) {
+		if (p->active[i].base != 0u && kpnp_span_eq(kpnp_ext_name_span(&p->active[i].name), name)) {
+			return &p->active[i];
+		}
+	}
+	return NULL;
+}
+
+size_t kpnp_params_ext_bases(const kpnp_params *p, uint64_t *out, size_t cap)
+{
+	size_t n = 0u;
+	size_t i;
+
+	for (i = 0u; p != NULL && i < p->active_count; i++) {
+		if (p->active[i].base == 0u) {
+			continue;
+		}
+		if (n < cap) {
+			out[n] = p->active[i].base;
+		}
+		n++;
+	}
+	return n;
 }
 
 bool kpnp_params_snap_usec_due(const kpnp_params *p)

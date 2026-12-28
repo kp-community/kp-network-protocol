@@ -46,9 +46,10 @@ static uint64_t framed_bytes(kpnp_msg_type t, size_t body)
 	return (uint64_t)kpnp_varint_size(t.v) + kpnp_varint_size(body) + body;
 }
 
-/* 6.3, 6.5: whether this side may send a message of type t in place `in`: a core type of this side allowed there,
-   or a type a receiver skips; never one with the lowest bit set that this document does not define, and never
-   STREAM or CLOSE from the caller, which this layer writes itself. */
+/* 6.3, 6.5, 4.7: whether this side may send a message of type t in place `in`: a core type of this side allowed
+   there, a type in the block of an extension active on the connection, or a type a receiver skips; never one with
+   the lowest bit set that this document does not define, and never STREAM or CLOSE from the caller, which this layer
+   writes itself. */
 static bool may_send_in(const kpnp_delivery *d, kpnp_msg_type t, kpnp_reg_place in)
 {
 	uint32_t rule = 0u;
@@ -56,7 +57,7 @@ static bool may_send_in(const kpnp_delivery *d, kpnp_msg_type t, kpnp_reg_place 
 	if (t.v == KPNP_MSG_STREAM || t.v == KPNP_MSG_CLOSE) {
 		return false;
 	}
-	return kpnp_frame_rule(t, in, d->cfg.side, &rule) == KPNP_OK && rule != KPNP_MSG_REFUSE;
+	return kpnp_delivery_rule_of(d, t, in, d->cfg.side, &rule) == KPNP_OK && rule != KPNP_MSG_REFUSE;
 }
 
 kpnp_result kpnp_delivery_stream(kpnp_delivery *d, kpnp_stream_id s, kpnp_msg_type t, kpnp_span body)
@@ -120,6 +121,16 @@ kpnp_result kpnp_delivery_direct_part(kpnp_delivery *d, kpnp_msg_type t, kpnp_sp
 size_t kpnp_delivery_direct_max(const kpnp_delivery *d)
 {
 	return d == NULL ? 0u : kpnp_delivery_body_max(d, kpnp_msg_type_of(KPNP_MSG_SNAP));
+}
+
+size_t kpnp_delivery_direct_max_for(const kpnp_delivery *d, kpnp_msg_type t)
+{
+	return d == NULL ? 0u : kpnp_delivery_body_max(d, t);
+}
+
+bool kpnp_delivery_hello_acked(const kpnp_delivery *d)
+{
+	return d != NULL && d->tx_hello_end != 0u && kpnp_delivery_unacked(d, kpnp_stream_id_of(0u)).v >= d->tx_hello_end;
 }
 
 size_t kpnp_delivery_credit(const kpnp_delivery *d, kpnp_time_us now)

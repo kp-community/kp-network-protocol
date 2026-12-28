@@ -64,6 +64,7 @@ typedef struct krepl {
 	uint32_t mtu;            /* the client's "mtu" (4.5); 0: the client harness's */
 	uint32_t max_parts;      /* the client's "max_parts" (4.5); 0: the client harness's */
 	uint32_t history;        /* the client's "history" (4.5), set before krepl_connect; 0: the client harness's */
+	size_t conns;            /* the server's max_connections, set before krepl_connect; 0: one */
 	const krepl_alloc *alloc; /* the allocator of both sides (krepl_open_alloc); NULL: each harness's own */
 	bool level_default;      /* the server's level arena has the library's default budget (krepl_open_level_default);
 	                            false: the server harness's */
@@ -100,8 +101,8 @@ kpnp_result krepl_open_level_default(krepl *r, uint64_t seed);
    recording can start in its level. */
 kpnp_result krepl_open_keep(krepl *r, uint64_t seed, uint32_t mtu, uint32_t max_parts, const krepl_alloc *a);
 
-/* The pair as the caller set it up: zeroed, then any of mtu, max_parts, history, alloc, keep_values, diags, each
-   and hooks; both sides and the world created, connected, and the client's KPNP_CEV_CONNECTED taken within a
+/* The pair as the caller set it up: zeroed, then any of mtu, max_parts, history, conns, alloc, keep_values, diags,
+   each and hooks; both sides and the world created, connected, and the client's KPNP_CEV_CONNECTED taken within a
    second of pumping; the server's level begun with its tables and classes but not sent. KPNP_OK, or the first
    result that stopped it (KPNP_E_STATE when a side did not get as far). */
 kpnp_result krepl_connect(krepl *r, uint64_t seed);

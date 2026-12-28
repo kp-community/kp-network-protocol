@@ -161,8 +161,17 @@ kpnp_result kpnp_ackwin_on_time(kpnp_ackwin *w, kpnp_time_us now, kpnp_ack_repor
 /* The earliest loss timer or acknowledgement due; kpnp_time_never() when there is none. */
 kpnp_time_us kpnp_ackwin_wake(const kpnp_ackwin *w);
 
+/* The datagrams with stream bytes not yet acknowledged or lost, in sending order, for diagnostics and checks: their
+   count, and the time the time rule makes the i-th lost (kpnp_ackwin_wake is the least of these and
+   kpnp_ackwin_ack_due). Never for an i at or past the count, nor for NULL. */
+size_t kpnp_ackwin_pending(const kpnp_ackwin *w);
+kpnp_time_us kpnp_ackwin_pending_deadline(const kpnp_ackwin *w, size_t i);
+
 /* 5.4: the larger of the latest and the smoothed round trip, or 250 ms before the first sample. */
 kpnp_dur_us kpnp_ackwin_rtt(const kpnp_ackwin *w);
+
+/* 8.3: the least sample of the recent window (kpnp_rttmin.h); zero before the first sample. */
+kpnp_dur_us kpnp_ackwin_rtt_recent(const kpnp_ackwin *w);
 
 const kpnp_ackwin_counts *kpnp_ackwin_counts_of(const kpnp_ackwin *w);
 

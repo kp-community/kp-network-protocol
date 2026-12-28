@@ -44,7 +44,15 @@ typedef struct kpnp_delivery_config {
 	size_t history;                     /* the acknowledgement window's history */
 	kpnp_pacing_config pacing;
 	uint32_t grease;                    /* 1: send one reserved type 48 to 62 after the HELLO (6.3, REQ-UNKNOWN-006) */
+	uint32_t ext_blocks;                /* 4.7: this side's extensions that need a block, at most KPNP_DELIVERY_EXT_MAX:
+	                                       the most blocks the connection can have, for which the table is sized. On a
+	                                       client with one or more the blocks are pending until the server's HELLO is
+	                                       read (kpnp_delivery_ext_blocks): a type of 64 and above from the server is
+	                                       then left to the session to judge (6.3) */
 } kpnp_delivery_config;
+
+/* The most extension blocks one connection has (4.7): kpnp_params's KPNP_PARAMS_MAX_EXT, which the endpoint asserts. */
+#define KPNP_DELIVERY_EXT_MAX 32u
 
 /* How a connection ended: the values of kpnp.h's KPNP_CAUSE_PEER, _CALLER, _PROTOCOL and _TIMEOUT. */
 typedef enum kpnp_delivery_cause {
@@ -139,6 +147,17 @@ kpnp_result kpnp_delivery_cut(kpnp_delivery *d, kpnp_time_us now);
    found by kpnp_delivery_datagram, not here. */
 kpnp_result kpnp_delivery_next(kpnp_delivery *d, kpnp_delivery_msg *m);
 
+/* 4.7: the blocks of the extensions active on the connection, as the bases of their 32 numbers: n of them (at most
+   kpnp_delivery_config.ext_blocks), each a multiple of 32 and at least 64, else KPNP_E_INVALID with nothing changed.
+   From then on a message whose type lies in a block is a message for the session in D, S0 and (from a server) S1,
+   odd or even, and a type of 64 and above in none follows 6.3: skipped when even, a protocol error when odd; the
+   sender's side takes the same blocks (kpnp_delivery_direct, kpnp_delivery_stream). It ends a client's pending
+   state (kpnp_delivery_config.ext_blocks), during which every type of 64 and above is left to the session, which
+   judges it by 6.3 after the messages before it. A datagram's messages are judged, on arrival and when handed up,
+   by the blocks as they stood when it arrived. Called once: KPNP_E_STATE the second time. KPNP_E_INVALID for
+   NULL. */
+kpnp_result kpnp_delivery_ext_blocks(kpnp_delivery *d, const uint64_t *bases, size_t n);
+
 /* Whether kpnp_delivery_next may still give a message of the datagrams received: false once every message it
    reached has been taken (true can still end in KPNP_EMPTY, for messages the rules skip). Changes nothing. */
 bool kpnp_delivery_has_untaken(const kpnp_delivery *d);
@@ -175,6 +194,11 @@ kpnp_result kpnp_delivery_direct_part(kpnp_delivery *d, kpnp_msg_type t, kpnp_sp
    peer's mtu as it holds now (576 before its HELLO): a larger one is too large for it. A type of a longer varint
    takes that many bytes less. Zero for NULL. */
 size_t kpnp_delivery_direct_max(const kpnp_delivery *d);
+
+/* 5.5, 4.7: the largest body of a message of type t that kpnp_delivery_direct queues at the peer's mtu as it holds now
+   (kpnp_delivery_direct_max is the figure for a type of one byte); a type of a longer varint takes that many bytes
+   less. Zero for NULL. */
+size_t kpnp_delivery_direct_max_for(const kpnp_delivery *d, kpnp_msg_type t);
 
 /* The bytes the direct queue takes now for messages of a group above every waiting one: its free bytes and those
    of the waiting messages of non-zero groups, which give way. Each message takes its body and
@@ -232,6 +256,11 @@ kpnp_result kpnp_delivery_end(const kpnp_delivery *d, kpnp_delivery_end_info *e)
 /* U of stream s this side sends, for the baselines of Section 8.5. */
 kpnp_stream_off kpnp_delivery_unacked(const kpnp_delivery *d, kpnp_stream_id s);
 
+/* 4.7: every byte of this side's HELLO, the first message of stream 0, has been acknowledged: kpnp_delivery_unacked of
+   stream 0 is at or past its end. False before a HELLO is queued. (The send of the datagram that holds its last byte
+   is a lesser fact: the peer has not necessarily read it.) */
+bool kpnp_delivery_hello_acked(const kpnp_delivery *d);
+
 /* D of stream s this side receives (Section 2, "delivered"); zero for a stream it does not receive. */
 kpnp_stream_off kpnp_delivery_delivered(const kpnp_delivery *d, kpnp_stream_id s);
 
@@ -240,6 +269,10 @@ kpnp_stream_off kpnp_delivery_delivered(const kpnp_delivery *d, kpnp_stream_id s
    connection is closing or has ended. A message that fits is still refused for its length past the peer's
    max_message (KPNP_E_LIMIT). */
 size_t kpnp_delivery_stream_room(const kpnp_delivery *d, kpnp_stream_id s);
+
+/* The size of stream s's send queue: the bytes of whole messages it takes when it holds none, so a message longer
+   than that is never taken; zero for a stream this side does not send. */
+size_t kpnp_delivery_stream_queue(const kpnp_delivery *d, kpnp_stream_id s);
 
 /* 5.6: the connection has ended and has nothing more to send: the peer's CLOSE was received, it was given up, or
    this side's CLOSE datagrams have all been given by kpnp_delivery_poll (or their five seconds have passed). False
@@ -286,8 +319,9 @@ kpnp_time_us kpnp_delivery_now(const kpnp_delivery *d);
    the object was given (kpnp_delivery_now). */
 kpnp_result kpnp_delivery_stats(const kpnp_delivery *d, kpnp_conn_stats *out);
 
-/* The connection's smoothed and smallest round trip (5.4) into *smoothed and *least; false, with both left
-   unchanged, before the first sample. */
+/* The connection's smoothed round trip (5.4) into *smoothed and a least into *least; false, with both left unchanged,
+   before the first sample. least: the least sample of the recent window (8.3's hold), not the connection's least,
+   which the statistics give. */
 bool kpnp_delivery_rtt(const kpnp_delivery *d, kpnp_dur_us *smoothed, kpnp_dur_us *least);
 
 #endif /* KPNP_DELIVERY_H */

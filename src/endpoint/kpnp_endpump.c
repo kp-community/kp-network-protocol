@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "base/kpnp_arith.h"
+#include "base/kpnp_bytes.h"
 #include "base/kpnp_count.h"
 #include "conn/kpnp_session_events.h"
 #include "endpoint/kpnp_endmem.h"
@@ -63,12 +64,14 @@ static kpnp_result conn_parts(kpnp_endconn *c, kpnp_arena *conn)
 kpnp_result kpnp_endpump_open(kpnp_endconn *c, kpnp_arena *conn, kpnp_arena *level, const kpnp_delivery_config *d,
 	const kpnp_params_config *p, kpnp_time_us now)
 {
+	kpnp_delivery_config dc = *d;
 	kpnp_result r = conn_parts(c, conn);
 
+	dc.ext_blocks = kpnp_endpump_ext_blocks_of(p); /* 4.7: the table of blocks this side's extensions can take */
 	c->fault_text = p->side == KPNP_FROM_SERVER ? kpnp_span_of(FAULT_SERVER, sizeof FAULT_SERVER - 1u)
 	                                            : kpnp_span_of(FAULT_CLIENT, sizeof FAULT_CLIENT - 1u);
 	if (r == KPNP_OK) {
-		r = kpnp_delivery_create(conn, d, now, &c->d);
+		r = kpnp_delivery_create(conn, &dc, now, &c->d);
 	}
 	if (r == KPNP_OK) {
 		r = kpnp_session_create(conn, level, p, now, &c->sess);
@@ -360,6 +363,45 @@ uint64_t kpnp_endpump_ungrouped_room(const kpnp_endconn *c)
 
 	kpnp_session_flush_held(c->sess, &held);
 	return room > held.direct ? room - held.direct : 0u;
+}
+
+/* ---- an extension's messages (4.7) ---- */
+
+_Static_assert(KPNP_DELIVERY_EXT_MAX == KPNP_PARAMS_MAX_EXT,
+	"delivery's table of blocks holds every active extension the parameter state keeps");
+
+kpnp_result kpnp_endpump_ext_limit(const kpnp_endconn *c, kpnp_msg_type t, kpnp_reg_place place, size_t len)
+{
+	if (place == KPNP_PLACE_D) {
+		return len > kpnp_delivery_direct_max_for(c->d, t) ? KPNP_E_LIMIT : KPNP_OK;
+	}
+	if ((uint64_t)len > kpnp_params_peer_limits(kpnp_session_params(c->sess))->max_message) {
+		return KPNP_E_LIMIT;
+	}
+	if (place == KPNP_PLACE_S0 && kpnp_framed_size(t, len) > kpnp_delivery_stream_queue(c->d, kpnp_stream_id_of(0u))) {
+		return KPNP_E_INVALID;
+	}
+	return KPNP_OK;
+}
+
+bool kpnp_endpump_ext_fits(const kpnp_endconn *c, kpnp_msg_type t, kpnp_reg_place place, size_t len)
+{
+	if (place == KPNP_PLACE_D) {
+		return kpnp_endpump_ungrouped_room(c) >= (uint64_t)len + KPNP_DELIVERY_DIRECT_ENTRY;
+	}
+	return (place == KPNP_PLACE_S0 ? kpnp_endpump_s0_room(c) : kpnp_endpump_s1_room(c)) >=
+	       (uint64_t)kpnp_framed_size(t, len);
+}
+
+void kpnp_endpump_ext_blocks(kpnp_endconn *c, kpnp_time_us now)
+{
+	uint64_t bases[KPNP_PARAMS_MAX_EXT];
+	size_t n = kpnp_params_ext_bases(kpnp_session_params(c->sess), bases, KPNP_PARAMS_MAX_EXT);
+	kpnp_result r = kpnp_delivery_ext_blocks(c->d, bases, n);
+
+	if (r != KPNP_OK) {
+		kpnp_endpump_fault(c, r, now);
+	}
 }
 
 /* ---- what the events carry ---- */

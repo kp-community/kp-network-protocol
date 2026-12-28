@@ -73,9 +73,10 @@ KPNP_API kpnp_result kpnp_frame_write(kpnp_msg_type t, kpnp_span body, kpnp_mspa
 /* 6.3, 6.5: what a receiver does with a message of type t that arrived in place `in` (KPNP_PLACE_D, KPNP_PLACE_S0
    or KPNP_PLACE_S1 of kpnp/registry.h) from `from` (KPNP_FROM_CLIENT or KPNP_FROM_SERVER, the side that sent it):
    *rule is KPNP_MSG_READ for a core type allowed there from that side; KPNP_MSG_SKIP for a type with the lowest
-   bit zero that is not a core type (types 48 to 62 among them, and every even type of 64 and above: the library
-   implements no extension's messages); KPNP_MSG_REFUSE for a type with the lowest bit set that is not a core type,
-   and for a core type from the wrong side or in the wrong place. */
+   bit zero that is not a core type (types 48 to 62 among them, and every even type of 64 and above: this is the
+   rule for a type in no active extension's block; an endpoint gives a message whose type lies in an active
+   extension's block to its caller, kpnp/kpnp.h); KPNP_MSG_REFUSE for a type with the lowest bit set that is not a
+   core type, and for a core type from the wrong side or in the wrong place. */
 KPNP_API kpnp_result kpnp_frame_rule(kpnp_msg_type t, kpnp_reg_place in, kpnp_reg_from from, uint32_t *rule);
 /* 6.1, 6.2: the next whole message at the start of a delivered stream run; *used is the bytes it took. KPNP_E_SHORT
    while the run ends inside the type, the length or the body; KPNP_E_LIMIT as soon as the length passes

@@ -23,7 +23,8 @@ kpnp_add_test_tool(NAME kpnp-esim SOURCES
 	sim/endpoint/esim_scenario_repl.c
 	sim/endpoint/esim_server.c sim/endpoint/esim_step.c sim/endpoint/esim_world.c
 	sim/endpoint/esim_lab.c sim/endpoint/esim_lab_mem.c sim/endpoint/esim_lab_work.c sim/endpoint/esim_lab_wire.c
-	support/kpnp_test_alloc.c support/kpnp_test_classic.c support/kpnp_test_random.c)
+	support/kpnp_test_alloc.c support/kpnp_test_classic.c support/kpnp_test_random.c
+	support/kpnp_test_wake_oracle.c)
 target_link_libraries(kpnp-esim PRIVATE kpnp_simbase kpnp_test_refmodel kpnp_lab)
 target_include_directories(kpnp-esim PRIVATE "${PROJECT_SOURCE_DIR}/tests/sim/endpoint" "${PROJECT_SOURCE_DIR}/tests/api")
 file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/xcodec/repl")
@@ -34,6 +35,11 @@ target_compile_definitions(kpnp-esim PRIVATE KPNP_ESIM_DUMP_DIR="${PROJECT_BINAR
 kpnp_add_test(NAME esim.rqueue SOURCES sim/endpoint/test_esim_rqueue.c sim/endpoint/esim_rqueue.c LABELS "esim")
 kpnp_add_test(NAME esim.fresh SOURCES sim/endpoint/test_esim_fresh.c sim/endpoint/esim_fresh.c LABELS "esim")
 
+# Every run compares the server's kept wake time and due list with a scan of every connection (kpnp-esim run
+# --wake-oracle <n>, a difference a breach): every 7 of the server's polls, datagrams, events taken, closes and
+# cancels in the scenario runs, after every one in the due-only runs. The comparison changes nothing the trace
+# shows, so the pinned hash is that of a run without it.
+
 file(GLOB kpnp_esim_scenarios CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tests/sim/endpoint/scenarios/*.txt")
 foreach(scenario IN LISTS kpnp_esim_scenarios)
 	get_filename_component(stem "${scenario}" NAME_WE)
@@ -42,7 +48,7 @@ foreach(scenario IN LISTS kpnp_esim_scenarios)
 		continue()
 	endif()
 	string(REPLACE "-" "_" test_id "${stem}")
-	add_test(NAME esim.${test_id} COMMAND kpnp-esim run "${scenario}")
+	add_test(NAME esim.${test_id} COMMAND kpnp-esim run "${scenario}" --wake-oracle 7)
 	if(long_line)
 		set_tests_properties(esim.${test_id} PROPERTIES LABELS "esim;slow" TIMEOUT 900)
 	else()
@@ -60,6 +66,7 @@ endforeach()
 foreach(stem IN ITEMS connect-loss-20 connect-server-close level-burst-8 repl-8-level repl-8-loss-50 repl-8-outage)
 	string(REPLACE "-" "_" test_id "${stem}")
 	add_test(NAME esim.${test_id}.due_only
-		COMMAND kpnp-esim run "${PROJECT_SOURCE_DIR}/tests/sim/endpoint/scenarios/${stem}.txt" --due-only)
+		COMMAND kpnp-esim run "${PROJECT_SOURCE_DIR}/tests/sim/endpoint/scenarios/${stem}.txt" --due-only
+			--wake-oracle 1)
 	set_tests_properties(esim.${test_id}.due_only PROPERTIES LABELS "esim" TIMEOUT 120)
 endforeach()

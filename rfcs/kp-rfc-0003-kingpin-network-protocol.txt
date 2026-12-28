@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -16
+Category: Standards Track                                      Draft -17
 Updates: none                                              December 2026
 
 
@@ -867,6 +867,18 @@ Table of Contents
    Numbers below 64 in each of these spaces belong to this document.
    Because blocks have one size and do not overlap, a peer can tell
    which extension a number belongs to without knowing the extension.
+
+   A client learns which extensions are active, and their bases, when it
+   reads the server's HELLO, and a message that does not travel inside
+   stream 0 can reach it before that.  A server MUST NOT send a message
+   whose type lies in an extension's block directly in a datagram, or
+   inside any stream but stream 0, until every byte of its HELLO has
+   been acknowledged.  Inside stream 0 such a message follows the HELLO
+   and needs no wait.  A client that receives such a message before it
+   has read the server's HELLO treats its type as one of no active
+   extension (Section 6.3).  A client sends a message of an extension's
+   block only after it has read the server's HELLO, which the server
+   sends once it has chosen the bases.
 
    An extension does not add HELLO parameters.  What it needs to say in
    a HELLO, the key agreement of a sealing extension included, travels
@@ -2065,11 +2077,18 @@ Table of Contents
    that carries the client's next commands, when that is queued within
    the 25 milliseconds.  The client SHOULD send it so that it reaches
    the server before the server makes its next snapshot, because a
-   snapshot made before then has an older base, or none, and is
-   larger.  A client that asks for a snapshot with no base (below)
-   names zero in that INPUT, and queues one for each snapshot that
-   becomes complete while it asks.  The server can base a snapshot only
-   on one that an INPUT has named.
+   snapshot made before then has an older base, or none, and is larger.
+   This SHOULD does not bind a client whose smoothed round-trip time
+   (Section 5.4) is at least twice the server's snapshot interval (the
+   server's "snap_usec", Section 4.6): every base the server can then
+   use is two snapshots old or more, a base one snapshot newer saves
+   little, and a datagram for the acknowledgement alone costs the server
+   more than it saves.  Such a client MAY let the INPUT of its next
+   commands carry the acknowledgement whenever that INPUT is queued
+   within the 25 milliseconds.  A client that asks for a snapshot with
+   no base (below) names zero in that INPUT, and queues one for each
+   snapshot that becomes complete while it asks.  The server can base a
+   snapshot only on one that an INPUT has named.
 
    The server MUST use as base only a snapshot of the current level
    whose number the client has sent in an INPUT, and one whose number is
@@ -2965,8 +2984,10 @@ Table of Contents
    own, leaves a cut file.  A reader that finds a CLOSE in a record of
    kind 4 ends play there, as the connection would have ended.
 
-   File transfers are not recorded.  The manifest is kept because its
-   hashes say exactly which files the recording was made with.  What
+   File transfers are not recorded, and nothing else of stream 1 is: a
+   message of an extension's block that the client received inside
+   stream 1 is left out as file data is.  The manifest is kept because
+   its hashes say exactly which files the recording was made with.  What
    the client itself sent (INPUT, COMMAND, CEVENT, and any PARAM after
    its HELLO) is not recorded.
 
@@ -3068,18 +3089,18 @@ Table of Contents
 
    For a level run by a classic module the server declares the classes
    and tables of Section 16 that describe the state of [GAMEAPI]: the
-   entity class "kp.entity", with "kp.beam" beside it when the old
-   origin of "kp.entity" is declared fresh (Section 16), one player
-   class, one input class, the sound event class, and one table for
-   each range of configuration strings.  It declares no class of
-   kind 5.  The index of an entry in such a table is the configuration
-   string's index minus the first index of its range, and its value is
-   the text the game module set, not a wire form of protocol 32.  A
-   text that protocol 32 lays across several consecutive configuration
-   strings, as it does the status bar, is one entry at the first of
-   those indices.  Entity numbers 1 to the server's client limit are
-   the players, as in protocol 32, and entry N of "kp.playerskins"
-   belongs to the player with entity number N + 1.
+   entity class "kp.entity", and, when the server gives beams a class of
+   their own (Section 16), "kp.beam" beside it, one player class, one
+   input class, the sound event class, and one table for each range of
+   configuration strings.  It declares no class of kind 5.  The index of
+   an entry in such a table is the configuration string's index minus
+   the first index of its range, and its value is the text the game
+   module set, not a wire form of protocol 32.  A text that protocol 32
+   lays across several consecutive configuration strings, as it does the
+   status bar, is one entry at the first of those indices.  Entity
+   numbers 1 to the server's client limit are the players, as in
+   protocol 32, and entry N of "kp.playerskins" belongs to the player
+   with entity number N + 1.
 
    So that a KPNP client predicts its player exactly as a protocol 32
    client does, the server names the movement code "kp.pmove" in the
@@ -3373,14 +3394,32 @@ Table of Contents
    of "kp.entity" as fresh fields (Section 8.2): only a client to
    which the entity is new needs them, to start its movement there,
    as protocol 32 sends the old origin only for an entity that is new
-   to the client.  For an entity that stays, in a class whose old
-   origin is fresh, a client takes as its old origin the origin that
-   its snapshot before shows for it, as a protocol 32 client does.
-   The old origin of an entity drawn as a beam is the beam's other
-   end, which changes while the entity stays: a server gives such an
-   entity the class "kp.beam", in which the old origin is not fresh.
-   A record of an entity whose class has changed has head bit 1, so
-   an entity that becomes a beam, or stops being one, starts afresh.
+   to the client.  For an entity that stays, in a class whose old origin
+   is fresh, a client takes as its old origin the origin that its
+   snapshot before shows for it, as a protocol 32 client does, except
+   for an entity drawn as a beam, whose old origin is the one the
+   snapshot holds for it, which the newest record of it with head bit 1
+   gave.
+
+   The old origin of an entity drawn as a beam is the beam's other end,
+   which changes while the entity stays.  A server that declares the old
+   origin of "kp.entity" fresh MUST treat a change of a beam's old
+   origin as a change of the entity: while the base of a snapshot holds
+   another old origin for a beam that the snapshot shows, the snapshot
+   carries a record of it that gives the present one, or the change is
+   deferred as Section 8.4 allows any change to be.  It can do so in one
+   of two ways.  It MAY give such an entity the class "kp.beam", in
+   which the old origin is not fresh; a record of an entity whose class
+   has changed has head bit 1, so an entity that becomes a beam, or
+   stops being one, starts afresh, and a moving beam costs the changed
+   field.  Or it MAY keep the entity in "kp.entity" and set head bit 1
+   (Section 8.2) in that record, which then starts from zero or from the
+   entity's baseline, so a beam whose far end moves at every snapshot
+   costs a whole record each time.  A server SHOULD take the second way
+   unless it knows that every client it serves reads a class of kind 1
+   whose name it does not know by its field names (Section 7.4), because
+   a receiver that finds its entity class by the name "kp.entity" reads
+   nothing of an entity of class "kp.beam".
 
    The field "event" is not state.  Its start value is zero in every
    record, whatever the base holds, and an entity that has no record in
@@ -4047,7 +4086,7 @@ Appendix B.  Open Issues
 
    B.32 to B.49 were resolved on 2026-12-20 by the editor on the
    owner's delegation; the owner may reverse any of them.  B.45 has a
-   second resolution of 2026-12-23 by the owner.  B.50 to B.61 are
+   second resolution of 2026-12-23 by the owner.  B.50 to B.66 are
    open; B.54 asks again the question that B.31 settled, and B.57 has
    been put to the owner.
 
@@ -5152,6 +5191,50 @@ Appendix B.  Open Issues
          what a client sees is the game's decision in protocol 32
          as well.
 
+   B.64. The acknowledgement at a long round trip.  Section 8.3 asks a
+         client to send the INPUT that names a new snapshot so that it
+         reaches the server before the server's next snapshot.  At a
+         round trip near a whole number of snapshot intervals that
+         leaves a client almost no time to wait for its next commands,
+         and a client that sends about as many commands as the server
+         sends snapshots then sends nearly two datagrams for each
+         command, where a protocol 32 client sends one.  At a round trip
+         of two intervals or more every base is already two snapshots
+         old, and the base one snapshot newer saves little.  Should the
+         SHOULD bind such a client?
+         Affects Section 8.3.
+         Recommendation: no; a client whose smoothed round-trip time is
+         at least twice the snapshot interval may let its next commands
+         carry the acknowledgement within the 25 milliseconds, as
+         Section 8.3 says, because a datagram for the acknowledgement
+         alone costs the server more than the newer base saves.
+
+   B.65. An extension's messages before the client knows the bases.  A
+         server knows the active extensions and their bases when it
+         sends its HELLO, and a client when it reads it.  A message sent
+         directly, or in a stream other than stream 0, can reach the
+         client first, and an odd type it cannot yet place would end the
+         connection.  Who waits?
+         Affects Section 4.7.
+         Recommendation: the server, until its HELLO is acknowledged, as
+         Section 4.7 says; a receiver cannot hold stream bytes back
+         (Section 6.4), and a direct message it refused would be lost.
+
+   B.66. Beams in "kp.entity".  Draft -16 gave beams the class "kp.beam"
+         so that the old origin of "kp.entity" could be fresh.  A
+         receiver that finds its entity class by the name "kp.entity"
+         reads nothing of an entity of another class, so that way loses
+         every beam for such a receiver.  Keeping beams in "kp.entity"
+         and setting head bit 1 when the far end has moved reaches every
+         receiver, at the cost of a whole record for each move.  Which
+         should a server use?
+         Affects Sections 14.3 and 16.
+         Recommendation: the second while any client may find its entity
+         class by name, as Section 16 says, with a client taking a
+         beam's old origin from its records; "kp.beam" stays registered
+         for the time every client reads a class of kind 1 by its field
+         names, as Section 7.4 asks.
+
 Appendix C.  Change Log
 
    Draft -00 (2026-12-15): first draft for owner review.
@@ -6070,3 +6153,42 @@ Appendix C.  Change Log
 
    o  Appendix B: B.62 (fresh fields and an entity that returns) and
       B.63 (an entity seen only for its event).
+
+   Draft -17 (2026-12-27): a client whose round trip is at least two
+   snapshot intervals may let its next commands carry the
+   acknowledgement of a snapshot; a server waits for its HELLO to be
+   acknowledged before it sends an extension's message other than inside
+   stream 0; beams may stay in "kp.entity", which is preferred.  B.64 to
+   B.66 are opened.  No byte on the wire changes its meaning, and no
+   vector's bytes or outcome change.  Draft -16's entry said that a
+   receiver built to Draft -15 reads "kp.beam" as any entity class, from
+   the field names it knows; that holds for a receiver that finds an
+   entity class by its kind and field names, not for one that finds it
+   by the name "kp.entity", which reads nothing of such an entity.  A
+   client built to Draft -16 takes, for a beam kept in "kp.entity", the
+   origin of its snapshot before as the old origin, and so draws a beam
+   sent the second way of Section 16 wrongly.
+
+   o  Section 4.7: a server MUST NOT send a message of an extension's
+      block directly or inside a stream other than stream 0 until its
+      HELLO is acknowledged; a client that receives one before it read
+      that HELLO treats its type as one of no active extension.
+
+   o  Section 8.3: the SHOULD on when the acknowledgement reaches the
+      server does not bind a client whose smoothed round-trip time is at
+      least twice the snapshot interval; such a client MAY let the INPUT
+      of its next commands carry it within the 25 milliseconds.
+
+   o  Section 13: nothing of stream 1 is recorded.
+
+   o  Section 14.3: "kp.beam" is declared when the server gives beams a
+      class of their own.
+
+   o  Section 16: a server that declares the old origin of "kp.entity"
+      fresh MUST treat a change of a beam's old origin as a change of
+      the entity, by the class "kp.beam" or by head bit 1 in
+      "kp.entity", and SHOULD take the second unless every client reads
+      a class of kind 1 by its field names; a client takes a beam's old
+      origin from its records.
+
+   o  Appendix B: B.64, B.65 and B.66.
