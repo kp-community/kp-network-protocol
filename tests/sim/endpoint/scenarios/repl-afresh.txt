@@ -48,4 +48,5 @@ expect world held_starts = 0
 expect world returned_held = 0
 expect world returned_taken = 0
 
-hash: pending
+# pinned with the counts read: no entity returns to a client's view here, so no record is sent whole for a return
+hash: 8421e21d9f5b3ea4b83e1952af5afc4e7520d90409bcda44f2c44f561ca4a08a

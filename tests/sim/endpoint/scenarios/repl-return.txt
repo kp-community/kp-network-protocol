@@ -50,4 +50,6 @@ expect h0 g_max = 1
 expect h0 returned_taken = 0
 expect world no_room = 0
 
-hash: pending
+# pinned with the returns read against 8.2: each record sent whole is for an entity its base held and a snapshot
+# made for the client above the base lacked, with the world's fresh values; none is held; the healthy client has none
+hash: bbd027bc27aa7e7676c4bc0a39369ba1e8d0b1dcba05411dee0ef99616e7dfb8

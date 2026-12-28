@@ -45,4 +45,7 @@ expect world stale_starts = 0
 expect world held_starts = 0
 expect world returned_held = 0
 
-hash: pending
+# pinned with the returns read against 8.2: each record sent whole is for an entity its base held and a snapshot
+# made for the client above the base lacked (one that did not reach the client among them), with the world's fresh
+# values
+hash: 2a8b6f3bdf99a906357024b8e21d99df3579a93ae89c69b38c6567e721e07d1c
