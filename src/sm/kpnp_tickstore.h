@@ -137,9 +137,10 @@ typedef struct kpnp_tickstore_config {
 	size_t clients;      /* client slots, 0 to clients - 1 */
 	size_t entities;     /* entity numbers 0 to entities - 1 a tick may hold */
 	size_t client_block; /* bytes of each client's level block (kpnp_tickstore_client_block); may be 0 */
-	bool presence;       /* keep, for each client slot and entity number, what kpnp_tickstore_absent_after reads (two
-	                        bytes each, in the fixed part); false: it answers from snapshot numbers alone */
 	size_t page_bytes;   /* 0: the default, max(KPNP_TICKSTORE_PAGE_MIN, (entities + 1) x 8), to a multiple of 8 */
+	bool presence;       /* keep, for each client slot and entity number, which of the slot's newest kept snapshots held
+	                        the entity, in the fixed part (what kpnp_tickstore_absent_after reads); false: it answers
+	                        from snapshot numbers alone */
 } kpnp_tickstore_config;
 
 /* What the store holds now, and counts since it was created. Bytes are of pages and the fixed part, not of the
@@ -222,17 +223,6 @@ kpnp_result kpnp_tickstore_mark_afresh(kpnp_tickstore *ts, kpnp_entity e);
 /* Whether entity e was marked afresh at a tick the store kept after row_tick, the tick of the row of e the client
    holds. */
 bool kpnp_tickstore_afresh_after(const kpnp_tickstore *ts, kpnp_entity e, kpnp_tick row_tick);
-
-/* 8.2: whether entity e was missing from a snapshot the store kept for client slot client, numbered above base and at
-   most the slot's newest kept snapshot: the record of e on that base then starts afresh, even with no other field to
-   send, when its class has a fresh field. Read it only for an entity the base holds, before the snapshot being built
-   is kept. False when base is at or above the slot's newest kept snapshot. The answer is never false where e was
-   missing from such a snapshot, for any snapshot numbers and any base; it equals that rule when the slot's numbers
-   rise by one, as a connection's do, and base is at most 255 below the newest. Without presence
-   (kpnp_tickstore_config.presence), and for no such slot or an entity number at or past the configured count, it is
-   true whenever a snapshot was kept above base. Every kept snapshot counts, whether it reached the client or not, and
-   after its eviction or acknowledgement too; a reset of the slot or of the level forgets them. */
-bool kpnp_tickstore_absent_after(const kpnp_tickstore *ts, size_t client, kpnp_entity e, kpnp_snap_num base);
 
 /* Keeps the tick being built as the newest (keep), with its afresh marks, or drops it and every row and mark given
    for it. KPNP_E_STATE: no tick is being built. */
@@ -322,6 +312,18 @@ kpnp_result kpnp_tickstore_drop_below(kpnp_tickstore *ts, size_t client, kpnp_sn
    for KPNP_DIAG_BASE_EVICTED; the mark is cleared. False for no such slot. The test for a base is
    kpnp_tickstore_get. */
 bool kpnp_tickstore_take_mark(kpnp_tickstore *ts, size_t client);
+
+/* 8.2: whether entity e was missing from a snapshot the store kept for client slot client, numbered above base and at
+   most the slot's newest kept snapshot: the record of e on that base then starts afresh. base names a snapshot kept
+   for the slot since its reset that holds e; read it only for such a base, before the snapshot being built is kept.
+   True for no such slot and for a slot not begun since the level's reset. Otherwise false when base is at or above
+   the slot's newest kept snapshot. The answer is never false where e was missing from such a snapshot, for any
+   snapshot numbers and any base; it is false wherever every such snapshot held e when the slot's numbers rise by one,
+   as a connection's do, and base is at most 255 below the newest. Without presence (kpnp_tickstore_config.presence),
+   or for an entity number at or past the configured count, it is true whenever the slot kept a snapshot above base.
+   Every kept snapshot counts, whether it reached the client or not, and after its eviction or acknowledgement too;
+   a reset of the slot or of the level forgets them. */
+bool kpnp_tickstore_absent_after(const kpnp_tickstore *ts, size_t client, kpnp_entity e, kpnp_snap_num base);
 
 /* What the store holds and counts; the bytes one client holds now (kpnp_tickstore_client_bytes). */
 void kpnp_tickstore_stats_get(const kpnp_tickstore *ts, kpnp_tickstore_stats *out);

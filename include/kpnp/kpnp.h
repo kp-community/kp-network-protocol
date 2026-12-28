@@ -375,18 +375,20 @@ typedef struct kpnp_outgoing {
 
    Fresh fields. A field of an entity or player class declared with KPNP_FIELD_FRESH (8.2) is sent only in a record that
    does not start from the base: for an entity new to the client, in a snapshot with no base, after a class change,
-   when the caller marks the row afresh (kpnp_rows.afresh), or for an entity of an entity class that the base holds but
-   that a snapshot made for that client after the base did not hold (8.2), whether that snapshot reached the client or
-   not; such an entity gets that record even when no other field changed. A record from the base leaves it out even
-   when its value changed, so a client holds the value its base holds, and an entity that comes back into a client's
-   view brings its present values unless its record is held back (8.4). For a level that declares an entity class with
-   a fresh field, the server keeps two bytes for each client slot (max_connections + max_pending) and entity number in
-   the memory of tick_store_budget, and the default budget grows by as much; a class with a fresh field declared after
-   the level's first tick has its records sent whole from any base older than the connection's newest snapshot until
-   the next level. The flag means nothing in a class of another kind, nor on an
-   entity class's "event" (16), which every record starts from zero; the library sends it as declared, and
-   kpnp_server_classes accepts it on any field, as it accepts any flag bit. A client reads it in kpnp_field_info.flags
-   and holds the field as its records give it; what the value means for an entity that stays is the registry's (16).
+   when the caller marks the row afresh (kpnp_rows.afresh), or, for an entity class, when the base holds the entity and
+   a snapshot made for that client after the base did not, whether that snapshot reached the client or not; such an
+   entity gets that record even when no other field changed. A record from the base leaves it out even when its value
+   changed, so a client holds the value its base holds, and an entity that comes back into a client's view brings its
+   present values unless its record is held back (8.4). For a level whose first entity class with a fresh field is
+   declared before the level's first tick, the server keeps two bytes for each client slot (max_connections +
+   max_pending) and entity number (the capacity of the caller's entity array) in the memory of tick_store_budget, and
+   the default budget grows by as much; a tick_store_budget the caller sets is not raised, and holds them within it.
+   When that class is declared after the first tick, the server keeps none of this and starts each such record afresh
+   whenever its base is not the connection's newest snapshot, until the next level. The flag means nothing in a class
+   of another kind, nor on an entity class's "event" (16), which every record starts from zero; the library sends it
+   as declared, and kpnp_server_classes accepts it on any field, as it accepts any flag bit. A client reads it in
+   kpnp_field_info.flags and holds the field as its records give it; what the value means for an entity that stays is
+   the registry's (16).
 
    Narrow members. The following are judged when the class is declared, never as a protocol error on a later value
    (7.4 closes the values that are protocol errors):
@@ -763,7 +765,8 @@ typedef struct kpnp_answer_out {
    connection can end at once, 5.6), is KPNP_E_INVALID. The budget is a ceiling, not a reservation: the library
    takes the memory as a level needs it, and a level it cannot hold is KPNP_E_NOMEM at the call that declares it.
    tick_store_budget is the ceiling of what the server keeps for kpnp_server_tick and for the snapshots of every
-   connection; 0 selects the library default, sized from max_connections and the capacity of the caller's entity array.
+   connection; 0 selects the library default, sized from max_connections and the capacity of the caller's entity array
+   (and, for a level with a fresh entity field, max_pending too: see "Fresh fields").
    It is a ceiling, not a reservation. When it is reached the library gives up the oldest snapshots it keeps as delta
    bases (a client whose base goes is sent a snapshot with no base, 8.3, counted as KPNP_DIAG_BASE_EVICTED) and refuses
    nothing else for it: a tick that an empty store cannot hold is KPNP_E_NOMEM at kpnp_server_tick, and a snapshot the

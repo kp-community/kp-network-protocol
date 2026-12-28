@@ -6999,6 +6999,19 @@
    "successor": []
   },
   {
+   "id": "REQ-REG-031",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "For an entity that was not in its snapshot before, a client takes the old origin that the snapshot holds for it: the server sends such an entity's record with head bit 1 whether its base holds the entity or not (Section 8.2), unless the record is held back (Section 8.4).",
+   "fingerprint": "306d915edc319cd8701929e72e35a74d573be64d687b49fec80bdc1c1d36635c",
+   "status": "active",
+   "since": "-18",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-REG-027",
    "section": "16",
    "kind": "MUST",
