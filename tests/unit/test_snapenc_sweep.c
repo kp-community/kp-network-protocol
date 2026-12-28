@@ -857,9 +857,9 @@ static void sweep(void)
 }
 
 /* How a snapshot of client 0 shows entity 1. */
-enum { SHOWN_HELD = 0, SHOWN_REMOVED = 1, SHOWN_WHOLE = 2 };
+typedef enum shown_how { SHOWN_HELD, SHOWN_REMOVED, SHOWN_WHOLE } shown_how;
 
-static size_t shown_as(uint64_t n)
+static shown_how shown_as(uint64_t n)
 {
 	kpnp_tickstore_snap s;
 	kpnp_tickstore_ref newest;
@@ -889,7 +889,7 @@ static void returned_removal_or_hold(void)
 	size_t over;
 	size_t part0 = 0u;
 	size_t seen[3] = {0u, 0u, 0u};
-	size_t last = SHOWN_HELD;
+	shown_how last = SHOWN_HELD;
 	size_t b;
 
 	TEST_ASSERT(kts_open_opts(&g, &kc, WORK, KC_OPT_FRESH_OLD_ORIGIN));
@@ -911,7 +911,7 @@ static void returned_removal_or_hold(void)
 	for (b = 1u; b <= 28u && last != SHOWN_WHOLE; b++) {
 		uint64_t n = 3u + b;
 		kpnp_snapenc_in in = kts_in(g, 0u, n, 1u);
-		size_t how;
+		shown_how how;
 
 		in.visible = &vis;
 		in.visible_count = 1u;
@@ -923,7 +923,9 @@ static void returned_removal_or_hold(void)
 		            (unsigned long long)b, (unsigned)how, (unsigned)last);
 		TEST_CHECK_(how != SHOWN_HELD || g_out.held == 1u, "held: the snapshot counts it");
 		TEST_CHECK_(how != SHOWN_REMOVED || (g_out.held == 0u && g_out.records == 1u), "removed: one record, none held");
-		last = how > last ? how : last;
+		if (how > last) {
+			last = how;
+		}
 		seen[how]++;
 	}
 	TEST_CHECK_(seen[SHOWN_HELD] != 0u && seen[SHOWN_REMOVED] != 0u && last == SHOWN_WHOLE,

@@ -332,41 +332,58 @@ bool kpnp_tickstore_take_mark(kpnp_tickstore *ts, size_t client);
    for the slot since its reset that holds e; read it only for such a base, before the snapshot being built is kept.
    True for no such slot and for a slot not begun since the level's reset. Otherwise false when base is at or above
    the slot's newest kept snapshot. The answer is never false where e was missing from such a snapshot, for any
-   snapshot numbers and any base; it is false wherever every such snapshot held e when the slot's numbers rise by one,
-   as a connection's do, and base is at most 255 below the newest. Without presence (kpnp_tickstore_config.presence),
+   snapshot numbers and any base that holds e; it is false wherever every such snapshot held e when the slot's numbers
+   rise by one, as a connection's do, and base is at most 255 below the newest. Without presence (kpnp_tickstore_config.presence),
    or for an entity number at or past the configured count, it is true whenever the slot kept a snapshot above base.
    Every kept snapshot counts, whether it reached the client or not, and after its eviction or acknowledgement too;
    a reset of the slot or of the level forgets them. */
 bool kpnp_tickstore_absent_after(const kpnp_tickstore *ts, size_t client, kpnp_entity e, kpnp_snap_num base);
 
-/* The answer of kpnp_tickstore_absent_after for one client slot and one base, for any entity number, looked up once:
-   a walk over the entities of a snapshot asks each with kpnp_tickstore_absence_has, which is
-   kpnp_tickstore_absent_after for that slot, base and entity. The store does not change while it is used: it is
-   valid until a snapshot is kept for the slot, or the slot or the level is reset. */
-typedef struct kpnp_tickstore_absence {
-	const uint8_t *row; /* the slot's presence: two bytes for each entity number (the snapshot's low byte and the run) */
-	size_t entities;    /* the entity numbers the row holds */
-	uint64_t span;      /* the newest snapshot kept for the slot less the base */
-	uint8_t last;       /* the low byte of the newest snapshot kept */
-	uint8_t answer;     /* KPNP_ABSENCE_*: what is asked of the row, or the answer for every entity */
-} kpnp_tickstore_absence;
+/* What one client slot's snapshots kept say of one entity number: num, the low 8 bits of the number of the newest
+   snapshot kept for the slot that held the entity; run, how many consecutive kept snapshots, ending there, held it,
+   saturating at 255; run 0: none did since the slot's reset. Two bytes for each slot and entity number. */
+typedef struct kpnp_tickstore_run {
+	uint8_t num;
+	uint8_t run;
+} kpnp_tickstore_run;
 
-enum { KPNP_ABSENCE_ROW = 0, KPNP_ABSENCE_TRUE = 1, KPNP_ABSENCE_FALSE = 2 };
+_Static_assert(sizeof(kpnp_tickstore_run) == 2u, "two bytes a slot and entity number");
+
+/* What kpnp_tickstore_absence_of asks of its row. */
+typedef enum kpnp_absence_answer {
+	KPNP_ABSENCE_ROW,   /* the row says */
+	KPNP_ABSENCE_TRUE,  /* every entity was missing from a snapshot above the base */
+	KPNP_ABSENCE_FALSE  /* none was: no snapshot was kept above the base */
+} kpnp_absence_answer;
+
+/* The answer of kpnp_tickstore_absent_after for one client slot and one base, for any entity number, looked up once:
+   a walk over the entities of a snapshot asks each with kpnp_tickstore_absence_missed, which is
+   kpnp_tickstore_absent_after for that slot, base and entity. The store does not change while it is used: it is
+   valid until a snapshot is kept for the slot, or the slot or the level is reset. The zero value is the row's
+   answer with no row and no entity numbers: true for every entity, the safe side. */
+typedef struct kpnp_tickstore_absence {
+	const kpnp_tickstore_run *row; /* the slot's presence, one for each entity number */
+	size_t entities;               /* the entity numbers the row holds */
+	uint64_t span;                 /* the newest snapshot kept for the slot less the base */
+	uint8_t last;                  /* the low byte of the newest snapshot kept */
+	kpnp_absence_answer answer;
+} kpnp_tickstore_absence;
 
 kpnp_tickstore_absence kpnp_tickstore_absence_of(const kpnp_tickstore *ts, size_t client, kpnp_snap_num base);
 
-static inline bool kpnp_tickstore_absence_has(const kpnp_tickstore_absence *a, kpnp_entity e)
+/* Whether entity e was missing from a snapshot kept above the base the absence was made for. */
+static inline bool kpnp_tickstore_absence_missed(const kpnp_tickstore_absence *a, kpnp_entity e)
 {
-	const uint8_t *p;
+	const kpnp_tickstore_run *p;
 
-	if (a->answer != (uint8_t)KPNP_ABSENCE_ROW) {
-		return a->answer == (uint8_t)KPNP_ABSENCE_TRUE;
+	if (a->answer != KPNP_ABSENCE_ROW) {
+		return a->answer == KPNP_ABSENCE_TRUE;
 	}
 	if (e.v >= a->entities) {
 		return true;
 	}
-	p = a->row + 2u * (size_t)e.v;
-	return p[1] == 0u || p[0] != a->last || p[1] < a->span;
+	p = a->row + e.v;
+	return p->run == 0u || p->num != a->last || p->run < a->span;
 }
 
 /* What the store holds and counts; the bytes one client holds now (kpnp_tickstore_client_bytes). */

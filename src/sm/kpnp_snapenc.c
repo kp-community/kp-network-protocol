@@ -87,7 +87,7 @@ typedef struct se_walk {
 	se_put put;
 	kpnp_tickstore_snap base; /* valid until kpnp_tickstore_snap_end */
 	bool has_base;
-	kpnp_tickstore_absence absence; /* what kpnp_tickstore_absent_after answers for the client and the base */
+	kpnp_tickstore_absence absence; /* kpnp_tickstore_absent_after for the client and the base; read only with a base */
 	kpnp_tick newest;
 	size_t count;               /* the entries the snapshot may add (scan_visible) */
 	kpnp_snapenc_note *notes;   /* hold-back with a base: the work array; NULL: the rule with no base */
@@ -550,7 +550,7 @@ static kpnp_result record_faults(se_walk *w, kpnp_entity e, const kpnp_class *cl
    (kpnp_tickstore_absent_after). */
 static bool returned(const se_walk *w, kpnp_entity e, const kpnp_class *cls)
 {
-	return cls->has_fresh && kpnp_tickstore_absence_has(&w->absence, e);
+	return cls->has_fresh && kpnp_tickstore_absence_missed(&w->absence, e);
 }
 
 /* Where the record of an entity starts. */

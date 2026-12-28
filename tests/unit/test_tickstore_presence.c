@@ -186,16 +186,11 @@ static bool absent(size_t k, uint32_t e, uint64_t base)
 	return kpnp_tickstore_absent_after(g_ts, k, kpnp_entity_of(e), kpnp_snap_num_of(base));
 }
 
-/* The answer for entity e and a base that holds it, against the model: never false where the model finds e missing;
-   equal to the model's when the numbers rise by one up to the newest and the base is at most 255 below it. */
-static void check_one(size_t k, uint32_t e, uint64_t base)
+/* The answer got for entity e and a base that holds it, against the model: never false where the model finds e
+   missing; equal to the model's when the numbers rise by one up to the newest and the base is at most 255 below it. */
+static void check_answer(size_t k, uint32_t e, uint64_t base, bool got)
 {
-	bool got = absent(k, e, base);
 	bool want = model_missing(k, e, base);
-	kpnp_tickstore_absence walk = kpnp_tickstore_absence_of(g_ts, k, kpnp_snap_num_of(base));
-
-	TEST_CHECK_(kpnp_tickstore_absence_has(&walk, kpnp_entity_of(e)) == got, "slot %u entity %u base %llu: the walk's "
-	            "answer is not the query's", (unsigned)k, (unsigned)e, (unsigned long long)base);
 
 	TEST_CHECK_(!want || got, "slot %u entity %u base %llu: false, but the model finds it missing from a snapshot "
 	            "above (newest %llu)", (unsigned)k, (unsigned)e, (unsigned long long)base,
@@ -206,21 +201,31 @@ static void check_one(size_t k, uint32_t e, uint64_t base)
 	}
 }
 
-/* check_one for every kept base of slot k that the store still has and every entity that base holds. */
+/* The query for entity e and a base that holds it, against the model. */
+static void check_one(size_t k, uint32_t e, uint64_t base)
+{
+	check_answer(k, e, base, absent(k, e, base));
+}
+
+/* The query and the walk's answer (one absence for the slot and base, asked about every entity, as the encoder does)
+   against the model, for every kept base of slot k that the store still has and every entity that base holds. */
 static void check_slot(size_t k)
 {
 	uint64_t n;
 
 	for (n = 1u; n <= g_last[k] && n < NUMS; n++) {
 		kpnp_tickstore_snap s;
+		kpnp_tickstore_absence walk;
 		uint32_t e;
 
 		if (!g_kept[k][n] || kpnp_tickstore_get(g_ts, k, kpnp_snap_num_of(n), &s) != KPNP_OK) {
 			continue;
 		}
+		walk = kpnp_tickstore_absence_of(g_ts, k, kpnp_snap_num_of(n));
 		for (e = 1u; e <= USED; e++) {
 			if (g_in[k][n][e]) {
 				check_one(k, e, n);
+				check_answer(k, e, n, kpnp_tickstore_absence_missed(&walk, kpnp_entity_of(e)));
 			}
 		}
 	}

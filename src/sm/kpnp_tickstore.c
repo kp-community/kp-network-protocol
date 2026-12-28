@@ -97,17 +97,6 @@ typedef struct ts_event {
 	kpnp_tick t;
 } ts_event;
 
-/* What one client slot's snapshots kept say of one entity number (kpnp_tickstore_absent_after): num, the low 8 bits
-   of the number of the newest snapshot kept for the slot that held the entity; run, how many consecutive kept
-   snapshots, ending there, held it, saturating at 255; run 0: none did since the slot's reset. */
-typedef struct ts_run {
-	uint8_t num;
-	uint8_t run;
-} ts_run;
-
-_Static_assert(sizeof(ts_run) == 2u && offsetof(ts_run, num) == 0u && offsetof(ts_run, run) == 1u,
-               "two bytes a slot and entity number, as kpnp_tickstore_absence_has reads them");
-
 /* The snapshot being built. */
 typedef struct ts_open {
 	bool on;
@@ -147,7 +136,7 @@ struct kpnp_tickstore {
 	kpnp_tick *afresh_at;   /* [entities]: the newest tick that marked the entity afresh; 0: none (a mark at tick 0
 	                           is before every row, so it needs no other value) */
 	uint8_t *afresh_build;  /* [entities]: 1 where the tick being built marks the entity afresh */
-	ts_run *presence;  /* [clients x entities], or NULL without cfg.presence */
+	kpnp_tickstore_run *presence;  /* [clients x entities], or NULL without cfg.presence */
 	ts_open open;
 	kpnp_tickstore_stats st;
 };
@@ -228,7 +217,7 @@ static size_t page_cap(const kpnp_tickstore_config *cfg, size_t page)
    layout_of checks the same product itself. */
 static size_t presence_bytes(const kpnp_tickstore_config *cfg)
 {
-	return cfg->presence ? cfg->entities * sizeof(ts_run) : 0u;
+	return cfg->presence ? cfg->entities * sizeof(kpnp_tickstore_run) : 0u;
 }
 
 /* The bytes of every client slot's presence, each product checked. */
@@ -236,7 +225,8 @@ static bool presence_total(const kpnp_tickstore_config *cfg, size_t *out)
 {
 	size_t slot = 0u;
 
-	return add_mul(&slot, cfg->entities, cfg->presence ? sizeof(ts_run) : 0u) && add_mul(out, cfg->clients, slot);
+	return add_mul(&slot, cfg->entities, cfg->presence ? sizeof(kpnp_tickstore_run) : 0u) &&
+	       add_mul(out, cfg->clients, slot);
 }
 
 /* Every product and sum checked: a configuration whose fixed part passes the largest size_t has none. */
@@ -708,7 +698,7 @@ static void presence_clear(kpnp_tickstore *ts, size_t k)
 static void presence_keep(kpnp_tickstore *ts, size_t k, kpnp_snap_num prev, const ts_rec *rec)
 {
 	const size_t entities = ts->cfg.entities;
-	ts_run *row = ts->presence != NULL ? ts->presence + k * entities : NULL;
+	kpnp_tickstore_run *row = ts->presence != NULL ? ts->presence + k * entities : NULL;
 	const kpnp_tickstore_entry *en;
 	const bool cont = prev.v != 0u && rec->num.v == prev.v + 1u;
 	const uint8_t before = (uint8_t)prev.v;
@@ -722,7 +712,7 @@ static void presence_keep(kpnp_tickstore *ts, size_t k, kpnp_snap_num prev, cons
 	en = entries_of(ts, rec);
 	for (i = 0u; i < rec->count; i++) {
 		size_t e = en[i].e.v;
-		ts_run *p;
+		kpnp_tickstore_run *p;
 
 		if (e == 0u || e >= entities) {
 			continue;
@@ -1361,23 +1351,23 @@ kpnp_result kpnp_tickstore_get(const kpnp_tickstore *ts, size_t client, kpnp_sna
 kpnp_tickstore_absence kpnp_tickstore_absence_of(const kpnp_tickstore *ts, size_t client, kpnp_snap_num base)
 {
 	const ts_client *c = client_at(ts, client);
-	kpnp_tickstore_absence a = {NULL, 0u, 0u, 0u, (uint8_t)KPNP_ABSENCE_TRUE};
+	kpnp_tickstore_absence a = {NULL, 0u, 0u, 0u, KPNP_ABSENCE_TRUE};
 
 	if (c == NULL || !c->begun) {
 		return a;
 	}
 	if (base.v >= c->last.v) {
-		a.answer = (uint8_t)KPNP_ABSENCE_FALSE;
+		a.answer = KPNP_ABSENCE_FALSE;
 		return a;
 	}
 	if (ts->presence == NULL) {
 		return a;
 	}
-	a.row = (const uint8_t *)(ts->presence + client * ts->cfg.entities);
+	a.row = ts->presence + client * ts->cfg.entities;
 	a.entities = ts->cfg.entities;
 	a.span = c->last.v - base.v;
 	a.last = (uint8_t)c->last.v;
-	a.answer = (uint8_t)KPNP_ABSENCE_ROW;
+	a.answer = KPNP_ABSENCE_ROW;
 	return a;
 }
 
@@ -1385,7 +1375,7 @@ bool kpnp_tickstore_absent_after(const kpnp_tickstore *ts, size_t client, kpnp_e
 {
 	kpnp_tickstore_absence a = kpnp_tickstore_absence_of(ts, client, base);
 
-	return kpnp_tickstore_absence_has(&a, e);
+	return kpnp_tickstore_absence_missed(&a, e);
 }
 
 kpnp_result kpnp_tickstore_drop_below(kpnp_tickstore *ts, size_t client, kpnp_snap_num n)
