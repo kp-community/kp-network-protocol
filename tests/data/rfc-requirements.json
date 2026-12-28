@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-17",
- "source_sha256": "15cb6b9076e793fdcbbc0cf0fdd9bb059670894822e1a083dff412e83a20698c",
+ "draft": "-18",
+ "source_sha256": "a439506d5da886e78e622e7280e8b8ed39d8f3521d2d51b9a22f7acee1dbb32d",
  "requirements": [
   {
    "id": "REQ-TERM-001",
@@ -4204,6 +4204,19 @@
    "successor": []
   },
   {
+   "id": "REQ-RECORD-015",
+   "section": "8.2",
+   "kind": "MUST",
+   "actor": "server",
+   "context": null,
+   "text": "A server MUST send a record with head bit 1 for an entity whose class has a fresh field when the base holds the entity and a snapshot that the server made for the client, numbered above the base and below the snapshot it sends, did not hold it, even when no other field differs from the base, because the client can hold that snapshot as its snapshot before, and a client starts an entity that was not in its snapshot before from the entity's fresh fields (Section 16).",
+   "fingerprint": "13f25fbc3984f4bb614d4c328a742068f32b2450e9373beefda378a6d241b7fb",
+   "status": "active",
+   "since": "-18",
+   "retired_in": null,
+   "successor": []
+  },
+  {
    "id": "REQ-RECORD-002",
    "section": "8.2",
    "kind": "PROTOCOL_ERROR",
@@ -6982,6 +6995,19 @@
    "fingerprint": "6f19b70f79e3d83e2363429d3dd4d476d789766509753af4892067a24e9c334b",
    "status": "active",
    "since": "-16",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-REG-031",
+   "section": "16",
+   "kind": "RULE",
+   "actor": "client",
+   "context": null,
+   "text": "For an entity that was not in its snapshot before, a client takes the old origin that the snapshot holds for it: the server sends such an entity's record with head bit 1 whether its base holds the entity or not (Section 8.2), unless the record is held back (Section 8.4).",
+   "fingerprint": "306d915edc319cd8701929e72e35a74d573be64d687b49fec80bdc1c1d36635c",
+   "status": "active",
+   "since": "-18",
    "retired_in": null,
    "successor": []
   },
