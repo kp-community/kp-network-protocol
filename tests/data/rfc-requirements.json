@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-17",
- "source_sha256": "15cb6b9076e793fdcbbc0cf0fdd9bb059670894822e1a083dff412e83a20698c",
+ "draft": "-18",
+ "source_sha256": "a439506d5da886e78e622e7280e8b8ed39d8f3521d2d51b9a22f7acee1dbb32d",
  "requirements": [
   {
    "id": "REQ-TERM-001",
@@ -4200,6 +4200,19 @@
    "fingerprint": "e7a70628c3dcef9fc39c3115d2b00b2c52bdede99f6b24e526247a38710572e9",
    "status": "active",
    "since": "-16",
+   "retired_in": null,
+   "successor": []
+  },
+  {
+   "id": "REQ-RECORD-015",
+   "section": "8.2",
+   "kind": "MUST",
+   "actor": "server",
+   "context": null,
+   "text": "A server MUST send a record with head bit 1 for an entity whose class has a fresh field when the base holds the entity and a snapshot that the server made for the client, numbered above the base and below the snapshot it sends, did not hold it, even when no other field differs from the base, because the client can hold that snapshot as its snapshot before, and a client starts an entity that was not in its snapshot before from the entity's fresh fields (Section 16).",
+   "fingerprint": "13f25fbc3984f4bb614d4c328a742068f32b2450e9373beefda378a6d241b7fb",
+   "status": "active",
+   "since": "-18",
    "retired_in": null,
    "successor": []
   },

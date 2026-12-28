@@ -374,9 +374,16 @@ typedef struct kpnp_outgoing {
    declaration the binding cannot hold (Narrow members, below).
 
    Fresh fields. A field of an entity or player class declared with KPNP_FIELD_FRESH (8.2) is sent only in a record that
-   does not start from the base: for an entity new to the client, in a snapshot with no base, after a class change, or
-   when the caller marks the row afresh (kpnp_rows.afresh). A record from the base leaves it out even when its value
-   changed, so a client holds the value its base holds. The flag means nothing in a class of another kind, nor on an
+   does not start from the base: for an entity new to the client, in a snapshot with no base, after a class change,
+   when the caller marks the row afresh (kpnp_rows.afresh), or for an entity of an entity class that the base holds but
+   that a snapshot made for that client after the base did not hold (8.2), whether that snapshot reached the client or
+   not; such an entity gets that record even when no other field changed. A record from the base leaves it out even
+   when its value changed, so a client holds the value its base holds, and an entity that comes back into a client's
+   view brings its present values unless its record is held back (8.4). For a level that declares an entity class with
+   a fresh field, the server keeps two bytes for each client slot (max_connections + max_pending) and entity number in
+   the memory of tick_store_budget, and the default budget grows by as much; a class with a fresh field declared after
+   the level's first tick has its records sent whole from any base older than the connection's newest snapshot until
+   the next level. The flag means nothing in a class of another kind, nor on an
    entity class's "event" (16), which every record starts from zero; the library sends it as declared, and
    kpnp_server_classes accepts it on any field, as it accepts any flag bit. A client reads it in kpnp_field_info.flags
    and holds the field as its records give it; what the value means for an entity that stays is the registry's (16).
