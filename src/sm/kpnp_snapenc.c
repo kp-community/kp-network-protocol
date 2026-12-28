@@ -98,6 +98,8 @@ typedef struct se_walk {
 	uint64_t budget;            /* the parts' budget for the records of a snapshot with a base */
 	uint64_t sum;               /* the direct path's in-part bounds so far, and the largest */
 	size_t most;
+	uint64_t reserve;           /* the in-part bounds of the removals of the candidates that returned (8.2), and the */
+	size_t reserve_most;        /* largest: held in the budget for every one, so that each fits when its record does not */
 	se_put mark;                /* put after part 0, before the walk: what direct_undo restores */
 } se_walk;
 
@@ -539,13 +541,22 @@ static bool returned(const se_walk *w, kpnp_entity e, const kpnp_class *cls)
 	return cls->has_fresh && kpnp_tickstore_absent_after(w->ts, w->in->client, e, w->base.num);
 }
 
-/* Whether the record of entity x starts from the base: the base holds a row of it, of class cls (read into *rb), the
-   entity was not marked afresh at a tick after that row's own (8.2, kpnp_tickstore_afresh_after), and it did not
-   return to the client's view after the base (returned). */
-static bool from_base(const se_walk *w, const se_ent *x, const kpnp_class *cls, kpnp_tickstore_row *rb)
+/* Whether the base holds a row of entity x, of class cls (read into *rb), that the entity was not marked afresh after
+   (8.2, kpnp_tickstore_afresh_after). */
+static bool base_row(const se_walk *w, const se_ent *x, const kpnp_class *cls, kpnp_tickstore_row *rb)
 {
 	return x->b.h != 0u && kpnp_tickstore_row_get(w->ts, x->b, rb) == KPNP_OK && rb->cls.v == cls->id.v &&
-	       !kpnp_tickstore_afresh_after(w->ts, x->e, rb->tick) && !returned(w, x->e, cls);
+	       !kpnp_tickstore_afresh_after(w->ts, x->e, rb->tick);
+}
+
+/* Whether the record of entity x starts from the base: base_row, and the entity did not return to the client's view
+   after the base (returned); *back is whether it did, with such a row. */
+static bool from_base(const se_walk *w, const se_ent *x, const kpnp_class *cls, kpnp_tickstore_row *rb, bool *back)
+{
+	bool row = base_row(w, x, cls, rb);
+
+	*back = row && returned(w, x->e, cls);
+	return row && !*back;
 }
 
 /* An entity the newest tick holds as row n of class cls, the base holding row b of it or not. */
@@ -555,9 +566,10 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 	kpnp_snapenc_memo_key k = {e.v, 0u, x->n.h, 0u, due_event(w, e, cls)};
 	kpnp_tickstore_row rb;
 	se_rec rec;
+	bool back;
 	kpnp_result r;
 
-	if (from_base(w, x, cls, &rb)) {
+	if (from_base(w, x, cls, &rb, &back)) {
 		if (k.ev == 0u && kpnp_tickstore_ref_eq(x->b, x->n)) {
 			return kpnp_tickstore_snap_add(w->ts, e, x->n);
 		}
@@ -591,7 +603,9 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 	return r;
 }
 
-/* An entity the snapshot does not show that the base holds as row b: removed, or held as the base has it. */
+/* An entity the snapshot does not show that the base holds as row b: removed, or held as the base has it when the
+   removal does not fit. The way an entity that returned (8.2) is left out too: no record from the base can give it
+   the fresh values it missed. */
 static kpnp_result removed(se_walk *w, kpnp_entity e, kpnp_tickstore_ref b)
 {
 	se_rec rec;
@@ -599,6 +613,25 @@ static kpnp_result removed(se_walk *w, kpnp_entity e, kpnp_tickstore_ref b)
 	memset(&rec, 0, sizeof rec);
 	rec.bytes = kpnp_span_of(REMOVAL, sizeof REMOVAL);
 	return place(w, e, &rec, b, (kpnp_tickstore_ref){0u});
+}
+
+/* The removal of a candidate that returned is held in the budget: its in-part bound, the entity number's varint and
+   the removal's byte, as place writes it. */
+static void reserve_removal(se_walk *w, const kpnp_snapenc_note *t)
+{
+	size_t bound = kpnp_varint_size(t->e.v) + sizeof REMOVAL;
+
+	w->reserve += bound;
+	w->reserve_most = bound > w->reserve_most ? bound : w->reserve_most;
+}
+
+/* Whether a record of in-part bound "bound" fits the budget with those taken so far and every removal held. */
+static bool direct_fits(const se_walk *w, size_t bound)
+{
+	size_t most = bound > w->most ? bound : w->most;
+
+	most = w->reserve_most > most ? w->reserve_most : most;
+	return kpnp_snapenc_fits(w->budget, w->put.parts.cap, w->sum + w->reserve + bound, most);
 }
 
 /* Whether candidate t is known to differ from its base: note_entity found its rows different when it started from
@@ -665,7 +698,7 @@ static kpnp_result take_direct(se_walk *w, kpnp_snapenc_note *t, const kpnp_clas
 		return r;
 	}
 	bound = kpnp_varint_size(t->e.v) + rec.bytes.n;
-	if (!kpnp_snapenc_fits(w->budget, w->put.parts.cap, w->sum + bound, bound > w->most ? bound : w->most)) {
+	if (!direct_fits(w, bound)) {
 		direct_undo(w);
 		return KPNP_OK;
 	}
@@ -684,8 +717,27 @@ static kpnp_result take_direct(se_walk *w, kpnp_snapenc_note *t, const kpnp_clas
 	return KPNP_OK;
 }
 
+/* How candidate t of class cls starts (t->start; nothing to send, when the base holds its row), and whether it
+   returned (t->back); its "event" due. */
+static uint64_t note_start(se_walk *w, const se_ent *x, const kpnp_class *cls, kpnp_snapenc_note *t)
+{
+	uint64_t ev = due_event(w, x->e, cls);
+	kpnp_tickstore_row rb;
+	bool back;
+
+	if (from_base(w, x, cls, &rb, &back)) {
+		t->start = KPNP_START_BASE;
+		t->what = ev == 0u && kpnp_tickstore_same_rows(w->ts, &rb, &x->rn) ? KPNP_SNAPENC_NOTE_SAME : t->what;
+	} else {
+		t->start = (uint8_t)kpnp_snapenc_fresh_start(w->in, x->e);
+		t->back = back ? 1u : 0u;
+	}
+	return ev;
+}
+
 /* Notes entity e for hold-back with a base: nothing to send (row n kept), held (cls NULL with a row n: its class
-   not acknowledged), or a candidate with its rank key (a removal when n is none). No record is encoded: rows the
+   not acknowledged), or a candidate with its rank key (a removal when n is none; one that returned, 8.2, has its
+   removal held in the budget, and is removed, not held, when its record is not taken). No record is encoded: rows the
    store holds as other bytes have one (canonical packing), unless their only change from the base is in fresh
    fields (8.2), which a record from the base leaves out; such a candidate is found to have nothing to send when its
    record is computed (KPNP_SNAPENC_NOTE_SAME), and until then, held, it ages as any other. The direct path computes
@@ -694,7 +746,6 @@ static kpnp_result note_entity(se_walk *w, const se_ent *x, const kpnp_class *cl
 {
 	kpnp_entity e = x->e;
 	kpnp_snapenc_note *t = &w->notes[w->noted];
-	kpnp_tickstore_row rb;
 	uint64_t ev = 0u;
 
 	if (e.v >= w->enc->entities) {
@@ -707,13 +758,10 @@ static kpnp_result note_entity(se_walk *w, const se_ent *x, const kpnp_class *cl
 	t->n = x->n;
 	t->what = cls == NULL && x->n.h != 0u ? KPNP_SNAPENC_NOTE_HELD : KPNP_SNAPENC_NOTE_CAND;
 	if (cls != NULL) {
-		ev = due_event(w, e, cls);
-		if (from_base(w, x, cls, &rb)) {
-			t->start = KPNP_START_BASE;
-			t->what = ev == 0u && kpnp_tickstore_same_rows(w->ts, &rb, &x->rn) ? KPNP_SNAPENC_NOTE_SAME : t->what;
-		} else {
-			t->start = (uint8_t)kpnp_snapenc_fresh_start(w->in, e);
-		}
+		ev = note_start(w, x, cls, t);
+	}
+	if (t->back != 0u) {
+		reserve_removal(w, t);
 	}
 	t->key = kpnp_snapenc_key(ev != 0u, w->ages[e.v], w->in->number.v - w->base.num.v, e);
 	w->noted++;
@@ -797,7 +845,7 @@ static kpnp_result stage_record(void *user, kpnp_snapenc_note *t, kpnp_mspan roo
 }
 
 /* Note t placed: its staged record when it was taken and its part has room (place), else held as the base has it
-   (a held record loses its "event", 16). */
+   (a held record loses its "event", 16), or removed when the entity returned (8.2) and its record is not sent. */
 static kpnp_result place_note(se_walk *w, kpnp_snapenc_note *t)
 {
 	bool due = (t->key & KPNP_SNAPENC_KEY_EVENT) != 0u;
@@ -810,7 +858,7 @@ static kpnp_result place_note(se_walk *w, kpnp_snapenc_note *t)
 	}
 	if (t->what != KPNP_SNAPENC_NOTE_TAKEN) {
 		w->put.tally.events_lost += due && t->what == KPNP_SNAPENC_NOTE_CAND ? 1u : 0u;
-		return hold(w, t->e, t->b);
+		return t->back != 0u ? removed(w, t->e, t->b) : hold(w, t->e, t->b);
 	}
 	memset(&rec, 0, sizeof rec);
 	rec.bytes = kpnp_span_of(w->enc->mem.stage + t->at, t->len);
@@ -835,6 +883,8 @@ static kpnp_result ranked(se_walk *w)
 	s.count = w->noted;
 	s.stage = kpnp_mspan_of(w->enc->mem.stage, KPNP_SNAPENC_STAGE_BYTES);
 	s.budget = w->budget;
+	s.reserve = w->reserve;
+	s.reserve_most = w->reserve_most;
 	s.cap = w->put.parts.cap;
 	s.stage_fn = stage_record;
 	s.user = w;

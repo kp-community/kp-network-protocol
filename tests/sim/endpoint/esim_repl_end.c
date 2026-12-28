@@ -48,6 +48,7 @@ static const count_fact COUNT_FACTS[] = {
 	CF("afresh_taken", afresh_taken, AGG_SUM), CF("afresh_deferred", afresh_deferred, AGG_SUM),
 	CF("afresh_streak", afresh_streak, AGG_MAX), CF("returned_taken", returned_taken, AGG_SUM),
 	CF("returned_stale", returned_stale, AGG_SUM), CF("returned_held", returned_held, AGG_SUM),
+	CF("returned_removed", returned_removed, AGG_SUM), CF("held_starts", held_starts, AGG_SUM),
 	CF("stale_starts", stale_starts, AGG_SUM)};
 
 static uint64_t count_of(const esim_rcount *n, size_t off)
@@ -288,8 +289,9 @@ static void trace_peer(esim_world *w, const esim_peer *p)
 		at = (size_t)snprintf(entries, sizeof entries, " fresh_entries %" PRIu64, n->fresh_entries);
 	}
 	if (w->sc->world.fresh != 0u) {
-		snprintf(entries + at, sizeof entries - at, " returned %" PRIu64 " stale %" PRIu64 " held %" PRIu64
-			" stale_starts %" PRIu64, n->returned_taken, n->returned_stale, n->returned_held, n->stale_starts);
+		snprintf(entries + at, sizeof entries - at, " returned %" PRIu64 " stale %" PRIu64 " removed %" PRIu64
+			" held %" PRIu64 " held_starts %" PRIu64 " stale_starts %" PRIu64, n->returned_taken, n->returned_stale,
+			n->returned_removed, n->returned_held, n->held_starts, n->stale_starts);
 	}
 	esim_line(w, "end %s world: judged %" PRIu64 " fresh %" PRIu64 " held %" PRIu64 " back %" PRIu64
 		" deep %" PRIu64 " protected %" PRIu64 " streak %" PRIu64 " unsettled %" PRIu64 " g_max %" PRIu64 "%s",

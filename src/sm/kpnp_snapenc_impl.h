@@ -111,7 +111,8 @@ typedef struct kpnp_snapenc_note {
 	uint16_t len;
 	uint8_t what;           /* KPNP_SNAPENC_NOTE_* */
 	uint8_t start;          /* the record's start (KPNP_START_*) */
-	uint8_t pad[2];
+	uint8_t back;           /* the entity returned (8.2): left out, it is removed, not held */
+	uint8_t pad;
 } kpnp_snapenc_note;
 
 _Static_assert(sizeof(kpnp_snapenc_note) <= KPNP_SNAPENC_WORK_ENTRY, "a note fits a work entry");
@@ -142,12 +143,15 @@ static inline uint64_t kpnp_snapenc_key(bool due, uint16_t state, uint64_t g, kp
 typedef kpnp_result (*kpnp_snapenc_stage_fn)(void *user, kpnp_snapenc_note *t, kpnp_mspan room, size_t *len);
 
 /* The selection of one snapshot with a base. The caller sets notes (rising entity order), count, stage, budget,
-   cap, stage_fn and user, the rest zeroed. */
+   cap, stage_fn and user, the rest zeroed; reserve and reserve_most when the removals of some candidates are to
+   fit whatever is taken. */
 typedef struct kpnp_snapenc_sel {
 	kpnp_snapenc_note *notes;
 	size_t count;
 	kpnp_mspan stage;
 	uint64_t budget;
+	uint64_t reserve;      /* the in-part bounds already spoken for in the budget, and the largest of them */
+	size_t reserve_most;
 	size_t cap;
 	kpnp_snapenc_stage_fn stage_fn;
 	void *user;
@@ -158,9 +162,9 @@ typedef struct kpnp_snapenc_sel {
 
 /* Marks the candidates taken (KPNP_SNAPENC_NOTE_TAKEN), each staged: in rising order while all fit; at the first
    that does not, by rank (heap order of the keys) while each fits with those taken before it: the taken records'
-   in-part bounds (the entity number's varint and the record) plus (cap - 1) x (the largest bound - 1) for the part
-   ends, within the budget. A candidate is encoded when it is reached, and once; the first that does not fit ends
-   the selection. Any result but KPNP_OK is stage_fn's fault. */
+   in-part bounds (the entity number's varint and the record) and the reserve, plus (cap - 1) x (the largest bound -
+   1) for the part ends, within the budget. A candidate is encoded when it is reached, and once; the first that
+   does not fit ends the selection. Any result but KPNP_OK is stage_fn's fault. */
 kpnp_result kpnp_snapenc_select(kpnp_snapenc_sel *s);
 
 /* The states after a snapshot with a base is kept: a candidate taken runs on (r + 1, or 1 after a wait; the turn
