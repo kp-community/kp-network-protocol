@@ -2171,14 +2171,19 @@ Table of Contents
    a message of its own (Appendix B).
 
    A snapshot states what the server chose to tell this client.  A
-   server MAY hold back the creation, change or removal of an entity, to
-   keep within the client's rate or to send fewer parts; it then treats
-   that entity in the snapshot it sends as unchanged from the base, and
-   sends the change in a later snapshot.  It MUST NOT hold back the
-   player record.  A server MUST NOT write a record for an entity for
-   which it has nothing to send.  An entity for which Section 8.2 asks
-   a record with head bit 1 has something to send, though no field
-   differs from the base.  In a snapshot with no base, an entity that is
+   server MAY hold back the creation, change or removal of an entity,
+   to keep within the client's rate or to send fewer parts; it then
+   treats that entity in the snapshot it sends as unchanged from the
+   base, and sends the change in a later snapshot.  It MUST NOT hold
+   back the player record.  A server MUST NOT write a record for an
+   entity for which it has nothing to send.  An entity for which
+   Section 8.2 asks a record with head bit 1 has something to send,
+   though no field differs from the base. A server that holds that
+   record back can remove the entity from the snapshot instead of
+   holding it as the base has it, which Section 8.2 allows; the client
+   then shows the entity absent until the record is sent, and not with
+   the fresh fields it had before it left the client's view (open issue
+   B.67, Appendix B).  In a snapshot with no base, an entity that is
    left out does not exist for the client until a later snapshot adds
    it.  With a base, an entity that is held back is shown as the base
    has it, which can be older than what the snapshot before showed:
@@ -5220,11 +5225,12 @@ Appendix B.  Open Issues
          stale starts a minute, and 13 to 46 at 225 ms; a stale start
          was a median 126 to 334 units from where the entity was, and
          at most 3,213.  Clients at 20 ms or less with no loss saw
-         none.  With the rule there were none but one entity whose
-         record was held back (B.67); it sent those clients nothing
-         more, cost a client at a long round trip 0.3 to 0.6 per cent
-         of its snapshot bytes, and kept the 13 to 30 per cent that a
-         fresh old origin saves.  Marking the entity's row afresh
+         none.  With the rule the stale starts were gone but for an
+         entity whose record was held back, which a server can remove
+         from the snapshot instead (B.67); the rule cost a client at a
+         long round trip 0.3 to 0.6 per cent of its snapshot bytes,
+         and kept the 13 to 30 per cent that a fresh old origin
+         saves.  Marking the entity's row afresh
          whenever it entered any client's view sent a whole record to
          every client whose base was older than the mark: at 225 ms it
          cost more bytes than an old origin that is not fresh, and it
@@ -5313,8 +5319,29 @@ Appendix B.  Open Issues
          Affects Sections 8.2 and 8.4.
          Recommendation: leave the choice to the server in version 1,
          because the case is rare and either remedy changes the order
-         in which a server sends held records; measure how often it
-         happens on a busy server before asking more.
+         in which a server sends held records.
+         Measured (2026-12-28): a server that removes the entity from
+         the snapshot in which its record does not fit, a removal being
+         a form Section 8.2 has, and sends the record when it fits,
+         holds the entity as the base has it only when not even the
+         removal fits.  Recorded traffic replayed at 16 clients on
+         links of 20 ms and of 95 ms had no removal and no held entity;
+         three returning records were sent whole on the longer link.  A
+         simulated scene of 200 entities in view, whose four clients
+         state an mtu of 576 or a rate of 20,000 bytes a second, on a
+         link of 112 ms that loses five datagrams in a hundred, had 396
+         removals of 276 different entities in 14 seconds, no entity
+         held, and each record sent whole after the entity had been
+         absent a median 11 snapshots (1.3 s), 30 at the 95th
+         percentile (3.3 s) and 74 at the most (7.8 s).  A removal cost
+         2 to 3 bytes, about 0.1 per cent of the bytes sent.  Entities
+         new to the same clients and held back waited as long, up to 37
+         snapshots in a row: a returning entity waits for room as a new
+         one does.  Ranking returning entities before the others left
+         the median and the 95th percentile as they were and made other
+         entities wait up to 55 snapshots in a row.  The owner kept the
+         removal (2026-12-28): the choice stays the server's in version
+         1.
 
 Appendix C.  Change Log
 
@@ -6294,7 +6321,8 @@ Appendix C.  Change Log
       held back is held by it; a record held back shows what the base
       holds.
 
-   o  Section 8.4: such an entity has something to send.
+   o  Section 8.4: such an entity has something to send, and a server
+      that holds its record back can remove it instead.
 
    o  Section 15: a client that withholds acknowledgements draws whole
       records for itself only, within its own rate.
@@ -6303,5 +6331,6 @@ Appendix C.  Change Log
       not in its snapshot before from the snapshot.
 
    o  Appendix B: B.62 is resolved; B.67 (a returning entity held
-      back) is opened; the opening paragraph says so and notes the
-      recordings they quote.
+      back) is opened, with what a server can do instead of holding
+      it and what that cost when measured; the opening paragraph
+      says so and notes the recordings they quote.
