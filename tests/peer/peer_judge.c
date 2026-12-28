@@ -74,6 +74,7 @@ struct peer_judge {
 	uint64_t fresh_base;            /* fresh old origins held to the base's value */
 	uint64_t fresh_world;           /* fresh old origins held to the world's, an entity new to the client or returned */
 	uint64_t fresh_class;           /* of those, an entity the base holds in another class */
+	uint64_t fresh_returned;        /* of those, an entity that returned to the client's view with the tick's row */
 	uint64_t beam_rows;             /* rows read in the beam class */
 	uint64_t wait_most;             /* the longest wait of a visible entity, in snapshots */
 	uint64_t dist_most;             /* the greatest distance seen */
@@ -427,10 +428,19 @@ static void held_absent(peer_judge *j, uint32_t e)
 
 /* The old origins the rule allows for a fresh old origin: the one it gives, a second it allows, and what the entity
    is (for the failure's name). */
+typedef enum fresh_kind {
+	FRESH_UNJUDGED,
+	FRESH_BASE,      /* the base's value */
+	FRESH_NEW,       /* the world's, for an entity new to the client */
+	FRESH_NEW_CLASS, /* the same, the base holding it in another class */
+	FRESH_RETURNED   /* the world's, for an entity that returned to the client's view */
+} fresh_kind;
+
 typedef struct fresh_want {
 	const float *want;
 	const float *other;
 	const char *what;
+	fresh_kind kind;
 } fresh_want;
 
 /* The old origin the client's row of entity e in class cls (read from the world's tick - age) may have (8.2): the
@@ -438,29 +448,32 @@ typedef struct fresh_want {
    older one (the record was held back); the world's for an entity new to the client and for one that returned to its
    view with the tick's row, with the base's too when the client missed a number. Nothing is judged when the judge
    does not hold the base. */
-static fresh_want fresh_want_of(peer_judge *j, uint32_t e, kpnp_class_id cls, uint64_t age)
+static fresh_want fresh_want_of(const peer_judge *j, uint32_t e, kpnp_class_id cls, uint64_t age)
 {
 	size_t slot = (size_t)(j->base % SNAP_RING);
 	size_t from = slot * j->edicts + e;
 	bool known = j->base != 0u && slot != j->ring && j->snap_no[slot] == j->base;
-	bool kept = known && j->shown_cls[from].v == cls.v;
-	gap g = kept ? base_gap(j, e) : GAP_LACKS;
-	fresh_want x = {NULL, NULL, "a fresh field that is not the world's for an entity new to the client"};
+	fresh_want x = {NULL, NULL, "a fresh field that is not the world's for an entity new to the client", FRESH_UNJUDGED};
 	const float *world = old_origin_of(past_row(j, (size_t)((j->world->tick - age) % RING_TICKS), e));
+	gap g;
 
-	if (kept && (g == GAP_HELD || age != 0u)) {
+	if (!known || j->shown_cls[from].v != cls.v) {
+		if (known || j->base == 0u) {
+			x.want = world;
+			x.kind = known && j->shown_cls[from].v != 0u ? FRESH_NEW_CLASS : FRESH_NEW;
+		}
+		return x;
+	}
+	g = base_gap(j, e);
+	if (g == GAP_HELD || age != 0u) {
 		x.want = j->fresh_val + from * 3u;
 		x.what = "a fresh field changed for an entity the base holds";
-		j->fresh_base++;
-	} else if (kept) {
+		x.kind = FRESH_BASE;
+	} else {
 		x.want = world;
 		x.other = g == GAP_MISSED ? j->fresh_val + from * 3u : NULL;
 		x.what = "a fresh field that is not the world's for an entity that returned to the client's view";
-		j->fresh_world++;
-	} else if (known || j->base == 0u) {
-		x.want = world;
-		j->fresh_world++;
-		j->fresh_class += known && j->shown_cls[from].v != 0u ? 1u : 0u;
+		x.kind = FRESH_RETURNED;
 	}
 	return x;
 }
@@ -479,6 +492,10 @@ static void fresh_judge(peer_judge *j, uint32_t e, kpnp_class_id cls, const void
 		j->beam_rows++;
 	} else {
 		x = fresh_want_of(j, e, cls, age);
+		j->fresh_base += x.kind == FRESH_BASE ? 1u : 0u;
+		j->fresh_world += x.kind == FRESH_BASE || x.kind == FRESH_UNJUDGED ? 0u : 1u;
+		j->fresh_class += x.kind == FRESH_NEW_CLASS ? 1u : 0u;
+		j->fresh_returned += x.kind == FRESH_RETURNED ? 1u : 0u;
 		if (x.want != NULL && !triple_equal(old_origin_of(row), x.want) &&
 		    (x.other == NULL || !triple_equal(old_origin_of(row), x.other))) {
 			fail(j, x.what, e, j->base);
@@ -668,12 +685,13 @@ void peer_judge_stats(const peer_judge *j, uint64_t *held, uint64_t *wait_most)
 	*wait_most = j != NULL ? j->wait_most : 0u;
 }
 
-void peer_judge_fresh_stats(const peer_judge *j, uint64_t out[4])
+void peer_judge_fresh_stats(const peer_judge *j, uint64_t out[5])
 {
 	out[0] = j != NULL ? j->fresh_base : 0u;
 	out[1] = j != NULL ? j->fresh_world : 0u;
 	out[2] = j != NULL ? j->fresh_class : 0u;
 	out[3] = j != NULL ? j->beam_rows : 0u;
+	out[4] = j != NULL ? j->fresh_returned : 0u;
 }
 
 void peer_judge_destroy(peer_judge *j)

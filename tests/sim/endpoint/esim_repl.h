@@ -374,6 +374,13 @@ uint64_t esim_repl_digest_map(const kref_class *c, uint32_t cls, const kref_map 
 void esim_repl_end(esim_world *w);
 /* A fact an "expect world" line names: true and its value, or false for no such fact. */
 bool esim_repl_fact(const esim_world *w, const char *fact, uint64_t *out);
+/* The count fact of one client, as an "expect <client> <fact>" line names it (the counts esim_repl_fact sums or takes
+   over all of them): false when there is no such count or no such client. */
+bool esim_repl_peer_fact(const esim_world *w, uint32_t peer, const char *fact, uint64_t *out);
+
+/* The count fact of one client (the counts esim_repl_fact sums or takes over all of them): false when there is no such
+   count or no such client. */
+bool esim_repl_peer_fact(const esim_world *w, uint32_t peer, const char *fact, uint64_t *out);
 
 /* ---- esim_repl_dump.c: client 0's chain for the second codec ---- */
 

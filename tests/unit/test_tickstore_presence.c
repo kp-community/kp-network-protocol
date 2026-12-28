@@ -19,29 +19,18 @@
 #include "acutest.h"
 #include "codec/kpnp_bind.h"
 #include "codec/kpnp_rowpack.h"
-#include "kpnp_alloc_source.h"
-#include "kpnp_test_alloc.h"
-#include "kpnp_test_arena.h"
-#include "kpnp_test_classic.h"
+#include "kpnp_test_tickfix.h"
 #include "kpnp_test_rand.h"
-#include "kpnp_test_result.h"
 #include "sm/kpnp_tickstore.h"
 
-#define CLASS_ARENA 262144u
 #define ENTITIES 64u /* the store's entity numbers */
-#define USED 40u     /* the entity numbers the tick holds and a snapshot may hold: 1 to USED */
+#define USED 63u     /* the entity numbers the tick holds and a snapshot may hold: 1 to USED, the store's highest among them */
 #define SLOTS 3u
 #define NUMS 1100u   /* the snapshot numbers the model follows */
 #define BIG_BUDGET ((size_t)8 << 20)
 #define E 7u /* the entity the cases follow */
+#define PART_ALIGN 16u /* the fixed part's parts are multiples of this many bytes */
 
-static kpnp_test_alloc g_alloc;
-static kpnp_alloc_source g_src;
-static kpnp_arena g_arena;
-static uint8_t g_class_block[CLASS_ARENA];
-static kpnp_arena g_class_arena;
-static kc_profile g_profile;
-static const kpnp_class *g_cls[KC_CLASSES];
 static kpnp_tickstore *g_ts;
 static kpnp_tickstore_config g_cfg;
 static kpnp_wval g_player[KC_MAX_FIELDS];
@@ -50,19 +39,6 @@ static kpnp_wval g_player[KC_MAX_FIELDS];
 static bool g_in[SLOTS][NUMS][ENTITIES];
 static bool g_kept[SLOTS][NUMS];
 static uint64_t g_last[SLOTS];
-
-static void classes_open(void)
-{
-	kpnp_arena_config cfg = kpnp_test_arena_config(0u, 0u, kpnp_mspan_of(g_class_block, sizeof g_class_block), NULL);
-	size_t k;
-
-	kpnp_test_arena_start(&g_class_arena);
-	TEST_ASSERT(kpnp_arena_init(&g_class_arena, &cfg) == KPNP_OK);
-	kc_profile_init(&g_profile);
-	for (k = 0u; k < KC_CLASSES; k++) {
-		CHECK_R(kpnp_class_compile(&g_profile.def[k], &g_profile.env, &g_class_arena, &g_cls[k]), KPNP_OK);
-	}
-}
 
 static kpnp_tickstore_config config(size_t budget, size_t clients, size_t entities, bool presence)
 {
@@ -94,19 +70,10 @@ static void tick_put(uint64_t t)
 /* A store over a counting allocator, its slots begun (history 32), a tick kept; the model empty. */
 static void store_open(const kpnp_tickstore_config *cfg)
 {
-	kpnp_arena_config ac;
 	size_t k;
 
-	classes_open();
-	kpnp_test_alloc_init(&g_alloc, 0u, 0u);
-	kpnp_alloc_source_init(&g_src, &g_alloc.port);
-	ac = kpnp_test_arena_config(cfg->budget, 0u, kpnp_mspan_of(NULL, 0u), &g_src.source);
-	kpnp_test_arena_start(&g_arena);
-	TEST_ASSERT(kpnp_arena_init(&g_arena, &ac) == KPNP_OK);
+	g_ts = tickfix_open(cfg);
 	g_cfg = *cfg;
-	g_ts = NULL;
-	CHECK_R(kpnp_tickstore_create(&g_arena, cfg, &g_ts), KPNP_OK);
-	TEST_ASSERT(g_ts != NULL);
 	memset(g_in, 0, sizeof g_in);
 	memset(g_kept, 0, sizeof g_kept);
 	memset(g_last, 0, sizeof g_last);
@@ -118,10 +85,7 @@ static void store_open(const kpnp_tickstore_config *cfg)
 
 static void store_close(void)
 {
-	kpnp_arena_release(&g_arena);
-	TEST_CHECK_(g_alloc.live_blocks == 0u && g_alloc.misuse == 0u, "live %u, misuse 0x%x",
-	            (unsigned)g_alloc.live_blocks, (unsigned)g_alloc.misuse);
-	(void)kpnp_test_alloc_drain(&g_alloc);
+	tickfix_close();
 	g_ts = NULL;
 }
 
@@ -459,6 +423,60 @@ static void entity_past_the_count(void)
 	store_close();
 }
 
+static uint64_t written(void)
+{
+	kpnp_tickstore_stats st;
+
+	memset(&st, 0, sizeof st);
+	kpnp_tickstore_stats_get(g_ts, &st);
+	return st.presence_written;
+}
+
+/* The store's highest entity number, ENTITIES - 1, is a number like any other: held by a run of snapshots, then
+   missing from one, then back. Another entity's reference added under a number at or past the count writes no
+   presence, and the entity numbers below it are as they were. The count of presence entries written is the entries
+   of the snapshots kept, and a reset of a slot or of the level adds none. */
+static void top_entity_and_past_the_count(void)
+{
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_wire player = {NULL, g_player};
+	kpnp_tickstore_ref ref;
+	bool set[ENTITIES];
+	uint64_t before;
+
+	store_open(&c);
+	memset(set, 0, sizeof set);
+	set[USED] = true;
+	set[E] = true;
+	CHECK_R(snap_put(0u, 1u, set, true), KPNP_OK);
+	CHECK_R(snap_put(0u, 2u, set, true), KPNP_OK);
+	set[USED] = false;
+	CHECK_R(snap_put(0u, 3u, set, true), KPNP_OK);
+	set[USED] = true;
+	CHECK_R(snap_put(0u, 4u, set, true), KPNP_OK);
+	TEST_CHECK(absent(0u, USED, 1u) && absent(0u, USED, 2u) && !absent(0u, USED, 3u));
+	TEST_CHECK(!absent(0u, E, 1u));
+	check_slot(0u);
+	/* snapshot 5: E, then the entity numbers ENTITIES and 100000 under E's reference */
+	player.cls = g_cls[KC_PLAYER];
+	before = written();
+	CHECK_R(kpnp_tickstore_snap_begin(g_ts, 0u, kpnp_snap_num_of(5u), player, 3u), KPNP_OK);
+	CHECK_R(kpnp_tickstore_row_of(g_ts, kpnp_entity_of(E), &ref), KPNP_OK);
+	CHECK_R(kpnp_tickstore_snap_add(g_ts, kpnp_entity_of(E), ref), KPNP_OK);
+	CHECK_R(kpnp_tickstore_snap_add(g_ts, kpnp_entity_of(ENTITIES), ref), KPNP_OK);
+	CHECK_R(kpnp_tickstore_snap_add(g_ts, kpnp_entity_of(100000u), ref), KPNP_OK);
+	CHECK_R(kpnp_tickstore_snap_end(g_ts, true), KPNP_OK);
+	TEST_CHECK_(written() - before == 1u, "written %u", (unsigned)(written() - before));
+	TEST_CHECK(absent(0u, USED, 4u)); /* missing from snapshot 5 */
+	TEST_CHECK(!absent(0u, E, 4u));
+	TEST_CHECK(absent(0u, ENTITIES, 4u) && absent(0u, 100000u, 4u)); /* no presence for such a number */
+	before = written();
+	CHECK_R(kpnp_tickstore_client_reset(g_ts, 0u, 32u), KPNP_OK);
+	kpnp_tickstore_reset(g_ts);
+	TEST_CHECK_(written() == before, "a reset wrote %u", (unsigned)(written() - before));
+	store_close();
+}
+
 /* A reset of the slot forgets its snapshots and its presence: the numbers begin again, and a base from the new
    numbers is read as the new run says. A reset of the level makes every slot not begun. */
 static void resets(void)
@@ -470,7 +488,7 @@ static void resets(void)
 	keep_run(1u, 1u, 3u, true);
 	CHECK_R(kpnp_tickstore_client_reset(g_ts, 0u, 32u), KPNP_OK);
 	model_forget(0u);
-	TEST_CHECK(absent(0u, E, 1u) == false); /* nothing kept: at or above the newest */
+	TEST_CHECK(!absent(0u, E, 1u)); /* nothing kept: at or above the newest */
 	/* a base that does not hold the entity is outside the contract; it shows the row was zeroed: with the old run of 3
 	   at number 3 left, the base 1 would read as present, with none it is absent */
 	keep_run(0u, 1u, 3u, false);
@@ -552,7 +570,7 @@ static void fixed_bytes(void)
 	for (i = 0u; i < 3u; i++) {
 		kpnp_tickstore_config off = config(BIG_BUDGET, shape[i][0], shape[i][1], false);
 		kpnp_tickstore_config on = config(BIG_BUDGET, shape[i][0], shape[i][1], true);
-		size_t part = (shape[i][0] * shape[i][1] * 2u + 15u) / 16u * 16u;
+		size_t part = (shape[i][0] * shape[i][1] * 2u + PART_ALIGN - 1u) / PART_ALIGN * PART_ALIGN;
 
 		TEST_CHECK_(kpnp_tickstore_fixed_bytes(&off) != 0u, "shape %u", (unsigned)i);
 		TEST_CHECK_(kpnp_tickstore_fixed_bytes(&on) == kpnp_tickstore_fixed_bytes(&off) + part,
@@ -637,6 +655,7 @@ TEST_LIST = {
 	{"skipped_numbers", skipped_numbers},
 	{"presence_off", presence_off},
 	{"entity_past_the_count", entity_past_the_count},
+	{"top_entity_and_past_the_count", top_entity_and_past_the_count},
 	{"resets", resets},
 	{"eviction_under_a_tight_budget", eviction_under_a_tight_budget},
 	{"snapshot_not_kept", snapshot_not_kept},

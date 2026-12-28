@@ -198,7 +198,7 @@ static void made_sets(esim_world *w, esim_peer *p, esim_rpeer *rp)
 	rp->pnum[n % ESIM_REPL_PRES] = n;
 	for (i = 0u; i < s.count; i++) {
 		kpnp_tickstore_ref row;
-		uint32_t e = (uint32_t)s.entries[i].e.v;
+		uint32_t e = s.entries[i].e.v;
 
 		if (e == 0u || e >= w->repl->edicts) {
 			continue;
@@ -569,7 +569,7 @@ static const char *fresh_against(const esim_fresh_entry *en)
 	if (esim_fresh_new(en)) {
 		return "the world";
 	}
-	return en->marked || en->returned ? "the row shown" : "its base";
+	return esim_fresh_afresh(en) ? "the row shown" : "its base";
 }
 
 /* The fresh rule (esim_fresh.h) on entity e of the snapshot judged, whose row of the tick has the digest want: the

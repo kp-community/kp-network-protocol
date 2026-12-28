@@ -59,8 +59,10 @@ kpnp_add_peer_pair(kingpin --clients 2 --seconds 3 --seed 14 --classes kingpin -
 set_tests_properties(peer.pair.kingpin PROPERTIES PASS_REGULAR_EXPRESSION
 	"the base's [1-9][0-9]*, the world's [1-9][0-9]* \\(a class change [1-9][0-9]*\\); beam rows [1-9][0-9]*.*\"ok\":true")
 # the same classes on a link that loses and delays: an entity that returns to a client's view after the base shows the
-# world's old origin, which the base's would not give
+# world's old origin, which the base's would not give; some entity returns in the run
 kpnp_add_peer_pair(kingpin_loss --clients 2 --seconds 3 --seed 16 --classes kingpin --link lossy)
+set_tests_properties(peer.pair.kingpin_loss PROPERTIES PASS_REGULAR_EXPRESSION
+	"beam rows [1-9][0-9]*, returned [1-9][0-9]*.*\"ok\":true")
 kpnp_add_peer_pair(cut --clients 2 --seconds 3 --seed 15 --max-entities 64)
 set_tests_properties(peer.pair.cut PROPERTIES PASS_REGULAR_EXPRESSION "[1-9][0-9]* entities at or above.*\"ok\":true")
 kpnp_add_peer_pair(slow_files --clients 1 --seconds 10 --seed 3 --files 3 --link lan --rate 4000)

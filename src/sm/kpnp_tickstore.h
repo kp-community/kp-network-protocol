@@ -176,7 +176,7 @@ typedef struct kpnp_tickstore_stats {
 	uint64_t entries_written; /* history entries, player rows included */
 	uint64_t event_lists_full; /* snapshots kept whose slot's list of kept events was full: the whole array cleared */
 	uint64_t presence_written; /* presence entries written (kpnp_tickstore_config.presence): one for each entity of a
-	                              snapshot kept, and every entity number of a slot cleared by a reset */
+	                              snapshot kept */
 } kpnp_tickstore_stats;
 
 /* The default tick_store_budget for max_connections client slots and entities entity numbers ("The budget" above):

@@ -50,8 +50,8 @@
 #define MAX_INPUT 1024u
 #define MAX_OPS 24u
 #define SLOTS 3u
-#define ENTITIES 48u   /* the store's entity numbers */
-#define USED 40u       /* the entity numbers a snapshot holds: 1 to USED */
+#define ENTITIES 41u   /* the store's entity numbers */
+#define USED 40u       /* the entity numbers a snapshot holds: 1 to USED, the store's highest among them */
 #define SET_BYTES 5u
 #define NUMS 2048u     /* the snapshot numbers the model follows: an operation that would pass it does nothing */
 #define MAX_KEPT 400u  /* the snapshots one input keeps at most */

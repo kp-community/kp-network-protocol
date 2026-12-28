@@ -1,5 +1,5 @@
 {"schema": 1,
  "subjects": [
-  {"test": "perf.presence_cost", "case": "entries_not_entity_numbers", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num"], "presets": "all", "reference": null},
-  {"test": "perf.presence_cost", "case": "nothing_else_is_written", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num"], "presets": "all", "reference": null}
+  {"test": "perf.presence_cost", "case": "entries_not_entity_numbers", "level": "L2", "covers": ["type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "perf.presence_cost", "case": "nothing_else_is_written", "level": "L2", "covers": ["type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null}
  ]}

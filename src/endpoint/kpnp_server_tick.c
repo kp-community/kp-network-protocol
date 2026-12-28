@@ -26,7 +26,8 @@
    is made for. The level blocks are arenas of their own over the allocator, counted against the budget here.
    A level with an entity class that has a fresh field (8.2) has the store keep presence (kpnp_tickstore.h): two
    bytes for each client slot, which is max_connections plus max_pending, and entity number the store is made for.
-   A default budget grows by what that adds to the store's fixed part, so that its pages are as many as without it;
+   A default budget grows by what that adds to the store's fixed part, so that its pages are as many as without it but
+   for the page directory's entries, which follow the budget;
    a budget set by the caller is not raised, and holds presence inside it. A class declared after the level's first
    tick is stored is not seen until the next level: the store has no presence for it, and the encoder sends the
    record of an entity of that class whole whenever the client's base is not its newest snapshot.
@@ -456,12 +457,18 @@ static bool level_has_fresh(const kpnp_server *s)
 	return false;
 }
 
-/* Whether the store made for the current level stands as it is: a tick of the level is stored, or it holds the entity
-   numbers up to capacity and has presence as the level needs it (fresh). */
+/* Whether a tick of the current level is stored: the store then stands as it is. */
+static bool store_fixed(const kpnp_server *s)
+{
+	return s->ts != NULL && s->ts_level == s->level_gen && s->ts_fixed;
+}
+
+/* Whether the store made for the current level, with no tick stored yet, holds the entity numbers up to capacity and
+   has presence as the level needs it (fresh). */
 static bool store_stands(const kpnp_server *s, size_t capacity, bool fresh)
 {
-	return s->ts != NULL && s->ts_level == s->level_gen &&
-	       (s->ts_fixed || (entities_for(capacity) <= s->ts_entities && s->ts_presence == fresh));
+	return s->ts != NULL && s->ts_level == s->level_gen && entities_for(capacity) <= s->ts_entities &&
+	       s->ts_presence == fresh;
 }
 
 /* The store, holding the ticks of the current level for entity numbers up to capacity: kept while it stands, else
@@ -470,8 +477,12 @@ static bool store_stands(const kpnp_server *s, size_t capacity, bool fresh)
 static kpnp_result store_for_level(kpnp_server *s, size_t capacity)
 {
 	kpnp_tickstore_config cfg;
-	bool fresh = level_has_fresh(s);
+	bool fresh;
 
+	if (store_fixed(s)) {
+		return KPNP_OK;
+	}
+	fresh = level_has_fresh(s);
 	if (store_stands(s, capacity, fresh)) {
 		return KPNP_OK;
 	}

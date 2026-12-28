@@ -10,9 +10,11 @@
   {"test": "unit.tickstore_presence", "case": "skipped_numbers", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.tickstore_presence", "case": "presence_off", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.tickstore_presence", "case": "entity_past_the_count", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore_presence", "case": "top_entity_and_past_the_count", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.tickstore_presence", "case": "resets", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.tickstore_presence", "case": "eviction_under_a_tight_budget", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.tickstore_presence", "case": "snapshot_not_kept", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.tickstore_presence", "case": "fixed_bytes", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
-  {"test": "unit.tickstore_presence", "case": "seeded_sweep", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null}
+  {"test": "unit.tickstore_presence", "case": "seeded_sweep", "level": "L2", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null},
+  {"test": "fuzz.presence.smoke", "case": null, "level": "L1", "covers": ["REQ-RECORD-015", "type:kpnp_snap_num", "record:entity"], "presets": "all", "reference": null}
  ]}

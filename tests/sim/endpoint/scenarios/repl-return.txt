@@ -43,8 +43,8 @@ expect world judged_min > 20
 expect world stale_starts = 0
 expect world returned_taken > 0
 expect world returned_stale > 0
-expect world h0.g_max = 1
-expect world h0.returned_taken = 0
+expect h0 g_max = 1
+expect h0 returned_taken = 0
 expect world no_room = 0
 
 hash: pending

@@ -23,6 +23,7 @@
 
 #include "acutest.h"
 #include "client_harness.h"
+#include "entity_harness.h"
 #include "endpoint/kpnp_server_impl.h"
 #include "base/kpnp_arith.h"
 #include "kpnp_test_alloc.h"
@@ -31,96 +32,9 @@
 #include "sm/kpnp_snapenc.h"
 #include "sm/kpnp_tickstore.h"
 
-#define ROUNDS 10u
-#define EDICTS 256u
-#define MOVER 255u     /* the entity the cases follow, the highest number: the hold-back keeps it for last */
-#define FIRST_FILL 10u /* the entities 10 to MOVER - 1 crowd the snapshot in the cases that hold a record back */
+#define PART_ALIGN 16u /* the store's fixed part's parts are multiples of this many bytes */
+#define CONNS 64u      /* the connections of the server whose caller sets a budget */
 #define STORE_SMALL ((size_t)300000u) /* a store share that holds the store but not hold-back's memory */
-
-/* ---- the pair, on a level whose old origin is fresh ---- */
-
-static krepl g_r;
-static kc_profile g_fresh;
-static gs_edict g_rows[EDICTS];
-static kpnp_class_id g_class_of[EDICTS];
-static uint8_t g_afresh[EDICTS];
-static kpnp_entity g_vis[EDICTS];
-static size_t g_vis_count;
-static gs_player g_player;
-static uint64_t g_tick;
-static bool g_lose;    /* the server's datagrams are lost */
-static kpnp_snap_num g_base; /* the base the client's latest KPNP_CEV_SNAPSHOT names */
-typedef union got_row {
-	gs_entity e;
-	gs_player p;
-} got_row;
-
-static got_row g_got[EDICTS];
-static kpnp_entity g_got_e[EDICTS];
-static kpnp_class_id g_got_c[EDICTS];
-static gs_player g_got_player;
-
-static void on_client_event(void *ctx, const kpnp_client_event *e, const kpnp_client *c)
-{
-	(void)ctx;
-	(void)c;
-	if (e->kind == KPNP_CEV_SNAPSHOT) {
-		g_base = e->u.snapshot.base;
-	}
-}
-
-static bool on_dgram(void *ctx, bool to_client, const sh_out *o)
-{
-	(void)ctx;
-	(void)o;
-	return !(to_client && g_lose);
-}
-
-static const krepl_hooks HOOKS = {NULL, on_client_event, on_dgram, NULL};
-
-static kpnp_class_id entity_class(void)
-{
-	return kpnp_class_id_of((uint32_t)(KC_ENTITY + 1));
-}
-
-/* The rows and the view as a new level has them: only the mover is in the client's view; no row is present. */
-static void rows_clear(void)
-{
-	memset(g_rows, 0, sizeof g_rows);
-	memset(g_class_of, 0, sizeof g_class_of);
-	memset(g_afresh, 0, sizeof g_afresh);
-	memset(&g_player, 0, sizeof g_player);
-	g_vis[0] = kpnp_entity_of(MOVER);
-	g_vis_count = 1u;
-	g_tick = 0u;
-	g_lose = false;
-	g_base = kpnp_snap_num_of(0u);
-}
-
-/* The pair entered in the next level, the profile's with the options opts (KC_OPT_FRESH_OLD_ORIGIN or none). */
-static void level_with(uint32_t opts)
-{
-	kc_profile_init_opts(&g_fresh, opts);
-	TEST_ASSERT(kpnp_server_level_begin(g_r.s.s, &g_fresh.level) == KPNP_OK);
-	TEST_ASSERT(kpnp_server_tables(g_r.s.s, g_fresh.table, KC_TABLES) == KPNP_OK);
-	TEST_ASSERT(kpnp_server_classes(g_r.s.s, g_fresh.cls, KC_CLASSES) == KPNP_OK);
-	TEST_ASSERT(krepl_enter(&g_r) == KPNP_OK);
-	rows_clear();
-}
-
-/* The pair in the level whose old origin is fresh (opts) or not, the client stating mtu and max_parts (0: the
-   harness's). */
-static void open_with(uint32_t opts, uint32_t mtu, uint32_t max_parts)
-{
-	TEST_ASSERT(krepl_open_alloc(&g_r, 41u, mtu, max_parts, NULL) == KPNP_OK);
-	g_r.hooks = &HOOKS;
-	level_with(opts);
-}
-
-static void open_fresh(uint32_t mtu, uint32_t max_parts)
-{
-	open_with(KC_OPT_FRESH_OLD_ORIGIN, mtu, max_parts);
-}
 
 /* The hold-back memory of the encoder is there (the default budget) or not (a budget that holds the store but not
    that): set before the first tick, as the budget the caller gave. */
@@ -131,114 +45,12 @@ static void budget_small(void)
 	s->tick_budget = STORE_SMALL + 2u * s->max_conn * s->block_budget;
 }
 
-static void close_pair(void)
-{
-	TEST_CHECK(g_r.cev[KPNP_CEV_CLOSED] == 0u);
-	TEST_CHECK(krepl_close(&g_r));
-}
-
-/* The mover's row at origin x with old origin px. */
-static void mover_set(float x, float px)
-{
-	gs_entity *s = &g_rows[MOVER].s;
-
-	g_class_of[MOVER] = entity_class();
-	s->origin[0] = x;
-	s->old_origin[0] = px;
-}
-
-static kpnp_result tick_only(uint64_t t)
-{
-	kpnp_rows rows;
-
-	memset(&rows, 0, sizeof rows);
-	rows.size = (uint32_t)sizeof rows;
-	rows.base = &g_rows[0].s;
-	rows.stride = sizeof g_rows[0];
-	rows.class_of = g_class_of;
-	rows.count = EDICTS;
-	rows.afresh = g_afresh;
-	return kpnp_server_tick(g_r.s.s, kpnp_tick_of(t), &rows);
-}
-
-/* The next tick and the snapshot of it of the pair's client, made and carried (not carried to the client while
-   g_lose). */
-static void tick_carried(void)
-{
-	kpnp_view v;
-
-	memset(&v, 0, sizeof v);
-	v.size = (uint32_t)sizeof v;
-	v.player_class = kpnp_class_id_of((uint32_t)(KC_PLAYER + 1));
-	v.player_row = &g_player;
-	v.visible = g_vis;
-	v.visible_count = g_vis_count;
-	g_tick++;
-	CHECK_R(tick_only(g_tick), KPNP_OK);
-	CHECK_R(kpnp_server_snapshot(g_r.s.s, g_r.cid, &v), KPNP_OK);
-	krepl_pump(&g_r, ROUNDS);
-}
-
 /* The mover as the next tick has it, in the client's view or not. */
 static void step(float x, float px, bool in_view)
 {
 	mover_set(x, px);
 	g_vis_count = in_view ? 1u : 0u;
 	tick_carried();
-}
-
-/* Snapshot n of the pair's client, read through the public call into g_got; how many entities it holds. */
-static size_t read_snapshot_of(kpnp_snap_num n)
-{
-	kpnp_rows_out out;
-
-	memset(&out, 0, sizeof out);
-	out.size = (uint32_t)sizeof out;
-	out.player_row = &g_got_player;
-	out.entities = g_got_e;
-	out.class_of = g_got_c;
-	out.rows = g_got;
-	out.row_stride = sizeof g_got[0];
-	out.capacity = EDICTS;
-	CHECK_R(kpnp_client_snapshot_read(g_r.c.c, n, &out), KPNP_OK);
-	return out.count;
-}
-
-static size_t read_snapshot(void)
-{
-	return read_snapshot_of(g_r.snap);
-}
-
-/* The mover in the client's latest snapshot: its origin and old origin into *x and *px; false when it holds none. */
-static bool mover_read(float *x, float *px)
-{
-	size_t k = read_snapshot();
-	size_t i;
-
-	for (i = 0u; i < k; i++) {
-		if (g_got_e[i].v == MOVER) {
-			*x = g_got[i].e.origin[0];
-			*px = g_got[i].e.old_origin[0];
-			return true;
-		}
-	}
-	return false;
-}
-
-/* The client's latest snapshot holds the mover at x, from old origin px. */
-static bool mover_shows(float x, float px)
-{
-	float gx = 0.0f;
-	float gpx = 0.0f;
-	bool held = mover_read(&gx, &gpx);
-
-	TEST_CHECK_(held, "snapshot %llu holds the mover", (unsigned long long)g_r.snap.v);
-	if (!held) {
-		return false;
-	}
-	TEST_CHECK_(gx == x && gpx == px, "snapshot %llu: origin %g from %g, want %g from %g", (unsigned long long)g_r.snap.v,
-	            (double)gx, (double)gpx, (double)x, (double)px);
-	return gx == x && gpx == px;
 }
 
 /* The encoder's counts so far. */
@@ -451,34 +263,6 @@ static void no_fresh_field(void)
 
 /* ---- a record held back ---- */
 
-/* The visible list: every entity from FIRST_FILL to the mover. */
-static void vis_all(void)
-{
-	size_t n = 0u;
-	uint32_t e;
-
-	for (e = FIRST_FILL; e <= MOVER; e++) {
-		g_vis[n++] = kpnp_entity_of(e);
-	}
-	g_vis_count = n;
-}
-
-/* The entities between FIRST_FILL and the mover at the positions of round k, every one of them changed since round
-   k - 1. */
-static void fillers_move(uint64_t k)
-{
-	uint32_t e;
-
-	for (e = FIRST_FILL; e < MOVER; e++) {
-		float *o = g_rows[e].s.origin;
-
-		g_class_of[e] = entity_class();
-		o[0] = (float)((k * 3u + e) % 512u);
-		o[1] = (float)((k * 5u + e) % 512u);
-		o[2] = (float)((k * 7u + e) % 512u);
-	}
-}
-
 /* The client states the least mtu and one part, a snapshot holds a few of the 245 entities that change at every
    tick; the mover is the entity that comes last. Every entity reaches the client, those that do not fit one snapshot
    in turn, and the mover at x 100 from old origin 0 is acknowledged and held in steady state by the client. */
@@ -660,10 +444,10 @@ static kpnp_tickstore_stats store_stats(void)
 }
 
 /* The bytes presence adds to the fixed part for the server's slots and the store's entity numbers: two bytes each,
-   to the part's multiple of 16. */
+   to the part's multiple of PART_ALIGN. */
 static size_t presence_part(void)
 {
-	return (g_r.s.s->n_slots * g_r.s.s->ts_entities * 2u + 15u) / 16u * 16u;
+	return (g_r.s.s->n_slots * g_r.s.s->ts_entities * 2u + PART_ALIGN - 1u) / PART_ALIGN * PART_ALIGN;
 }
 
 /* Whether a fixed part of with bytes is one of without bytes and presence: its part, and what the page directory takes
@@ -805,6 +589,83 @@ static void caller_budget_is_not_raised(void)
 	close_pair();
 }
 
+/* What a caller's tick_store_budget gives the store's encoder at the first tick. */
+typedef enum budget_effect {
+	BUDGET_NOMEM,   /* the tick is refused: the budget holds no store */
+	BUDGET_UNRANKED, /* the tick is taken, the encoder has no hold-back memory */
+	BUDGET_RANKED   /* the tick is taken, with hold-back's memory */
+} budget_effect;
+
+/* The bytes presence adds to the fixed part, as the last level of effect_of had them. */
+static size_t g_presence_seen;
+
+/* What a level of opts on a server of CONNS connections, whose caller set a tick_store_budget with the store a
+   share of "share" bytes, has at its first tick. */
+static budget_effect effect_of(uint32_t opts, size_t share)
+{
+	kpnp_server *s;
+	budget_effect e = BUDGET_NOMEM;
+
+	memset(&g_r, 0, sizeof g_r);
+	g_r.conns = CONNS;
+	TEST_ASSERT(krepl_connect(&g_r, 41u) == KPNP_OK);
+	TEST_ASSERT(krepl_enter(&g_r) == KPNP_OK);
+	g_r.hooks = &HOOKS;
+	level_with(opts);
+	s = g_r.s.s;
+	s->tick_budget = share + 2u * s->max_conn * s->block_budget;
+	if (tick_only(1u) == KPNP_OK) {
+		e = hold_back_memory() ? BUDGET_RANKED : BUDGET_UNRANKED;
+		g_presence_seen = presence_part();
+	}
+	close_pair();
+	return e;
+}
+
+/* The least share, in 256-byte steps, from which a level of opts has at least the effect "least". */
+static size_t least_share(uint32_t opts, budget_effect least)
+{
+	size_t lo = 0u;
+	size_t hi = (size_t)8 << 20;
+
+	TEST_ASSERT(effect_of(opts, lo) < least && effect_of(opts, hi) >= least);
+	while (hi - lo > 256u) {
+		size_t mid = lo + (hi - lo) / 2u;
+
+		if (effect_of(opts, mid) >= least) {
+			hi = mid;
+		} else {
+			lo = mid;
+		}
+	}
+	return hi;
+}
+
+/* A tick_store_budget the caller set is not raised for presence: the store, the encoder and the part buffer share it
+   as before. A level with a fresh class needs more of it than one without, for a store and for hold-back's memory,
+   by the presence the store keeps; between the two a budget that held a level without presence gives the encoder no
+   work array (it ranks nothing), or no store at all (the tick is refused). */
+static void caller_budget_may_lose_hold_back(void)
+{
+	size_t store_plain = least_share(0u, BUDGET_UNRANKED);
+	size_t store_fresh = least_share(KC_OPT_FRESH_OLD_ORIGIN, BUDGET_UNRANKED);
+	size_t ranked_plain = least_share(0u, BUDGET_RANKED);
+	size_t ranked_fresh = least_share(KC_OPT_FRESH_OLD_ORIGIN, BUDGET_RANKED);
+	size_t presence = g_presence_seen;
+
+	TEST_MSG("least share for a store: %llu, %llu with a fresh class; for hold-back's memory: %llu, %llu; "
+	         "presence %llu", (unsigned long long)store_plain, (unsigned long long)store_fresh,
+	         (unsigned long long)ranked_plain, (unsigned long long)ranked_fresh, (unsigned long long)presence);
+	TEST_CHECK(presence != 0u);
+	TEST_CHECK_(store_fresh >= store_plain + presence, "a store: %llu and %llu", (unsigned long long)store_plain,
+	            (unsigned long long)store_fresh);
+	TEST_CHECK_(ranked_fresh >= ranked_plain + presence, "hold-back's memory: %llu and %llu",
+	            (unsigned long long)ranked_plain, (unsigned long long)ranked_fresh);
+	TEST_CHECK(effect_of(KC_OPT_FRESH_OLD_ORIGIN, store_plain) == BUDGET_NOMEM);
+	TEST_CHECK(effect_of(KC_OPT_FRESH_OLD_ORIGIN, ranked_plain) == BUDGET_UNRANKED);
+	TEST_CHECK(effect_of(KC_OPT_FRESH_OLD_ORIGIN, ranked_fresh) == BUDGET_RANKED);
+}
+
 TEST_LIST = {
 	{"reproduction_with_hold_back_memory", reproduction_with_hold_back_memory},
 	{"reproduction_without_hold_back_memory", reproduction_without_hold_back_memory},
@@ -824,5 +685,6 @@ TEST_LIST = {
 	{"fresh_class_before_the_first_stored_tick", fresh_class_before_the_first_stored_tick},
 	{"flag_per_level", flag_per_level},
 	{"caller_budget_is_not_raised", caller_budget_is_not_raised},
+	{"caller_budget_may_lose_hold_back", caller_budget_may_lose_hold_back},
 	{NULL, NULL}
 };

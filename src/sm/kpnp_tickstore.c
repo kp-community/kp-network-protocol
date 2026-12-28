@@ -100,12 +100,12 @@ typedef struct ts_event {
 /* What one client slot's snapshots kept say of one entity number (kpnp_tickstore_absent_after): num, the low 8 bits
    of the number of the newest snapshot kept for the slot that held the entity; run, how many consecutive kept
    snapshots, ending there, held it, saturating at 255; run 0: none did since the slot's reset. */
-typedef struct ts_presence {
+typedef struct ts_run {
 	uint8_t num;
 	uint8_t run;
-} ts_presence;
+} ts_run;
 
-_Static_assert(sizeof(ts_presence) == 2u, "two bytes a slot and entity number");
+_Static_assert(sizeof(ts_run) == 2u, "two bytes a slot and entity number");
 
 /* The snapshot being built. */
 typedef struct ts_open {
@@ -146,7 +146,7 @@ struct kpnp_tickstore {
 	kpnp_tick *afresh_at;   /* [entities]: the newest tick that marked the entity afresh; 0: none (a mark at tick 0
 	                           is before every row, so it needs no other value) */
 	uint8_t *afresh_build;  /* [entities]: 1 where the tick being built marks the entity afresh */
-	ts_presence *presence;  /* [clients x entities], or NULL without cfg.presence */
+	ts_run *presence;  /* [clients x entities], or NULL without cfg.presence */
 	ts_open open;
 	kpnp_tickstore_stats st;
 };
@@ -223,10 +223,19 @@ static size_t page_cap(const kpnp_tickstore_config *cfg, size_t page)
 	return n < most ? n : most;
 }
 
-/* The bytes of one client slot's presence: none without cfg->presence. */
+/* The bytes of one client slot's presence: none without cfg->presence. For a configuration that layout_of accepted;
+   layout_of checks the same product itself. */
 static size_t presence_bytes(const kpnp_tickstore_config *cfg)
 {
-	return cfg->presence ? cfg->entities * sizeof(ts_presence) : 0u;
+	return cfg->presence ? cfg->entities * sizeof(ts_run) : 0u;
+}
+
+/* The bytes of every client slot's presence, each product checked. */
+static bool presence_total(const kpnp_tickstore_config *cfg, size_t *out)
+{
+	size_t slot = 0u;
+
+	return add_mul(&slot, cfg->entities, cfg->presence ? sizeof(ts_run) : 0u) && add_mul(out, cfg->clients, slot);
 }
 
 /* Every product and sum checked: a configuration whose fixed part passes the largest size_t has none. */
@@ -250,7 +259,7 @@ static bool layout_of(const kpnp_tickstore_config *cfg, size_t page, ts_layout *
 	ok = ok && add_mul(&l->part[8], cfg->clients, client);
 	ok = ok && add_mul(&l->part[9], (cfg->entities + 7u) / 8u, 1u);
 	ok = ok && add_mul(&kept, cfg->entities, sizeof(uint64_t)) && add_mul(&l->part[10], cfg->clients, kept);
-	ok = ok && add_mul(&l->part[11], cfg->clients, presence_bytes(cfg));
+	ok = ok && presence_total(cfg, &l->part[11]);
 	for (k = 0u; k < 12u && ok; k++) {
 		ok = l->part[k] <= SIZE_MAX - ALIGN_FIXED;
 		l->part[k] = ok ? round_to(l->part[k], ALIGN_FIXED) : 0u;
@@ -689,7 +698,6 @@ static void presence_clear(kpnp_tickstore *ts, size_t k)
 {
 	if (ts->presence != NULL) {
 		memset(ts->presence + k * ts->cfg.entities, 0, presence_bytes(&ts->cfg));
-		ts->st.presence_written += ts->cfg.entities;
 	}
 }
 
@@ -698,12 +706,16 @@ static void presence_clear(kpnp_tickstore *ts, size_t k)
    at 1 otherwise. The work is the snapshot's entries; nothing else of the row is touched. */
 static void presence_keep(kpnp_tickstore *ts, size_t k, kpnp_snap_num prev, const ts_rec *rec)
 {
-	ts_presence *row = ts->presence != NULL ? ts->presence + k * ts->cfg.entities : NULL;
-	const kpnp_tickstore_entry *en = row != NULL ? entries_of(ts, rec) : NULL;
+	ts_run *row = ts->presence != NULL ? ts->presence + k * ts->cfg.entities : NULL;
+	const kpnp_tickstore_entry *en;
 	bool cont = prev.v != 0u && rec->num.v == prev.v + 1u;
 	uint32_t i;
 
-	for (i = 0u; row != NULL && i < rec->count; i++) {
+	if (row == NULL) {
+		return;
+	}
+	en = entries_of(ts, rec);
+	for (i = 0u; i < rec->count; i++) {
 		size_t e = en[i].e.v;
 
 		if (e == 0u || e >= ts->cfg.entities) {
@@ -1341,7 +1353,7 @@ kpnp_result kpnp_tickstore_get(const kpnp_tickstore *ts, size_t client, kpnp_sna
 bool kpnp_tickstore_absent_after(const kpnp_tickstore *ts, size_t client, kpnp_entity e, kpnp_snap_num base)
 {
 	const ts_client *c = client_at(ts, client);
-	const ts_presence *p;
+	const ts_run *p;
 	uint64_t d;
 
 	if (c == NULL || !c->begun) {

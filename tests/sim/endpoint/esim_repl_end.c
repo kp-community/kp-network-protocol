@@ -59,42 +59,13 @@ static uint64_t count_of(const esim_rcount *n, size_t off)
 	return v;
 }
 
-/* The clients a fact covers: all, or the one a name and a dot before it name ("c0.g_max"; *fact then starts after the
-   dot). False when the name is no client's. */
-static bool facts_of(const esim_world *w, const char **fact, uint32_t *from, uint32_t *to)
-{
-	const char *dot = strchr(*fact, '.');
-	uint32_t k;
-
-	*from = 0u;
-	*to = w->sc->npeers;
-	if (dot == NULL) {
-		return true;
-	}
-	for (k = 0u; k < w->sc->npeers; k++) {
-		const char *name = w->peer[k].cfg->name;
-		size_t n = strlen(name);
-
-		if (n == (size_t)(dot - *fact) && strncmp(name, *fact, n) == 0) {
-			*from = k;
-			*to = k + 1u;
-			*fact = dot + 1;
-			return true;
-		}
-	}
-	return false;
-}
-
-static bool count_fact_value(const esim_world *w, const char *fact, uint64_t *out)
+/* The count fact of the clients from to (exclusive), summed or taken at its most or least as the fact says. False
+   when no count has that name. */
+static bool count_fact_value(const esim_world *w, const char *fact, uint32_t from, uint32_t to, uint64_t *out)
 {
 	size_t i;
 	uint32_t k;
-	uint32_t from;
-	uint32_t to;
 
-	if (!facts_of(w, &fact, &from, &to)) {
-		return false;
-	}
 	for (i = 0u; i < sizeof COUNT_FACTS / sizeof COUNT_FACTS[0]; i++) {
 		const count_fact *f = &COUNT_FACTS[i];
 		uint64_t v = f->how == AGG_MIN ? UINT64_MAX : 0u;
@@ -111,6 +82,11 @@ static bool count_fact_value(const esim_world *w, const char *fact, uint64_t *ou
 		return true;
 	}
 	return false;
+}
+
+bool esim_repl_peer_fact(const esim_world *w, uint32_t peer, const char *fact, uint64_t *out)
+{
+	return w->repl != NULL && peer < w->sc->npeers && count_fact_value(w, fact, peer, peer + 1u, out);
 }
 
 /* ---- what the end reads of the endpoints (white-box) ---- */
@@ -277,7 +253,7 @@ static void check_peer(esim_world *w, const esim_peer *p)
 static void trace_peer(esim_world *w, const esim_peer *p)
 {
 	const esim_rcount *n = &w->repl->peer[p->index].n;
-	char entries[200] = "";
+	char entries[256] = "";
 	size_t at = 0u;
 
 	if (w->sc->world.afresh != 0u) {
@@ -317,7 +293,7 @@ static void trace_bound(esim_world *w)
 	uint64_t per = r->per_min == UINT64_MAX ? 0u : r->per_min;
 	uint32_t i;
 
-	(void)count_fact_value(w, "g_max", &g);
+	(void)count_fact_value(w, "g_max", 0u, w->sc->npeers, &g);
 	esim_line(w, "end world bound: per %" PRIu64 " candidates %" PRIu64 " g_max %" PRIu64 " gives %" PRIu64
 		" declared %u ring %" PRIu64, per, r->cand_max, g, per != 0u ? (r->cand_max + per - 1u) / per * g : 0u,
 		(unsigned)w->sc->world.bound, r->ring_max);
@@ -412,7 +388,7 @@ bool esim_repl_fact(const esim_world *w, const char *fact, uint64_t *out)
 	if (w->repl == NULL) {
 		return false;
 	}
-	if (count_fact_value(w, fact, out)) {
+	if (count_fact_value(w, fact, 0u, w->sc->npeers, out)) {
 		return true;
 	}
 	for (i = 0u; i < sizeof END_FACTS / sizeof END_FACTS[0]; i++) {

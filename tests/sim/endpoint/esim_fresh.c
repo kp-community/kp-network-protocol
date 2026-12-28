@@ -22,7 +22,7 @@ static uint32_t first_other(const esim_fresh_entry *e, const uint64_t *want)
 }
 
 /* A record of an entity that stays starts afresh: its row is marked, or it returned. */
-static bool afresh(const esim_fresh_entry *e)
+bool esim_fresh_afresh(const esim_fresh_entry *e)
 {
 	return e->marked || e->returned;
 }
@@ -31,7 +31,7 @@ uint32_t esim_fresh_wrong(const esim_fresh_entry *e)
 {
 	uint32_t to_world;
 
-	if (esim_fresh_new(e) || !afresh(e)) {
+	if (esim_fresh_new(e) || !esim_fresh_afresh(e)) {
 		return first_other(e, esim_fresh_new(e) ? e->world : e->base);
 	}
 	to_world = first_other(e, e->world);
@@ -43,13 +43,13 @@ uint32_t esim_fresh_wrong(const esim_fresh_entry *e)
 
 bool esim_fresh_taken(const esim_fresh_entry *e)
 {
-	return afresh(e) && !esim_fresh_new(e) && first_other(e, e->world) == ESIM_FRESH_NONE &&
+	return esim_fresh_afresh(e) && !esim_fresh_new(e) && first_other(e, e->world) == ESIM_FRESH_NONE &&
 		first_other(e, e->base) != ESIM_FRESH_NONE;
 }
 
 bool esim_fresh_deferred(const esim_fresh_entry *e)
 {
-	return afresh(e) && !esim_fresh_new(e) && e->as_base && first_other(e, e->base) == ESIM_FRESH_NONE &&
+	return esim_fresh_afresh(e) && !esim_fresh_new(e) && e->as_base && first_other(e, e->base) == ESIM_FRESH_NONE &&
 		first_other(e, e->world) != ESIM_FRESH_NONE;
 }
 

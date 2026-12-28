@@ -55,6 +55,9 @@ typedef struct esim_fresh_entry {
 /* Whether the entity is new to the client: not in the base, or in it with another class. */
 bool esim_fresh_new(const esim_fresh_entry *e);
 
+/* Whether a record of the entity starts afresh: its row is marked, or it returned. */
+bool esim_fresh_afresh(const esim_fresh_entry *e);
+
 /* The index of the first fresh field whose value in the snapshot is not what the rule gives, or ESIM_FRESH_NONE. */
 uint32_t esim_fresh_wrong(const esim_fresh_entry *e);
 
