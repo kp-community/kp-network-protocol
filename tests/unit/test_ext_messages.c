@@ -1251,7 +1251,7 @@ static void play_file(const uint8_t *file, size_t n, const kpnp_ext_offer *list,
 		}
 	}
 	kpnp_demo_player_destroy(p);
-	TEST_CHECK(kpnp_test_alloc_clean(&pa));
+	TEST_CHECK(kpnp_test_alloc_clean(&pa) && kpnp_test_alloc_drain(&pa) == 0u);
 }
 
 /* 13, 4.7, REQ-DEMO-030: a connection recorded while the server sent an extension's messages in every place plays
