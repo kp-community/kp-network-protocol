@@ -339,6 +339,36 @@ bool kpnp_tickstore_take_mark(kpnp_tickstore *ts, size_t client);
    a reset of the slot or of the level forgets them. */
 bool kpnp_tickstore_absent_after(const kpnp_tickstore *ts, size_t client, kpnp_entity e, kpnp_snap_num base);
 
+/* The answer of kpnp_tickstore_absent_after for one client slot and one base, for any entity number, looked up once:
+   a walk over the entities of a snapshot asks each with kpnp_tickstore_absence_has, which is
+   kpnp_tickstore_absent_after for that slot, base and entity. The store does not change while it is used: it is
+   valid until a snapshot is kept for the slot, or the slot or the level is reset. */
+typedef struct kpnp_tickstore_absence {
+	const uint8_t *row; /* the slot's presence: two bytes for each entity number (the snapshot's low byte and the run) */
+	size_t entities;    /* the entity numbers the row holds */
+	uint64_t span;      /* the newest snapshot kept for the slot less the base */
+	uint8_t last;       /* the low byte of the newest snapshot kept */
+	uint8_t answer;     /* KPNP_ABSENCE_*: what is asked of the row, or the answer for every entity */
+} kpnp_tickstore_absence;
+
+enum { KPNP_ABSENCE_ROW = 0, KPNP_ABSENCE_TRUE = 1, KPNP_ABSENCE_FALSE = 2 };
+
+kpnp_tickstore_absence kpnp_tickstore_absence_of(const kpnp_tickstore *ts, size_t client, kpnp_snap_num base);
+
+static inline bool kpnp_tickstore_absence_has(const kpnp_tickstore_absence *a, kpnp_entity e)
+{
+	const uint8_t *p;
+
+	if (a->answer != (uint8_t)KPNP_ABSENCE_ROW) {
+		return a->answer == (uint8_t)KPNP_ABSENCE_TRUE;
+	}
+	if (e.v >= a->entities) {
+		return true;
+	}
+	p = a->row + 2u * (size_t)e.v;
+	return p[1] == 0u || p[0] != a->last || p[1] < a->span;
+}
+
 /* What the store holds and counts; the bytes one client holds now (kpnp_tickstore_client_bytes). */
 void kpnp_tickstore_stats_get(const kpnp_tickstore *ts, kpnp_tickstore_stats *out);
 size_t kpnp_tickstore_client_bytes(const kpnp_tickstore *ts, size_t client);

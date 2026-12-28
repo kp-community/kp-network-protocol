@@ -87,6 +87,7 @@ typedef struct se_walk {
 	se_put put;
 	kpnp_tickstore_snap base; /* valid until kpnp_tickstore_snap_end */
 	bool has_base;
+	kpnp_tickstore_absence absence; /* what kpnp_tickstore_absent_after answers for the client and the base */
 	kpnp_tick newest;
 	size_t count;               /* the entries the snapshot may add (scan_visible) */
 	kpnp_snapenc_note *notes;   /* hold-back with a base: the work array; NULL: the rule with no base */
@@ -549,7 +550,7 @@ static kpnp_result record_faults(se_walk *w, kpnp_entity e, const kpnp_class *cl
    (kpnp_tickstore_absent_after). */
 static bool returned(const se_walk *w, kpnp_entity e, const kpnp_class *cls)
 {
-	return cls->has_fresh && kpnp_tickstore_absent_after(w->ts, w->in->client, e, w->base.num);
+	return cls->has_fresh && kpnp_tickstore_absence_has(&w->absence, e);
 }
 
 /* Where the record of an entity starts. */
@@ -784,7 +785,9 @@ static kpnp_result note_entity(se_walk *w, const se_ent *x, const kpnp_class *cl
 	if (cls != NULL) {
 		ev = note_start(w, x, cls, t);
 	}
-	kpnp_snapenc_load_add(&w->owed, kpnp_snapenc_removal_bound(t), 0u);
+	if (t->returned) {
+		kpnp_snapenc_load_add(&w->owed, kpnp_snapenc_removal_bound(t), 0u);
+	}
 	t->key = kpnp_snapenc_key(ev != 0u, w->ages[e.v], w->in->number.v - w->base.num.v, e);
 	w->noted++;
 	return take_direct(w, t, cls, ev);
@@ -1135,6 +1138,9 @@ static kpnp_result build(se_walk *w)
 	kpnp_result r;
 
 	w->has_base = base_of(w, &w->base);
+	if (w->has_base) {
+		w->absence = kpnp_tickstore_absence_of(w->ts, w->in->client, w->base.num);
+	}
 	r = open_parts(w);
 	if (r == KPNP_OK && w->has_base && notes_ready(w)) {
 		r = build_with_base(w);

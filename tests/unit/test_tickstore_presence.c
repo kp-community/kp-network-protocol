@@ -192,6 +192,10 @@ static void check_one(size_t k, uint32_t e, uint64_t base)
 {
 	bool got = absent(k, e, base);
 	bool want = model_missing(k, e, base);
+	kpnp_tickstore_absence walk = kpnp_tickstore_absence_of(g_ts, k, kpnp_snap_num_of(base));
+
+	TEST_CHECK_(kpnp_tickstore_absence_has(&walk, kpnp_entity_of(e)) == got, "slot %u entity %u base %llu: the walk's "
+	            "answer is not the query's", (unsigned)k, (unsigned)e, (unsigned long long)base);
 
 	TEST_CHECK_(!want || got, "slot %u entity %u base %llu: false, but the model finds it missing from a snapshot "
 	            "above (newest %llu)", (unsigned)k, (unsigned)e, (unsigned long long)base,

@@ -105,7 +105,8 @@ typedef struct ts_run {
 	uint8_t run;
 } ts_run;
 
-_Static_assert(sizeof(ts_run) == 2u, "two bytes a slot and entity number");
+_Static_assert(sizeof(ts_run) == 2u && offsetof(ts_run, num) == 0u && offsetof(ts_run, run) == 1u,
+               "two bytes a slot and entity number, as kpnp_tickstore_absence_has reads them");
 
 /* The snapshot being built. */
 typedef struct ts_open {
@@ -706,9 +707,13 @@ static void presence_clear(kpnp_tickstore *ts, size_t k)
    at 1 otherwise. The work is the snapshot's entries; nothing else of the row is touched. */
 static void presence_keep(kpnp_tickstore *ts, size_t k, kpnp_snap_num prev, const ts_rec *rec)
 {
-	ts_run *row = ts->presence != NULL ? ts->presence + k * ts->cfg.entities : NULL;
+	const size_t entities = ts->cfg.entities;
+	ts_run *row = ts->presence != NULL ? ts->presence + k * entities : NULL;
 	const kpnp_tickstore_entry *en;
-	bool cont = prev.v != 0u && rec->num.v == prev.v + 1u;
+	const bool cont = prev.v != 0u && rec->num.v == prev.v + 1u;
+	const uint8_t before = (uint8_t)prev.v;
+	const uint8_t now = (uint8_t)rec->num.v;
+	uint64_t written = 0u;
 	uint32_t i;
 
 	if (row == NULL) {
@@ -717,18 +722,21 @@ static void presence_keep(kpnp_tickstore *ts, size_t k, kpnp_snap_num prev, cons
 	en = entries_of(ts, rec);
 	for (i = 0u; i < rec->count; i++) {
 		size_t e = en[i].e.v;
+		ts_run *p;
 
-		if (e == 0u || e >= ts->cfg.entities) {
+		if (e == 0u || e >= entities) {
 			continue;
 		}
-		if (cont && row[e].run != 0u && row[e].num == (uint8_t)prev.v) {
-			row[e].run = row[e].run < UINT8_MAX ? (uint8_t)(row[e].run + 1u) : row[e].run;
+		p = row + e;
+		if (cont && p->run != 0u && p->num == before) {
+			p->run = p->run < UINT8_MAX ? (uint8_t)(p->run + 1u) : p->run;
 		} else {
-			row[e].run = 1u;
+			p->run = 1u;
 		}
-		row[e].num = (uint8_t)rec->num.v;
-		ts->st.presence_written++;
+		p->num = now;
+		written++;
 	}
+	ts->st.presence_written += written;
 }
 
 /* ---- create, reset ---- */
@@ -1350,24 +1358,34 @@ kpnp_result kpnp_tickstore_get(const kpnp_tickstore *ts, size_t client, kpnp_sna
 	return KPNP_EMPTY;
 }
 
-bool kpnp_tickstore_absent_after(const kpnp_tickstore *ts, size_t client, kpnp_entity e, kpnp_snap_num base)
+kpnp_tickstore_absence kpnp_tickstore_absence_of(const kpnp_tickstore *ts, size_t client, kpnp_snap_num base)
 {
 	const ts_client *c = client_at(ts, client);
-	const ts_run *p;
-	uint64_t d;
+	kpnp_tickstore_absence a = {NULL, 0u, 0u, 0u, (uint8_t)KPNP_ABSENCE_TRUE};
 
 	if (c == NULL || !c->begun) {
-		return true;
+		return a;
 	}
 	if (base.v >= c->last.v) {
-		return false;
+		a.answer = (uint8_t)KPNP_ABSENCE_FALSE;
+		return a;
 	}
-	if (ts->presence == NULL || e.v >= ts->cfg.entities) {
-		return true;
+	if (ts->presence == NULL) {
+		return a;
 	}
-	p = &ts->presence[client * ts->cfg.entities + e.v];
-	d = c->last.v - base.v;
-	return p->run == 0u || p->num != (uint8_t)c->last.v || p->run < d;
+	a.row = (const uint8_t *)(ts->presence + client * ts->cfg.entities);
+	a.entities = ts->cfg.entities;
+	a.span = c->last.v - base.v;
+	a.last = (uint8_t)c->last.v;
+	a.answer = (uint8_t)KPNP_ABSENCE_ROW;
+	return a;
+}
+
+bool kpnp_tickstore_absent_after(const kpnp_tickstore *ts, size_t client, kpnp_entity e, kpnp_snap_num base)
+{
+	kpnp_tickstore_absence a = kpnp_tickstore_absence_of(ts, client, base);
+
+	return kpnp_tickstore_absence_has(&a, e);
 }
 
 kpnp_result kpnp_tickstore_drop_below(kpnp_tickstore *ts, size_t client, kpnp_snap_num n)
