@@ -393,27 +393,6 @@ static void new_connection_in_the_slot(void)
 
 /* ---- the server's store ---- */
 
-/* The store of the server now. */
-static kpnp_tickstore_stats store_stats(void)
-{
-	kpnp_tickstore_stats st;
-
-	memset(&st, 0, sizeof st);
-	kpnp_tickstore_stats_get(kpnp_srv_ticks(g_r.s.s), &st);
-	return st;
-}
-
-/* The bytes of presence for the server's slots and the store's entity numbers. */
-static size_t presence_part(void)
-{
-	kpnp_tickstore_config cfg;
-
-	memset(&cfg, 0, sizeof cfg);
-	cfg.clients = g_r.s.s->n_slots;
-	cfg.entities = g_r.s.s->ts_entities;
-	return kpnp_tickstore_presence_bytes(&cfg);
-}
-
 /* What the store's arena may hold, as the server gave it. */
 static size_t arena_budget(void)
 {
@@ -538,53 +517,6 @@ static void caller_budget_is_not_raised(void)
 	step_view(100.0f, 10.0f, true);
 	TEST_CHECK(arena_budget() == fresh);
 	close_pair();
-}
-
-/* The bytes presence takes and the store's fixed part, as the last level of effect_of had them. */
-static size_t g_presence_seen;
-static size_t g_fixed_seen;
-
-/* What a level of opts on a server of CONNS connections, whose caller set a tick_store_budget with the store a
-   share of "share" bytes, has at its first tick. */
-static budget_effect effect_of(uint32_t opts, size_t conns, size_t share)
-{
-	kpnp_server *s;
-	budget_effect e = BUDGET_NOMEM;
-
-	memset(&g_r, 0, sizeof g_r);
-	g_r.conns = conns;
-	TEST_ASSERT(krepl_connect(&g_r, 41u) == KPNP_OK);
-	TEST_ASSERT(krepl_enter(&g_r) == KPNP_OK);
-	g_r.hooks = &HOOKS;
-	level_with(opts);
-	s = g_r.s.s;
-	s->tick_budget = share + 2u * s->max_conn * s->block_budget;
-	if (tick_only(1u) == KPNP_OK) {
-		e = hold_back_memory() ? BUDGET_RANKED : BUDGET_UNRANKED;
-		g_presence_seen = presence_part();
-		g_fixed_seen = store_stats().fixed_bytes;
-	}
-	close_pair();
-	return e;
-}
-
-/* The least share, in 256-byte steps, from which a level of opts has at least the effect "least". */
-static size_t least_share(uint32_t opts, size_t conns, budget_effect least)
-{
-	size_t lo = 0u;
-	size_t hi = (size_t)8 << 20;
-
-	TEST_ASSERT(effect_of(opts, conns, lo) < least && effect_of(opts, conns, hi) >= least);
-	while (hi - lo > 256u) {
-		size_t mid = lo + (hi - lo) / 2u;
-
-		if (effect_of(opts, conns, mid) >= least) {
-			hi = mid;
-		} else {
-			lo = mid;
-		}
-	}
-	return hi;
 }
 
 /* A tick_store_budget the caller set is not raised for presence: the least share that holds a store, and the least

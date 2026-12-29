@@ -84,7 +84,7 @@ struct peer_judge {
 	uint64_t wait_most;             /* the longest wait of a visible entity, in snapshots */
 	uint64_t last;                  /* the snapshot judged before the one being judged: 0 for none */
 	uint64_t again;                 /* entities shown from the base's row that the snapshot before did not show */
-	bool limited;                   /* the run states a rate or a number of parts: a shown-again entity is counted only */
+	bool limited;                   /* --rate or --max-parts given: a shown-again entity is counted, not failed */
 	uint64_t dist_most;             /* the greatest distance seen */
 	uint64_t *since;                /* edicts: the snapshot (by judged) from which an entity waits to be fresh */
 	bool *was_visible;              /* edicts: shown to the client at the snapshot judged last */

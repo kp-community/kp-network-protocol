@@ -194,13 +194,13 @@ size_t kpnp_tickstore_fixed_bytes(const kpnp_tickstore_config *cfg);
 size_t kpnp_tickstore_presence_bytes(const kpnp_tickstore_config *cfg);
 
 /* A store in a, which must be initialised, empty, with cfg->budget as its budget, and used by nothing else until it
-   is reset. KPNP_E_INVALID: a NULL argument, no client slot, fewer than 2 entity numbers or more than 2^31, or a
-   page_bytes below the default's floor or past 2^24, or a fixed part past the largest size_t. KPNP_E_NOMEM: the fixed part does not fit, or the budget
-   holds fewer than two pages beside it; the arena is then as it was. entities is at most 2^21 - 1 (2097151) on 32-bit
-   and 64-bit builds alike, so that a snapshot of every entity, (E + 1) x 8 bytes, fits the largest page (2^24); the
-   wire sets no ceiling (entity numbers are varints), so a map of more entities than a classic level is held as long
-   as the fixed part (about 32 bytes an entity number, beside the level blocks) and the pages fit the budget, every
-   size checked against the largest size_t. */
+   is reset. KPNP_E_INVALID: a NULL argument; no client slot or more than the store's most; fewer than 2 entity
+   numbers or more than KPNP_TICKSTORE_ENTITIES_MAX; a page_bytes below the default's floor or past
+   KPNP_TICKSTORE_PAGE_MAX; or a fixed part past the largest size_t. KPNP_E_NOMEM: the budget holds fewer than two
+   pages beside the fixed part, or the arena cannot give the fixed part; the arena is then as it was. The entity bound
+   is the same on 32-bit and 64-bit builds and keeps a snapshot of every entity, (E + 1) x 8 bytes, within the largest
+   page. The wire sets no ceiling (entity numbers are varints), so a map of more entities than a classic level is held
+   as long as the fixed part (the formula above) and two pages fit the budget. */
 kpnp_result kpnp_tickstore_create(kpnp_arena *a, const kpnp_tickstore_config *cfg, kpnp_tickstore **out);
 
 /* 7.1: a new level. Every tick, event and snapshot goes, every client slot is cleared (kpnp_tickstore_client_reset
@@ -322,7 +322,8 @@ kpnp_result kpnp_tickstore_snap_end(kpnp_tickstore *ts, bool keep);
 kpnp_result kpnp_tickstore_get(const kpnp_tickstore *ts, size_t client, kpnp_snap_num n, kpnp_tickstore_snap *out);
 
 /* 8.3: the client acknowledged n: its snapshots below n go, and n becomes its base; when the store keeps snapshot
-   n, the client's mark is cleared. An n at or below its base before changes nothing. KPNP_E_INVALID: no such slot; KPNP_E_STATE: a snapshot is being built. */
+   n, the client's mark is cleared. An n at or below its base before changes nothing. KPNP_E_INVALID: no such slot;
+   KPNP_E_STATE: a snapshot is being built. */
 kpnp_result kpnp_tickstore_drop_below(kpnp_tickstore *ts, size_t client, kpnp_snap_num n);
 
 /* Whether eviction dropped the client's base since the last call or the last acknowledgement of a kept snapshot,

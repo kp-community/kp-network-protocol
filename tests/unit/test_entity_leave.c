@@ -30,42 +30,15 @@
 #define STABLE 40u        /* ticks in which nothing changes: the client holds every row, its base is recent */
 #define FILLERS 100u      /* the entities that change at every tick in the case without hold-back's memory */
 #define MTU_STEPS 32u     /* the sizes of part it tries, from the least mtu up */
+#define ROOM_STEPS (MTU_STEPS / 2u) /* the least of those whose room holds the removal (its case says why) */
 
-/* The effect a store share of share bytes of a caller's tick_store_budget has at the first tick, at the least mtu and
-   one part. */
-static budget_effect effect_of(size_t share)
-{
-	kpnp_server *s;
-	budget_effect e = BUDGET_NOMEM;
-
-	open_fresh(KPNP_MTU_MIN, 1u);
-	s = g_r.s.s;
-	s->tick_budget = share + 2u * s->max_conn * s->block_budget;
-	if (tick_only(1u) == KPNP_OK) {
-		e = hold_back_memory() ? BUDGET_RANKED : BUDGET_UNRANKED;
-	}
-	close_pair();
-	return e;
-}
-
-/* The most share that gives the encoder no hold-back memory but holds the store. */
+/* The most share, in 256-byte steps, that gives the encoder no hold-back memory but holds the store. */
 static size_t unranked_share(void)
 {
-	size_t lo = 0u;
-	size_t hi = (size_t)8 << 20;
+	size_t share = least_share(FRESH, 1u, BUDGET_RANKED) - 256u;
 
-	TEST_ASSERT(effect_of(hi) == BUDGET_RANKED);
-	while (hi - lo > 256u) {
-		size_t mid = lo + (hi - lo) / 2u;
-
-		if (effect_of(mid) >= BUDGET_RANKED) {
-			hi = mid;
-		} else {
-			lo = mid;
-		}
-	}
-	TEST_ASSERT(effect_of(hi - 256u) == BUDGET_UNRANKED);
-	return hi - 256u;
+	TEST_ASSERT(effect_of(FRESH, 1u, share) == BUDGET_UNRANKED);
+	return share;
 }
 
 /* The caller's budget of share bytes for the store: the encoder has no hold-back memory. Set before the first tick. */
@@ -148,7 +121,7 @@ static void removal_sent_then_held_back(void)
 
 	settled_quiet(FRESH);
 	all = g_vis_count;
-	TEST_CHECK(mover_read(&x, &px) && x == 100.0f && px == 0.0f);
+	TEST_CHECK(mover_read(&x, &px) && x == 100.0f && px == MOVER_OLD);
 	removing = removal_sent(all);
 	fillers_move(100u);
 	tick_carried();
@@ -186,7 +159,7 @@ static unranked_leave unranked_leave_with(uint32_t extra, size_t share)
 	open_fresh(KPNP_MTU_MIN + extra, 1u);
 	budget_small(share);
 	vis_fillers(FILLERS);
-	mover_set(100.0f, 0.0f);
+	mover_set(100.0f, MOVER_OLD);
 	fillers_move(0u);
 	for (k = 0u; k < 40u && !out.settled; k++) {
 		tick_carried();
@@ -216,10 +189,10 @@ static unranked_leave unranked_leave_with(uint32_t extra, size_t share)
 /* 8.4: the rule with no base. The mover's removal is sent and the client's acknowledgements are lost; in the snapshots
    after it the fillers change and fill the part, and the mover's removal is written after them wherever the records
    leave room for it, so that the client shows the mover absent, snapshot after snapshot. Where they leave none it is
-   held as the base has it. The records' sizes are the same in every snapshot, so the room left is the part's size
-   less a whole number of records: it takes the sizes of part this test tries, from the least mtu up, for the room
-   to be there in some. A server that holds the mover as the base has it whenever a record filled the part shows it in
-   all of them. */
+   held as the base has it. The fillers' records take 9 bytes each in every snapshot and the removal 3 (the step from
+   the last filler and a byte), so the room left falls short of it at 3 of every 9 sizes of part: the removal fits at
+   22 of the 32 tried. ROOM_STEPS, half of them, fails a server that holds the mover whenever a record filled the
+   part, with a margin of 6 below the 22. */
 static void removal_sent_then_left_out_unranked(void)
 {
 	size_t extra;
@@ -234,13 +207,13 @@ static void removal_sent_then_left_out_unranked(void)
 		removed_throughout += r.settled && r.late == r.late_all && r.late_all != 0u ? 1u : 0u;
 	}
 	TEST_CHECK_(settled == MTU_STEPS, "%u of %u runs settled", (unsigned)settled, (unsigned)MTU_STEPS);
-	TEST_CHECK_(removed_throughout >= MTU_STEPS / 4u, "the mover was removed in every late snapshot at %u of %u sizes "
+	TEST_CHECK_(removed_throughout >= ROOM_STEPS, "the mover was removed in every late snapshot at %u of %u sizes "
 	            "of part", (unsigned)removed_throughout, (unsigned)MTU_STEPS);
-	TEST_MSG("removed throughout at %u of %u sizes of part", (unsigned)removed_throughout, (unsigned)MTU_STEPS);
 }
 
-/* The removal's snapshot is lost: the client never saw it, and its base is older than the lost snapshot, so the next
-   snapshot sends the removal again. */
+/* The removal's snapshot is lost: the client never saw it and still has the mover, but the store kept the snapshot,
+   so the next one, on a base older than it, sends the removal again. This checks that a lost snapshot counts as one
+   the client may have seen; the client here never removed the mover. */
 static void lost_absence(void)
 {
 	size_t all;
@@ -334,7 +307,7 @@ static void no_fresh_field(void)
 
 /* A mover of a class with no fresh field leaves, its removal reaches the client, and it returns in a snapshot whose
    parts the fillers fill: the mover is absent, not shown at the base's row (which differs from its row now), and its
-   record, when it fits, brings its present row. */
+   record, when it fits, brings its present row. Whether that record starts from the base's row is not checked. */
 static void returning_without_fresh_field(void)
 {
 	size_t all;
@@ -513,13 +486,12 @@ static size_t held_among(size_t first, size_t count)
 }
 
 /* 8.4: 150 entities leave the view in one tick, at the least mtu and one part, and the client's acknowledgements are
-   lost for ten ticks: every snapshot sends the removals, in rising order, in what room the entities that stay leave;
-   no fault; a removal that does not fit leaves its entity held as the base has it, and those are counted. */
+   lost for ten ticks: every snapshot sends the removals again, in rising order, in what room the entities that stay
+   leave, and each fits: no fault, and none of the 150 is held as the base has it. */
 static void many_leave_at_once(void)
 {
 	size_t k;
 	size_t shown_again = 0u;
-	size_t held_at_most = 0u;
 
 	crowd_settled_with(FRESH);
 	quiet(STABLE);
@@ -529,23 +501,19 @@ static void many_leave_at_once(void)
 	TEST_CHECK_(held_among(FIRST_FILL, 150u) == 0u, "the removals reached the client: %u of the 150 are held",
 	            (unsigned)held_among(FIRST_FILL, 150u));
 	for (k = 1u; k <= 10u; k++) {
-		size_t n;
-
 		fillers_move(100u + k);
 		tick_carried();
-		n = held_among(FIRST_FILL, 150u);
-		shown_again += n;
-		held_at_most = n > held_at_most ? n : held_at_most;
+		shown_again += held_among(FIRST_FILL, 150u);
 	}
-	TEST_MSG("%u removed entities held again over ten snapshots, at most %u in one", (unsigned)shown_again,
-	         (unsigned)held_at_most);
-	TEST_CHECK_(shown_again == 0u, "%u entities were held as the base has them after their removal",
-	            (unsigned)shown_again);
+	TEST_CHECK_(shown_again == 0u, "%u entities were held as the base has them over the ten snapshots after their "
+	            "removal", (unsigned)shown_again);
 	close_pair();
 }
 
 /* Acknowledgements withheld for 40 ticks while the mover leaves and returns: no fault, and a mover that a completed
-   snapshot did not hold is never shown again with a row older than the tick: it is absent, or whole. */
+   snapshot did not hold is never shown again with a row older than the tick: it is absent, or whole. A guard over a
+   long run: the mover's class has a fresh field, whose returning entity is removed when its record is left out even
+   without the rule for every class, so a server without that rule passes it too. */
 static void withheld_acknowledgements(void)
 {
 	size_t all;
@@ -579,7 +547,8 @@ static void withheld_acknowledgements(void)
 }
 
 /* A connection that takes the slot afterwards has no base, and nothing of the old connection's snapshots counts: its
-   first snapshot is made with no base, and the mover is whole in it. */
+   first snapshot is made with no base, and the mover is whole in it. A guard: a snapshot with no base shows nothing
+   from a base, so a server that kept no record of the slot's snapshots passes it too. */
 static void new_connection_in_the_slot(void)
 {
 	size_t all;

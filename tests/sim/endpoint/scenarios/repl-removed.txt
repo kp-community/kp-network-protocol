@@ -8,11 +8,7 @@
 # client starts from stale fresh values (stale_starts, and held_starts where it was held, which only happens when
 # even the removal does not fit), and holds a removed entity to the bound as a held one. h0 is on a short link and
 # sees every entity, so none returns to it.
-# A snapshot that shows an entity as its base has it, which the client's snapshot before did not show, starts the
-# entity again from a row older than any the client has had since it removed it (removal_starts, and removal_stale
-# where its fresh values are not the world's at the base's tick): the server removes the entity instead, and holds it
-# so only where not even the removal fits. The shown-then-removed count (shown_removed) is the entities that a
-# snapshot removed, though the client's snapshot before showed them.
+# No client is shown again an entity it had removed (removal_starts and removal_stale, esim_repl.h).
 scenario: repl-removed
 seed: 33
 

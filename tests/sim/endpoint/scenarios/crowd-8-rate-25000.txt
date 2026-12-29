@@ -4,7 +4,7 @@
 # waits for room for a whole datagram. A client's datagram that acknowledges the last of them leaves the snapshot
 # parts and events that wait asking the rate for less, so the connection is due at once, or as soon as the rate
 # allows them (5.5); the probe after each turn finds no connection with a datagram that the due list left out.
-# No snapshot shows an entity as its base has it that the client's snapshot before did not show (removal_starts).
+# No client is shown again an entity it had removed (removal_starts, esim_repl.h).
 scenario: crowd-8-rate-25000
 seed: 4
 

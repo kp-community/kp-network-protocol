@@ -239,8 +239,8 @@ static void presence_bytes_formula(void)
 		}
 	}
 	c = config(BIG_BUDGET, 32u, 2048u, 0u);
-	TEST_CHECK_(kpnp_tickstore_fixed_bytes(&c) == FIXED_32_2048, "the fixed part for 32 slots and 2048 entity numbers is "
-	            "%llu bytes", (unsigned long long)kpnp_tickstore_fixed_bytes(&c));
+	TEST_CHECK_(kpnp_tickstore_fixed_bytes(&c) == FIXED_32_2048, "the fixed part for 32 slots and 2048 entity numbers "
+	            "is %llu bytes", (unsigned long long)kpnp_tickstore_fixed_bytes(&c));
 	c = config(BIG_BUDGET, 3u, 3u, 0u); /* 18 bytes, rounded to 32 */
 	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 32u);
 	c = config(BIG_BUDGET, 0u, ENTITIES, 0u);
@@ -249,6 +249,9 @@ static void presence_bytes_formula(void)
 	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
 	c = config(BIG_BUDGET, 2u, 1u, 0u);
 	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	c = config(BIG_BUDGET, 2u, KPNP_TICKSTORE_ENTITIES_MAX, 0u); /* the most: 8,388,604 bytes, rounded */
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 8388608u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) < kpnp_tickstore_fixed_bytes(&c));
 	c = config(BIG_BUDGET, 2u, (size_t)KPNP_TICKSTORE_ENTITIES_MAX + 1u, 0u);
 	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
 	TEST_CHECK(kpnp_tickstore_presence_bytes(NULL) == 0u);

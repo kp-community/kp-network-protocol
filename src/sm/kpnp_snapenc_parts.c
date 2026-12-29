@@ -251,7 +251,8 @@ uint64_t kpnp_snapenc_parts_budget(const kpnp_snapenc_parts *p)
 /* ---- hold-back with a base: the selection ---- */
 
 /* Candidate t that staging found nothing to send for owes no removal any more: its bound leaves the reserve and, in
-   the ranked pass, the load l that holds it. */
+   the ranked pass, the load l that holds it. The loads' largest bound (most) stays: the next largest is not kept, and
+   a larger one only makes the fit stricter. */
 static void release_owed(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, kpnp_snapenc_load *l, bool owed)
 {
 	size_t bound = kpnp_snapenc_removal_bound(t);

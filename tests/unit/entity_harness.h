@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The pair of the entity tests (unit.entity_afresh, unit.entity_return, unit.entity_leave): a real server and a real
-   client joined in memory (kpnp_test_repl.h) on a level of the classic profile whose old origin is fresh or not, the rows, the view and
-   the ticks the test's own, a second client on request, and the reads of the client's snapshots. Include it after
-   acutest.h and the harness headers; each test program has one copy of its state. Not part of the library. */
+   client joined in memory (kpnp_test_repl.h) on a level of the classic profile whose old origin is fresh or not, the
+   rows, the view and the ticks the test's own, a second client on request, and the reads of the client's snapshots.
+   Include it after acutest.h and the harness headers; each test program has one copy of its state. Not part of the
+   library. */
 
 #ifndef KPNP_ENTITY_HARNESS_H
 #define KPNP_ENTITY_HARNESS_H
@@ -489,6 +490,74 @@ typedef enum budget_effect {
 	BUDGET_UNRANKED, /* the tick is taken, the encoder has no hold-back memory */
 	BUDGET_RANKED    /* the tick is taken, with hold-back's memory */
 } budget_effect;
+
+/* The store of the server now. */
+static inline kpnp_tickstore_stats store_stats(void)
+{
+	kpnp_tickstore_stats st;
+
+	memset(&st, 0, sizeof st);
+	kpnp_tickstore_stats_get(kpnp_srv_ticks(g_r.s.s), &st);
+	return st;
+}
+
+/* The bytes of presence for the server's slots and the store's entity numbers. */
+static inline size_t presence_part(void)
+{
+	kpnp_tickstore_config cfg;
+
+	memset(&cfg, 0, sizeof cfg);
+	cfg.clients = g_r.s.s->n_slots;
+	cfg.entities = g_r.s.s->ts_entities;
+	return kpnp_tickstore_presence_bytes(&cfg);
+}
+
+/* The bytes presence takes and the store's fixed part at the first tick of the last effect_of that took one. */
+static size_t g_presence_seen;
+static size_t g_fixed_seen;
+
+/* What a level of opts on a server of conns connections, whose caller set a tick_store_budget with the store a
+   share of "share" bytes, has at its first tick. */
+static inline budget_effect effect_of(uint32_t opts, size_t conns, size_t share)
+{
+	kpnp_server *s;
+	budget_effect e = BUDGET_NOMEM;
+
+	memset(&g_r, 0, sizeof g_r);
+	g_r.conns = conns;
+	TEST_ASSERT(krepl_connect(&g_r, 41u) == KPNP_OK);
+	TEST_ASSERT(krepl_enter(&g_r) == KPNP_OK);
+	g_r.hooks = &HOOKS;
+	level_with(opts);
+	s = g_r.s.s;
+	s->tick_budget = share + 2u * s->max_conn * s->block_budget;
+	if (tick_only(1u) == KPNP_OK) {
+		e = hold_back_memory() ? BUDGET_RANKED : BUDGET_UNRANKED;
+		g_presence_seen = presence_part();
+		g_fixed_seen = store_stats().fixed_bytes;
+	}
+	close_pair();
+	return e;
+}
+
+/* The least share, in 256-byte steps, from which a level of opts has at least the effect "least". */
+static inline size_t least_share(uint32_t opts, size_t conns, budget_effect least)
+{
+	size_t lo = 0u;
+	size_t hi = (size_t)8 << 20;
+
+	TEST_ASSERT(effect_of(opts, conns, lo) < least && effect_of(opts, conns, hi) >= least);
+	while (hi - lo > 256u) {
+		size_t mid = lo + (hi - lo) / 2u;
+
+		if (effect_of(opts, conns, mid) >= least) {
+			hi = mid;
+		} else {
+			lo = mid;
+		}
+	}
+	return hi;
+}
 
 /* The class the pair's client's latest snapshot gives the mover; UINT32_MAX when it holds none. */
 static inline uint32_t mover_class_read(void)

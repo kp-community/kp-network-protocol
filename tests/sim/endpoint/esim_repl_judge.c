@@ -504,7 +504,8 @@ static void judge_afresh(judge *j, uint32_t e, const esim_fresh_entry *en)
 }
 
 /* Whether a snapshot made for the client after the base, numbered below the one judged, did not hold entity e: the
-   entity returned (8.2). A number the oracle no longer has is not counted. */
+   entity returned (8.2). Every kept snapshot's record is written as it is made, and is lost only to ESIM_REPL_PRES
+   newer ones; an entity removed after a lost record breaches as neither the tick's nor the base's. */
 static bool returned_since(const judge *j, uint32_t e)
 {
 	uint64_t k;

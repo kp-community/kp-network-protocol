@@ -739,8 +739,8 @@ typedef struct kpnp_answer_out {
    and the room of the table values is what they take: each entry's value lies in a block that doubles as the
    value grows and stays until the level ends, so about four times max_table_bytes, with the bookkeeping of a block
    for each table and for each step of each entry, counted for the entries and tables a client holds by default
-   (4.5: 65536 entries in 64 tables), and no more entries in all than max_table_bytes (an entry that holds a value
-   holds a byte at least; a table of more declared entries needs a budget above the floor). The default level_arena_budget and
+   (4.5: 65536 entries in 64 tables), and no more entries in all than max_table_bytes (an entry that holds a value holds
+   a byte at least; a table of more declared entries needs a budget above the floor). The default level_arena_budget and
    the floor both count it: 35,653,568 bytes at the floor on a 64-bit build and 28,836,800 on a 32-bit build, at
    the default limits of 4.5. The room is not set aside from the rest of the level: a kpnp_server_table_set that
    keeps a level's table values within max_table_bytes (the longest value of each entry, summed over the entries),
@@ -1459,13 +1459,14 @@ KPNP_API kpnp_result kpnp_server_send_event(kpnp_server *s, kpnp_conn_id c, cons
    with nothing counted. Nothing past the first byte (for KPNP_GB_GAMEDATA, the first item) is read: a stuffed text
    (13) is sent whatever its text says. The stuffed text of protocol 32's own sign-on and level change is not for a
    KPNP connection (9.4); the engine's code that composes it does not hand it over here. Before the client's ENTER
-   for the level (11.1) a reliable unit is queued on stream 0, behind READY, and an unreliable one is not sent: the call returns KPNP_OK and counts KPNP_DIAG_NOT_ENTERED. KPNP_E_LIMIT:
-   the unit's message would pass the client's max_message. KPNP_E_BUFFER: stream 0, or for an unreliable unit the
-   direct queue, has no room for it now; nothing is queued. An unreliable unit not sent within the larger of the
-   client's snapshot interval and one tick of the level is dropped. Units sent the same way may be joined into one
-   message; their order is kept. KPNP_E_NOMEM is not a result of this call: when the level's memory cannot hold the
-   buffers that join units, the unit is sent alone. Refusing LEGACY units on a level that is not open (REQ-LEGACY-006)
-   is the engine's: the library does not judge it. */
+   for the level (11.1) a reliable unit is queued on stream 0, behind READY, and an unreliable one is not sent: the
+   call returns KPNP_OK and counts KPNP_DIAG_NOT_ENTERED. KPNP_E_LIMIT: the unit's message would pass the client's
+   max_message. KPNP_E_BUFFER: stream 0, or for an unreliable unit the direct queue, has no room for it now; nothing
+   is queued. An unreliable unit not sent within the larger of the client's snapshot interval and one tick of the
+   level is dropped. Units sent the same way may be joined into one message; their order is kept. KPNP_E_NOMEM is
+   not a result of this call: when the level's memory cannot hold the buffers that join units, the unit is sent
+   alone. Refusing LEGACY units on a level that is not open (REQ-LEGACY-006) is the engine's: the library does not
+   judge it. */
 KPNP_API kpnp_result kpnp_server_game_bytes(kpnp_server *s, kpnp_conn_id c, const kpnp_game_bytes *g);
 /* 4.6: changes the rate or the snapshot interval of one client. Returns KPNP_E_STATE before KPNP_SEV_CONNECTED or (when
    has_snap_interval is 1) before kpnp_server_level. KPNP_E_BUFFER: the connection's stream 0 has no room for the PARAM

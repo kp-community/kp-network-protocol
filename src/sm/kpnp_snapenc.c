@@ -547,7 +547,8 @@ static kpnp_result record_faults(se_walk *w, kpnp_entity e, const kpnp_class *cl
 
 /* 8.2, 8.4: whether a snapshot kept for the client above the base lacked entity e, which the base holds as row b. The
    client may then have removed it, so it must not be shown from the base. True also where the store cannot tell
-   (kpnp_tickstore_absent_after). */
+   (kpnp_tickstore_absent_after), and still true after a later snapshot sent the entity again, until the base passes
+   the absence: a record left out then removes an entity the client shows. */
 static bool missed(const se_walk *w, kpnp_entity e, kpnp_tickstore_ref b)
 {
 	return b.h != 0u && kpnp_tickstore_absence_missed(&w->absence, e);
@@ -593,14 +594,15 @@ static kpnp_result remove_past_full(se_walk *w, kpnp_entity e, kpnp_tickstore_re
 	return r;
 }
 
-/* The record of an entity that is not to be held, placed, or its removal when the record does not fit
-   (remove_past_full). */
-static kpnp_result place_or_remove(se_walk *w, const se_ent *x, const se_rec *rec)
+/* The record of an entity that is not to be held, placed with row n kept, or its removal when the record does not
+   fit (remove_past_full). */
+static kpnp_result place_or_remove(se_walk *w, kpnp_entity e, const se_rec *rec, kpnp_tickstore_ref b,
+	kpnp_tickstore_ref n)
 {
-	if (!put_record(w, x->e, rec)) {
-		return remove_past_full(w, x->e, x->b);
+	if (!put_record(w, e, rec)) {
+		return remove_past_full(w, e, b);
 	}
-	return keep_row(w, x->e, x->n);
+	return keep_row(w, e, n);
 }
 
 /* An entity the newest tick holds as row n of class cls, the base holding row b of it or not. */
@@ -609,12 +611,11 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 	kpnp_entity e = x->e;
 	kpnp_snapenc_memo_key k = {e.v, 0u, x->n.h, 0u, due_event(w, e, cls)};
 	kpnp_tickstore_row rb;
-	const bool no_hold = missed(w, e, x->b);
-	const bool base = from_base(w, x, cls, no_hold, &rb);
+	const bool miss = missed(w, e, x->b);
 	se_rec rec;
 	kpnp_result r;
 
-	if (base) {
+	if (from_base(w, x, cls, miss, &rb)) {
 		if (k.ev == 0u && kpnp_tickstore_ref_eq(x->b, x->n)) {
 			return kpnp_tickstore_snap_add(w->ts, e, x->n);
 		}
@@ -630,7 +631,7 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 		if (same) {
 			return kpnp_tickstore_snap_add(w->ts, e, x->n);
 		}
-		return no_hold ? remove_past_full(w, e, x->b) : hold(w, e, x->b);
+		return miss ? remove_past_full(w, e, x->b) : hold(w, e, x->b);
 	}
 	r = fresh_record(w, &k, cls, &rec, false);
 	if (r != KPNP_OK) {
@@ -643,7 +644,7 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 	if (r == KPNP_OK) {
 		size_t before = w->put.tally.records;
 
-		r = no_hold ? place_or_remove(w, x, &rec) : place(w, e, &rec, x->b, x->n);
+		r = miss ? place_or_remove(w, e, &rec, x->b, x->n) : place(w, e, &rec, x->b, x->n);
 		if (k.ev != 0u && w->put.tally.records != before) {
 			w->put.tally.events++;
 		}
@@ -885,10 +886,9 @@ static kpnp_result stage_record(void *user, kpnp_snapenc_note *t, kpnp_mspan roo
 	return KPNP_OK;
 }
 
-/* Note t placed: its staged record when it was taken and its part has room (place), else held as the base has it
-   (a held record loses its "event", 16), or removed when it is not to be held (no_hold) and its record is not sent. A
-   record taken fits its part (the selection holds the removals of the entities not to be held in the budget), so place
-   does not hold such an entity here. */
+/* Note t placed: its staged record when it was taken and its part has room, else held as the base has it (a held
+   record loses its "event", 16), or, when it is not to be held (no_hold), removed even past full parts
+   (remove_past_full). */
 static kpnp_result place_note(se_walk *w, kpnp_snapenc_note *t)
 {
 	bool due = (t->key & KPNP_SNAPENC_KEY_EVENT) != 0u;
@@ -901,12 +901,12 @@ static kpnp_result place_note(se_walk *w, kpnp_snapenc_note *t)
 	}
 	if (t->what != KPNP_SNAPENC_NOTE_TAKEN) {
 		w->put.tally.events_lost += due && t->what == KPNP_SNAPENC_NOTE_CAND ? 1u : 0u;
-		return t->no_hold ? removed(w, t->e, t->b) : hold(w, t->e, t->b);
+		return t->no_hold ? remove_past_full(w, t->e, t->b) : hold(w, t->e, t->b);
 	}
 	memset(&rec, 0, sizeof rec);
 	rec.bytes = kpnp_span_of(w->enc->mem.stage + t->at, t->len);
 	rec.baseline = t->start == KPNP_START_BASELINE;
-	r = place(w, t->e, &rec, t->b, t->n);
+	r = t->no_hold ? place_or_remove(w, t->e, &rec, t->b, t->n) : place(w, t->e, &rec, t->b, t->n);
 	t->what = w->put.tally.records != before ? t->what : (uint8_t)KPNP_SNAPENC_NOTE_CAND; /* held: it ages */
 	w->put.tally.events += due && t->what == KPNP_SNAPENC_NOTE_TAKEN ? 1u : 0u;
 	w->put.tally.events_lost += due && t->what == KPNP_SNAPENC_NOTE_CAND ? 1u : 0u;
