@@ -30,24 +30,7 @@
 #define STABLE 40u        /* ticks in which nothing changes: the client holds every row, its base is recent */
 #define FILLERS 100u      /* the entities that change at every tick in the case without hold-back's memory */
 #define MTU_STEPS 32u     /* the sizes of part it tries, from the least mtu up */
-#define ROOM_STEPS (MTU_STEPS / 2u) /* the least of those whose room holds the removal (its case says why) */
-
-/* The most share, in 256-byte steps, that gives the encoder no hold-back memory but holds the store. */
-static size_t unranked_share(void)
-{
-	size_t share = least_share(FRESH, 1u, BUDGET_RANKED) - 256u;
-
-	TEST_ASSERT(effect_of(FRESH, 1u, share) == BUDGET_UNRANKED);
-	return share;
-}
-
-/* The caller's budget of share bytes for the store: the encoder has no hold-back memory. Set before the first tick. */
-static void budget_small(size_t share)
-{
-	kpnp_server *s = g_r.s.s;
-
-	s->tick_budget = share + 2u * s->max_conn * s->block_budget;
-}
+#define REMOVED_AT 22u    /* of MTU_STEPS sizes: all but the 10 where the 9-byte records leave under 3 bytes */
 
 /* Ticks in which nothing changes. */
 static void quiet(size_t ticks)
@@ -157,7 +140,7 @@ static unranked_leave unranked_leave_with(uint32_t extra, size_t share)
 	float px = 0.0f;
 
 	open_fresh(KPNP_MTU_MIN + extra, 1u);
-	budget_small(share);
+	set_store_share(share);
 	vis_fillers(FILLERS);
 	mover_set(100.0f, MOVER_OLD);
 	fillers_move(0u);
@@ -186,13 +169,9 @@ static unranked_leave unranked_leave_with(uint32_t extra, size_t share)
 	return out;
 }
 
-/* 8.4: the rule with no base. The mover's removal is sent and the client's acknowledgements are lost; in the snapshots
-   after it the fillers change and fill the part, and the mover's removal is written after them wherever the records
-   leave room for it, so that the client shows the mover absent, snapshot after snapshot. Where they leave none it is
-   held as the base has it. The fillers' records take 9 bytes each in every snapshot and the removal 3 (the step from
-   the last filler and a byte), so the room left falls short of it at 3 of every 9 sizes of part: the removal fits at
-   22 of the 32 tried. ROOM_STEPS, half of them, fails a server that holds the mover whenever a record filled the
-   part, with a margin of 6 below the 22. */
+/* 8.4, the rule with no base: the mover's removal is sent, the acknowledgements are lost, and the fillers then fill
+   the part in every snapshot. The removal is written after them wherever 3 bytes are left, which the 9-byte records
+   leave at REMOVED_AT of the sizes tried; a server that holds the mover whenever a record filled the part gets 0. */
 static void removal_sent_then_left_out_unranked(void)
 {
 	size_t extra;
@@ -207,8 +186,8 @@ static void removal_sent_then_left_out_unranked(void)
 		removed_throughout += r.settled && r.late == r.late_all && r.late_all != 0u ? 1u : 0u;
 	}
 	TEST_CHECK_(settled == MTU_STEPS, "%u of %u runs settled", (unsigned)settled, (unsigned)MTU_STEPS);
-	TEST_CHECK_(removed_throughout >= ROOM_STEPS, "the mover was removed in every late snapshot at %u of %u sizes "
-	            "of part", (unsigned)removed_throughout, (unsigned)MTU_STEPS);
+	TEST_CHECK_(removed_throughout == REMOVED_AT, "the mover was removed in every late snapshot at %u of %u sizes "
+	            "of part, not %u", (unsigned)removed_throughout, (unsigned)MTU_STEPS, (unsigned)REMOVED_AT);
 }
 
 /* The removal's snapshot is lost: the client never saw it and still has the mover, but the store kept the snapshot,
@@ -511,9 +490,8 @@ static void many_leave_at_once(void)
 }
 
 /* Acknowledgements withheld for 40 ticks while the mover leaves and returns: no fault, and a mover that a completed
-   snapshot did not hold is never shown again with a row older than the tick: it is absent, or whole. A guard over a
-   long run: the mover's class has a fresh field, whose returning entity is removed when its record is left out even
-   without the rule for every class, so a server without that rule passes it too. */
+   snapshot did not hold is never shown again with a row older than the tick. A guard over a long run: the mover's
+   class has a fresh field, so this does not test the removal of a class without one. */
 static void withheld_acknowledgements(void)
 {
 	size_t all;

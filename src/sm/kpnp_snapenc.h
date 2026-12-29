@@ -53,13 +53,13 @@
    has waited the most snapshots; ties to the lower entity number. Each choice holds in the budget the removal of
    every entity that the client may have removed after the base and that is not yet taken, so that its removal fits
    when its record does not. The first that does not fit ends the choice; the records taken are placed in rising
-   order, and one its part has no room for after all is held back too. Each entity's state, two bytes an entity
-   number at the start of the client's block in the tick store, is its run or its wait (kpnp_snapenc_impl.h). A
-   snapshot whose base already holds the entity's newest row keeps its run or its wait going; a state of 0 stays 0.
-   A wait in such a snapshot that ranks above a record the snapshot took by age is owed its turn
-   (KPNP_SNAPENC_TURN), kept while it waits and cleared when it is taken. The rule without a base is used instead,
-   counted in unranked, when the encoder has no work array (config.entities 0), the client's block does not hold the
-   states, or the walk meets an entity number at or above config.entities.
+   order, and one its part has no room for after all is held back too, or removed when it is not to be held. Each
+   entity's state, two bytes an entity number at the start of the client's block in the tick store, is its run or
+   its wait (kpnp_snapenc_impl.h). A snapshot whose base already holds the entity's newest row keeps its run or its
+   wait going; a state of 0 stays 0. A wait in such a snapshot that ranks above a record the snapshot took by age is
+   owed its turn (KPNP_SNAPENC_TURN), kept while it waits and cleared when it is taken. The rule without a base is
+   used instead, counted in unranked, when the encoder has no work array (config.entities 0), the client's block
+   does not hold the states, or the walk meets an entity number at or above config.entities.
 
    Bound. With the figures constant (U the budget less the removals of the entities not to be held as the base has
    them, U' = U - cap x (the largest bound - 1) after the part ends' loss, C the candidates' bytes of in-part
@@ -71,9 +71,9 @@
    shows values at most g - 1 snapshots older than its newest until its next turn, and one dropped while protected
    (displaced by a due "event", or by a record that grew) shows its value from before its run until then. Without a
    base the parts are packed to the last byte; with one, the choice is made against a conservative budget, so the
-   first snapshot with a base can take fewer records than the one before it sent without one. The removals taken off
-   U are counted at their largest (the entity number's varint and a byte, where a part writes the step's), so many
-   of them leave the records less room than the bytes need.
+   first snapshot with a base can take fewer records than the one before it sent without one. Each removal taken off
+   U is counted as its entity number's varint and a byte, though a part writes only the step from the entity
+   before; many removals so leave the records less room than the bytes written need.
 
    Faults. KPNP_E_LIMIT with out->fault filled, and nothing kept: an entity number in visible at or above the
    client's "max_entities" (7.6), the value of an entity field (7.3, encoding 5) a record would send at or above it,

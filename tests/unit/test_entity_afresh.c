@@ -51,11 +51,7 @@ static bool marked_after(uint32_t e, uint64_t row_tick)
 /* The rows the server's store has copied from the tick before (kpnp_tickstore_tick_same) so far. */
 static uint64_t rows_copied(void)
 {
-	kpnp_tickstore_stats st;
-
-	memset(&st, 0, sizeof st);
-	kpnp_tickstore_stats_get(kpnp_srv_ticks(g_r.s.s), &st);
-	return st.rows_copied;
+	return store_stats().rows_copied;
 }
 
 /* ---- what the client holds ---- */

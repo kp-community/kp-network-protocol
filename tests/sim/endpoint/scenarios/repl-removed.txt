@@ -8,7 +8,7 @@
 # client starts from stale fresh values (stale_starts, and held_starts where it was held, which only happens when
 # even the removal does not fit), and holds a removed entity to the bound as a held one. h0 is on a short link and
 # sees every entity, so none returns to it.
-# No client is shown again an entity it had removed (removal_starts and removal_stale, esim_repl.h).
+# No snapshot shows a client, from its base's row, an entity the client had removed (removal_starts, esim_repl.h).
 scenario: repl-removed
 seed: 33
 

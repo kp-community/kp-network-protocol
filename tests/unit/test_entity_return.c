@@ -35,15 +35,6 @@
 #define CONNS 64u      /* the connections of the server whose caller sets a budget */
 #define STORE_SMALL ((size_t)300000u) /* a store share that holds the store but not hold-back's memory */
 
-/* The hold-back memory of the encoder is there (the default budget) or not (a budget that holds the store but not
-   that): set before the first tick, as the budget the caller gave. */
-static void budget_small(void)
-{
-	kpnp_server *s = g_r.s.s;
-
-	s->tick_budget = STORE_SMALL + 2u * s->max_conn * s->block_budget;
-}
-
 /* The encoder's counts so far. */
 static kpnp_snapenc_stats enc_stats(void)
 {
@@ -72,7 +63,7 @@ static void reproduction(bool hold)
 
 	open_fresh(0u, 0u);
 	if (!hold) {
-		budget_small();
+		set_store_share(STORE_SMALL);
 	}
 	step_view(100.0f, 10.0f, true);
 	TEST_CHECK_(hold_back_memory() == hold, "the encoder %s hold-back's memory", hold ? "has" : "has not");
@@ -110,7 +101,7 @@ static void equal_row(bool hold)
 
 	open_fresh(0u, 0u);
 	if (!hold) {
-		budget_small();
+		set_store_share(STORE_SMALL);
 	}
 	step_view(100.0f, 10.0f, true);
 	TEST_CHECK_(hold_back_memory() == hold, "the encoder %s hold-back's memory", hold ? "has" : "has not");
@@ -508,7 +499,7 @@ static void caller_budget_is_not_raised(void)
 	size_t fresh;
 
 	open_fresh(0u, 0u);
-	budget_small();
+	set_store_share(STORE_SMALL);
 	step_view(100.0f, 10.0f, true);
 	fresh = arena_budget();
 	TEST_CHECK_(fresh == STORE_SMALL, "arena %llu, the caller's %llu", (unsigned long long)fresh,
@@ -561,7 +552,7 @@ static unranked_return unranked_return_with(size_t fillers, size_t share)
 	float px = 0.0f;
 
 	open_fresh(KPNP_MTU_MIN, 1u);
-	g_r.s.s->tick_budget = share + 2u * g_r.s.s->max_conn * g_r.s.s->block_budget;
+	set_store_share(share);
 	vis_fillers(fillers);
 	mover_set(100.0f, 0.0f);
 	fillers_move(0u);
@@ -600,7 +591,7 @@ static unranked_return unranked_return_with(size_t fillers, size_t share)
 
 static void held_return_without_hold_back_memory(void)
 {
-	size_t share = least_share(KC_OPT_FRESH_OLD_ORIGIN, 1u, BUDGET_RANKED) - 256u; /* the most share without it */
+	size_t share = unranked_share();
 	size_t stale_at[FILLERS_MOST + 1u];
 	size_t last_removed = 0u;
 	size_t whole = 0u;

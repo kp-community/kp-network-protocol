@@ -504,14 +504,17 @@ static void judge_afresh(judge *j, uint32_t e, const esim_fresh_entry *en)
 }
 
 /* Whether a snapshot made for the client after the base, numbered below the one judged, did not hold entity e: the
-   entity returned (8.2). Every kept snapshot's record is written as it is made, and is lost only to ESIM_REPL_PRES
-   newer ones; an entity removed after a lost record breaches as neither the tick's nor the base's. */
+   entity returned (8.2). The oracle keeps the newest ESIM_REPL_PRES of them, twice the most a base lies below its
+   snapshot (8.3); a number it no longer has is a breach. */
 static bool returned_since(const judge *j, uint32_t e)
 {
 	uint64_t k;
 
 	for (k = j->b + 1u; k < j->n && k - j->b <= ESIM_REPL_PRES; k++) {
-		if (j->rp->pnum[k % ESIM_REPL_PRES] == k && !bit_of(pres_set(j->r, j->rp, k, false), e)) {
+		if (j->rp->pnum[k % ESIM_REPL_PRES] != k) {
+			esim_breach(j->w, "%s: snapshot %" PRIu64 ": the oracle no longer has snapshot %" PRIu64,
+				j->p->cfg->name, j->n, k);
+		} else if (!bit_of(pres_set(j->r, j->rp, k, false), e)) {
 			return true;
 		}
 	}

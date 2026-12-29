@@ -3,7 +3,7 @@
 # entities as their base had them for a streak of snapshots, never longer than the bound. A step-back after a run
 # of at least g fresh snapshots is at most g - 1 deep. g is 2 here (a round trip of 120 ms at a snapshot every
 # 100 ms), so an entity held back is taken again within the bound and g - 1 snapshots: 35.
-# No client is shown again an entity it had removed (removal_starts, esim_repl.h).
+# No snapshot shows a client, from its base's row, an entity the client had removed (removal_starts, esim_repl.h).
 scenario: repl-8-holdback
 seed: 3
 

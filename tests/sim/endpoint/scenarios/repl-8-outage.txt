@@ -12,7 +12,7 @@
 # client slots, 8 connections and 8 pending, and each of the 2,048 entity numbers: what kpnp_tickstore_presence_bytes
 # gives for those figures). A budget raised by those 65,536 alone gives the blocks half of them and the store two pages
 # fewer: every base is then evicted a tick earlier.
-# No client is shown again an entity it had removed (removal_starts, esim_repl.h).
+# No snapshot shows a client, from its base's row, an entity the client had removed (removal_starts, esim_repl.h).
 scenario: repl-8-outage
 seed: 7
 

@@ -491,7 +491,7 @@ typedef enum budget_effect {
 	BUDGET_RANKED    /* the tick is taken, with hold-back's memory */
 } budget_effect;
 
-/* The store of the server now. */
+/* The statistics of the server's store now. */
 static inline kpnp_tickstore_stats store_stats(void)
 {
 	kpnp_tickstore_stats st;
@@ -516,11 +516,21 @@ static inline size_t presence_part(void)
 static size_t g_presence_seen;
 static size_t g_fixed_seen;
 
-/* What a level of opts on a server of conns connections, whose caller set a tick_store_budget with the store a
-   share of "share" bytes, has at its first tick. */
+#define SHARE_STEP 256u /* the step, in bytes, in which least_share finds a store share */
+
+/* The caller's tick_store_budget that leaves the store share bytes beside the level blocks; set before the first
+   tick. */
+static inline void set_store_share(size_t share)
+{
+	kpnp_server *s = g_r.s.s;
+
+	s->tick_budget = share + 2u * s->max_conn * s->block_budget;
+}
+
+/* The effect of a tick_store_budget that leaves the store "share" bytes, at the first tick of a level of opts on a
+   server of conns connections. */
 static inline budget_effect effect_of(uint32_t opts, size_t conns, size_t share)
 {
-	kpnp_server *s;
 	budget_effect e = BUDGET_NOMEM;
 
 	memset(&g_r, 0, sizeof g_r);
@@ -529,8 +539,7 @@ static inline budget_effect effect_of(uint32_t opts, size_t conns, size_t share)
 	TEST_ASSERT(krepl_enter(&g_r) == KPNP_OK);
 	g_r.hooks = &HOOKS;
 	level_with(opts);
-	s = g_r.s.s;
-	s->tick_budget = share + 2u * s->max_conn * s->block_budget;
+	set_store_share(share);
 	if (tick_only(1u) == KPNP_OK) {
 		e = hold_back_memory() ? BUDGET_RANKED : BUDGET_UNRANKED;
 		g_presence_seen = presence_part();
@@ -540,14 +549,14 @@ static inline budget_effect effect_of(uint32_t opts, size_t conns, size_t share)
 	return e;
 }
 
-/* The least share, in 256-byte steps, from which a level of opts has at least the effect "least". */
+/* The least share, in steps of SHARE_STEP, from which a level of opts has at least the effect "least". */
 static inline size_t least_share(uint32_t opts, size_t conns, budget_effect least)
 {
 	size_t lo = 0u;
 	size_t hi = (size_t)8 << 20;
 
 	TEST_ASSERT(effect_of(opts, conns, lo) < least && effect_of(opts, conns, hi) >= least);
-	while (hi - lo > 256u) {
+	while (hi - lo > SHARE_STEP) {
 		size_t mid = lo + (hi - lo) / 2u;
 
 		if (effect_of(opts, conns, mid) >= least) {
@@ -557,6 +566,16 @@ static inline size_t least_share(uint32_t opts, size_t conns, budget_effect leas
 		}
 	}
 	return hi;
+}
+
+/* The most share, in steps of SHARE_STEP, that holds the store but gives the encoder no hold-back memory, on a level
+   whose old origin is fresh and a server of one connection. */
+static inline size_t unranked_share(void)
+{
+	size_t share = least_share(KC_OPT_FRESH_OLD_ORIGIN, 1u, BUDGET_RANKED) - SHARE_STEP;
+
+	TEST_ASSERT(effect_of(KC_OPT_FRESH_OLD_ORIGIN, 1u, share) == BUDGET_UNRANKED);
+	return share;
 }
 
 /* The class the pair's client's latest snapshot gives the mover; UINT32_MAX when it holds none. */

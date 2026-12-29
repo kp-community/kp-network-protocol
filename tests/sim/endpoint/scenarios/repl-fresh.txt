@@ -13,7 +13,7 @@
 # arrived where that was not the newest (7 here). The level change at 8 s starts every client afresh. The bounds
 # show each part: s0 judges about a third of the others' snapshots, b0 completes snapshots with no base in mid-level,
 # and the entries with fresh values pass what the first snapshots of the two levels give (2 x 4 x 60).
-# No client is shown again an entity it had removed (removal_starts, esim_repl.h).
+# No snapshot shows a client, from its base's row, an entity the client had removed (removal_starts, esim_repl.h).
 scenario: repl-fresh
 seed: 15
 

@@ -14,7 +14,8 @@
 # later one is made on the base before it: an entity present in the one after it, and absent in the one before, still
 # starts afresh. h0 is on a link of 5 ms: each snapshot it completes has the one before as its base, no snapshot
 # between, and no entity of it returns.
-# No client is shown again an entity it had removed (removal_starts, esim_repl.h): no client of this scene is held back.
+# No snapshot shows a client, from its base's row, an entity the client had removed (removal_starts, esim_repl.h).
+# No client of this scene is held back.
 scenario: repl-return
 seed: 31
 
