@@ -8,6 +8,13 @@
 # client starts from stale fresh values (stale_starts, and held_starts where it was held, which only happens when
 # even the removal does not fit), and holds a removed entity to the bound as a held one. h0 is on a short link and
 # sees every entity, so none returns to it.
+# A snapshot that shows an entity as its base has it, which the client's snapshot before did not show, starts the
+# entity again from a row older than any the client has had since it removed it (removal_starts, and removal_stale
+# where its fresh values are older than the base's row as the server stored it). The server holds it so only where
+# not even its removal fits: in a snapshot whose parts were full (removal_full, a snapshot that held a record back at
+# as many parts as the client allows). removal_open counts the starts outside such a snapshot, and is 0 where the rule
+# holds. The shown-then-removed count (shown_removed) is the entities that a snapshot removed, though the client's
+# snapshot before showed them.
 scenario: repl-removed
 seed: 33
 
@@ -37,8 +44,10 @@ expect world held_starts = 0
 expect world stale_starts = 0
 expect h0 returned_removed = 0
 expect world no_room = 0
+# a start outside a snapshot of full parts is the rule failing
+expect world removal_open = 0
 
 # pinned with the returns read against 8.2: each record sent whole is for an entity its base held and a snapshot
 # made for the client above the base lacked, with the world's fresh values; each removal is of such an entity; none
 # is held
-hash: 80b2f36bae9662418b4f5032b94164611a94cdc54c6fd8c7b0ea1e9f26c9707d
+hash: pending

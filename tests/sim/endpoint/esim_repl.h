@@ -81,8 +81,10 @@
    that did not get the late table's TABLE event and every TABLE_SET of it), enc_entities, unranked, from_baseline,
    client_peak
    (the store's most for one client), c_diag (the clients' diagnostics), no_room (KPNP_DIAG_SNAP_NO_ROOM on the clients
-   still open), server_over (the server allocator's peak above its fixed part, the default tick_store_budget and each
-   connection's arena and two level blocks; 0 within), c_closed, incomplete, direct_dropped, events_dropped (the
+   still open), server_over (the server allocator's peak above its fixed part, the default tick_store_budget, the
+   bytes the store's presence takes for the server's client slots and entity numbers
+   (kpnp_tickstore_presence_bytes, which the default leaves out) and each connection's arena and two level blocks;
+   0 within), c_closed, incomplete, direct_dropped, events_dropped (the
    clients'), first_based (first snapshots of a level after the first that had a base), cap4 (snapshots made at four
    parts with a base), parts_max, kept_max (the most snapshots a client held at once), above_max (entities at or above a
    client's max_entities in a held snapshot), read (snapshots whose public read was compared), new_entries (entities
@@ -98,7 +100,19 @@
    record was left out and that were removed; the ones held back, 8.4, where not even the removal fitted; and of
    those, the ones the client's snapshot before did not show, with fresh values that are not the tick's; and the
    entities shown that the client's snapshot before did not show, with fresh values that are not the tick's, a held
-   return apart: zero where the rule holds). The line "expect <client> <fact>" gives the fact of one client. */
+   return apart: zero where the rule holds). removal_starts, removal_stale, removal_full and removal_open (in every
+   world: the entities a snapshot shows as its base's row, its record held back, that the client's snapshot before
+   did not show, whether or not the tick holds them: the client shows again, from a row older than any it has had
+   since, an entity it had removed; of those, with fresh values (a world with fresh fields) that are not the world's
+   at the base's tick; those in a snapshot whose parts were full, which the judge takes to be one made with a record
+   held back at as many parts as min(max_parts, 4), as cap4 has it (it cannot see the room left in the last part, so
+   removal_full is an upper bound of the starts that the removal not fitting excuses, and removal_open, the rest, is
+   the strict figure)), and
+   shown_removed (the entities the tick holds that a snapshot removed and the client's snapshot before showed: shown
+   once and gone), waits (the runs of snapshots that an entity was held, ended by a snapshot that shows it fresh),
+   wait_median and wait_p95 (the median and the 95th percentile of their lengths; streak is the longest run, ended
+   or not) and gone_max (the most entities one snapshot lacks that its base holds). The line "expect <client> <fact>"
+   gives the fact of one client. */
 
 #ifndef ESIM_REPL_H
 #define ESIM_REPL_H
@@ -123,6 +137,7 @@
 #define ESIM_REPL_PARTS 64u  /* the parts of a snapshot the dump keeps */
 #define ESIM_REPL_UNIT_BYTES 8u /* a unit the server's engine sends: protocol 32's temporary entity, an explosion */
 #define ESIM_REPL_FRESH_MAX 16u /* the fresh fields of the entity class that the judge follows */
+#define ESIM_REPL_WAITS 64u     /* the waits counted by length: a longer one is counted in the last */
 
 /* One tick of the world as the oracle keeps it. tick 0: unused. */
 typedef struct esim_tickrec {
@@ -143,6 +158,7 @@ typedef struct esim_made {
 	uint64_t player;    /* the player's digest */
 	uint64_t input;     /* the newest command applied, as the view gave it */
 	uint64_t held;      /* the records the server held back (white-box: the encoder's count) */
+	bool full;          /* its parts were full: a record held back, at as many parts as the limits allow */
 	uint8_t *vis;       /* [edicts / 8 + 1]: the visible list as a bit set */
 } esim_made;
 
@@ -186,6 +202,17 @@ typedef struct esim_rcount {
 	                            are not the tick's: the client starts from stale values */
 	uint64_t stale_starts;   /* entities not in the client's snapshot before, shown with fresh values that are not the
 	                            tick's, and not held back: the rule failing */
+	uint64_t removal_starts; /* entities shown as the base's row (held back) that the client's snapshot before did not
+	                            show: an entity the client had removed, shown again from an older row */
+	uint64_t removal_stale;  /* of those, with fresh values that are not the world's at the base's tick */
+	uint64_t removal_full;   /* of those, in a snapshot whose parts were full (esim_made.full) */
+	uint64_t removal_open;   /* and the rest: removal_starts less removal_full */
+	uint64_t shown_removed;  /* entities the tick holds that the snapshot removed and the client's snapshot before
+	                            showed */
+	uint64_t gone_max;       /* the most entities a snapshot lacks that its base holds */
+	uint64_t waits;          /* the waits ended (wait_hist's sum), and their median and 95th percentile */
+	uint64_t wait_median, wait_p95;
+	uint64_t wait_hist[ESIM_REPL_WAITS]; /* the waits ended by length in snapshots (streak): the last holds the longer */
 } esim_rcount;
 
 /* One peer's side of the world: the server's engine's and the client's engine's. */
@@ -305,6 +332,8 @@ typedef struct esim_repl {
 	size_t server_fixed;       /* the server allocator's live bytes once the first level was begun */
 	uint64_t per_min;          /* the fewest records a ranked snapshot took; UINT64_MAX: none */
 	uint64_t cand_max;         /* the most candidates of a ranked snapshot */
+	uint64_t enc_parts;        /* the encoder's parts and held records counted when the last snapshot was recorded */
+	uint64_t enc_held;
 	uint64_t ring_max;         /* the most ticks kept at once that a made view still names */
 	esim_rend end;
 	esim_dump dump;

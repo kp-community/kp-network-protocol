@@ -13,7 +13,10 @@
 #                      and a recording played back; fresh old origins held to the base and to the world (after a
 #                      class change too) and beam rows must each have been judged.
 #   peer.pair.kingpin_loss  the same classes on a lossy link: an entity that returns to a client's view after a snapshot
-#                      without it shows the world's old origin, or the base's where its record was held back.
+#                      without it shows the world's old origin, or the base's where its record was held back; and no
+#                      entity is shown again as the base has it after the client's snapshot before did not show it
+#                      (the judge fails on one, naming the entity and the snapshot: the clients state no rate and no
+#                      parts here, so no snapshot is excused).
 #   peer.pair.cut      clients stating 64 entities against a world numbered to 127: the server cuts each view (it
 #                      must have left some out) and the judge expects the cut, with no protocol error.
 #   peer.pair.slow_files  files at a rate the snapshots nearly fill, judged by progress (peer_client.c): every file
@@ -59,7 +62,9 @@ kpnp_add_peer_pair(kingpin --clients 2 --seconds 3 --seed 14 --classes kingpin -
 set_tests_properties(peer.pair.kingpin PROPERTIES PASS_REGULAR_EXPRESSION
 	"the base's [1-9][0-9]*, the world's [1-9][0-9]* \\(a class change [1-9][0-9]*\\); beam rows [1-9][0-9]*.*\"ok\":true")
 # the same classes on a link that loses and delays: an entity that returns to a client's view after the base shows the
-# world's old origin, which the base's would not give; some entity returns in the run
+# world's old origin, which the base's would not give, or is removed, and none is shown again as the base has it after
+# the client's snapshot before did not show it (the judge fails the run on one: "ok":true below holds none); some
+# entity returns in the run
 kpnp_add_peer_pair(kingpin_loss --clients 2 --seconds 3 --seed 16 --classes kingpin --link lossy)
 set_tests_properties(peer.pair.kingpin_loss PROPERTIES PASS_REGULAR_EXPRESSION
 	"beam rows [1-9][0-9]*, returned [1-9][0-9]*.*\"ok\":true")
