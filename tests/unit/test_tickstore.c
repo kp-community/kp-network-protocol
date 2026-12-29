@@ -209,6 +209,48 @@ static void create_refusals(void)
 	store_close();
 }
 
+/* The presence bytes are two for each client slot and entity number, whatever the switch says and whatever the budget. */
+static void presence_bytes_formula(void)
+{
+	static const size_t clients[2] = {32u, 128u};
+	static const size_t entities[2] = {2048u, 8192u};
+	static const size_t want[4] = {131072u, 524288u, 524288u, 2097152u};
+	size_t i;
+	size_t j;
+	kpnp_tickstore_config on;
+	kpnp_tickstore_config off;
+	kpnp_tickstore_config c;
+	const bool narrow = SIZE_MAX <= UINT32_MAX; /* a variable: the test is decided at run time */
+
+	for (i = 0u; i < 2u; i++) {
+		for (j = 0u; j < 2u; j++) {
+			off = config(BIG_BUDGET, clients[i], entities[j], 0u);
+			on = off;
+			on.presence = true;
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&on) == want[i * 2u + j]);
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&off) == want[i * 2u + j]);
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&on) ==
+			           kpnp_tickstore_fixed_bytes(&on) - kpnp_tickstore_fixed_bytes(&off));
+			off.budget = 1u; /* nothing here depends on the budget or the page */
+			off.page_bytes = 12345u;
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&off) == want[i * 2u + j]);
+		}
+	}
+	c = config(BIG_BUDGET, 0u, ENTITIES, 0u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	c = config(BIG_BUDGET, 2u, 1u, 0u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	c = config(BIG_BUDGET, 2u, (size_t)KPNP_TICKSTORE_ENTITIES_MAX + 1u, 0u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(NULL) == 0u);
+	if (narrow) {
+		c = config(BIG_BUDGET, (size_t)1 << 20, (size_t)1 << 12, 0u); /* 2^33 bytes */
+		TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	} else {
+		printf("presence_bytes_formula: the product past SIZE_MAX is out of reach on a 64-bit build; skipped\n");
+	}
+}
+
 /* A tick is kept or refused whole: a dropped one leaves the newest, its rows and its events as they were. */
 static void tick_kept_or_refused_whole(void)
 {
@@ -1524,6 +1566,7 @@ static void allocation_sweep(void)
 
 TEST_LIST = {
 	{"create_refusals", create_refusals},
+	{"presence_bytes_formula", presence_bytes_formula},
 	{"tick_kept_or_refused_whole", tick_kept_or_refused_whole},
 	{"newest_event_per_entity", newest_event_per_entity},
 	{"afresh_marks", afresh_marks},

@@ -220,13 +220,18 @@ static size_t presence_bytes(const kpnp_tickstore_config *cfg)
 	return cfg->presence ? cfg->entities * sizeof(kpnp_tickstore_run) : 0u;
 }
 
-/* The bytes of every client slot's presence, each product checked. */
-static bool presence_total(const kpnp_tickstore_config *cfg, size_t *out)
+/* The bytes of every client slot's presence when on (none otherwise), each product checked. */
+static bool presence_product(const kpnp_tickstore_config *cfg, bool on, size_t *out)
 {
 	size_t slot = 0u;
 
-	return add_mul(&slot, cfg->entities, cfg->presence ? sizeof(kpnp_tickstore_run) : 0u) &&
-	       add_mul(out, cfg->clients, slot);
+	return add_mul(&slot, cfg->entities, on ? sizeof(kpnp_tickstore_run) : 0u) && add_mul(out, cfg->clients, slot);
+}
+
+/* The bytes of every client slot's presence for cfg->presence, each product checked. */
+static bool presence_total(const kpnp_tickstore_config *cfg, size_t *out)
+{
+	return presence_product(cfg, cfg->presence, out);
 }
 
 /* Every product and sum checked: a configuration whose fixed part passes the largest size_t has none. */
@@ -265,6 +270,16 @@ size_t kpnp_tickstore_fixed_bytes(const kpnp_tickstore_config *cfg)
 	ts_layout l;
 
 	return page != 0u && layout_of(cfg, page, &l) ? l.total : 0u;
+}
+
+size_t kpnp_tickstore_presence_bytes(const kpnp_tickstore_config *cfg)
+{
+	size_t n = 0u;
+
+	if (!config_ok(cfg) || !presence_product(cfg, true, &n) || n > SIZE_MAX - ALIGN_FIXED) {
+		return 0u;
+	}
+	return round_to(n, ALIGN_FIXED);
 }
 
 /* ---- pages ---- */
