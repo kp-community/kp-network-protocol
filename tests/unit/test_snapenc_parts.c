@@ -1251,6 +1251,105 @@ static void selection(void)
 	g_stage_len[1] = 3u;
 }
 
+/* A flagged removal (no_hold: the entity may have been removed at the client since the base): its bound is in the
+   reserve, so that the records taken leave room for it; it is taken at no cost when its turn comes, as its bound is the
+   reserve's; and a reserve above the budget takes nothing, with no error. */
+static void selection_with_removals_owed(void)
+{
+	static const uint16_t flat[7] = {0u, 0u, 0u, 0u, 0u, 0u, 0u};
+	kpnp_snapenc_sel s;
+	size_t e;
+
+	for (e = 1u; e <= 7u; e++) {
+		g_stage_len[e] = 3u; /* bound 4 */
+	}
+	g_stage_len[7] = 1u; /* the removal: bound 2 */
+	s = sel_of(flat, 18u, 1u);
+	g_notes[6].no_hold = true;
+	s.reserve.sum = 2u;
+	s.reserve.most = 2u;
+	CHECK_R(kpnp_snapenc_select(&s), KPNP_OK);
+	TEST_CHECK_(s.ranked && taken_mask() == 0x1Eu, "records of 18 less the reserve of 2: taken %x", taken_mask());
+	s = sel_of(flat, 18u, 1u);
+	g_notes[6].no_hold = true;
+	g_notes[6].key = kpnp_snapenc_key(true, 0u, 1u, g_notes[6].e); /* its turn comes first */
+	s.reserve.sum = 2u;
+	s.reserve.most = 2u;
+	CHECK_R(kpnp_snapenc_select(&s), KPNP_OK);
+	TEST_CHECK_(taken_mask() == 0x9Eu, "the removal at no cost: taken %x", taken_mask());
+	s = sel_of(flat, 18u, 1u);
+	g_notes[6].no_hold = true;
+	s.reserve.sum = 100u;
+	s.reserve.most = 2u;
+	CHECK_R(kpnp_snapenc_select(&s), KPNP_OK);
+	TEST_CHECK_(s.ranked && taken_mask() == 0u, "a reserve above the budget: taken %x", taken_mask());
+	g_stage_len[7] = 3u;
+}
+
+/* The entity that is not changed by any tick of the reserve's cases: it keeps the frame of its first row. */
+#define STILL 21u
+
+/* A tick of entities 1 to STILL: all change but STILL, whose row is the same at every tick. */
+static void tick_still(uint64_t t)
+{
+	const kpnp_class *cls = g->cls[KC_ENTITY + 1u];
+	size_t ev_ix = kpnp_rowpack_kept_out(cls);
+	size_t e;
+
+	CHECK_R(kpnp_tickstore_tick_begin(g->ts, kpnp_tick_of(t)), KPNP_OK);
+	for (e = 1u; e <= STILL; e++) {
+		g->row[0].v = e == STILL ? 7000u : t * 1000u + e;
+		if (ev_ix != KPNP_ROWPACK_NONE) {
+			g->row[ev_ix].v = 0u;
+		}
+		CHECK_R(kpnp_tickstore_tick_row(g->ts, kpnp_entity_of((uint32_t)e), cls, g->row), KPNP_OK);
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g->ts, true), KPNP_OK);
+}
+
+/* The records snapshot 4 takes in a room of room body bytes, when the still entity is visible throughout (leaves
+   false) or is out of the view in snapshot 3, a kept snapshot, and back in 4, on the base that holds it: nothing to
+   send for it, and no part of the room taken for a removal it will not need. */
+static uint64_t records_with_return(bool leaves, size_t room)
+{
+	uint64_t records = 0u;
+
+	g_room = 40u;
+	if (!open_work(MAX_ENTITIES, MAX_ENTITIES)) {
+		TEST_CHECK(close_work());
+		return 0u;
+	}
+	tick_still(1u);
+	CHECK_R(make_one(1u, 0u, STILL), KPNP_OK);
+	tick_still(2u);
+	g_room = 4000u;
+	CHECK_R(make_one(2u, 1u, STILL), KPNP_OK);
+	tick_still(3u);
+	CHECK_R(make_one(3u, 2u, leaves ? STILL - 1u : STILL), KPNP_OK);
+	tick_still(4u);
+	g_room = room;
+	CHECK_R(make_one(4u, 2u, STILL), KPNP_OK);
+	records = g_out.records;
+	TEST_CHECK(close_work());
+	return records;
+}
+
+/* 8.4: the reserve for the removals owed holds only what a record not taken is replaced by. An entity that returned
+   to the view with nothing to send (its row is the base's) owes no removal and takes nothing from the room: the
+   records a snapshot takes are the same whether it returned or never left, at every room. */
+static void reserve_net_zero(void)
+{
+	size_t room;
+
+	for (room = 20u; room <= 160u; room++) {
+		uint64_t away = records_with_return(true, room);
+		uint64_t home = records_with_return(false, room);
+
+		TEST_CHECK_(away == home, "room %u: %llu records after the return, %llu without it", (unsigned)room,
+		            (unsigned long long)away, (unsigned long long)home);
+	}
+}
+
 /* Notes of entities 1 to count of ent states before[] (keys of g 2), what[] each, into ages[]. */
 static void ages_of(uint16_t *ages, size_t entities, const uint16_t *before, const uint8_t *what, size_t count)
 {
@@ -1799,6 +1898,8 @@ TEST_LIST = {
 	{"late_class_held_as_the_base", late_class_held_as_the_base},
 	{"runs_survive_eviction", runs_survive_eviction},
 	{"selection", selection},
+	{"selection_with_removals_owed", selection_with_removals_owed},
+	{"reserve_net_zero", reserve_net_zero},
 	{"ages_written", ages_written},
 	{"budget_of_parts", budget_of_parts},
 	{"direct_undo_at_budget", direct_undo_at_budget},

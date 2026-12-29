@@ -251,8 +251,8 @@ uint64_t kpnp_snapenc_parts_budget(const kpnp_snapenc_parts *p)
 /* ---- hold-back with a base: the selection ---- */
 
 /* Candidate t reached: its record staged unless it is already, then taken when it fits with those taken before in l
-   (owed: l holds the removal of each candidate that returned, t's included, which a record taken is not written
-   with). */
+   (owed: l holds the removal of each flagged candidate (no_hold), t's included, which a record taken is not written
+   with; a flagged removal taken is its own, so the load is as it was). */
 static kpnp_result take(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, kpnp_snapenc_load *l, bool owed)
 {
 	size_t len = t->len;

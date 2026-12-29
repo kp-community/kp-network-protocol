@@ -209,7 +209,8 @@ static void create_refusals(void)
 	store_close();
 }
 
-/* Presence takes two bytes for each client slot and entity number, whatever cfg->presence and the budget say. */
+/* Presence takes two bytes for each client slot and entity number, whatever the budget and the page say, and the fixed
+   part holds them. */
 static void presence_bytes_formula(void)
 {
 	static const size_t clients[2] = {32u, 128u};
@@ -217,30 +218,21 @@ static void presence_bytes_formula(void)
 	static const size_t want[4] = {131072u, 524288u, 524288u, 2097152u};
 	size_t i;
 	size_t j;
-	kpnp_tickstore_config on;
 	kpnp_tickstore_config off;
 	kpnp_tickstore_config c;
 
 	for (i = 0u; i < 2u; i++) {
 		for (j = 0u; j < 2u; j++) {
 			off = config(BIG_BUDGET, clients[i], entities[j], 0u);
-			on = off;
-			on.presence = true;
-			TEST_CHECK(kpnp_tickstore_presence_bytes(&on) == want[i * 2u + j]);
 			TEST_CHECK(kpnp_tickstore_presence_bytes(&off) == want[i * 2u + j]);
-			TEST_CHECK(kpnp_tickstore_presence_bytes(&on) ==
-			           kpnp_tickstore_fixed_bytes(&on) - kpnp_tickstore_fixed_bytes(&off));
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&off) < kpnp_tickstore_fixed_bytes(&off));
 			off.budget = 1u; /* nothing here depends on the budget or the page */
 			off.page_bytes = 12345u;
 			TEST_CHECK(kpnp_tickstore_presence_bytes(&off) == want[i * 2u + j]);
 		}
 	}
 	off = config(BIG_BUDGET, 3u, 3u, 0u); /* 18 bytes, rounded to 32 */
-	on = off;
-	on.presence = true;
 	TEST_CHECK(kpnp_tickstore_presence_bytes(&off) == 32u);
-	TEST_CHECK(kpnp_tickstore_presence_bytes(&on) ==
-	           kpnp_tickstore_fixed_bytes(&on) - kpnp_tickstore_fixed_bytes(&off));
 	c = config(BIG_BUDGET, 0u, ENTITIES, 0u);
 	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
 	c = config(BIG_BUDGET, (UINT32_MAX - 2u) / KPNP_TICKSTORE_HISTORY_MAX + 1u, 2u, 0u); /* one slot too many */

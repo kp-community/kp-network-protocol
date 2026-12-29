@@ -4,9 +4,9 @@
    snapshot above the base; the entity absent from the newest snapshot or from one between; present throughout; the
    run of consecutive numbers a lost acknowledgement makes (an entity absent, then present in two snapshots, the base
    before the absence); a run of 300 (saturation at 255); the entity absent for exactly 256 snapshots and then back,
-   from every base; a base 255 and 256 below the newest; numbers that skip; a store without presence; an entity
+   from every base; a base 255 and 256 below the newest; numbers that skip; an entity
    number past the configured count; the resets of a slot and of the level; eviction under a tight budget; a
-   snapshot not kept; the fixed part with and without presence; and a seeded sweep. The answer is never false where
+   snapshot not kept; the fixed part's presence; and a seeded sweep. The answer is never false where
    the model finds the entity missing from a snapshot above the base, for any numbers; it equals the model's when the
    numbers from the base to the newest rise by one and the base is at most 255 below the newest. A base that does not
    hold the entity is outside the contract and is not asked, but for one case that shows a reset zeroed a slot. */
@@ -32,7 +32,6 @@
 #define PART_ALIGN 16u /* the fixed part's parts are multiples of this many bytes */
 
 static kpnp_tickstore *g_ts;
-static kpnp_tickstore_config g_cfg;
 static kpnp_wval g_player[KC_MAX_FIELDS];
 
 /* The model: for each slot, which numbers were kept, the entities each held, and the newest. */
@@ -40,7 +39,7 @@ static bool g_in[SLOTS][NUMS][ENTITIES];
 static bool g_kept[SLOTS][NUMS];
 static uint64_t g_last[SLOTS];
 
-static kpnp_tickstore_config config(size_t budget, size_t clients, size_t entities, bool presence)
+static kpnp_tickstore_config config(size_t budget, size_t clients, size_t entities)
 {
 	kpnp_tickstore_config c;
 
@@ -48,7 +47,6 @@ static kpnp_tickstore_config config(size_t budget, size_t clients, size_t entiti
 	c.budget = budget;
 	c.clients = clients;
 	c.entities = entities;
-	c.presence = presence;
 	return c;
 }
 
@@ -73,7 +71,6 @@ static void store_open(const kpnp_tickstore_config *cfg)
 	size_t k;
 
 	g_ts = tickfix_open(cfg);
-	g_cfg = *cfg;
 	memset(g_in, 0, sizeof g_in);
 	memset(g_kept, 0, sizeof g_kept);
 	memset(g_last, 0, sizeof g_last);
@@ -195,7 +192,7 @@ static void check_answer(size_t k, uint32_t e, uint64_t base, bool got)
 	TEST_CHECK_(!want || got, "slot %u entity %u base %llu: false, but the model finds it missing from a snapshot "
 	            "above (newest %llu)", (unsigned)k, (unsigned)e, (unsigned long long)base,
 	            (unsigned long long)g_last[k]);
-	if (g_cfg.presence && base < g_last[k] && g_last[k] - base <= 255u && model_dense(k, base)) {
+	if (base < g_last[k] && g_last[k] - base <= 255u && model_dense(k, base)) {
 		TEST_CHECK_(got == want, "slot %u entity %u base %llu: %d, the model says %d (newest %llu)", (unsigned)k,
 		            (unsigned)e, (unsigned long long)base, (int)got, (int)want, (unsigned long long)g_last[k]);
 	}
@@ -245,7 +242,7 @@ static void check_slot_every(size_t k)
    or has not begun, is answered true. */
 static void no_snapshot_above_the_base(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS + 1u, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS + 1u, ENTITIES);
 
 	store_open(&c);
 	TEST_CHECK(!absent(0u, E, 1u)); /* begun, nothing kept: the base is at or above the newest */
@@ -260,7 +257,7 @@ static void no_snapshot_above_the_base(void)
 /* The entity is missing from the newest snapshot, or from one between the base and the newest. */
 static void absent_from_the_newest_or_the_middle(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 
 	store_open(&c);
 	keep_e(0u, 1u, true);
@@ -280,7 +277,7 @@ static void absent_from_the_newest_or_the_middle(void)
 /* Present in every snapshot from every base. */
 static void present_throughout(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 	uint64_t b;
 
 	store_open(&c);
@@ -296,7 +293,7 @@ static void present_throughout(void)
    lost, so the next base is 1: absent. The base 3, which holds it, and 4 are not. */
 static void lost_snapshot_after_an_absence(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 
 	store_open(&c);
 	keep_e(0u, 1u, true);
@@ -313,7 +310,7 @@ static void lost_snapshot_after_an_absence(void)
    counts to 255, which stands for 255 or more). */
 static void run_of_300(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 	uint64_t b;
 
 	store_open(&c);
@@ -335,7 +332,7 @@ static void run_of_300(void)
    byte of the one before its return, and a base from before the absence is still absent, from every base. */
 static void absent_exactly_256_then_back(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 	uint64_t b;
 
 	store_open(&c);
@@ -359,7 +356,7 @@ static void absent_exactly_256_then_back(void)
 /* Absent for 255 and for 257, then back. */
 static void absent_255_and_257_then_back(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 
 	store_open(&c);
 	keep_e(0u, 1u, true);
@@ -379,7 +376,7 @@ static void absent_255_and_257_then_back(void)
    snapshot makes it true (it cannot tell the numbers between held it). */
 static void skipped_numbers(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 
 	store_open(&c);
 	keep_e(0u, 1u, true);
@@ -403,25 +400,10 @@ static void skipped_numbers(void)
 	store_close();
 }
 
-/* Without presence the answer is true whenever a snapshot was kept above the base, and false at or above the
-   newest. */
-static void presence_off(void)
-{
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, false);
-
-	store_open(&c);
-	keep_run(0u, 1u, 4u, true);
-	TEST_CHECK(absent(0u, E, 1u) && absent(0u, E, 3u));
-	TEST_CHECK(!absent(0u, E, 4u) && !absent(0u, E, 5u));
-	TEST_CHECK(!absent(2u, E, 1u)); /* a slot begun with nothing kept */
-	check_slot(0u);
-	store_close();
-}
-
 /* An entity number at or past the configured count has no presence: true when a snapshot was kept above the base. */
 static void entity_past_the_count(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 
 	store_open(&c);
 	keep_run(0u, 1u, 4u, true);
@@ -447,7 +429,7 @@ static uint64_t written(void)
    of the snapshots kept, and a reset of a slot or of the level adds none. */
 static void top_entity_and_past_the_count(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 	kpnp_tickstore_wire player = {NULL, g_player};
 	kpnp_tickstore_ref ref;
 	bool set[ENTITIES];
@@ -490,7 +472,7 @@ static void top_entity_and_past_the_count(void)
    numbers is read as the new run says. A reset of the level makes every slot not begun. */
 static void resets(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 
 	store_open(&c);
 	keep_run(0u, 1u, 3u, true);
@@ -522,7 +504,7 @@ static void resets(void)
 /* Eviction at a tight budget drops snapshots, not presence: every snapshot still kept answers as the model says. */
 static void eviction_under_a_tight_budget(void)
 {
-	kpnp_tickstore_config c = config(0u, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(0u, SLOTS, ENTITIES);
 	kpnp_test_rand rnd = kpnp_test_rand_seed(77u);
 	kpnp_tickstore_stats st;
 	uint64_t t;
@@ -556,7 +538,7 @@ static void eviction_under_a_tight_budget(void)
 /* A snapshot not kept leaves presence as it was: it is not a snapshot the client could have been sent. */
 static void snapshot_not_kept(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 	bool none[ENTITIES];
 
 	store_open(&c);
@@ -569,31 +551,29 @@ static void snapshot_not_kept(void)
 	store_close();
 }
 
-/* The fixed part grows by clients x entities x 2 bytes, to a multiple of 16, with presence, and not otherwise; the
-   store reports it. */
+/* The fixed part holds clients x entities x 2 bytes of presence, to a multiple of 16, whatever the budget and the
+   page say; the store reports it. */
 static void fixed_bytes(void)
 {
 	static const size_t shape[3][2] = {{3u, ENTITIES}, {5u, 2049u}, {128u, 8192u}};
 	size_t i;
 
 	for (i = 0u; i < 3u; i++) {
-		kpnp_tickstore_config off = config(BIG_BUDGET, shape[i][0], shape[i][1], false);
-		kpnp_tickstore_config on = config(BIG_BUDGET, shape[i][0], shape[i][1], true);
+		kpnp_tickstore_config c = config(BIG_BUDGET, shape[i][0], shape[i][1]);
 		size_t part = (shape[i][0] * shape[i][1] * 2u + PART_ALIGN - 1u) / PART_ALIGN * PART_ALIGN;
 
-		TEST_CHECK_(kpnp_tickstore_fixed_bytes(&off) != 0u, "shape %u", (unsigned)i);
-		TEST_CHECK_(kpnp_tickstore_fixed_bytes(&on) == kpnp_tickstore_fixed_bytes(&off) + part,
-		            "shape %u: %u with, %u without, part %u", (unsigned)i, (unsigned)kpnp_tickstore_fixed_bytes(&on),
-		            (unsigned)kpnp_tickstore_fixed_bytes(&off), (unsigned)part);
+		TEST_CHECK_(kpnp_tickstore_presence_bytes(&c) == part, "shape %u: %u, part %u", (unsigned)i,
+		            (unsigned)kpnp_tickstore_presence_bytes(&c), (unsigned)part);
+		TEST_CHECK_(kpnp_tickstore_fixed_bytes(&c) > part, "shape %u: the fixed part holds it", (unsigned)i);
 	}
 	{
-		kpnp_tickstore_config on = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+		kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 		kpnp_tickstore_stats st;
 
-		store_open(&on);
+		store_open(&c);
 		memset(&st, 0, sizeof st);
 		kpnp_tickstore_stats_get(g_ts, &st);
-		TEST_CHECK(st.fixed_bytes == kpnp_tickstore_fixed_bytes(&on));
+		TEST_CHECK(st.fixed_bytes == kpnp_tickstore_fixed_bytes(&c));
 		store_close();
 	}
 }
@@ -634,7 +614,7 @@ static bool sweep_step(kpnp_test_rand *rnd, size_t round)
 /* Seeded sets and skips against the model. */
 static void seeded_sweep(void)
 {
-	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES, true);
+	kpnp_tickstore_config c = config(BIG_BUDGET, SLOTS, ENTITIES);
 	kpnp_test_rand rnd = kpnp_test_rand_seed(2026u);
 	size_t round;
 
@@ -662,7 +642,6 @@ TEST_LIST = {
 	{"absent_exactly_256_then_back", absent_exactly_256_then_back},
 	{"absent_255_and_257_then_back", absent_255_and_257_then_back},
 	{"skipped_numbers", skipped_numbers},
-	{"presence_off", presence_off},
 	{"entity_past_the_count", entity_past_the_count},
 	{"top_entity_and_past_the_count", top_entity_and_past_the_count},
 	{"resets", resets},
