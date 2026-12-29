@@ -293,11 +293,13 @@ void esim_check_expects(esim_world *w)
 		bool world = e->peer == ESIM_PEER_WORLD;
 		const char *name = world ? "world" : w->peer[e->peer].cfg->name;
 		uint64_t got = 0u;
+		bool found = world ? esim_repl_fact(w, e->fact, &got) : fact_value(&w->peer[e->peer].res, e->fact, &got);
+		bool counted = !world && !found && esim_repl_peer_fact(w, e->peer, e->fact, &got);
 
-		if (world && w->judge_off) {
-			continue; /* the lab run has no judge: nothing of the world is asserted */
+		if ((world || counted) && w->judge_off) {
+			continue; /* the lab run has no judge: nothing of the world, and no count of its judge, is asserted */
 		}
-		if (world ? !esim_repl_fact(w, e->fact, &got) : !fact_value(&w->peer[e->peer].res, e->fact, &got)) {
+		if (!found && !counted) {
 			esim_breach(w, "expect %s: no fact %s", name, e->fact);
 		} else if (!sim_op_holds(e->op, got, e->value)) {
 			esim_breach(w, "expect %s %s %s %" PRIu64 ": it is %" PRIu64, name, e->fact, sim_op_word(e->op), e->value,

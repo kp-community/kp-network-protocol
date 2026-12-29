@@ -46,7 +46,10 @@ static const count_fact COUNT_FACTS[] = {
 	CF("fresh_entries", fresh_entries, AGG_SUM), CF("steady_judged", steady_judged, AGG_SUM),
 	CF("steady_new", steady_new, AGG_SUM), CF("ev_greater", ev_greater, AGG_SUM),
 	CF("afresh_taken", afresh_taken, AGG_SUM), CF("afresh_deferred", afresh_deferred, AGG_SUM),
-	CF("afresh_streak", afresh_streak, AGG_MAX)};
+	CF("afresh_streak", afresh_streak, AGG_MAX), CF("returned_taken", returned_taken, AGG_SUM),
+	CF("returned_stale", returned_stale, AGG_SUM), CF("returned_held", returned_held, AGG_SUM),
+	CF("returned_removed", returned_removed, AGG_SUM), CF("held_starts", held_starts, AGG_SUM),
+	CF("stale_starts", stale_starts, AGG_SUM)};
 
 static uint64_t count_of(const esim_rcount *n, size_t off)
 {
@@ -56,7 +59,9 @@ static uint64_t count_of(const esim_rcount *n, size_t off)
 	return v;
 }
 
-static bool count_fact_value(const esim_world *w, const char *fact, uint64_t *out)
+/* The count fact of the clients from to (exclusive), summed or taken at its most or least as the fact says. False
+   when no count has that name. */
+static bool count_fact_value(const esim_world *w, const char *fact, uint32_t from, uint32_t to, uint64_t *out)
 {
 	size_t i;
 	uint32_t k;
@@ -68,7 +73,7 @@ static bool count_fact_value(const esim_world *w, const char *fact, uint64_t *ou
 		if (strcmp(f->name, fact) != 0) {
 			continue;
 		}
-		for (k = 0u; k < w->sc->npeers; k++) {
+		for (k = from; k < to; k++) {
 			uint64_t x = count_of(&w->repl->peer[k].n, f->off);
 
 			v = f->how == AGG_SUM ? v + x : (f->how == AGG_MAX ? (x > v ? x : v) : (x < v ? x : v));
@@ -77,6 +82,11 @@ static bool count_fact_value(const esim_world *w, const char *fact, uint64_t *ou
 		return true;
 	}
 	return false;
+}
+
+bool esim_repl_peer_fact(const esim_world *w, uint32_t peer, const char *fact, uint64_t *out)
+{
+	return w->repl != NULL && peer < w->sc->npeers && count_fact_value(w, fact, peer, peer + 1u, out);
 }
 
 /* ---- what the end reads of the endpoints (white-box) ---- */
@@ -243,15 +253,21 @@ static void check_peer(esim_world *w, const esim_peer *p)
 static void trace_peer(esim_world *w, const esim_peer *p)
 {
 	const esim_rcount *n = &w->repl->peer[p->index].n;
-	char entries[120] = "";
+	char entries[256] = "";
+	size_t at = 0u;
 
 	if (w->sc->world.afresh != 0u) {
 		/* only where the world marks rows, so that the trace of every other scenario is as it was */
-		snprintf(entries, sizeof entries, " fresh_entries %" PRIu64 " afresh %" PRIu64 " deferred %" PRIu64
-			" afresh_streak %" PRIu64, n->fresh_entries, n->afresh_taken, n->afresh_deferred, n->afresh_streak);
+		at = (size_t)snprintf(entries, sizeof entries, " fresh_entries %" PRIu64 " afresh %" PRIu64 " deferred %"
+			PRIu64 " afresh_streak %" PRIu64, n->fresh_entries, n->afresh_taken, n->afresh_deferred, n->afresh_streak);
 	} else if (w->sc->world.fresh != 0u) {
 		/* only where the world has fresh fields, so that the trace of every other scenario is as it was */
-		snprintf(entries, sizeof entries, " fresh_entries %" PRIu64, n->fresh_entries);
+		at = (size_t)snprintf(entries, sizeof entries, " fresh_entries %" PRIu64, n->fresh_entries);
+	}
+	if (w->sc->world.fresh != 0u) {
+		snprintf(entries + at, sizeof entries - at, " returned %" PRIu64 " stale %" PRIu64 " removed %" PRIu64
+			" held %" PRIu64 " held_starts %" PRIu64 " stale_starts %" PRIu64, n->returned_taken, n->returned_stale,
+			n->returned_removed, n->returned_held, n->held_starts, n->stale_starts);
 	}
 	esim_line(w, "end %s world: judged %" PRIu64 " fresh %" PRIu64 " held %" PRIu64 " back %" PRIu64
 		" deep %" PRIu64 " protected %" PRIu64 " streak %" PRIu64 " unsettled %" PRIu64 " g_max %" PRIu64 "%s",
@@ -277,7 +293,7 @@ static void trace_bound(esim_world *w)
 	uint64_t per = r->per_min == UINT64_MAX ? 0u : r->per_min;
 	uint32_t i;
 
-	(void)count_fact_value(w, "g_max", &g);
+	(void)count_fact_value(w, "g_max", 0u, w->sc->npeers, &g);
 	esim_line(w, "end world bound: per %" PRIu64 " candidates %" PRIu64 " g_max %" PRIu64 " gives %" PRIu64
 		" declared %u ring %" PRIu64, per, r->cand_max, g, per != 0u ? (r->cand_max + per - 1u) / per * g : 0u,
 		(unsigned)w->sc->world.bound, r->ring_max);
@@ -372,7 +388,7 @@ bool esim_repl_fact(const esim_world *w, const char *fact, uint64_t *out)
 	if (w->repl == NULL) {
 		return false;
 	}
-	if (count_fact_value(w, fact, out)) {
+	if (count_fact_value(w, fact, 0u, w->sc->npeers, out)) {
 		return true;
 	}
 	for (i = 0u; i < sizeof END_FACTS / sizeof END_FACTS[0]; i++) {

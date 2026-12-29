@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Hand-written seeds for fuzz_presence (config | operations; fuzz_presence.c gives the operations). A set is 5 bytes,
+# bit e - 1 the entity e: 01 00 00 00 00 is entity 1 alone, 00 00 00 00 00 none, FF 00 00 00 00 entities 1 to 8.
+01 | 00 01 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00  # keep: entity 1 held, missing, held (absent in the middle)
+01 | 00 01 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 01 00 00 00 00  # the entity back for two snapshots after one without it (a lost snapshot's sequence)
+01 | 10 01 2C 01 00 00 00 00  # 300 snapshots of one set: the run saturates at 255; a base 255 below the newest is read, 256 not
+01 | 00 01 00 00 00 00 20 FF 00 00 00 00 00 00 00 01 00 00 00 00  # skip 255: absent for 256 numbers, then back (the low byte of the number the same)
+01 | 00 01 00 00 00 00 30 00 0A 00 01 00 00 00 00 00 01 00 00 00 00  # skip 260: a base more than 255 numbers below the newest
+01 | 00 01 00 00 00 00 10 01 00 00 00 00 00 00 10 00 03 01 00 00 00 00  # absent for 256 snapshots in a row, then back for three
+01 | 00 01 00 00 00 00 10 00 FF 00 00 00 00 00 10 00 01 01 00 00 00 00  # absent for 255 snapshots, then back
+01 | 00 01 00 00 00 00 20 00 00 01 00 00 00 00 20 03 00 00 00 00 00 00 20 FA 00 01 00 00 00 00  # skips of 0, 3 and 250: numbers that do not rise by one
+01 | 00 01 00 00 00 00 40 00 00 00 00 00 00 01 00 00 00 00  # a snapshot made and dropped
+01 | 10 00 08 01 00 00 00 00 50 03 00 00 00 00 00 00  # the client acknowledges a snapshot a few below its newest
+01 | 00 FF 00 00 00 00 60 00 FF 00 00 00 00  # a new tick of the entities
+01 | 10 00 04 01 00 00 00 00 70 10 00 04 00 00 00 00 00 00 01 00 00 00 00  # the slot is reset, the entity absent in its first snapshots
+01 | 00 01 00 00 00 00 80 00 01 00 00 00 00 60 00 01 00 00 00 00  # the level is reset: no snapshot until a tick and a slot begun again
+01 | 00 01 00 00 00 00 80 60 70 00 00 00 00 00 00 00 01 00 00 00 00  # level reset, a tick, the slot begun, snapshots again
+00 | 00 01 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00  # no presence: true wherever a snapshot was kept above the base
+01 | 01 01 00 00 00 00 21 02 01 01 00 00 00 00 02 00 00 00 00 00 02 01 00 00 00 00  # slots 1 and 2, with a skip between
+01 | 11 00 05 FF 00 00 00 00 12 00 05 0F 00 00 00 00 60 11 00 05 F0 00 00 00 00 60 12 00 05 FF 00 00 00 00  # a set that changes, kept five times, with ticks between
+03 | 60 10 00 14 FF 00 00 00 00 11 00 14 FF 00 00 00 00 12 00 14 FF 00 00 00 00 60 10 00 14 0F 00 00 00 00 11 00 14 F0 00 00 00 00 12 00 14 FF 00 00 00 00 60 10 00 14 FF 00 00 00 00 11 00 14 FF 00 00 00 00 12 00 14 FF 00 00 00 00  # a budget that evicts, three slots, ticks between
+FF | 10 FF FF FF 00 00 00 00 30 FF FF 00 FF 00 00 00 00  # the largest counts and skips, past the numbers the model follows
+01 | 10 01 2C 01 00 00 00 00 20 FF 00 00 00 00 00 00 10 01 2C 01 00 00 00 00 50 27 00 01 00 00 00 00  # runs of 300 either side of a skip: numbers past 600, bases more than 255 below

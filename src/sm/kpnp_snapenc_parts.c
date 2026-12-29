@@ -250,10 +250,13 @@ uint64_t kpnp_snapenc_parts_budget(const kpnp_snapenc_parts *p)
 
 /* ---- hold-back with a base: the selection ---- */
 
-/* Candidate t reached: its record staged unless it is already, then taken when it fits with those taken before. */
-static kpnp_result take(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, uint64_t *sum, size_t *most)
+/* Candidate t reached: its record staged unless it is already, then taken when it fits with those taken before in l
+   (owed: l holds the removal of each candidate that returned, t's included, which a record taken is not written
+   with). */
+static kpnp_result take(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, kpnp_snapenc_load *l, bool owed)
 {
 	size_t len = t->len;
+	size_t release = owed ? kpnp_snapenc_removal_bound(t) : 0u;
 	size_t bound;
 	kpnp_result r;
 
@@ -268,9 +271,8 @@ static kpnp_result take(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, uint64_t *sum
 		s->staged++;
 	}
 	bound = kpnp_varint_size(t->e.v) + len;
-	if (kpnp_snapenc_fits(s->budget, s->cap, *sum + bound, bound > *most ? bound : *most)) {
-		*sum += bound;
-		*most = bound > *most ? bound : *most;
+	if (kpnp_snapenc_load_fits(l, s->budget, s->cap, bound, release)) {
+		kpnp_snapenc_load_add(l, bound, release);
 		t->what = KPNP_SNAPENC_NOTE_TAKEN;
 	}
 	return KPNP_OK;
@@ -318,15 +320,14 @@ static size_t rank_heap(kpnp_snapenc_sel *s)
 
 kpnp_result kpnp_snapenc_select(kpnp_snapenc_sel *s)
 {
-	uint64_t sum = 0u;
-	size_t most = 0u;
+	kpnp_snapenc_load l = {0u, 0u};
 	size_t m;
 	size_t i;
 	kpnp_result r = KPNP_OK;
 
 	for (i = 0u; i < s->count && r == KPNP_OK; i++) {
 		if (s->notes[i].what == KPNP_SNAPENC_NOTE_CAND) {
-			r = take(s, &s->notes[i], &sum, &most);
+			r = take(s, &s->notes[i], &l, false);
 			if (r == KPNP_OK && s->notes[i].what == KPNP_SNAPENC_NOTE_CAND) {
 				break; /* the first that does not fit: rank */
 			}
@@ -336,14 +337,13 @@ kpnp_result kpnp_snapenc_select(kpnp_snapenc_sel *s)
 		return r;
 	}
 	s->ranked = true;
-	sum = 0u;
-	most = 0u;
+	l = s->reserve;
 	for (m = rank_heap(s); m > 0u && r == KPNP_OK; m--) {
 		kpnp_snapenc_note *t = &s->notes[s->notes[0].order];
 
 		s->notes[0].order = s->notes[m - 1u].order;
 		sift(s->notes, 0u, m - 1u);
-		r = take(s, t, &sum, &most);
+		r = take(s, t, &l, true);
 		if (t->what == KPNP_SNAPENC_NOTE_CAND) {
 			break;
 		}

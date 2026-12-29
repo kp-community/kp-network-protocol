@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "rfc": "KP-RFC 0003",
- "draft": "-17",
- "source_sha256": "15cb6b9076e793fdcbbc0cf0fdd9bb059670894822e1a083dff412e83a20698c",
+ "draft": "-18",
+ "source_sha256": "6bf14df39e44473e1aebc9989218556fc0fd56b0e09207f2c56c449ce098e778",
  "messages": [
   {
    "type": 0,

@@ -14,6 +14,13 @@
    values are taken as a deferral, which a hold-back ends within its bound: a deferral that never ends is the fault
    of a record sent without its fresh fields, and the judge's streak of deferrals shows it.
 
+   An entity that returned is judged as one marked: its base holds it, and a snapshot made for the client after the
+   base, numbered below the one judged, did not (8.2). Its record starts afresh, so the snapshot shows the world's
+   values at its tick; but where the store's entry for it is the base's row (as_base, which for such an entity is the
+   server's own fact, not a comparison of digests: a record that was left out, 8.4), the base's, which is a held
+   return. A record sent from the base that leaves the fresh values as the base has them, though they differ from
+   the world's, is wrong.
+
    This is a rule of this library's server, not of the protocol: 8.2 lets a server send a fresh value in a record
    with head bit 1 at other times too, so a snapshot of another server may differ from the base's value for an entity
    that stays and still be right. Never use it to judge another server.
@@ -34,7 +41,9 @@ typedef struct esim_fresh_entry {
 	uint32_t nfresh;        /* the fresh fields of the entity class */
 	bool in_base;           /* the snapshot's base holds the entity */
 	bool marked;            /* the world marks its rows afresh where their fresh values change */
-	bool as_base;           /* the snapshot shows the base's row of it (by the digests of its other fields) */
+	bool returned;          /* it returned: a snapshot made for the client after the base did not hold it (8.2) */
+	bool as_base;           /* the snapshot shows the base's row of it (by the digests of its other fields; for an
+	                           entity that returned, its record was held back) */
 	bool as_tick;           /* and the row of the snapshot's tick: both when the two are the same */
 	uint32_t cls;           /* its class in the snapshot */
 	uint32_t base_cls;      /* and in the base, when in_base */
@@ -46,6 +55,9 @@ typedef struct esim_fresh_entry {
 /* Whether the entity is new to the client: not in the base, or in it with another class. */
 bool esim_fresh_new(const esim_fresh_entry *e);
 
+/* Whether a record of the entity starts afresh: its row is marked, or it returned. */
+bool esim_fresh_afresh(const esim_fresh_entry *e);
+
 /* The index of the first fresh field whose value in the snapshot is not what the rule gives, or ESIM_FRESH_NONE. */
 uint32_t esim_fresh_wrong(const esim_fresh_entry *e);
 
@@ -54,5 +66,11 @@ bool esim_fresh_taken(const esim_fresh_entry *e);
 
 /* Marked: an entity that stays shows the base's row with the base's values, which are not the world's (deferred). */
 bool esim_fresh_deferred(const esim_fresh_entry *e);
+
+/* Whether the snapshot's fresh values are the world's. */
+bool esim_fresh_current(const esim_fresh_entry *e);
+
+/* Whether the base's fresh values are not the world's: a record from the base would have left them stale. */
+bool esim_fresh_stale(const esim_fresh_entry *e);
 
 #endif /* ESIM_FRESH_H */

@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -17
+Category: Standards Track                                      Draft -18
 Updates: none                                              December 2026
 
 
@@ -2027,6 +2027,25 @@ Table of Contents
    record, and a value held at its start would make the client's
    prediction part from the server's.
 
+   A fresh field in the base can be older than the base: its value is
+   the one the last record of the entity with head bit 1 gave, along
+   the chain of bases.  A server MUST send a record with head bit 1 for
+   an entity whose class has a fresh field when the base holds the
+   entity and a snapshot that the server made for the client, numbered
+   above the base and below the snapshot it sends, did not hold it,
+   even when no other field differs from the base, because the client
+   can hold that snapshot as its snapshot before, and a client starts
+   an entity that was not in its snapshot before from the entity's
+   fresh fields (Section 16).  Every such snapshot counts, whether it
+   reached the client or not: the server cannot know which of them the
+   client holds.  A snapshot holds an entity whose record or removal it
+   held back (Section 8.4), as the base has it.  A server that keeps no
+   account of what its snapshots held meets this by sending such a
+   record with head bit 1 whenever the base is not the newest snapshot
+   it made for the client.  A record that is held back is not sent,
+   and the entity then shows what the base holds for it, its fresh
+   fields included (open issue B.67, Appendix B).
+
    Entity records within a part are in rising order of entity number,
    so "step" is 1 or more in every record: entity number 0 is not
    used in a record.
@@ -2152,15 +2171,22 @@ Table of Contents
    a message of its own (Appendix B).
 
    A snapshot states what the server chose to tell this client.  A
-   server MAY hold back the creation, change or removal of an entity, to
-   keep within the client's rate or to send fewer parts; it then treats
-   that entity in the snapshot it sends as unchanged from the base, and
-   sends the change in a later snapshot.  It MUST NOT hold back the
-   player record.  A server MUST NOT write a record for an entity for
-   which it has nothing to send.  In a snapshot with no base, an entity
-   that is left out does not exist for the client until a later snapshot
-   adds it.  With a base, an entity that is held back is shown as the
-   base has it, which can be older than what the snapshot before showed:
+   server MAY hold back the creation, change or removal of an entity,
+   to keep within the client's rate or to send fewer parts; it then
+   treats that entity in the snapshot it sends as unchanged from the
+   base, and sends the change in a later snapshot.  It MUST NOT hold
+   back the player record.  A server MUST NOT write a record for an
+   entity for which it has nothing to send.  An entity for which
+   Section 8.2 asks a record with head bit 1 has something to send,
+   though no field differs from the base.  A server that holds that
+   record back can remove the entity from the snapshot instead of
+   holding it as the base has it, which Section 8.2 allows; the client
+   then shows the entity absent until the record is sent, and not with
+   the fresh fields it had before it left the client's view (open issue
+   B.67, Appendix B).  In a snapshot with no base, an entity that is
+   left out does not exist for the client until a later snapshot adds
+   it.  With a base, an entity that is held back is shown as the base
+   has it, which can be older than what the snapshot before showed:
    until its turn comes, the client can see it step back to a value up
    to about one round trip old.
 
@@ -3285,6 +3311,12 @@ Table of Contents
    claim is open to a client that claims more time than has passed; a
    limit on that is server policy (Section 10).
 
+   A client that withholds or delays its acknowledgements makes the
+   server send it snapshots on older bases, with the records of
+   entities that returned to its view sent whole (Section 8.2); they
+   count against that client's own rate and cost no other client
+   anything.
+
    Another host on the network that knows neither the traffic nor the
    connection identifier can only send datagrams that are discarded
    (Section 5.2).  A stray datagram whose bytes happen to equal an
@@ -3400,6 +3432,11 @@ Table of Contents
    for an entity drawn as a beam, whose old origin is the one the
    snapshot holds for it, which the newest record of it with head bit 1
    gave.
+
+   For an entity that was not in its snapshot before, a client takes
+   the old origin that the snapshot holds for it: the server sends such
+   an entity's record with head bit 1 whether its base holds the entity
+   or not (Section 8.2), unless the record is held back (Section 8.4).
 
    The old origin of an entity drawn as a beam is the beam's other end,
    which changes while the entity stays.  A server that declares the old
@@ -4082,13 +4119,16 @@ Appendix B.  Open Issues
    quoted here was measured on single-client benchmark demos of
    Kingpin 1.21 (23 demos and 4010 server packets, with 17 more demos
    held out); no recording of a busy server has been measured yet
-   (B.30), and the figures can move when one is.
+   (B.30), but for B.62's resolution and B.67, and the figures can
+   move when one is.
 
    B.32 to B.49 were resolved on 2026-12-20 by the editor on the
    owner's delegation; the owner may reverse any of them.  B.45 has a
-   second resolution of 2026-12-23 by the owner.  B.50 to B.66 are
-   open; B.54 asks again the question that B.31 settled, and B.57 has
-   been put to the owner.
+   second resolution of 2026-12-23 by the owner, and B.62 was resolved
+   by the owner on 2026-12-28.  B.50 to B.61 and B.63 to B.67 are
+   open; B.54 asks again the question that B.31 settled, B.57 has
+   been put to the owner, and B.67 has the owner's word on the removal
+   but stays open.
 
    B.1.  Name and identifier.  The text uses the name "Kingpin Network
          Protocol", the word "kpnp", the demo signature "KPNP" and
@@ -5174,6 +5214,35 @@ Appendix B.  Open Issues
          because protocol 32 has the same case and a record from
          zero for every returning entity costs more than one tick
          of a stale old origin.
+         Resolved (2026-12-28): the owner decided by measurement and
+         by the practice of established engines, each of which
+         decides that an entity is new to a client from that
+         client's own state: a server sends such an entity's record
+         with head bit 1, client by client, by the snapshots it made
+         for that client (Section 8.2).  Recorded traffic of a server
+         at 40 ticks a second with 16 clients and one at 10 with 8
+         clients, replayed with a fresh old origin and without that
+         rule, gave clients with round trips of 90 to 226 ms 7 to 34
+         stale starts a minute, and 13 to 46 at 225 ms; a stale start
+         was a median 126 to 334 units from where the entity was, and
+         at most 3,213.  Clients at 20 ms or less with no loss saw
+         none.  With the rule the stale starts were gone but for an
+         entity whose record was held back, which a server can remove
+         from the snapshot instead (B.67); the rule cost a client at a
+         long round trip 0.3 to 0.6 per cent of its snapshot bytes,
+         and kept the 13 to 30 per cent that a fresh old origin
+         saves.  Marking the entity's row afresh
+         whenever it entered any client's view sent a whole record to
+         every client whose base was older than the mark: at 225 ms it
+         cost more bytes than an old origin that is not fresh, and it
+         still left stale starts where a record was held back.  The
+         recommendation's reason does not hold: a stale start moves
+         the entity across the room for a snapshot, and the whole
+         record goes only to the client that needs it.  Protocol 32
+         sends the old origin only for an entity that is not in the
+         frame it deltas from, while its client starts from it any
+         entity that was not in its frame before, so the case remains
+         there.
 
    B.63. An entity seen only for its event.  Section 16 has a server
          send the greatest event since a client's snapshot before.  A
@@ -5234,6 +5303,46 @@ Appendix B.  Open Issues
          beam's old origin from its records; "kp.beam" stays registered
          for the time every client reads a class of kind 1 by its field
          names, as Section 7.4 asks.
+
+   B.67. A returning entity held back.  Section 8.2 has a server send
+         the record of an entity that returns to a client's view with
+         head bit 1, so that the client starts it from its present
+         fresh fields.  When the server holds that record back
+         (Section 8.4), the snapshot shows the entity as the base holds
+         it, its fresh fields from before it left the client's view,
+         and the client starts it from there.  Every entity that is
+         held back is shown as the base has it; a returning entity is
+         the one a client starts from its fresh fields.  Should a
+         server give such a record precedence when it holds records
+         back, or show the entity absent until its record fits?  The
+         recordings of B.62 gave one such case in all their runs at
+         long round trips.
+         Affects Sections 8.2 and 8.4.
+         Recommendation: leave the choice to the server in version 1,
+         because the case is rare and either remedy changes the order
+         in which a server sends held records.
+         Measured (2026-12-28): a server that removes the entity from
+         the snapshot in which its record does not fit, a removal being
+         a form Section 8.2 has, and sends the record when it fits,
+         holds the entity as the base has it only when not even the
+         removal fits.  Recorded traffic replayed at 16 clients on
+         links of 20 ms and of 95 ms had no removal and no held entity;
+         three returning records were sent whole on the longer link.  A
+         simulated scene of 200 entities in view, whose four clients
+         state an mtu of 576 or a rate of 20,000 bytes a second, on a
+         link of 112 ms that loses five datagrams in a hundred, had 396
+         removals of 276 different entities in 14 seconds, no entity
+         held, and each record sent whole after the entity had been
+         absent a median 11 snapshots (1.3 s), 30 at the 95th
+         percentile (3.3 s) and 74 at the most (7.8 s).  A removal cost
+         2 to 3 bytes, about 0.1 per cent of the bytes sent.  Entities
+         new to the same clients and held back waited as long, up to 37
+         snapshots in a row: a returning entity waits for room as a new
+         one does.  Ranking returning entities before the others left
+         the median and the 95th percentile as they were and made other
+         entities wait up to 55 snapshots in a row.  The owner kept the
+         removal (2026-12-28): the choice stays the server's in version
+         1.
 
 Appendix C.  Change Log
 
@@ -6192,3 +6301,37 @@ Appendix C.  Change Log
       origin from its records.
 
    o  Appendix B: B.64, B.65 and B.66.
+
+   Draft -18 (2026-12-28): a server sends the record of an entity
+   whose class has a fresh field with head bit 1 when a snapshot it
+   made for the client after the record's base did not hold the
+   entity, even when no other field differs.  B.62 is resolved and
+   B.67 is opened.  No byte on the wire changes its meaning, and no
+   vector's bytes or outcome change.  A server built to Draft -17 can
+   leave such an entity's fresh fields at their values from before it
+   left a client's view, and a client then starts it from there; a
+   client built to any earlier draft reads the record with head bit 1
+   as any other.
+
+   o  Section 8.2: a server MUST send a record with head bit 1 for an
+      entity whose class has a fresh field when the base holds the
+      entity and a snapshot the server made for the client, above the
+      base and below the one it sends, did not, even when no other
+      field differs; every such snapshot counts, whether it reached
+      the client or not; an entity whose record or removal a snapshot
+      held back is held by it; a record held back shows what the base
+      holds.
+
+   o  Section 8.4: such an entity has something to send, and a server
+      that holds its record back can remove it instead.
+
+   o  Section 15: a client that withholds acknowledgements draws whole
+      records for itself only, within its own rate.
+
+   o  Section 16: a client takes the old origin of an entity that was
+      not in its snapshot before from the snapshot.
+
+   o  Appendix B: B.62 is resolved; B.67 (a returning entity held
+      back) is opened, with what a server can do instead of holding
+      it and what that cost when measured; the opening paragraph
+      says so and notes the recordings they quote.
