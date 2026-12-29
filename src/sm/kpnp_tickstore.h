@@ -190,6 +190,13 @@ size_t kpnp_tickstore_default_budget(size_t max_connections, size_t entities);
 size_t kpnp_tickstore_page_bytes(const kpnp_tickstore_config *cfg);
 size_t kpnp_tickstore_fixed_bytes(const kpnp_tickstore_config *cfg);
 
+/* The bytes the slots' presence takes in the store's fixed part for cfg: two for each client slot and entity number,
+   rounded as each part of the fixed part is; whatever cfg->presence says; from cfg->clients and cfg->entities alone
+   (not the budget or the page). 0 for a NULL cfg, for a configuration with no client slot or more than the store's
+   most, fewer than 2 entity numbers or more than the store's most, and for one whose bytes, rounded, pass the
+   largest size_t (a 32-bit build only: the store's bounds keep the product below 2^49). */
+size_t kpnp_tickstore_presence_bytes(const kpnp_tickstore_config *cfg);
+
 /* A store in a, which must be initialised, empty, with cfg->budget as its budget, and used by nothing else until it
    is reset. KPNP_E_INVALID: a NULL argument, no client slot, fewer than 2 entity numbers or more than 2^31, or a
    page_bytes below the default's floor or past 2^24, or a fixed part past the largest size_t. KPNP_E_NOMEM: the fixed part does not fit, or the budget

@@ -126,8 +126,18 @@ static void end_server(esim_world *w, esim_rend *e)
 	e->tick_held = kpnp_arena_held(&w->s->tick_arena);
 	e->evict_last = w->repl->evict_last;
 	e->server_peak = peak_of(w, ESIM_LAB_SERVER);
+	/* The bound holds the server's fixed part, the store's default budget with the bytes its slots' presence takes
+	   (the default leaves them out), and each connection's budget and two level blocks. */
 	e->server_bound = w->repl->server_fixed + kpnp_tickstore_default_budget(w->s->max_conn, w->s->ts_entities) +
 		w->s->max_conn * (w->s->conn_budget + 2u * w->s->block_budget);
+	if (w->s->ts != NULL) {
+		kpnp_tickstore_config cfg;
+
+		memset(&cfg, 0, sizeof cfg);
+		cfg.clients = w->s->n_slots;
+		cfg.entities = w->s->ts_entities;
+		e->server_bound += kpnp_tickstore_presence_bytes(&cfg);
+	}
 	e->server_over = e->server_peak > e->server_bound ? e->server_peak - e->server_bound : 0u;
 }
 
