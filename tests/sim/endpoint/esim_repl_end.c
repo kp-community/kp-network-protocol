@@ -49,7 +49,11 @@ static const count_fact COUNT_FACTS[] = {
 	CF("afresh_streak", afresh_streak, AGG_MAX), CF("returned_taken", returned_taken, AGG_SUM),
 	CF("returned_stale", returned_stale, AGG_SUM), CF("returned_held", returned_held, AGG_SUM),
 	CF("returned_removed", returned_removed, AGG_SUM), CF("held_starts", held_starts, AGG_SUM),
-	CF("stale_starts", stale_starts, AGG_SUM)};
+	CF("stale_starts", stale_starts, AGG_SUM), CF("removal_starts", removal_starts, AGG_SUM),
+	CF("removal_stale", removal_stale, AGG_SUM), CF("removal_full", removal_full, AGG_SUM),
+	CF("removal_open", removal_open, AGG_SUM), CF("shown_removed", shown_removed, AGG_SUM),
+	CF("gone_max", gone_max, AGG_MAX), CF("waits", waits, AGG_SUM), CF("wait_median", wait_median, AGG_MAX),
+	CF("wait_p95", wait_p95, AGG_MAX)};
 
 static uint64_t count_of(const esim_rcount *n, size_t off)
 {
@@ -263,7 +267,7 @@ static void check_peer(esim_world *w, const esim_peer *p)
 static void trace_peer(esim_world *w, const esim_peer *p)
 {
 	const esim_rcount *n = &w->repl->peer[p->index].n;
-	char entries[256] = "";
+	char entries[384] = "";
 	size_t at = 0u;
 
 	if (w->sc->world.afresh != 0u) {
@@ -276,8 +280,10 @@ static void trace_peer(esim_world *w, const esim_peer *p)
 	}
 	if (w->sc->world.fresh != 0u) {
 		snprintf(entries + at, sizeof entries - at, " returned %" PRIu64 " stale %" PRIu64 " removed %" PRIu64
-			" held %" PRIu64 " held_starts %" PRIu64 " stale_starts %" PRIu64, n->returned_taken, n->returned_stale,
-			n->returned_removed, n->returned_held, n->held_starts, n->stale_starts);
+			" held %" PRIu64 " held_starts %" PRIu64 " stale_starts %" PRIu64 " removal_starts %" PRIu64
+			" removal_stale %" PRIu64 " removal_full %" PRIu64, n->returned_taken, n->returned_stale,
+			n->returned_removed, n->returned_held, n->held_starts, n->stale_starts, n->removal_starts,
+			n->removal_stale, n->removal_full);
 	}
 	esim_line(w, "end %s world: judged %" PRIu64 " fresh %" PRIu64 " held %" PRIu64 " back %" PRIu64
 		" deep %" PRIu64 " protected %" PRIu64 " streak %" PRIu64 " unsettled %" PRIu64 " g_max %" PRIu64 "%s",
@@ -313,6 +319,47 @@ static void trace_bound(esim_world *w)
 }
 
 /* ---- the measures: printed, never traced ---- */
+
+/* The length of the wait that is the share (of 100) of the waits ended, in the histogram of lengths: the shortest
+   length that at least that share of the waits are no longer than; 0 for no wait. */
+static uint64_t wait_share(const esim_rcount *n, uint64_t share)
+{
+	uint64_t seen = 0u;
+	uint64_t at;
+
+	for (at = 0u; at < ESIM_REPL_WAITS && n->waits != 0u; at++) {
+		seen += n->wait_hist[at];
+		if (seen * 100u >= n->waits * share) {
+			return at;
+		}
+	}
+	return 0u;
+}
+
+/* The waits of each client's entities, ended by a snapshot that shows them fresh, as the facts give them (their count,
+   median and 95th percentile: the last length counted holds every longer wait), and, for each client, what it was
+   shown again from the base after it had removed it, the shown-then-removed entities and the waits, in every world. */
+static void end_removals(esim_world *w)
+{
+	uint32_t i;
+	uint32_t at;
+
+	for (i = 0u; i < w->sc->npeers; i++) {
+		esim_rcount *n = &w->repl->peer[i].n;
+
+		n->waits = 0u;
+		for (at = 0u; at < ESIM_REPL_WAITS; at++) {
+			n->waits += n->wait_hist[at];
+		}
+		n->wait_median = wait_share(n, 50u);
+		n->wait_p95 = wait_share(n, 95u);
+		printf("measure %s: %s removal_starts %" PRIu64 " removal_stale %" PRIu64 " removal_full %" PRIu64
+			" removal_open %" PRIu64 " shown_removed %" PRIu64 " waits %" PRIu64 " median %" PRIu64 " p95 %" PRIu64
+			" longest %" PRIu64 " gone_max %" PRIu64 "\n", w->sc->name, w->peer[i].cfg->name, n->removal_starts,
+			n->removal_stale, n->removal_full, n->removal_open, n->shown_removed, n->waits, n->wait_median,
+			n->wait_p95, n->streak_max, n->gone_max);
+	}
+}
 
 static void print_measures(esim_world *w)
 {
@@ -366,6 +413,7 @@ void esim_repl_end(esim_world *w)
 		end_peer(w, &w->peer[i], &r->end);
 		check_peer(w, &w->peer[i]);
 	}
+	end_removals(w);
 	trace_bound(w);
 	esim_line(w, "end world: held %" PRIu64 " evicted %" PRIu64 " no_base %" PRIu64 " evictions %" PRIu64
 		" unranked %" PRIu64 " from_baseline %" PRIu64 " events_lost %" PRIu64 " rel_missing %" PRIu64
