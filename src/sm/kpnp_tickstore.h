@@ -22,20 +22,20 @@
    built, which takes it at kpnp_tickstore_snap_add); once neither does, it may name another row or none, so a
    reference is read again from a snapshot or the newest tick, never kept across calls that drop.
 
-   Presence (8.2). With kpnp_tickstore_config.presence, the store also keeps for each client slot and entity number
-   two bytes saying which of the slot's newest kept snapshots held the entity: the low byte of the number of the
-   newest that did, and the run of consecutive kept snapshots up to it that did (255 for 255 or more). Each snapshot
-   kept for the slot updates the entries it holds, so the work is the snapshot's entries and never grows with the
-   entity numbers; nothing is cleared per snapshot. kpnp_tickstore_absent_after reads it in constant time. Eviction,
-   an acknowledgement and the history's limit leave it; kpnp_tickstore_client_reset forgets the slot's, and a reset
-   of the level everyone's.
+   Presence (8.2, 8.4). The store also keeps, on every level, for each client slot and entity number two bytes saying
+   which of the slot's newest kept snapshots held the entity: the low byte of the number of the newest that did, and
+   the run of consecutive kept snapshots up to it that did (255 for 255 or more). Each snapshot kept for the slot
+   updates the entries it holds, so the work is the snapshot's entries and never grows with the entity numbers;
+   nothing is cleared per snapshot. kpnp_tickstore_absent_after reads it in constant time. Eviction, an
+   acknowledgement and the history's limit leave it; kpnp_tickstore_client_reset forgets the slot's, and a reset of
+   the level everyone's.
 
    Memory. Everything comes from one arena, the caller's, whose budget is tick_store_budget, and which the store
    owns from kpnp_tickstore_create on: the fixed part first, then pages of one size taken as they are needed and
    kept on a free list (the arena does not free). Rows go into pages one after the other, tick after tick, never
    across a page's end; a page goes back to the free list when no tick that wrote into it is kept. A snapshot's
    entries lie in one page of its client's own pages; a page goes back when no snapshot in it is kept.
-   The fixed part grows by C x E x 2 bytes with presence, and counts against the budget as the rest of it does.
+   The fixed part holds C x E x 2 bytes for presence, and counts against the budget as the rest of it does.
 
    Eviction (8.3, REQ-BASE-001). When no page or tick slot can be had, the store gives up the oldest tick kept that
    is not the newest: in slot order, every snapshot that refers to it is dropped, and this repeats until the
@@ -50,11 +50,11 @@
    (E x 8 + KPNP_TICKSTORE_EVENT_HEAD bytes, in the fixed part), and each entity number KPNP_TICKSTORE_TICKS_HELD rows
    of KPNP_TICKSTORE_ROW_BUDGET bytes and KPNP_TICKSTORE_AFRESH_BYTES for its afresh mark, at least
    KPNP_TICKSTORE_BUDGET_MIN in all (a store given that floor has fewer pages beside its kept events). It does not
-   include presence, which is C x E x 2 bytes more of the fixed part (the caller adds the growth of
-   kpnp_tickstore_fixed_bytes when it sets presence and takes the default): with no
-   eviction it holds acknowledgements up to 4 ticks late at intervals up to 3 ticks with entries held back up to 8
-   ticks (and three snapshots lost in a row), every entity number present at rows of up to 304 bytes stored, and a
-   client of up to 256 KiB (K below: V up to 682 visible with a history of 32 and the default page). More,
+   include presence, which is C x E x 2 bytes more of the fixed part (the caller adds kpnp_tickstore_presence_bytes
+   when it takes the default): with no eviction it holds acknowledgements up to 4 ticks late at intervals up to 3
+   ticks with entries held back up to 8 ticks (and three snapshots lost in a row), every entity number present at rows
+   of up to 304 bytes stored, and a client of up to 256 KiB (K below: V up to 682 visible with a history of 32 and the
+   default page). More,
    larger rows, or a budget set lower reach the ceiling: the store evicts as above, and only then refuses.
 
    The byte formula. For a level whose entity rows pack to R bytes (kpnp_rowpack_size) and whose player rows to Rp,
@@ -71,7 +71,7 @@
                                 whether each entity's "event" compares signed, a tick slot of 32 bytes for each
                                 of C x 32 + 2 ticks, and C x (B + the client slot + E x 8 for its kept
                                 events), the client slot holding the list of KPNP_TICKSTORE_EVENT_HEAD bytes,
-                                and C x E x 2 for the slots' presence when cfg.presence
+                                and C x E x 2 for the slots' presence
      in all                F + (ticks kept) x T + C x K, each page with its arena chunk's head.
    A tick is kept while a snapshot refers to it: with acknowledgements d ticks late at a snapshot interval i, and
    entries held back up to h ticks, about d + 2 x i + h ticks; with none, up to 32 x i ticks, and then the budget
@@ -150,9 +150,6 @@ typedef struct kpnp_tickstore_config {
 	size_t entities;     /* entity numbers 0 to entities - 1 a tick may hold */
 	size_t client_block; /* bytes of each client's level block (kpnp_tickstore_client_block); may be 0 */
 	size_t page_bytes;   /* 0: the default, max(KPNP_TICKSTORE_PAGE_MIN, (entities + 1) x 8), to a multiple of 8 */
-	bool presence;       /* keep, for each client slot and entity number, which of the slot's newest kept snapshots held
-	                        the entity, in the fixed part (what kpnp_tickstore_absent_after reads); false: it answers
-	                        from snapshot numbers alone */
 } kpnp_tickstore_config;
 
 /* What the store holds now, and counts since it was created. Bytes are of pages and the fixed part, not of the
@@ -175,8 +172,7 @@ typedef struct kpnp_tickstore_stats {
 	uint64_t rows_read;       /* rows kpnp_tickstore_row_get found, kpnp_tickstore_same's two included */
 	uint64_t entries_written; /* history entries, player rows included */
 	uint64_t event_lists_full; /* snapshots kept whose slot's list of kept events was full: the whole array cleared */
-	uint64_t presence_written; /* presence entries written (kpnp_tickstore_config.presence): one for each entity of a
-	                              snapshot kept */
+	uint64_t presence_written; /* presence entries written: one for each entity of a snapshot kept */
 } kpnp_tickstore_stats;
 
 /* The default tick_store_budget for max_connections client slots and entities entity numbers ("The budget" above):
@@ -189,6 +185,13 @@ size_t kpnp_tickstore_default_budget(size_t max_connections, size_t entities);
    refuse. */
 size_t kpnp_tickstore_page_bytes(const kpnp_tickstore_config *cfg);
 size_t kpnp_tickstore_fixed_bytes(const kpnp_tickstore_config *cfg);
+
+/* The bytes the slots' presence takes in the store's fixed part for cfg: two for each client slot and entity number,
+   rounded as each part of the fixed part is; from cfg->clients and cfg->entities alone
+   (not the budget or the page). 0 for a NULL cfg, for a configuration with no client slot or more than the store's
+   most, fewer than 2 entity numbers or more than the store's most, and for one whose bytes, rounded, pass the
+   largest size_t (a 32-bit build only: the store's bounds keep the product below 2^49). */
+size_t kpnp_tickstore_presence_bytes(const kpnp_tickstore_config *cfg);
 
 /* A store in a, which must be initialised, empty, with cfg->budget as its budget, and used by nothing else until it
    is reset. KPNP_E_INVALID: a NULL argument, no client slot, fewer than 2 entity numbers or more than 2^31, or a
@@ -327,14 +330,16 @@ kpnp_result kpnp_tickstore_drop_below(kpnp_tickstore *ts, size_t client, kpnp_sn
    kpnp_tickstore_get. */
 bool kpnp_tickstore_take_mark(kpnp_tickstore *ts, size_t client);
 
-/* 8.2: whether entity e was missing from a snapshot the store kept for client slot client, numbered above base and at
-   most the slot's newest kept snapshot: the record of e on that base then starts afresh. base names a snapshot kept
-   for the slot since its reset that holds e; read it only for such a base, before the snapshot being built is kept.
+/* 8.2, 8.4: whether entity e was missing from a snapshot the store kept for client slot client, numbered above base
+   and at most the slot's newest kept snapshot. Two uses: the record of e on that base then starts afresh (a field
+   that may be older than the base's), and e is not held as the base has it (the client may have removed it since).
+   base names a snapshot kept for the slot since its reset that holds e; read it only for such a base, before the
+   snapshot being built is kept.
    True for no such slot and for a slot not begun since the level's reset. Otherwise false when base is at or above
    the slot's newest kept snapshot. The answer is never false where e was missing from such a snapshot, for any
    snapshot numbers and any base that holds e; it is false wherever every such snapshot held e when the slot's numbers
-   rise by one, as a connection's do, and base is at most 255 below the newest. Without presence (kpnp_tickstore_config.presence),
-   or for an entity number at or past the configured count, it is true whenever the slot kept a snapshot above base.
+   rise by one, as a connection's do, and base is at most 255 below the newest. For an entity number at or past the
+   configured count it is true whenever the slot kept a snapshot above base.
    Every kept snapshot counts, whether it reached the client or not, and after its eviction or acknowledgement too;
    a reset of the slot or of the level forgets them. */
 bool kpnp_tickstore_absent_after(const kpnp_tickstore *ts, size_t client, kpnp_entity e, kpnp_snap_num base);

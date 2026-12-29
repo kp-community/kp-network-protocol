@@ -12,12 +12,13 @@
    gets a record when it is new to the client (head bit 1, from zero), of another class than the base holds (head bit
    1), or changed (the fields that differ, from the base's row); an entity the base holds that the snapshot does not
    is removed. A record from the base leaves out every fresh field (8.2), even one that differs: an entity whose only
-   change is in fresh fields gets no record, and the snapshot holds its newest row. An entity of a class with a fresh
-   field that the base holds but that a snapshot kept for the client above the base did not hold gets a record with
-   head bit 1 (kpnp_tickstore_absent_after), even when its row is the base's, as one marked afresh does, so that the
-   client starts it from its present fresh values; when that record is left out the entity is removed, not held back
-   (8.4): the client shows it absent until the record fits, as it shows an entity that did not fit, and the base's row
-   never stands for fresh values it missed. An entity whose row the base
+   change is in fresh fields gets no record, and the snapshot holds its newest row. An entity of any class that the base
+   holds but that a snapshot kept for the client above the base did not hold (kpnp_tickstore_absent_after) is not
+   shown as the base has it, since the client may have removed it: when the snapshot sends no record of its own for it
+   (not in the view, no row, its class not acknowledged, or its record left out) it is removed, and held as the base
+   has it only where not even the removal fits (8.4). Where its class has a fresh field its record has head bit 1, even
+   when its row is the base's, as one marked afresh does, so that the client starts it from its present fresh values.
+   An entity whose row the base
    holds unchanged costs one comparison of row references, or of packed bytes once a tick for every client with the
    same base row, and no field is decoded: the record of a pair of rows is computed once a tick and shared by every
    client whose base holds the same row (kpnp_snapenc_stats). An entity of visible that the newest tick does not
@@ -34,13 +35,15 @@
    (queue bytes) and out, and their count is at most the client's "max_parts" and, with a base,
    KPNP_SNAPENC_BASE_PARTS. A record that is not sent is held back (8.4): with a base the client keeps what the base
    holds for that entity, and so does the store; without a base the entity is not in the snapshot. An entity that
-   returned (8.2) is removed instead, and held back only when even its removal does not fit.
+   the client may have removed after the base (8.2, 8.4) is removed instead, and held back only when even its removal
+   does not fit.
 
    Without a base the first record that does not fit ends the snapshot: it and every record above it are held back,
    and are neither computed nor judged, so that the same entities, the highest numbers, are left out each time.
 
    With a base, hold-back ranks (kpnp_snapenc_parts.c). The walk notes each entity in the work array: nothing to
-   send, held (its class not acknowledged: kept as the base has it, its state kept), or a candidate. While every
+   send, held (its class not acknowledged, and not removed by the client since the base: kept as the base has it,
+   its state kept), or a candidate. While every
    candidate so far fits the budget (kpnp_snapenc_parts_budget, less the part ends' loss), the walk encodes each in
    rising order and writes it straight into its part, as without a base. At the first that does not fit, the parts
    are as part 0 left them again, and the candidates are encoded into the staging buffer, each once, and taken in
@@ -48,7 +51,8 @@
    base held its newest row; then one that is protected, its run (the consecutive snapshots that carried its newest
    row) shorter than g, the snapshots from the base to this one, since the base does not yet carry it and holding it
    back would undo at the client what it was sent; then the one that has waited the most snapshots; ties to the lower
-   entity number. Each choice holds in the budget the removal of every entity that returned (8.2) and is not yet
+   entity number. Each choice holds in the budget the removal of every entity that the client may have
+   removed after the base and that is not yet
    taken, so that its removal fits when its record does not. The first that does not fit ends the choice; the records
    taken are placed in rising order, and one its part has no room for after all is held back too. Each entity's state,
    two bytes an entity number at the start of the client's block in the tick store, is its run or its wait
@@ -59,9 +63,9 @@
    has no work array (config.entities 0), the client's block does not hold the states, or the walk meets an entity
    number at or above config.entities.
 
-   Bound. With the figures constant (U the budget less the removals of the entities that returned, U' = U - cap x (the
-   largest bound - 1) after the part ends' loss, C the candidates' bytes of in-part bounds, g the snapshots from the
-   base to this one), every candidate is taken within ceil(C / U') x g snapshots, and the base holds it g snapshots
+   Bound. With the figures constant (U the budget less the removals of the entities not to be held as the base has them,
+   U' = U - cap x (the largest bound - 1) after the part ends' loss, C the candidates' bytes of in-part bounds, g the
+   snapshots from the base to this one), every candidate is taken within ceil(C / U') x g snapshots, and the base holds it g snapshots
    later; this holds while every entity keeps changing. An entity that has stopped changing shows its last g sent
    values in turn (after a drop, its value from before its run) until its next turn, at most ceil(C / U') x g + g - 1
    snapshots after it began to wait (U' less what due "events" take); every snapshot from that turn shows its last
@@ -174,7 +178,7 @@ typedef struct kpnp_snapenc_out {
 	kpnp_snap_num base;   /* 0: none */
 	kpnp_tick tick;
 	size_t records;       /* entity records written, removals included */
-	size_t held;          /* records left out */
+	size_t held;          /* records left out, entities held as the base has them */
 	size_t events;        /* records that carry "event" */
 	kpnp_snapenc_fault fault;
 } kpnp_snapenc_out;

@@ -112,7 +112,7 @@ typedef struct kpnp_snapenc_note {
 	uint16_t len;
 	uint8_t what;           /* KPNP_SNAPENC_NOTE_* */
 	uint8_t start;          /* the record's start (KPNP_START_*) */
-	bool returned;          /* the entity returned to the client's view (8.2): left out, it is removed, not held */
+	bool no_hold;           /* a candidate the client missed after the base (8.4): not taken, it is removed, not held */
 	uint8_t pad;
 } kpnp_snapenc_note;
 
@@ -126,11 +126,11 @@ typedef struct kpnp_snapenc_load {
 	size_t most;
 } kpnp_snapenc_load;
 
-/* The in-part bound of the removal of a candidate that returned (the entity number's varint and the removal's byte,
-   as the codec writes it); 0 for any other. */
+/* The in-part bound of the removal of a candidate that is not to be held (no_hold: the entity number's varint and the
+   removal's byte, as the codec writes it); 0 for any other. */
 static inline size_t kpnp_snapenc_removal_bound(const kpnp_snapenc_note *t)
 {
-	return t->returned ? kpnp_varint_size(t->e.v) + 1u : 0u;
+	return t->no_hold ? kpnp_varint_size(t->e.v) + 1u : 0u;
 }
 
 /* Whether the load l with a record of in-part bound "bound" added (and "release", the bound of that record's own
@@ -169,8 +169,8 @@ static inline uint64_t kpnp_snapenc_key(bool due, uint16_t state, uint64_t g, kp
 typedef kpnp_result (*kpnp_snapenc_stage_fn)(void *user, kpnp_snapenc_note *t, kpnp_mspan room, size_t *len);
 
 /* The selection of one snapshot with a base. The caller sets notes (rising entity order), count, stage, budget,
-   cap, stage_fn and user, the rest zeroed; reserve is the bounds of the removals of the candidates that returned,
-   which are to fit whatever is taken (the ranked pass holds them until their record is taken). */
+   cap, stage_fn and user, the rest zeroed; reserve is the bounds of the removals of the candidates not to be held
+   (no_hold), which are to fit whatever is taken (the ranked pass holds them until their record is taken). */
 typedef struct kpnp_snapenc_sel {
 	kpnp_snapenc_note *notes;
 	size_t count;
@@ -187,8 +187,8 @@ typedef struct kpnp_snapenc_sel {
 
 /* Marks the candidates taken (KPNP_SNAPENC_NOTE_TAKEN), each staged: in rising order while all fit; at the first
    that does not, by rank (heap order of the keys) while each fits with those taken before it: the taken records'
-   in-part bounds (the entity number's varint and the record) and the reserve (less the removal of each candidate
-   that returned and is taken: that removal is not written), plus (cap - 1) x (the largest bound - 1) for the part
+   in-part bounds (the entity number's varint and the record) and the reserve (less the removal of each flagged
+   candidate that is taken: that removal is not written), plus (cap - 1) x (the largest bound - 1) for the part
    ends, within the budget. When every candidate is taken in rising order, no removal is owed. A candidate is
    encoded when it is reached, and once; the first that does not fit ends the selection. Any result but KPNP_OK is
    stage_fn's fault. */

@@ -29,7 +29,12 @@
    entity removed); when the client missed a number between, and every snapshot it completed
    held the entity, either value stands, since the missed snapshot may have lacked it. 8.2 allows a server to
    exceed that rule (to set head bit 1 and send the value again, so that it equals the world's), and a run against
-   such a server fails here: the check is this library's rule, no rule for other servers. */
+   such a server fails here: the check is this library's rule, no rule for other servers.
+   An entity the client's snapshot before did not show is not shown again from the base's row (8.4): the client had
+   removed it, or never had it, and a row older than any it has had since would start it again. That fails, naming
+   the entity and the snapshot, for every class. A run without --rate and --max-parts never fills a snapshot's
+   parts, so a shown-again entity fails there; with either, the judge cannot tell whether a removal fitted, and
+   only counts. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,6 +82,9 @@ struct peer_judge {
 	uint64_t fresh_returned;        /* of those, an entity that returned to the client's view with the tick's row */
 	uint64_t beam_rows;             /* rows read in the beam class */
 	uint64_t wait_most;             /* the longest wait of a visible entity, in snapshots */
+	uint64_t last;                  /* the snapshot judged before the one being judged: 0 for none */
+	uint64_t again;                 /* entities shown from the base's row that the snapshot before did not show */
+	bool limited;                   /* the run states a rate or a number of parts: a shown-again entity is counted only */
 	uint64_t dist_most;             /* the greatest distance seen */
 	uint64_t *since;                /* edicts: the snapshot (by judged) from which an entity waits to be fresh */
 	bool *was_visible;              /* edicts: shown to the client at the snapshot judged last */
@@ -331,6 +339,30 @@ static void held_shown(peer_judge *j, uint32_t e, kpnp_class_id cls, const void 
 	}
 }
 
+/* An entity shown with the base's row that the snapshot the client completed before did not show (only when that
+   snapshot is newer than the base): it had removed the entity, or never had it, and the base's row shows it again.
+   It is counted, and fails naming the entity and the snapshot unless the run states limits. */
+static void held_again(peer_judge *j, uint32_t e)
+{
+	bool known;
+	uint64_t t = shown_of(j, j->last, e, &known);
+
+	if (!known || j->last <= j->base || t != NO_TICK) {
+		return;
+	}
+	j->again++;
+	if (!j->limited) {
+		fail(j, "an entity shown again from the base after the client removed it", e, j->number);
+	}
+}
+
+/* An entity shown with an older row: it must be the base's, and the client must not have removed it. */
+static void held_older(peer_judge *j, uint32_t e, kpnp_class_id cls, const void *row)
+{
+	held_shown(j, e, cls, row);
+	held_again(j, e);
+}
+
 /* An entity the world shows the client that has waited too many snapshots for its turn. */
 static void held_wait(peer_judge *j, uint32_t e, uint32_t waiting, const char *what)
 {
@@ -393,7 +425,7 @@ static gap base_gap(const peer_judge *j, uint32_t e)
 
 		if (j->snap_no[slot] != k) {
 			g = GAP_MISSED;
-		} else if (j->shown_cls[slot * j->edicts + e].v == 0u) {
+		} else if (j->shown[slot * j->edicts + e] == NO_TICK) {
 			return GAP_LACKS;
 		}
 	}
@@ -406,19 +438,15 @@ static bool holds_base(const peer_judge *j)
 	return j->base != 0u && (size_t)(j->base % SNAP_RING) != j->ring && j->snap_no[j->base % SNAP_RING] == j->base;
 }
 
-/* Whether the entity e, which the judge's base holds in a class with a fresh old origin, may be left out of the
-   snapshot because it returned to the client's view: a snapshot the client completed between the base and this one did
-   not hold it, so that a record from the base would not give it the old origin it missed (8.2, 8.4). An entity that
-   returned and has its record taken is shown and not asked about. */
+/* Whether the entity e, which the judge's base shows, may be left out of the snapshot because it returned to the
+   client's view: a snapshot the client completed between the base and this one did not hold it (or the client missed
+   a number, and that snapshot may have), so that a record from the base would not carry what the client missed
+   (8.2, 8.4). The server removes it, whatever its class. An entity that returned and has its record taken is shown
+   and not asked about. */
 static bool removed_return(const peer_judge *j, uint32_t e)
 {
-	kpnp_class_id cls;
-
-	if (!j->pc->fresh_old_origin || j->fresh_val == NULL || j->shown_cls == NULL || !holds_base(j)) {
-		return false;
-	}
-	cls = j->shown_cls[(size_t)(j->base % SNAP_RING) * j->edicts + e];
-	return cls.v != 0u && cls.v != j->pc->beam_class.v && base_gap(j, e) == GAP_LACKS;
+	return holds_base(j) && j->shown[(size_t)(j->base % SNAP_RING) * j->edicts + e] != NO_TICK &&
+	       base_gap(j, e) != GAP_HELD;
 }
 
 /* An entity held back and left out: the base holds none of it, or it returned and its record is left out (removed). */
@@ -532,7 +560,7 @@ static void judge_seen(peer_judge *j, const kpnp_rows_out *out)
 		if (age == 0u) {
 			j->since[e] = j->judged;
 		} else {
-			held_shown(j, e, j->cls[i], row);
+			held_older(j, e, j->cls[i], row);
 		}
 	}
 }
@@ -601,6 +629,12 @@ static uint32_t judge_edicts(uint64_t seed)
 	return cfg.edicts;
 }
 
+/* Whether the run states a rate or a number of parts (0 is the default of each). */
+static bool states_limits(const peer_opts *o)
+{
+	return o->rate != 0u || o->max_parts != 0u;
+}
+
 peer_judge *peer_judge_create(const peer_opts *o)
 {
 	peer_judge *j = calloc(1u, sizeof *j);
@@ -612,6 +646,7 @@ peer_judge *peer_judge_create(const peer_opts *o)
 	j->shift = o->judge_shift;
 	j->pc = peer_classes_of(o->classes);
 	j->max_entities = o->max_entities;
+	j->limited = states_limits(o);
 	j->ok = true;
 	j->slot = NO_SLOT;
 	j->edicts = judge_edicts(j->seed);
@@ -667,6 +702,7 @@ void peer_judge_snapshot(peer_judge *j, const kpnp_client *c, kpnp_snap_num n, k
 	j->ring = (size_t)(n.v % SNAP_RING);
 	j->number = n.v;
 	judge_rows(j, &out, tick.v);
+	j->last = n.v;
 	j->snap_no[j->ring] = n.v;
 	j->judged++;
 }
@@ -685,10 +721,11 @@ bool peer_judge_ok(const peer_judge *j, const char **why)
 	return j->ok;
 }
 
-void peer_judge_stats(const peer_judge *j, uint64_t *held, uint64_t *wait_most)
+void peer_judge_stats(const peer_judge *j, uint64_t *held, uint64_t *wait_most, uint64_t *again)
 {
 	*held = j != NULL ? j->held : 0u;
 	*wait_most = j != NULL ? j->wait_most : 0u;
+	*again = j != NULL ? j->again : 0u;
 }
 
 void peer_judge_fresh_stats(const peer_judge *j, uint64_t out[5])

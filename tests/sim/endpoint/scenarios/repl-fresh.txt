@@ -13,6 +13,9 @@
 # arrived where that was not the newest (7 here). The level change at 8 s starts every client afresh. The bounds
 # show each part: s0 judges about a third of the others' snapshots, b0 completes snapshots with no base in mid-level,
 # and the entries with fresh values pass what the first snapshots of the two levels give (2 x 4 x 60).
+# A snapshot that shows an entity as its base has it, which the client's snapshot before did not show, starts the
+# entity again from a row older than any the client has had since it removed it (removal_starts): the server removes
+# the entity instead, and holds it so only where not even the removal fits. In this scene no client has one.
 scenario: repl-fresh
 seed: 15
 
@@ -44,8 +47,11 @@ expect world no_room = 0
 expect world stale_starts = 0
 expect world held_starts = 0
 expect world returned_held = 0
+# no snapshot shows an entity again from its base after the client removed it
+expect world removal_starts = 0
 
 # pinned with the returns read against 8.2: each record sent whole is for an entity its base held and a snapshot
 # made for the client above the base lacked (one that did not reach the client among them), with the world's fresh
-# values
-hash: 2a8b6f3bdf99a906357024b8e21d99df3579a93ae89c69b38c6567e721e07d1c
+# values; the first snapshot to differ from the previous library's holds one record fewer back, its entity being
+# removed where it was held as its base has it
+hash: c65682f8b560f101573800115078bba99e7534a2090ce30f4c57681bce23919d

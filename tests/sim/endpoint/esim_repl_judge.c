@@ -226,7 +226,6 @@ void esim_repl_record_made(esim_world *w, esim_peer *p, const kpnp_view *v)
 	m->prev_tick = rp->last_tick;
 	m->player = digest_row(r, KC_PLAYER, KC_PLAYER + 1u, v->player_row);
 	m->input = v->input_applied.v;
-	m->held = 0u;
 	made_sets(w, p, rp);
 	memset(m->vis, 0, r->edicts / 8u + 1u);
 	for (k = 0u; k < v->visible_count; k++) {
@@ -455,8 +454,22 @@ static void judge_unsettled(judge *j, uint32_t e, bool fresh)
 	}
 }
 
+/* The wait of an entity, the streak of snapshots it was held, ends with a snapshot that shows it fresh: counted by its
+   length (the last place holds the longer ones) when the tick holds the entity, a record that waited; a wait for a
+   removal (the tick does not hold the entity) is not counted. */
+static void end_wait(esim_rpeer *rp, uint32_t e, bool record)
+{
+	uint32_t len = rp->streak[e];
+	uint32_t last = ESIM_REPL_WAITS - 1u;
+
+	if (len != 0u && record) {
+		rp->n.wait_hist[len < last ? len : last]++;
+	}
+	rp->streak[e] = 0u;
+}
+
 /* The run of fresh snapshots and the streak of held ones, once e is judged fresh or held. */
-static void judge_runs(judge *j, uint32_t e, bool fresh)
+static void judge_runs(judge *j, uint32_t e, bool fresh, uint64_t want)
 {
 	esim_rpeer *rp = j->rp;
 
@@ -467,7 +480,7 @@ static void judge_runs(judge *j, uint32_t e, bool fresh)
 		rp->run[e] = 0u;
 	}
 	if (fresh) {
-		rp->streak[e] = 0u;
+		end_wait(rp, e, want != 0u);
 	} else if (j->b != 0u && (j->t->late[e] == 0u || rp->late_shown)) {
 		rp->streak[e]++; /* the bound counts snapshots with a base: one without leaves out the same entities */
 	}
@@ -510,6 +523,45 @@ static bool held_back(const judge *j, uint32_t e)
 	return j->rp->pnum[j->n % ESIM_REPL_PRES] == j->n && bit_of(pres_set(j->r, j->rp, j->n, true), e);
 }
 
+/* Whether the snapshot judged shows entity e as its base's row, though the client's snapshot before did not show it:
+   the client had removed (or never had) the entity, and a row older than any it has had since shows it again. */
+static bool shown_again(const judge *j, uint32_t e)
+{
+	return held_back(j, e) && j->dprev != NULL && j->dprev[e] == 0u;
+}
+
+/* Whether the fresh values the snapshot judged shows for entity e are not the world's at the base's tick. False when
+   the oracle no longer has that tick. */
+static bool differs_from_base(const judge *j, uint32_t e)
+{
+	const esim_tickrec *t = j->bslot != NULL ? rec_of(j->r, j->bslot->gen, j->bslot->tick) : NULL;
+	size_t at = (size_t)e * j->r->nfresh;
+	uint32_t k;
+
+	for (k = 0u; t != NULL && t->fresh != NULL && k < j->r->nfresh; k++) {
+		if (j->r->fvn[at + k] != t->fresh[at + k]) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* The start of entity e at the client, which the snapshot judged shows (en): new to it, or shown again from the base's
+   row after the client's snapshot before did not show it (stale where the world has fresh fields and the values
+   shown are older than the base's row). */
+static void judge_start(const judge *j, uint32_t e, const esim_fresh_entry *en)
+{
+	esim_rcount *n = &j->rp->n;
+
+	n->new_entries += esim_fresh_new(en) ? 1u : 0u;
+	n->steady_new += j->steady && esim_fresh_new(en) ? 1u : 0u;
+	if (!shown_again(j, e)) {
+		return;
+	}
+	n->removal_starts++;
+	n->removal_stale += j->r->nfresh != 0u && differs_from_base(j, e) ? 1u : 0u;
+}
+
 /* The records of an entity that returned (8.2) counted: sent, stale, or held back (where not even the removal fitted),
    and a held one that starts the entity at the client from fresh values that are not the tick's. */
 static void count_returned(esim_rcount *n, const esim_fresh_entry *en, bool held, bool start)
@@ -539,23 +591,34 @@ static void judge_returned(judge *j, uint32_t e, uint64_t want, esim_fresh_entry
 }
 
 /* Whether entity e, which the snapshot's base holds and the world shows the client, is not in the snapshot because
-   it returned (8.2) and its record was left out: the server removed it. Only in a world with fresh fields. */
+   a snapshot made for the client after the base did not hold it and its record was left out: the server removed it
+   (8.2, whatever the class). */
 static bool removed_return(const judge *j, uint32_t e)
 {
-	return j->r->nfresh != 0u && j->r->db[e] != 0u && returned_since(j, e);
+	return j->r->db[e] != 0u && returned_since(j, e);
+}
+
+/* An entity the tick holds that the snapshot removed, counted; and counted again when the client's snapshot before
+   showed it: sent, and gone. */
+static void count_removed(const judge *j, uint32_t e)
+{
+	esim_rcount *n = &j->rp->n;
+
+	n->returned_removed++;
+	n->shown_removed += j->dprev != NULL && j->dprev[e] != 0u ? 1u : 0u;
 }
 
 /* An entity neither the snapshot (dn) nor the tick (want) nor the base holds is judged by nothing: its run and wait
    close. One the tick holds and the base holds that the snapshot does not, when it returned (8.2), was removed, its
-   record being left out (counted): it waits as a held entity does, its streak and its unsettled count running on, so
-   that the bound applies to it. Anything else is for judge_entity to judge. */
+   record being left out (counted, in any world): it waits as a held entity does, its streak and its unsettled count
+   running on, so that the bound applies to it. Anything else is for judge_entity to judge. */
 static bool judge_unseen(judge *j, uint32_t e, uint64_t dn, uint64_t want)
 {
 	esim_rpeer *rp = j->rp;
 
 	if (dn == 0u && want != 0u && removed_return(j, e)) {
-		rp->n.returned_removed++;
-		judge_runs(j, e, false);
+		count_removed(j, e);
+		judge_runs(j, e, false, want);
 		judge_unsettled(j, e, false);
 		return true;
 	}
@@ -598,8 +661,7 @@ static void judge_fresh(judge *j, uint32_t e, uint64_t want)
 	en.marked = r->mark != NULL;
 	en.as_base = r->dn[e] == r->db[e];
 	en.as_tick = r->dn[e] == want;
-	j->rp->n.new_entries += esim_fresh_new(&en) ? 1u : 0u;
-	j->rp->n.steady_new += j->steady && esim_fresh_new(&en) ? 1u : 0u;
+	judge_start(j, e, &en);
 	if (r->nfresh == 0u) {
 		return;
 	}
@@ -646,7 +708,7 @@ static void judge_entity(judge *j, uint32_t e)
 	j->held += fresh ? 0u : 1u;
 	judge_fresh(j, e, want);
 	judge_stepback(j, e);
-	judge_runs(j, e, fresh);
+	judge_runs(j, e, fresh, want);
 	judge_unsettled(j, e, fresh);
 	if (dn != 0u) {
 		judge_event(j, e, visible);
@@ -868,6 +930,24 @@ static void slot_save(const esim_repl *r, esim_vslot *vs)
 	}
 }
 
+/* What the snapshot judged adds to the counts: its entities fresh and held, and the entities it lacks that its base
+   holds (the most in one snapshot). */
+static void judge_tally(const judge *j)
+{
+	esim_rcount *n = &j->rp->n;
+	uint64_t gone = 0u;
+	uint32_t e;
+
+	n->judged++;
+	n->steady_judged += j->steady ? 1u : 0u;
+	n->fresh += j->fresh;
+	n->held += j->held;
+	for (e = 1u; e < j->r->edicts; e++) {
+		gone += j->r->dn[e] == 0u && j->r->db[e] != 0u ? 1u : 0u;
+	}
+	n->gone_max = gone > n->gone_max ? gone : n->gone_max;
+}
+
 static void judge_close(judge *j, const kpnp_snapdec_snap *sn)
 {
 	esim_rpeer *rp = j->rp;
@@ -877,10 +957,7 @@ static void judge_close(judge *j, const kpnp_snapdec_snap *sn)
 	slot_save(j->r, vs);
 	vs->gen = j->m->gen;
 	vs->tick = sn->tick.v;
-	rp->n.judged++;
-	rp->n.steady_judged += j->steady ? 1u : 0u;
-	rp->n.fresh += j->fresh;
-	rp->n.held += j->held;
+	judge_tally(j);
 	rp->prev_num = j->n;
 	rp->last_num = j->n;
 	esim_line(j->w, "%s judged %" PRIu64 " base %" PRIu64 " level %" PRIu64 " fresh %" PRIu64 " held %" PRIu64

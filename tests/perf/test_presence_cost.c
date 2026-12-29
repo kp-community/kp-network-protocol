@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* perf.presence_cost: what the tick store's presence (kpnp_tickstore_config.presence, 8.2) costs a snapshot kept: the
+/* perf.presence_cost: what the tick store's presence (8.2) costs a snapshot kept: the
    work is the snapshot's entries, and never grows with the entity numbers the store is made for. A store of 2,048
    entity numbers and one of 8,192 each keep 300 snapshots for one client slot, of 64, 10 and no entities in turn;
    the count of presence entries the store updated (kpnp_tickstore_stats.presence_written) rises, with each snapshot
    kept, by the snapshot's entries and by nothing else, and the same in both stores. A snapshot that is not kept
-   updates none, and a store without presence updates none. The counts are printed. The lab times it. */
+   updates none. The counts are printed. The lab times it. */
 
 #include <stdio.h>
 #include <string.h>
@@ -19,9 +19,8 @@
 
 static kpnp_wval g_player[KC_MAX_FIELDS];
 
-/* A store of entities entity numbers, one client slot, with or without presence; the tick of entities 1 to PRESENT
-   kept, the slot begun. */
-static kpnp_tickstore *store_open(size_t entities, bool presence)
+/* A store of entities entity numbers, one client slot; the tick of entities 1 to PRESENT kept, the slot begun. */
+static kpnp_tickstore *store_open(size_t entities)
 {
 	kpnp_tickstore_config cfg;
 	kpnp_tickstore *ts;
@@ -32,7 +31,6 @@ static kpnp_tickstore *store_open(size_t entities, bool presence)
 	cfg.budget = BUDGET;
 	cfg.clients = 1u;
 	cfg.entities = entities;
-	cfg.presence = presence;
 	ts = tickfix_open(&cfg);
 	CHECK_R(kpnp_tickstore_client_reset(ts, 0u, 32u), KPNP_OK);
 	CHECK_R(kpnp_tickstore_tick_begin(ts, kpnp_tick_of(1u)), KPNP_OK);
@@ -79,15 +77,15 @@ static size_t entries_of(uint64_t n)
 }
 
 /* The run on a store of entities entity numbers: each kept snapshot raises the count by its entries. */
-static uint64_t run(size_t entities, bool presence)
+static uint64_t run(size_t entities)
 {
-	kpnp_tickstore *ts = store_open(entities, presence);
+	kpnp_tickstore *ts = store_open(entities);
 	uint64_t n;
 	uint64_t total = 0u;
 
 	for (n = 1u; n <= SNAPSHOTS; n++) {
 		uint64_t before = written(ts);
-		size_t want = presence ? entries_of(n) : 0u;
+		size_t want = entries_of(n);
 
 		snapshot(ts, n, entries_of(n), true);
 		TEST_CHECK_(written(ts) - before == want, "entities %u, snapshot %u: %u presence entries, want %u",
@@ -101,18 +99,18 @@ static uint64_t run(size_t entities, bool presence)
 /* The presence entries written for a snapshot are its entries, whatever the entity numbers of the store. */
 static void entries_not_entity_numbers(void)
 {
-	uint64_t narrow = run(2048u, true);
-	uint64_t wide = run(8192u, true);
+	uint64_t narrow = run(2048u);
+	uint64_t wide = run(8192u);
 
 	(void)printf("presence entries written for %u snapshots: %llu at 2048 entity numbers, %llu at 8192\n",
 	             (unsigned)SNAPSHOTS, (unsigned long long)narrow, (unsigned long long)wide);
 	TEST_CHECK(narrow == wide && narrow != 0u);
 }
 
-/* A snapshot that is not kept writes none, and a store without presence writes none. */
+/* A snapshot that is not kept writes none. */
 static void nothing_else_is_written(void)
 {
-	kpnp_tickstore *ts = store_open(2048u, true);
+	kpnp_tickstore *ts = store_open(2048u);
 	uint64_t before;
 
 	snapshot(ts, 1u, PRESENT, true);
@@ -120,7 +118,6 @@ static void nothing_else_is_written(void)
 	snapshot(ts, 2u, PRESENT, false);
 	TEST_CHECK(written(ts) == before);
 	tickfix_close();
-	TEST_CHECK(run(2048u, false) == 0u);
 }
 
 TEST_LIST = {

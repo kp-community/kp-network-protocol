@@ -13,6 +13,9 @@
 # them in the next record; l0 loses every datagram it sends for four seconds, so its bases age past the store's
 # budget and are evicted, and it is sent snapshots with no base until its acknowledgements get through again.
 # The store's budget is one at which the 32-bit and the 64-bit builds evict the same snapshots.
+# A snapshot that shows an entity as its base has it, which the client's snapshot before did not show, starts the
+# entity again from a row older than any the client has had since it removed it (removal_starts): the server removes
+# the entity instead, and holds it so only where not even the removal fits.
 scenario: repl-afresh
 seed: 21
 
@@ -47,6 +50,10 @@ expect world stale_starts = 0
 expect world held_starts = 0
 expect world returned_held = 0
 expect world returned_taken = 0
+# no snapshot shows an entity again from its base after the client removed it
+expect world removal_starts = 0
 
 # pinned with the counts read: no entity returns to a client's view here, so no record is sent whole for a return
-hash: 8421e21d9f5b3ea4b83e1952af5afc4e7520d90409bcda44f2c44f561ca4a08a
+# pinned after reading the trace against the same run on the previous library: the first snapshot to differ holds one
+# record fewer back, an entity a kept snapshot lacked being removed where it was held as its base has it
+hash: 3d1c1f5b253408c79d46127bb6b7f8dde8f6dc5827a607ce9d4d81723259dfa3

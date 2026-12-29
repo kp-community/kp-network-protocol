@@ -1,6 +1,7 @@
 {"schema": 1,
  "subjects": [
   {"test": "unit.tickstore", "case": "create_refusals", "level": "L2", "covers": ["type:kpnp_arena"], "presets": "all", "reference": null},
+  {"test": "unit.tickstore", "case": "presence_bytes_formula", "level": "L2", "covers": ["type:kpnp_arena"], "presets": "all", "reference": null},
   {"test": "unit.tickstore", "case": "tick_kept_or_refused_whole", "level": "L2", "covers": ["type:kpnp_tick", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.tickstore", "case": "afresh_marks", "level": "L2", "covers": ["type:kpnp_tick", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.tickstore", "case": "client_block_bytes", "level": "L2", "covers": ["type:kpnp_arena"], "presets": "all", "reference": null},

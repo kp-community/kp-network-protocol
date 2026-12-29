@@ -7,7 +7,7 @@
    low byte of a number is reached again, and a base is more than 255 numbers below the newest.
 
    Input layout:
-     byte 0: config (bit 0: the store keeps presence; bits 1..2: its budget, big or tight enough to evict)
+     byte 0: config (bit 0: unused; bits 1..2: the store's budget, big or tight enough to evict)
      rest:   operations, one byte each (the high nibble the operation, the low nibble the slot, modulo 3) with its
              arguments after it:
                0 keep the set (5 bytes: bit e - 1 of them is entity e, 1 to 40) with the slot's next number
@@ -26,12 +26,12 @@
    from the header and not from the code:
      - the answer is never false for an entity that some snapshot kept above the base did not hold, for any numbers
        and any base;
-     - with presence, and the numbers from the base to the newest all kept and the newest at most 255 above it, the
-       answer is the model's;
-     - at or above the slot's newest snapshot the answer is false, and below it without presence, or for an entity
-       number past the store's, true; a slot not begun since the level's reset, or none, is true;
-     - the store's own count of presence entries written for a snapshot kept is that snapshot's entries (none with
-       no presence, none for a snapshot dropped).
+     - with the numbers from the base to the newest all kept and the newest at most 255 above it, the answer is the
+       model's;
+     - at or above the slot's newest snapshot the answer is false, and below it, for an entity number past the
+       store's, true; a slot not begun since the level's reset, or none, is true;
+     - the store's own count of presence entries written for a snapshot kept is that snapshot's entries (none for a
+       snapshot dropped).
 
    The same entry point is linked into the libFuzzer binary fuzz_presence (clang-fuzz) and into the smoke test every
    preset runs (fuzz_smoke_main.c). A broken rule aborts, which the fuzzer reports as a crash. */
@@ -71,7 +71,6 @@ static kpnp_wval g_player[KC_MAX_FIELDS];
 static bool g_ready;
 
 static kpnp_tickstore *g_ts;
-static bool g_presence;
 static uint64_t g_tick;
 static size_t g_kept; /* snapshots kept in this input */
 
@@ -154,7 +153,6 @@ static void store_open(uint8_t config)
 	memset(&cfg, 0, sizeof cfg);
 	cfg.clients = SLOTS;
 	cfg.entities = ENTITIES;
-	cfg.presence = (config & 1u) != 0u;
 	cfg.budget = STORE_BYTES;
 	tight = kpnp_tickstore_fixed_bytes(&cfg) + (size_t)TIGHT_PAGES * kpnp_tickstore_page_bytes(&cfg) + 1024u;
 	cfg.budget = ((config >> 1) & 3u) == 1u ? tight : STORE_BYTES;
@@ -162,7 +160,6 @@ static void store_open(uint8_t config)
 	kpnp_test_arena_start(&g_arena);
 	CHECK(kpnp_arena_init(&g_arena, &ac) == KPNP_OK);
 	CHECK(kpnp_tickstore_create(&g_arena, &cfg, &g_ts) == KPNP_OK);
-	g_presence = cfg.presence;
 	g_tick = 0u;
 	g_kept = 0u;
 	for (k = 0u; k < SLOTS; k++) {
@@ -207,8 +204,7 @@ static void check_one(size_t k, uint32_t e, uint64_t base)
 
 	CHECK(!missing || got);
 	CHECK(base < m->last || !got);
-	CHECK(!(base < m->last) || g_presence || got);
-	if (g_presence && base < m->last && m->last - base <= 255u && base > m->gap_top) {
+	if (base < m->last && m->last - base <= 255u && base > m->gap_top) {
 		CHECK(got == missing);
 	}
 }
@@ -317,7 +313,7 @@ static bool snapshot_put(size_t k, uint64_t n, const uint8_t *set, size_t count,
 	}
 	before = written();
 	CHECK(kpnp_tickstore_snap_end(g_ts, keep) == KPNP_OK);
-	CHECK(written() - before == (keep && g_presence ? count : 0u));
+	CHECK(written() - before == (keep ? count : 0u));
 	return true;
 }
 

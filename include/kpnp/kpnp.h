@@ -379,16 +379,10 @@ typedef struct kpnp_outgoing {
    a snapshot made for that client after the base did not, whether that snapshot reached the client or not; such an
    entity gets that record even when no other field changed. A record from the base leaves it out even when its value
    changed, so a client holds the value its base holds, and an entity that comes back into a client's view brings its
-   present values unless its record is held back (8.4). For a level whose first entity class with a fresh field is
-   declared before the level's first tick, the server keeps two bytes for each client slot (max_connections +
-   max_pending) and entity number (the capacity of the caller's entity array) in the memory of tick_store_budget, and
-   the default budget grows by as much; a tick_store_budget the caller sets is not raised, and holds them within it.
-   When that class is declared after the first tick, the server keeps none of this and starts each such record afresh
-   whenever its base is not the connection's newest snapshot, until the next level. The flag means nothing in a class
-   of another kind, nor on an entity class's "event" (16), which every record starts from zero; the library sends it
-   as declared, and kpnp_server_classes accepts it on any field, as it accepts any flag bit. A client reads it in
-   kpnp_field_info.flags and holds the field as its records give it; what the value means for an entity that stays is
-   the registry's (16).
+   present values, or is absent until its record fits (8.4). The flag means nothing in a class of another kind, nor on
+   an entity class's "event" (16), which every record starts from zero; the library sends it as declared, and
+   kpnp_server_classes accepts it on any field, as it accepts any flag bit. A client reads it in kpnp_field_info.flags
+   and holds the field as its records give it; what the value means for an entity that stays is the registry's (16).
 
    Narrow members. The following are judged when the class is declared, never as a protocol error on a later value
    (7.4 closes the values that are protocol errors):
@@ -765,8 +759,9 @@ typedef struct kpnp_answer_out {
    connection can end at once, 5.6), is KPNP_E_INVALID. The budget is a ceiling, not a reservation: the library
    takes the memory as a level needs it, and a level it cannot hold is KPNP_E_NOMEM at the call that declares it.
    tick_store_budget is the ceiling of what the server keeps for kpnp_server_tick and for the snapshots of every
-   connection; 0 selects the library default, sized from max_connections and the capacity of the caller's entity array
-   (and, for a level with a fresh entity field, max_pending too: see "Fresh fields").
+   connection; 0 selects the library default, sized from max_connections, max_pending and the capacity of the caller's
+   entity array. It holds two bytes for each client slot (max_connections + max_pending) and entity number, which the
+   default includes and a budget the caller sets holds within it.
    It is a ceiling, not a reservation. When it is reached the library gives up the oldest snapshots it keeps as delta
    bases (a client whose base goes is sent a snapshot with no base, 8.3, counted as KPNP_DIAG_BASE_EVICTED) and refuses
    nothing else for it: a tick that an empty store cannot hold is KPNP_E_NOMEM at kpnp_server_tick, and a snapshot the
@@ -1414,12 +1409,16 @@ KPNP_API kpnp_result kpnp_server_tick(kpnp_server *s, kpnp_tick t, const kpnp_ro
    parts. What does not fit waits, in this order: an entity whose "event" is due goes first; then one whose turn came
    while its base already held its newest row; then an entity first sent in a snapshot the client has not yet
    acknowledged, which is sent again until it has; then the one that has waited the most snapshots, ties to the lower
-   entity number. An entity held back is shown as the snapshot's base has it; the base member of its
-   KPNP_CEV_SNAPSHOT event names that snapshot (0 for none). The base is a round trip old, so the client can see such an entity go back: by one snapshot fewer than the snapshot is from its base, or, when it was
-   dropped before the client acknowledged it, to its row from before it was sent. An entity that has stopped changing
-   shows its last row from its next turn on. A record that is held back loses its "event" (16). The player record is
-   never held back. With no base the same entities, those of the highest numbers, are left out each time. When
-   tick_store_budget does not hold what this order needs, the highest numbers are left out, as with no base. An entity
+   entity number. An entity held back is shown as the snapshot's base has it; the base member of its KPNP_CEV_SNAPSHOT
+   event names that snapshot (0 for none). The base is a round trip old, so the client can see such an entity go back:
+   by one snapshot fewer than the snapshot is from its base, or, when it was dropped before the client acknowledged
+   it, to its row from before it was sent. An entity that has stopped changing shows its last row from its next turn
+   on. An entity that a snapshot made for the client after the base left out, whether or not that snapshot arrived, is
+   not shown as the base has it: when the snapshot sends no record for it, it sends the entity's removal instead, in
+   every snapshot until the client's base is one that left it out, and holds the entity as the base has it only where
+   not even the removal fits. A record that is held back loses its "event" (16). The player record is never held back.
+   With no base the same entities, those of the highest numbers, are left out each time. When tick_store_budget does
+   not hold what this order needs, the highest numbers are left out, as with no base. An entity
    in visible that the newest tick does not hold is left out. The PARAM that states the interval goes on stream 0 before
    the SNAP (4.6): kpnp_server_param queues its PARAM at the call; kpnp_server_snapshot queues one only for an interval
    the client has not been told: before the connection's first snapshot, before the first after a level of another tick

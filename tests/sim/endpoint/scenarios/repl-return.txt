@@ -14,6 +14,9 @@
 # later one is made on the base before it: an entity present in the one after it, and absent in the one before, still
 # starts afresh. h0 is on a link of 5 ms: each snapshot it completes has the one before as its base, no snapshot
 # between, and no entity of it returns.
+# A snapshot that shows an entity as its base has it, which the client's snapshot before did not show, starts the
+# entity again from a row older than any the client has had since it removed it (removal_starts). None does here: no
+# client of this scene is held back.
 scenario: repl-return
 seed: 31
 
@@ -49,7 +52,10 @@ expect world returned_stale > 0
 expect h0 g_max = 1
 expect h0 returned_taken = 0
 expect world no_room = 0
+# no snapshot starts an entity again from its base's row
+expect world removal_starts = 0
 
 # pinned with the returns read against 8.2: each record sent whole is for an entity its base held and a snapshot
 # made for the client above the base lacked, with the world's fresh values; none is held; the healthy client has none
-hash: bbd027bc27aa7e7676c4bc0a39369ba1e8d0b1dcba05411dee0ef99616e7dfb8
+# the run is the previous library's, whose trace now also counts the starts: removal_starts and removal_stale
+hash: 738e468aaa373f29bc4f8bb06eeab777362281b3cd27bd136ec194b33a352a36

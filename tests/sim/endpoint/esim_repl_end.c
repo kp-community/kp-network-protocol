@@ -49,7 +49,10 @@ static const count_fact COUNT_FACTS[] = {
 	CF("afresh_streak", afresh_streak, AGG_MAX), CF("returned_taken", returned_taken, AGG_SUM),
 	CF("returned_stale", returned_stale, AGG_SUM), CF("returned_held", returned_held, AGG_SUM),
 	CF("returned_removed", returned_removed, AGG_SUM), CF("held_starts", held_starts, AGG_SUM),
-	CF("stale_starts", stale_starts, AGG_SUM)};
+	CF("stale_starts", stale_starts, AGG_SUM), CF("removal_starts", removal_starts, AGG_SUM),
+	CF("removal_stale", removal_stale, AGG_SUM), CF("shown_removed", shown_removed, AGG_SUM),
+	CF("gone_max", gone_max, AGG_MAX), CF("waits", waits, AGG_SUM), CF("wait_median", wait_median, AGG_MAX),
+	CF("wait_p95", wait_p95, AGG_MAX)};
 
 static uint64_t count_of(const esim_rcount *n, size_t off)
 {
@@ -126,8 +129,18 @@ static void end_server(esim_world *w, esim_rend *e)
 	e->tick_held = kpnp_arena_held(&w->s->tick_arena);
 	e->evict_last = w->repl->evict_last;
 	e->server_peak = peak_of(w, ESIM_LAB_SERVER);
+	/* The bound holds the server's fixed part, the store's default budget with the bytes its slots' presence takes
+	   (the default leaves them out), and each connection's budget and two level blocks. */
 	e->server_bound = w->repl->server_fixed + kpnp_tickstore_default_budget(w->s->max_conn, w->s->ts_entities) +
 		w->s->max_conn * (w->s->conn_budget + 2u * w->s->block_budget);
+	if (w->s->ts != NULL) {
+		kpnp_tickstore_config cfg;
+
+		memset(&cfg, 0, sizeof cfg);
+		cfg.clients = w->s->n_slots;
+		cfg.entities = w->s->ts_entities;
+		e->server_bound += kpnp_tickstore_presence_bytes(&cfg);
+	}
 	e->server_over = e->server_peak > e->server_bound ? e->server_peak - e->server_bound : 0u;
 }
 
@@ -253,7 +266,7 @@ static void check_peer(esim_world *w, const esim_peer *p)
 static void trace_peer(esim_world *w, const esim_peer *p)
 {
 	const esim_rcount *n = &w->repl->peer[p->index].n;
-	char entries[256] = "";
+	char entries[384] = "";
 	size_t at = 0u;
 
 	if (w->sc->world.afresh != 0u) {
@@ -266,8 +279,9 @@ static void trace_peer(esim_world *w, const esim_peer *p)
 	}
 	if (w->sc->world.fresh != 0u) {
 		snprintf(entries + at, sizeof entries - at, " returned %" PRIu64 " stale %" PRIu64 " removed %" PRIu64
-			" held %" PRIu64 " held_starts %" PRIu64 " stale_starts %" PRIu64, n->returned_taken, n->returned_stale,
-			n->returned_removed, n->returned_held, n->held_starts, n->stale_starts);
+			" held %" PRIu64 " held_starts %" PRIu64 " stale_starts %" PRIu64 " removal_starts %" PRIu64
+			" removal_stale %" PRIu64, n->returned_taken, n->returned_stale, n->returned_removed, n->returned_held,
+			n->held_starts, n->stale_starts, n->removal_starts, n->removal_stale);
 	}
 	esim_line(w, "end %s world: judged %" PRIu64 " fresh %" PRIu64 " held %" PRIu64 " back %" PRIu64
 		" deep %" PRIu64 " protected %" PRIu64 " streak %" PRIu64 " unsettled %" PRIu64 " g_max %" PRIu64 "%s",
@@ -304,6 +318,54 @@ static void trace_bound(esim_world *w)
 
 /* ---- the measures: printed, never traced ---- */
 
+/* The shortest length of wait that at least share percent (of 100) of the ended waits do not exceed; 0 for none. */
+static uint64_t wait_share(const esim_rcount *n, uint64_t share)
+{
+	uint64_t seen = 0u;
+	uint64_t at;
+
+	if (n->waits == 0u) {
+		return 0u;
+	}
+	for (at = 0u; at < ESIM_REPL_WAITS; at++) {
+		seen += n->wait_hist[at];
+		if (seen * 100u >= n->waits * share) {
+			return at;
+		}
+	}
+	return 0u;
+}
+
+/* The waits a client's entities ended: how many, their median and their 95th percentile (the last length counted
+   holds every longer wait). A wait still running at the end, at a level change or at a breach is not counted. */
+static void end_waits(esim_rcount *n)
+{
+	uint32_t at;
+
+	n->waits = 0u;
+	for (at = 0u; at < ESIM_REPL_WAITS; at++) {
+		n->waits += n->wait_hist[at];
+	}
+	n->wait_median = wait_share(n, 50u);
+	n->wait_p95 = wait_share(n, 95u);
+}
+
+/* What each client was shown again from the base after it had removed it, its shown-then-removed entities and its
+   waits. */
+static void print_removals(const esim_world *w)
+{
+	uint32_t i;
+
+	for (i = 0u; i < w->sc->npeers; i++) {
+		const esim_rcount *n = &w->repl->peer[i].n;
+
+		printf("measure %s: %s removal_starts %" PRIu64 " removal_stale %" PRIu64 " shown_removed %" PRIu64
+			" waits %" PRIu64 " wait_median %" PRIu64 " wait_p95 %" PRIu64 " streak %" PRIu64 " gone_max %" PRIu64 "\n",
+			w->sc->name, w->peer[i].cfg->name, n->removal_starts, n->removal_stale, n->shown_removed, n->waits,
+			n->wait_median, n->wait_p95, n->streak_max, n->gone_max);
+	}
+}
+
 static void print_measures(esim_world *w)
 {
 	const esim_repl *r = w->repl;
@@ -315,6 +377,7 @@ static void print_measures(esim_world *w)
 	uint64_t fmax = 0u;
 	uint32_t i;
 
+	print_removals(w);
 	for (i = 0u; i < w->sc->npeers; i++) {
 		const esim_peer *p = &w->peer[i];
 		size_t peak = peak_of(w, i);
@@ -354,6 +417,7 @@ void esim_repl_end(esim_world *w)
 	end_server(w, &r->end);
 	for (i = 0u; i < w->sc->npeers; i++) {
 		end_peer(w, &w->peer[i], &r->end);
+		end_waits(&r->peer[i].n);
 		check_peer(w, &w->peer[i]);
 	}
 	trace_bound(w);

@@ -8,6 +8,11 @@
 # client starts from stale fresh values (stale_starts, and held_starts where it was held, which only happens when
 # even the removal does not fit), and holds a removed entity to the bound as a held one. h0 is on a short link and
 # sees every entity, so none returns to it.
+# A snapshot that shows an entity as its base has it, which the client's snapshot before did not show, starts the
+# entity again from a row older than any the client has had since it removed it (removal_starts, and removal_stale
+# where its fresh values are not the world's at the base's tick): the server removes the entity instead, and holds it
+# so only where not even the removal fits. The shown-then-removed count (shown_removed) is the entities that a
+# snapshot removed, though the client's snapshot before showed them.
 scenario: repl-removed
 seed: 33
 
@@ -37,8 +42,12 @@ expect world held_starts = 0
 expect world stale_starts = 0
 expect h0 returned_removed = 0
 expect world no_room = 0
+# no snapshot shows an entity again from its base after the client removed it
+expect world removal_starts = 0
 
 # pinned with the returns read against 8.2: each record sent whole is for an entity its base held and a snapshot
 # made for the client above the base lacked, with the world's fresh values; each removal is of such an entity; none
 # is held
-hash: 80b2f36bae9662418b4f5032b94164611a94cdc54c6fd8c7b0ea1e9f26c9707d
+# pinned after reading the trace against the same run on the previous library: the first snapshot to differ holds one
+# record fewer back, an entity a kept snapshot lacked being removed where it was held as its base has it
+hash: 77dcd4a02d92b768f1572c3f84e55e691b4aad6f6f98e45271e3648fc57d9279

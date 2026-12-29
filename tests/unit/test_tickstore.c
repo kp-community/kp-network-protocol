@@ -3,9 +3,9 @@
    kept or refused whole, the newest "event" of each entity and the greatest since each client's last snapshot (16),
    the marks of entities afresh (8.2), histories put, read and dropped below an acknowledgement (8.3), reference
    counts under random acknowledgements against a model, the order of eviction at the budget and the mark it leaves,
-   the memory a level gives back, the size of a client's level block, and an allocation sweep. The rows of a seeded
-   world, stored and read back, are compared with the wire values the reference model gives (written from the RFC
-   alone). */
+   the memory a level gives back, the size of a client's level block, the bytes presence takes, and an allocation
+   sweep. The rows of a seeded world, stored and read back, are compared with the wire values the reference model
+   gives (written from the RFC alone). */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -207,6 +207,59 @@ static void create_refusals(void)
 	c = config(BIG_BUDGET, 2u, ENTITIES, SIZE_MAX / 2u);
 	TEST_CHECK(kpnp_tickstore_fixed_bytes(&c) == 0u);
 	store_close();
+}
+
+/* The fixed part of 32 client slots and 2048 entity numbers with the budget BIG_BUDGET at each pointer width: it holds
+   presence's 131,072 bytes, and a part of the layout dropped or doubled changes it. */
+#if SIZE_MAX <= UINT32_MAX
+#define FIXED_32_2048 833920u
+#else
+#define FIXED_32_2048 836624u
+#endif
+
+/* Presence takes two bytes for each client slot and entity number, whatever the budget and the page say, and the fixed
+   part holds them. */
+static void presence_bytes_formula(void)
+{
+	static const size_t clients[2] = {32u, 128u};
+	static const size_t entities[2] = {2048u, 8192u};
+	static const size_t want[4] = {131072u, 524288u, 524288u, 2097152u};
+	size_t i;
+	size_t j;
+	kpnp_tickstore_config c;
+
+	for (i = 0u; i < 2u; i++) {
+		for (j = 0u; j < 2u; j++) {
+			c = config(BIG_BUDGET, clients[i], entities[j], 0u);
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == want[i * 2u + j]);
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&c) < kpnp_tickstore_fixed_bytes(&c));
+			c.budget = 1u; /* nothing here depends on the budget or the page */
+			c.page_bytes = 12345u;
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == want[i * 2u + j]);
+		}
+	}
+	c = config(BIG_BUDGET, 32u, 2048u, 0u);
+	TEST_CHECK_(kpnp_tickstore_fixed_bytes(&c) == FIXED_32_2048, "the fixed part for 32 slots and 2048 entity numbers is "
+	            "%llu bytes", (unsigned long long)kpnp_tickstore_fixed_bytes(&c));
+	c = config(BIG_BUDGET, 3u, 3u, 0u); /* 18 bytes, rounded to 32 */
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 32u);
+	c = config(BIG_BUDGET, 0u, ENTITIES, 0u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	c = config(BIG_BUDGET, (UINT32_MAX - 2u) / KPNP_TICKSTORE_HISTORY_MAX + 1u, 2u, 0u); /* one slot too many */
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	c = config(BIG_BUDGET, 2u, 1u, 0u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	c = config(BIG_BUDGET, 2u, (size_t)KPNP_TICKSTORE_ENTITIES_MAX + 1u, 0u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(NULL) == 0u);
+	c = config(BIG_BUDGET, (size_t)1 << 20, (size_t)1 << 12, 0u); /* 2^33 bytes: past a 32-bit size_t */
+#if SIZE_MAX <= UINT32_MAX
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	c = config(BIG_BUDGET, 16383u, 131080u, 0u); /* 2^32 - 16 bytes: the product fits, its rounding does not */
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+#else
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == (size_t)1 << 33);
+#endif
 }
 
 /* A tick is kept or refused whole: a dropped one leaves the newest, its rows and its events as they were. */
@@ -1524,6 +1577,7 @@ static void allocation_sweep(void)
 
 TEST_LIST = {
 	{"create_refusals", create_refusals},
+	{"presence_bytes_formula", presence_bytes_formula},
 	{"tick_kept_or_refused_whole", tick_kept_or_refused_whole},
 	{"newest_event_per_entity", newest_event_per_entity},
 	{"afresh_marks", afresh_marks},
