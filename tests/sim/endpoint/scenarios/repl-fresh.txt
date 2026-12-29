@@ -14,10 +14,8 @@
 # show each part: s0 judges about a third of the others' snapshots, b0 completes snapshots with no base in mid-level,
 # and the entries with fresh values pass what the first snapshots of the two levels give (2 x 4 x 60).
 # A snapshot that shows an entity as its base has it, which the client's snapshot before did not show, starts the
-# entity again from a row older than any the client has had since it removed it (removal_starts); the server's own
-# removal is the answer, and the entity is held as the base has it only where not even the removal fits: in a snapshot
-# whose parts were full (removal_full), which the judge takes to be one that held a record back at as many parts as
-# the client allows. removal_open, the starts outside such a snapshot, is 0 where the rule holds. In this scene b0, which
+# entity again from a row older than any the client has had since it removed it (removal_starts): the server removes
+# the entity instead, and holds it so only where not even the removal fits. In this scene b0, which
 # gets no acknowledgement for four seconds, has 29 starts (27 with fresh values older than the base's row), all in
 # snapshots of full parts; every other client has none.
 scenario: repl-fresh
@@ -52,7 +50,7 @@ expect world stale_starts = 0
 expect world held_starts = 0
 expect world returned_held = 0
 # a start outside a snapshot of full parts is the rule failing
-expect world removal_open = 0
+expect world removal_starts = 0
 
 # pinned with the returns read against 8.2: each record sent whole is for an entity its base held and a snapshot
 # made for the client above the base lacked (one that did not reach the client among them), with the world's fresh

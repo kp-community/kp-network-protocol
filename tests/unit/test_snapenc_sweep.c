@@ -27,10 +27,9 @@
 
    In every configuration, of any class, no snapshot shows an entity as its base holds it (its record left out, or the
    entity not in the client's view) after a snapshot made for the client between the base and it lacked the entity,
-   which the client may have removed: such an entity is removed, and held as the base has it only in a snapshot whose
-   parts were full. The test takes that to be a snapshot that left a record out at as many parts as the client's
-   limit or a snapshot with a base allows: it cannot see the room left in the last part, so it counts those entities
-   apart (removal_full) and requires none outside such a snapshot (removal_held). */
+   which the client may have removed: such an entity is removed, and held as the base has it only where not even its
+   removal fits. The test finds that from the snapshot's parts and what the credit, the room and the buffer leave:
+   those entities are counted apart (removal_full), and none where a removal fitted is allowed (removal_held). */
 
 #include <stdio.h>
 #include <string.h>
@@ -41,6 +40,7 @@
 #include "codec/kpnp_rowpack.h"
 #include "kpnp_test_result.h"
 #include "kpnp_test_snapenc.h"
+#include "sm/kpnp_snapenc_impl.h"
 
 #define BUDGET ((size_t)32 << 20)
 #define ENTITIES 256u     /* the store's entity numbers, and the clients' max_entities */
@@ -132,8 +132,9 @@ typedef struct sw_fresh {
 	size_t returned_removed; /* entities of the base that returned and are not shown: removed, their record left out */
 } sw_fresh;
 
-/* The entities a run's snapshots show as their base holds them after a snapshot between lacked them: those in a
-   snapshot whose parts were not full, and those in one whose were. */
+/* The entities a run's snapshots show as their base holds them after a snapshot between lacked them: those whose
+   removal would have fitted the snapshot, and those whose would not (the parts, the credit, the room or the buffer
+   left no place for it). */
 typedef struct sw_removal {
 	size_t held;
 	size_t full;
@@ -141,6 +142,7 @@ typedef struct sw_removal {
 
 static kts *g;
 static sw_removal g_rm;
+static bool g_lack[ENTITIES]; /* the entities a snapshot between the one just made and its base did not hold */
 static sw_ent g_world[ENTITIES];
 static sw_client g_cli[CLIENTS];
 static uint64_t g_rand;
@@ -490,22 +492,6 @@ static void note_seen(sw_seen *s, kpnp_result r, const kpnp_snapenc_in *in, bool
 	s->late_survived += in->client == 0u && g_world[FAULT_HIGH].owner >= ENTITIES && o->held != 0u ? 1u : 0u;
 }
 
-/* Whether a snapshot of client i numbered above from and below n, which the client's ring still has, did not hold
-   entity e. */
-static bool missing_between(size_t i, uint64_t from, uint64_t n, uint32_t e)
-{
-	uint64_t k;
-
-	for (k = from + 1u; k < n; k++) {
-		const kref_map *p = g_maps[i][k % RING];
-
-		if (p->number == k && !p->held[e]) {
-			return true;
-		}
-	}
-	return false;
-}
-
 /* Whether client i's snapshot n holds entity e as the newest tick's row (its record was sent) and not as its base
    holds it (the record was held back, 8.4). */
 static bool shows_newest(size_t i, uint64_t n, uint32_t e)
@@ -546,7 +532,9 @@ static bool kept_refs(size_t i, uint64_t n, kpnp_tickstore_ref *refs)
 	return true;
 }
 
-/* The entities that a snapshot of client i numbered above from and below n, which the store still holds, did not hold. */
+/* The entities that a snapshot of client i numbered above from and below n, which the store still holds, did not
+   hold: the one place this file asks whether a snapshot between lacked an entity (the store's answer is the one the
+   library reads). */
 static void lacking_between(size_t i, uint64_t from, uint64_t n, bool *lack)
 {
 	kpnp_tickstore_ref refs[ENTITIES];
@@ -564,41 +552,71 @@ static void lacking_between(size_t i, uint64_t from, uint64_t n, bool *lack)
 	}
 }
 
+/* Whether the removal of entity e (its number's varint and one byte) would have fitted the snapshot just made into
+   g_out: in its last part, or in a part of its own while the parts are below their cap, as the credit (the header and
+   the framed body of each part), the room (the entry and the body of each), out and direct_max leave. */
+static bool removal_fits(const kpnp_snapenc_in *in, uint32_t e)
+{
+	const kpnp_msg_type snap = kpnp_msg_type_of(KPNP_MSG_SNAP);
+	size_t rem = kpnp_varint_size(e) + 1u;
+	size_t last = g_out.part_end[g_out.parts - 1u] - (g_out.parts > 1u ? g_out.part_end[g_out.parts - 2u] : 0u);
+	size_t head = kpnp_varint_size(in->level.v) + kpnp_varint_size(in->number.v) +
+	              kpnp_varint_size(in->number.v - g_out.base.v) + kpnp_varint_size(g_out.tick.v) +
+	              kpnp_varint_size((uint64_t)g_out.parts * 2u);
+	uint64_t credit = 0u;
+	uint64_t room = 0u;
+	size_t k;
+
+	for (k = 0u; k < g_out.parts; k++) {
+		size_t body = g_out.part_end[k] - (k > 0u ? g_out.part_end[k - 1u] : 0u);
+
+		credit += (uint64_t)in->send.header + kpnp_framed_size(snap, body);
+		room += (uint64_t)in->send.entry + body;
+	}
+	if (last + rem <= in->send.direct_max && g_out.part_end[g_out.parts - 1u] + rem <= in->out.n &&
+	    credit - kpnp_framed_size(snap, last) + kpnp_framed_size(snap, last + rem) <= in->send.credit &&
+	    room + rem <= in->send.room) {
+		return true;
+	}
+	return g_out.parts < kpnp_snapenc_parts_cap(in, g_out.base.v != 0u) && head + rem <= in->send.direct_max &&
+	       g_out.part_end[g_out.parts - 1u] + head + rem <= in->out.n &&
+	       credit + in->send.header + kpnp_framed_size(snap, head + rem) <= in->send.credit &&
+	       room + in->send.entry + head + rem <= in->send.room;
+}
+
 /* The entities client i's snapshot n holds as its base (a snapshot of the client numbered base) holds them, not as the
-   newest tick's row, though a snapshot of the client between the two did not hold them. */
-static size_t removal_count(size_t i, uint64_t n, uint64_t base)
+   newest tick's row, though a snapshot of the client between the two did not hold them: those whose removal would have
+   fitted the snapshot (g_rm.held) and those whose would not (g_rm.full). */
+static void removal_count(const kpnp_snapenc_in *in, size_t i, uint64_t n, uint64_t base)
 {
 	kpnp_tickstore_ref now[ENTITIES];
 	kpnp_tickstore_ref was[ENTITIES];
 	kpnp_tickstore_ref newest;
-	bool lack[ENTITIES];
-	size_t found = 0u;
 	uint32_t e;
 
 	if (!kept_refs(i, n, now) || !kept_refs(i, base, was)) {
-		return 0u;
+		TEST_CHECK_(false, "client %llu: snapshot %llu and its base %llu are in the store", (unsigned long long)i,
+		            (unsigned long long)n, (unsigned long long)base);
+		return;
 	}
-	lacking_between(i, base, n, lack);
 	for (e = 1u; e < ENTITIES; e++) {
 		bool older = kpnp_tickstore_row_of(g->ts, kpnp_entity_of(e), &newest) != KPNP_OK ||
 		             !kpnp_tickstore_ref_eq(now[e], newest);
 
-		found += now[e].h != 0u && kpnp_tickstore_ref_eq(now[e], was[e]) && older && lack[e] ? 1u : 0u;
+		if (now[e].h != 0u && kpnp_tickstore_ref_eq(now[e], was[e]) && older && g_lack[e]) {
+			g_rm.held += removal_fits(in, e) ? 1u : 0u;
+			g_rm.full += removal_fits(in, e) ? 0u : 1u;
+		}
 	}
-	return found;
 }
 
-/* Client i's snapshot n, just made into g_out: its entities shown again from the base after the client may have
-   removed them, counted by whether its parts were full (a record left out, at as many parts as the client allows a
-   snapshot with a base). */
-static void removal_check(const sw_config *c, size_t i, uint64_t n)
+/* Client i's snapshot n, just made into g_out from in: its entities shown again from the base after the client may have
+   removed them, counted by whether a removal would have fitted. */
+static void removal_check(const kpnp_snapenc_in *in, size_t i, uint64_t n)
 {
-	size_t cap = c->max_parts < KPNP_SNAPENC_BASE_PARTS ? (size_t)c->max_parts : KPNP_SNAPENC_BASE_PARTS;
-	size_t found = g_out.base.v != 0u ? removal_count(i, n, g_out.base.v) : 0u;
-	bool full = g_out.held != 0u && g_out.parts >= cap;
-
-	g_rm.full += full ? found : 0u;
-	g_rm.held += full ? 0u : found;
+	if (g_out.base.v != 0u) {
+		removal_count(in, i, n, g_out.base.v);
+	}
 }
 
 /* How client i's snapshot n shows entity e, which its base holds in the same class. */
@@ -608,9 +626,9 @@ typedef enum kept_how {
 	KEPT_RETURNED_HELD  /* one did, and the snapshot shows e as the base holds it */
 } kept_how;
 
-static kept_how kept_how_of(const kref_map *base, size_t i, uint64_t n, uint32_t e)
+static kept_how kept_how_of(size_t i, uint64_t n, uint32_t e)
 {
-	if (!missing_between(i, base->number, n, e)) {
+	if (!g_lack[e]) {
 		return KEPT_BASE;
 	}
 	return shows_newest(i, n, e) ? KEPT_RETURNED_SENT : KEPT_RETURNED_HELD;
@@ -653,7 +671,7 @@ static void fresh_removed(const kref_map *base, const kref_map *m, uint32_t e, s
 {
 	if (base != NULL && base->held[e] && !m->held[e] && g_world[e].present && base->cls[e] == g_world[e].cls &&
 	    old_origin_fresh(base->cls[e]) && is_visible(i, e)) {
-		TEST_CHECK_(missing_between(i, base->number, n, e), "client %llu snapshot %llu: entity %u removed, though it "
+		TEST_CHECK_(g_lack[e], "client %llu snapshot %llu: entity %u removed, though it "
 		            "did not return", (unsigned long long)i, (unsigned long long)n, (unsigned)e);
 		g_fc.returned_removed++;
 	}
@@ -683,7 +701,7 @@ static void fresh_entity(const kref_map *base, const kref_map *m, uint32_t e, si
 	}
 	v = m->val[at].v;
 	if (base != NULL && base->held[e] && base->cls[e] == m->cls[e]) {
-		fresh_count_kept(base, e, kept_how_of(base, i, n, e), base->val[(size_t)e * base->max_fields + OLD_ORIGIN_Y].v, v);
+		fresh_count_kept(base, e, kept_how_of(i, n, e), base->val[(size_t)e * base->max_fields + OLD_ORIGIN_Y].v, v);
 	} else {
 		g_fc.afresh++;
 		g_fc.wrong += v != g_world[e].old_origin ? 1u : 0u;
@@ -711,12 +729,17 @@ static void fresh_check(const sw_config *c, size_t i, uint64_t n)
 }
 
 /* What the snapshot just made is judged by (8.2 in a fresh run; in every run, no entity shown again from its base). */
-static void check_kept(const sw_config *c, size_t i, uint64_t n)
+static void check_kept(const sw_config *c, const kpnp_snapenc_in *in, size_t i, uint64_t n)
 {
+	if (g_out.base.v != 0u) {
+		lacking_between(i, g_out.base.v, n, g_lack);
+	} else {
+		memset(g_lack, 0, sizeof g_lack);
+	}
 	if (g_fresh) {
 		fresh_check(c, i, n);
 	}
-	removal_check(c, i, n);
+	removal_check(in, i, n);
 }
 
 static void one_snapshot(kpnp_sha256_ctx *h, const sw_config *c, size_t i, uint64_t t, sw_seen *s)
@@ -734,7 +757,7 @@ static void one_snapshot(kpnp_sha256_ctx *h, const sw_config *c, size_t i, uint6
 	hash_out(h, r, &g_out);
 	if (r == KPNP_OK) {
 		hash_kept(h, i, in.number.v);
-		check_kept(c, i, in.number.v);
+		check_kept(c, &in, i, in.number.v);
 		k->has_last = true;
 		k->last_tick = t;
 	}
@@ -906,15 +929,15 @@ static void fresh_close(const sw_config *c)
 	}
 }
 
-/* The entities shown again from the base after the client may have removed them: none outside a snapshot whose parts
-   were full. */
+/* The entities shown again from the base after the client may have removed them: none where a removal would have
+   fitted. */
 static void removal_close(const sw_config *c)
 {
-	printf("%s: shown again from the base after a snapshot between lacked them: %llu (removal_held), %llu more in "
-	       "snapshots whose parts were full (removal_full)\n", c->name, (unsigned long long)g_rm.held,
+	printf("%s: shown again from the base after a snapshot between lacked them: %llu where a removal fitted "
+	       "(removal_held), %llu where none did (removal_full)\n", c->name, (unsigned long long)g_rm.held,
 	       (unsigned long long)g_rm.full);
-	TEST_CHECK_(g_rm.held == 0u, "%s: %llu entities shown as the base has them after a snapshot between lacked them",
-	            c->name, (unsigned long long)g_rm.held);
+	TEST_CHECK_(g_rm.held == 0u, "%s: %llu entities shown as the base has them after a snapshot between lacked them, "
+	            "though their removal fitted", c->name, (unsigned long long)g_rm.held);
 }
 
 static void run(const sw_config *c)

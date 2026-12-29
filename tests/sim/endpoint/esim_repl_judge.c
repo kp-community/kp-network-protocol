@@ -13,7 +13,6 @@
 #include "esim_fresh.h"
 #include "esim_lab.h"
 #include "esim_repl.h"
-#include "sm/kpnp_snapenc.h"
 #include "sm/kpnp_tickstore.h"
 
 #define FNV_BASIS UINT64_C(0xCBF29CE484222325)
@@ -211,36 +210,6 @@ static void made_sets(esim_world *w, esim_peer *p, esim_rpeer *rp)
 	}
 }
 
-/* Whether the snapshot just made had its parts full: a record held back, at as many parts as the client's max_parts or
-   a snapshot with a base allow (the encoder's counts since the snapshot before). It cannot see the room left in the
-   last part, so a snapshot that held a record at its most parts is full whether or not a removal would have fitted. */
-static bool made_full(esim_world *w, const esim_rpeer *rp)
-{
-	esim_repl *r = w->repl;
-	kpnp_snapenc_stats st;
-	uint64_t cap = rp->lim.max_parts < KPNP_SNAPENC_BASE_PARTS ? rp->lim.max_parts : KPNP_SNAPENC_BASE_PARTS;
-	bool full;
-
-	if (w->s->enc == NULL) {
-		return false;
-	}
-	memset(&st, 0, sizeof st);
-	kpnp_snapenc_stats_get(w->s->enc, &st);
-	full = st.held != r->enc_held && st.parts - r->enc_parts >= cap;
-	r->enc_parts = st.parts;
-	r->enc_held = st.held;
-	return full;
-}
-
-/* What the snapshot just made leaves of the encoder and the store: whether its parts were full, and the entities its
-   entries hold. */
-static void made_note(esim_world *w, esim_peer *p, esim_rpeer *rp, esim_made *m)
-{
-	m->held = 0u;
-	m->full = made_full(w, rp);
-	made_sets(w, p, rp);
-}
-
 void esim_repl_record_made(esim_world *w, esim_peer *p, const kpnp_view *v)
 {
 	esim_repl *r = w->repl;
@@ -257,7 +226,7 @@ void esim_repl_record_made(esim_world *w, esim_peer *p, const kpnp_view *v)
 	m->prev_tick = rp->last_tick;
 	m->player = digest_row(r, KC_PLAYER, KC_PLAYER + 1u, v->player_row);
 	m->input = v->input_applied.v;
-	made_note(w, p, rp, m);
+	made_sets(w, p, rp);
 	memset(m->vis, 0, r->edicts / 8u + 1u);
 	for (k = 0u; k < v->visible_count; k++) {
 		uint32_t e = (uint32_t)v->visible[k].v;
@@ -486,19 +455,21 @@ static void judge_unsettled(judge *j, uint32_t e, bool fresh)
 }
 
 /* The wait of an entity, the streak of snapshots it was held, ends with a snapshot that shows it fresh: counted by its
-   length (the last place holds the longer ones). */
-static void end_wait(esim_rpeer *rp, uint32_t e)
+   length (the last place holds the longer ones) when the tick holds the entity, a record that waited; a wait for a
+   removal (the tick does not hold the entity) is not counted. */
+static void end_wait(esim_rpeer *rp, uint32_t e, bool record)
 {
-	uint32_t w = rp->streak[e];
+	uint32_t len = rp->streak[e];
+	uint32_t last = ESIM_REPL_WAITS - 1u;
 
-	if (w != 0u) {
-		rp->n.wait_hist[w < ESIM_REPL_WAITS ? w : ESIM_REPL_WAITS - 1u]++;
+	if (len != 0u && record) {
+		rp->n.wait_hist[len < last ? len : last]++;
 	}
 	rp->streak[e] = 0u;
 }
 
 /* The run of fresh snapshots and the streak of held ones, once e is judged fresh or held. */
-static void judge_runs(judge *j, uint32_t e, bool fresh)
+static void judge_runs(judge *j, uint32_t e, bool fresh, uint64_t want)
 {
 	esim_rpeer *rp = j->rp;
 
@@ -509,7 +480,7 @@ static void judge_runs(judge *j, uint32_t e, bool fresh)
 		rp->run[e] = 0u;
 	}
 	if (fresh) {
-		end_wait(rp, e);
+		end_wait(rp, e, want != 0u);
 	} else if (j->b != 0u && (j->t->late[e] == 0u || rp->late_shown)) {
 		rp->streak[e]++; /* the bound counts snapshots with a base: one without leaves out the same entities */
 	}
@@ -559,9 +530,9 @@ static bool shown_again(const judge *j, uint32_t e)
 	return held_back(j, e) && j->dprev != NULL && j->dprev[e] == 0u;
 }
 
-/* Whether the fresh values the snapshot judged shows for entity e are not the world's at the tick of its base: the
-   row the server stored for the base holds newer ones. False when the oracle no longer has that tick. */
-static bool older_than_base(const judge *j, uint32_t e)
+/* Whether the fresh values the snapshot judged shows for entity e are not the world's at the base's tick. False when
+   the oracle no longer has that tick. */
+static bool differs_from_base(const judge *j, uint32_t e)
 {
 	const esim_tickrec *t = j->bslot != NULL ? rec_of(j->r, j->bslot->gen, j->bslot->tick) : NULL;
 	size_t at = (size_t)e * j->r->nfresh;
@@ -588,9 +559,7 @@ static void judge_start(const judge *j, uint32_t e, const esim_fresh_entry *en)
 		return;
 	}
 	n->removal_starts++;
-	n->removal_stale += j->r->nfresh != 0u && older_than_base(j, e) ? 1u : 0u;
-	n->removal_full += j->m->full ? 1u : 0u;
-	n->removal_open += j->m->full ? 0u : 1u;
+	n->removal_stale += j->r->nfresh != 0u && differs_from_base(j, e) ? 1u : 0u;
 }
 
 /* The records of an entity that returned (8.2) counted: sent, stale, or held back (where not even the removal fitted),
@@ -641,15 +610,15 @@ static void count_removed(const judge *j, uint32_t e)
 
 /* An entity neither the snapshot (dn) nor the tick (want) nor the base holds is judged by nothing: its run and wait
    close. One the tick holds and the base holds that the snapshot does not, when it returned (8.2), was removed, its
-   record being left out (counted, in any world): it waits as a held entity does, its streak and its unsettled count running on, so
-   that the bound applies to it. Anything else is for judge_entity to judge. */
+   record being left out (counted, in any world): it waits as a held entity does, its streak and its unsettled count
+   running on, so that the bound applies to it. Anything else is for judge_entity to judge. */
 static bool judge_unseen(judge *j, uint32_t e, uint64_t dn, uint64_t want)
 {
 	esim_rpeer *rp = j->rp;
 
 	if (dn == 0u && want != 0u && removed_return(j, e)) {
 		count_removed(j, e);
-		judge_runs(j, e, false);
+		judge_runs(j, e, false, want);
 		judge_unsettled(j, e, false);
 		return true;
 	}
@@ -739,7 +708,7 @@ static void judge_entity(judge *j, uint32_t e)
 	j->held += fresh ? 0u : 1u;
 	judge_fresh(j, e, want);
 	judge_stepback(j, e);
-	judge_runs(j, e, fresh);
+	judge_runs(j, e, fresh, want);
 	judge_unsettled(j, e, fresh);
 	if (dn != 0u) {
 		judge_event(j, e, visible);

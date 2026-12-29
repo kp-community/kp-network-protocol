@@ -4,7 +4,7 @@
 # evicted, and none closes.
 # The store's budget of 2,065,536 bytes leaves no room for hold-back's work array (8 clients' states and the
 # encoder's share), so the encoder ranks nothing: every snapshot with a base is made by the rule with no base and
-# counted in unranked (656 here); nothing is held back, as no snapshot passes the client's room. The budget also
+# counted in unranked (640 here); nothing is held back, as no snapshot passes the client's room. The budget also
 # holds the 8 clients' kept events (16,648 bytes each), which leave the store fewer pages: given those bytes back,
 # the run is the same as without them. It is 2,000,000 bytes and the 65,536 bytes the store's presence takes (two
 # bytes for each of the 16 client slots, 8 connections and 8 pending, and each of the 2,048 entity numbers: what

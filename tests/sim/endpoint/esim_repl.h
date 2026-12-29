@@ -94,24 +94,25 @@
    window between two snapshots held a newer event that was smaller: where the greatest and the newest differ),
    afresh_taken, afresh_deferred and afresh_streak (in a world of "afresh 1": the records of entities that stay that
    started afresh, the snapshots that deferred one, and the most consecutive deferrals of one entity, esim_fresh.h),
-   returned_taken, returned_stale, returned_held, returned_removed, held_starts and stale_starts (in a world with
-   fresh fields: the entities that returned to a client's view, a snapshot made for it after the base not holding
-   them, whose record was sent; of those, the ones whose base's fresh values were not the world's; the ones whose
-   record was left out and that were removed; the ones held back, 8.4, where not even the removal fitted; and of
-   those, the ones the client's snapshot before did not show, with fresh values that are not the tick's; and the
-   entities shown that the client's snapshot before did not show, with fresh values that are not the tick's, a held
-   return apart: zero where the rule holds). removal_starts, removal_stale, removal_full and removal_open (in every
-   world: the entities a snapshot shows as its base's row, its record held back, that the client's snapshot before
-   did not show, whether or not the tick holds them: the client shows again, from a row older than any it has had
-   since, an entity it had removed; of those, with fresh values (a world with fresh fields) that are not the world's
-   at the base's tick; those in a snapshot whose parts were full, which the judge takes to be one made with a record
-   held back at as many parts as min(max_parts, 4), as cap4 has it (it cannot see the room left in the last part, so
-   removal_full is an upper bound of the starts that the removal not fitting excuses, and removal_open, the rest, is
-   the strict figure)), and
-   shown_removed (the entities the tick holds that a snapshot removed and the client's snapshot before showed: shown
-   once and gone), waits (the runs of snapshots that an entity was held, ended by a snapshot that shows it fresh),
-   wait_median and wait_p95 (the median and the 95th percentile of their lengths; streak is the longest run, ended
-   or not) and gone_max (the most entities one snapshot lacks that its base holds). The line "expect <client> <fact>"
+   returned_taken, returned_stale, returned_held, held_starts and stale_starts (in a world with fresh fields: the
+   entities that returned to a client's view, a snapshot made for it after the base not holding them, whose record was
+   sent; of those, the ones whose base's fresh values were not the world's; the ones held back, 8.4, where not even
+   the removal fitted; of those, the ones the client's snapshot before did not show, with fresh values that are not
+   the tick's; and the entities shown that the client's snapshot before did not show, with fresh values that are not
+   the tick's, a held return apart: zero where the rule holds). returned_removed (in every world: the entities that
+   returned whose record was left out and that the snapshot removed).
+   removal_starts and removal_stale (in every world: the entities a snapshot shows as its base's row, its record
+   held back, that the client's snapshot before did not show, whether or not the tick holds them: the client
+   shows again, from a row older than any it has had since, an entity it had removed; of those, with fresh values
+   (a world with fresh fields) that are not the world's at the base's tick). The count is of what the client sees: an
+   entity held after a lost snapshot lacked it is not counted. A scenario expects 0, or the count read where not even
+   the removal fits (a client's rate or parts leave no room for it), with the reason.
+   shown_removed (the entities the tick holds that a snapshot removed and the client's snapshot before showed:
+   shown once and gone), gone_max (the most entities one snapshot lacks that its base holds).
+   waits, wait_median and wait_p95 (the runs of snapshots that an entity the tick holds was held, ended by a snapshot
+   that shows it fresh: their count, median and 95th percentile; a wait for a removal, a wait still running at the
+   end, at a level change or at a breach is not counted; the world's median and 95th percentile are the greatest
+   of the clients'); streak is the longest run, ended or not. The line "expect <client> <fact>"
    gives the fact of one client. */
 
 #ifndef ESIM_REPL_H
@@ -158,7 +159,6 @@ typedef struct esim_made {
 	uint64_t player;    /* the player's digest */
 	uint64_t input;     /* the newest command applied, as the view gave it */
 	uint64_t held;      /* the records the server held back (white-box: the encoder's count) */
-	bool full;          /* its parts were full: a record held back, at as many parts as the limits allow */
 	uint8_t *vis;       /* [edicts / 8 + 1]: the visible list as a bit set */
 } esim_made;
 
@@ -205,8 +205,6 @@ typedef struct esim_rcount {
 	uint64_t removal_starts; /* entities shown as the base's row (held back) that the client's snapshot before did not
 	                            show: an entity the client had removed, shown again from an older row */
 	uint64_t removal_stale;  /* of those, with fresh values that are not the world's at the base's tick */
-	uint64_t removal_full;   /* of those, in a snapshot whose parts were full (esim_made.full) */
-	uint64_t removal_open;   /* and the rest: removal_starts less removal_full */
 	uint64_t shown_removed;  /* entities the tick holds that the snapshot removed and the client's snapshot before
 	                            showed */
 	uint64_t gone_max;       /* the most entities a snapshot lacks that its base holds */
@@ -332,8 +330,6 @@ typedef struct esim_repl {
 	size_t server_fixed;       /* the server allocator's live bytes once the first level was begun */
 	uint64_t per_min;          /* the fewest records a ranked snapshot took; UINT64_MAX: none */
 	uint64_t cand_max;         /* the most candidates of a ranked snapshot */
-	uint64_t enc_parts;        /* the encoder's parts and held records counted when the last snapshot was recorded */
-	uint64_t enc_held;
 	uint64_t ring_max;         /* the most ticks kept at once that a made view still names */
 	esim_rend end;
 	esim_dump dump;
