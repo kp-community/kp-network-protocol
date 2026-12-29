@@ -15,7 +15,6 @@
 01 | 10 00 04 01 00 00 00 00 70 10 00 04 00 00 00 00 00 00 01 00 00 00 00  # the slot is reset, the entity absent in its first snapshots
 01 | 00 01 00 00 00 00 80 00 01 00 00 00 00 60 00 01 00 00 00 00  # the level is reset: no snapshot until a tick and a slot begun again
 01 | 00 01 00 00 00 00 80 60 70 00 00 00 00 00 00 00 01 00 00 00 00  # level reset, a tick, the slot begun, snapshots again
-00 | 00 01 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00  # no presence: true wherever a snapshot was kept above the base
 01 | 01 01 00 00 00 00 21 02 01 01 00 00 00 00 02 00 00 00 00 00 02 01 00 00 00 00  # slots 1 and 2, with a skip between
 01 | 11 00 05 FF 00 00 00 00 12 00 05 0F 00 00 00 00 60 11 00 05 F0 00 00 00 00 60 12 00 05 FF 00 00 00 00  # a set that changes, kept five times, with ticks between
 03 | 60 10 00 14 FF 00 00 00 00 11 00 14 FF 00 00 00 00 12 00 14 FF 00 00 00 00 60 10 00 14 0F 00 00 00 00 11 00 14 F0 00 00 00 00 12 00 14 FF 00 00 00 00 60 10 00 14 FF 00 00 00 00 11 00 14 FF 00 00 00 00 12 00 14 FF 00 00 00 00  # a budget that evicts, three slots, ticks between

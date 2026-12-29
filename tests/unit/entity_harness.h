@@ -40,6 +40,7 @@ static size_t g_rows_size;   /* the size the rows say they have; 0: the struct's
 static const uint8_t *g_marks; /* the rows' afresh */
 static size_t g_count;         /* the rows' count */
 static bool g_lose;          /* the server's datagrams are lost */
+static bool g_lose_acks;     /* the client's datagrams are lost */
 static kpnp_snap_num g_base; /* the base the client's latest KPNP_CEV_SNAPSHOT names */
 typedef union got_row {
 	gs_entity e;
@@ -64,7 +65,7 @@ static inline bool on_dgram(void *ctx, bool to_client, const sh_out *o)
 {
 	(void)ctx;
 	(void)o;
-	return !(to_client && g_lose);
+	return !(to_client ? g_lose : g_lose_acks);
 }
 
 static const krepl_hooks HOOKS = {NULL, on_client_event, on_dgram, NULL};
@@ -142,6 +143,7 @@ static inline void rows_clear(void)
 	g_marks = g_afresh;
 	g_count = EDICTS;
 	g_lose = false;
+	g_lose_acks = false;
 	g_base = kpnp_snap_num_of(0u);
 }
 
@@ -152,6 +154,8 @@ static inline void level_with(uint32_t opts)
 	TEST_ASSERT(kpnp_server_level_begin(g_r.s.s, &g_fresh.level) == KPNP_OK);
 	TEST_ASSERT(kpnp_server_tables(g_r.s.s, g_fresh.table, KC_TABLES) == KPNP_OK);
 	TEST_ASSERT(kpnp_server_classes(g_r.s.s, g_fresh.cls, KC_CLASSES) == KPNP_OK);
+	g_lose = false;
+	g_lose_acks = false;
 	TEST_ASSERT(krepl_enter(&g_r) == KPNP_OK);
 	rows_clear();
 }
@@ -390,6 +394,77 @@ static inline void fillers_move(uint64_t k)
 		o[1] = (float)((k * 5u + e) % 512u);
 		o[2] = (float)((k * 7u + e) % 512u);
 	}
+}
+
+/* The visible list: the entities FIRST_FILL up to FIRST_FILL + fillers - 1, and the mover. */
+static inline void vis_fillers(size_t fillers)
+{
+	size_t n = 0u;
+	uint32_t e;
+
+	for (e = FIRST_FILL; e < FIRST_FILL + fillers; e++) {
+		g_vis[n++] = kpnp_entity_of(e);
+	}
+	g_vis[n++] = kpnp_entity_of(MOVER);
+	g_vis_count = n;
+}
+
+/* The pair opened (by the caller) with the least mtu and one part: a snapshot holds a few of the 245 entities that
+   change at every tick; the mover is the entity that comes last. Every entity reaches the client, those that do not
+   fit one snapshot in turn, and the mover at x 100 from old origin 0 is acknowledged and held in steady state by the
+   client. */
+static inline void crowd_run(void)
+{
+	size_t k;
+
+	vis_all();
+	mover_set(100.0f, 0.0f);
+	fillers_move(0u);
+	for (k = 0u; k < 200u; k++) {
+		tick_carried();
+		if (read_snapshot() == g_vis_count) {
+			break;
+		}
+	}
+	TEST_ASSERT_(k < 200u, "the client holds every entity");
+	for (k = 1u; k <= 12u; k++) {
+		fillers_move(k);
+		tick_carried();
+	}
+}
+
+/* The pair on a level of opts (KC_OPT_FRESH_OLD_ORIGIN or none), settled as crowd_run has it. */
+static inline void crowd_settled_with(uint32_t opts)
+{
+	open_with(opts, KPNP_MTU_MIN, 1u);
+	crowd_run();
+}
+
+/* The pair on the level whose old origin is fresh, settled. */
+static inline void crowd_settled(void)
+{
+	crowd_settled_with(KC_OPT_FRESH_OLD_ORIGIN);
+}
+
+/* The classes the level of the pair has but the entity class, declared first and sent to the client: the entity class
+   is declared later, with kpnp_server_classes. */
+static inline void level_without_entity_class(uint32_t opts)
+{
+	kc_profile_init_opts(&g_fresh, opts);
+	TEST_ASSERT(kpnp_server_level_begin(g_r.s.s, &g_fresh.level) == KPNP_OK);
+	TEST_ASSERT(kpnp_server_tables(g_r.s.s, g_fresh.table, KC_TABLES) == KPNP_OK);
+	TEST_ASSERT(kpnp_server_classes(g_r.s.s, &g_fresh.cls[KC_PLAYER], KC_CLASSES - KC_PLAYER) == KPNP_OK);
+	g_lose = false;
+	g_lose_acks = false;
+	TEST_ASSERT(krepl_enter(&g_r) == KPNP_OK);
+	rows_clear();
+}
+
+/* The entity class declared and sent to the client, which then has it. */
+static inline void declare_entity_class(void)
+{
+	TEST_ASSERT(kpnp_server_classes(g_r.s.s, &g_fresh.cls[KC_ENTITY], 1u) == KPNP_OK);
+	krepl_pump(&g_r, 4u * ROUNDS);
 }
 
 #endif

@@ -98,8 +98,8 @@ typedef struct se_walk {
 	bool direct;                /* the direct path is on: each candidate noted is placed at once */
 	uint64_t budget;            /* the parts' budget for the records of a snapshot with a base */
 	kpnp_snapenc_load taken;    /* the direct path's in-part bounds so far */
-	kpnp_snapenc_load owed;     /* the removals of the candidates that returned (8.2): the ranked pass holds them in the */
-	                            /* budget for every one, so that each fits when its record does not */
+	kpnp_snapenc_load owed;     /* the removals of the candidates not to be held (no_hold): the ranked pass holds */
+	                            /* them in the budget, so that each fits when its record does not */
 	se_put mark;                /* put after part 0, before the walk: what direct_undo restores */
 } se_walk;
 
@@ -545,20 +545,23 @@ static kpnp_result record_faults(se_walk *w, kpnp_entity e, const kpnp_class *cl
 	return KPNP_OK;
 }
 
-/* 8.2: entity e, which the base holds, was missing from a snapshot kept for the client above the base, in a class
-   with a fresh field: the fresh fields the client holds for it can be older than the base's row
-   (kpnp_tickstore_absent_after). */
-static bool returned(const se_walk *w, kpnp_entity e, const kpnp_class *cls)
+/* 8.2, 8.4: whether entity e, which the base holds as row b, was missing from a snapshot kept for the client above
+   the base: the client may have shown it absent since, so a snapshot that sends no record of its own for e removes it
+   rather than holding it as the base has it, which would show it again. Sound and conservative
+   (kpnp_tickstore_absent_after): never false where e was missing; true also where the store cannot tell (a base more
+   than 255 snapshots back, snapshot numbers that skip), and for an entity sent again since its absence, until the
+   base passes the absence: one left out then is removed, not shown at the base's row. */
+static bool missed(const se_walk *w, kpnp_entity e, kpnp_tickstore_ref b)
 {
-	return cls->has_fresh && kpnp_tickstore_absence_missed(&w->absence, e);
+	return b.h != 0u && kpnp_tickstore_absence_missed(&w->absence, e);
 }
 
-/* Where the record of an entity starts. */
-typedef enum se_origin {
-	ORIGIN_BASE,     /* from the base's row */
-	ORIGIN_RETURNED, /* afresh: the entity returned to the client's view after the base (returned), with a row there */
-	ORIGIN_FRESH     /* afresh: the base holds no row of it, or one marked afresh since, or of another class */
-} se_origin;
+/* 8.2: an entity of class cls that the client missed (miss, from missed) after the base: with a fresh field, the
+   fresh fields the client holds for it can be older than the base's row. */
+static bool returned(const kpnp_class *cls, bool miss)
+{
+	return cls->has_fresh && miss;
+}
 
 /* Whether the base holds a row of entity x, of class cls (read into *rb), that the entity was not marked afresh after
    (8.2, kpnp_tickstore_afresh_after). */
@@ -568,19 +571,15 @@ static bool base_row(const se_walk *w, const se_ent *x, const kpnp_class *cls, k
 	       !kpnp_tickstore_afresh_after(w->ts, x->e, rb->tick);
 }
 
-/* Where the record of entity x starts: from the base when base_row holds and the entity did not return to the
-   client's view after the base (returned). */
-static se_origin origin_of(const se_walk *w, const se_ent *x, const kpnp_class *cls, kpnp_tickstore_row *rb)
+/* Whether the record of entity x starts from the base's row (read into *rb): base_row holds and the entity did not
+   return (returned: miss is missed for it); else it starts afresh. */
+static bool from_base(const se_walk *w, const se_ent *x, const kpnp_class *cls, bool miss, kpnp_tickstore_row *rb)
 {
-	if (!base_row(w, x, cls, rb)) {
-		return ORIGIN_FRESH;
-	}
-	return returned(w, x->e, cls) ? ORIGIN_RETURNED : ORIGIN_BASE;
+	return base_row(w, x, cls, rb) && !returned(cls, miss);
 }
 
 /* An entity the snapshot does not show that the base holds as row b: removed, or held as the base has it when the
-   removal does not fit. The way an entity that returned (8.2) is left out too: no record from the base can give it
-   the fresh values it missed. */
+   removal does not fit. */
 static kpnp_result removed(se_walk *w, kpnp_entity e, kpnp_tickstore_ref b)
 {
 	se_rec rec;
@@ -590,10 +589,10 @@ static kpnp_result removed(se_walk *w, kpnp_entity e, kpnp_tickstore_ref b)
 	return place(w, e, &rec, b, (kpnp_tickstore_ref){0u});
 }
 
-/* The removal of an entity that returned whose record is left out, tried even when a record before it filled the
-   parts: a removal is a byte or two, and nothing is written above it, so the rising order holds. The parts stay full
-   after it. */
-static kpnp_result remove_returned(se_walk *w, kpnp_entity e, kpnp_tickstore_ref b)
+/* The removal of an entity that is not to be held (missed), tried even when a record before it filled the parts: a
+   removal is a byte or two, and nothing is written above it, so the rising order holds. The parts stay full after
+   it. */
+static kpnp_result remove_past_full(se_walk *w, kpnp_entity e, kpnp_tickstore_ref b)
 {
 	bool full = w->put.parts.full;
 	kpnp_result r;
@@ -604,11 +603,12 @@ static kpnp_result remove_returned(se_walk *w, kpnp_entity e, kpnp_tickstore_ref
 	return r;
 }
 
-/* The record of an entity that returned, placed, or its removal when the record does not fit (remove_returned). */
-static kpnp_result place_returned(se_walk *w, const se_ent *x, const se_rec *rec)
+/* The record of an entity that is not to be held, placed, or its removal when the record does not fit
+   (remove_past_full). */
+static kpnp_result place_or_remove(se_walk *w, const se_ent *x, const se_rec *rec)
 {
 	if (!put_record(w, x->e, rec)) {
-		return remove_returned(w, x->e, x->b);
+		return remove_past_full(w, x->e, x->b);
 	}
 	return keep_row(w, x->e, x->n);
 }
@@ -619,11 +619,12 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 	kpnp_entity e = x->e;
 	kpnp_snapenc_memo_key k = {e.v, 0u, x->n.h, 0u, due_event(w, e, cls)};
 	kpnp_tickstore_row rb;
-	se_origin origin = origin_of(w, x, cls, &rb);
+	const bool no_hold = missed(w, e, x->b);
+	const bool base = from_base(w, x, cls, no_hold, &rb);
 	se_rec rec;
 	kpnp_result r;
 
-	if (origin == ORIGIN_BASE) {
+	if (base) {
 		if (k.ev == 0u && kpnp_tickstore_ref_eq(x->b, x->n)) {
 			return kpnp_tickstore_snap_add(w->ts, e, x->n);
 		}
@@ -639,7 +640,7 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 		if (same) {
 			return kpnp_tickstore_snap_add(w->ts, e, x->n);
 		}
-		return origin == ORIGIN_RETURNED ? remove_returned(w, e, x->b) : hold(w, e, x->b);
+		return no_hold ? remove_past_full(w, e, x->b) : hold(w, e, x->b);
 	}
 	r = fresh_record(w, &k, cls, &rec, false);
 	if (r != KPNP_OK) {
@@ -652,7 +653,7 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 	if (r == KPNP_OK) {
 		size_t before = w->put.tally.records;
 
-		r = origin == ORIGIN_RETURNED ? place_returned(w, x, &rec) : place(w, e, &rec, x->b, x->n);
+		r = no_hold ? place_or_remove(w, x, &rec) : place(w, e, &rec, x->b, x->n);
 		if (k.ev != 0u && w->put.tally.records != before) {
 			w->put.tally.events++;
 		}
@@ -665,6 +666,17 @@ static kpnp_result shown(se_walk *w, const se_ent *x, const kpnp_class *cls)
 static bool note_differs(const kpnp_snapenc_note *t)
 {
 	return t->start == KPNP_START_BASE && (t->key & KPNP_SNAPENC_KEY_EVENT) == 0u;
+}
+
+/* Candidate t's record, when it is none (nothing to send after all), makes t KPNP_SNAPENC_NOTE_SAME, and no removal is
+   owed for it. */
+static void note_none(se_walk *w, kpnp_snapenc_note *t, bool none)
+{
+	if (none) {
+		w->owed.sum -= kpnp_snapenc_removal_bound(t);
+		t->no_hold = false;
+		t->what = KPNP_SNAPENC_NOTE_SAME;
+	}
 }
 
 /* Candidate t's record, "event" ev (0: none): fresh_record's from the start noted for it, or with cls NULL a
@@ -681,7 +693,7 @@ static kpnp_result note_record(se_walk *w, kpnp_snapenc_note *t, const kpnp_clas
 		r = fresh_record(w, &k, cls, rec, note_differs(t));
 		r = r == KPNP_OK && !rec->none ? record_faults(w, t->e, cls, rec) : r;
 		t->start = (uint8_t)k.start;
-		t->what = rec->none ? (uint8_t)KPNP_SNAPENC_NOTE_SAME : t->what;
+		note_none(w, t, rec->none);
 	}
 	return r;
 }
@@ -742,27 +754,49 @@ static kpnp_result take_direct(se_walk *w, kpnp_snapenc_note *t, const kpnp_clas
 	return KPNP_OK;
 }
 
-/* How candidate t of class cls starts (t->start; nothing to send, when the base holds its row), and whether it
-   returned (t->returned); its "event" due. */
-static uint64_t note_start(se_walk *w, const se_ent *x, const kpnp_class *cls, kpnp_snapenc_note *t)
+/* How candidate t of class cls starts (t->start; nothing to send, when the base holds its row), given whether the
+   client missed the entity after the base (miss); its "event" due. */
+static uint64_t note_start(se_walk *w, const se_ent *x, const kpnp_class *cls, bool miss, kpnp_snapenc_note *t)
 {
 	uint64_t ev = due_event(w, x->e, cls);
 	kpnp_tickstore_row rb;
-	se_origin origin = origin_of(w, x, cls, &rb);
 
-	if (origin == ORIGIN_BASE) {
+	if (from_base(w, x, cls, miss, &rb)) {
 		t->start = KPNP_START_BASE;
 		t->what = ev == 0u && kpnp_tickstore_same_rows(w->ts, &rb, &x->rn) ? KPNP_SNAPENC_NOTE_SAME : t->what;
 	} else {
 		t->start = (uint8_t)kpnp_snapenc_fresh_start(w->in, x->e);
-		t->returned = origin == ORIGIN_RETURNED;
+	}
+	return ev;
+}
+
+/* The kind of candidate t for entity x (class cls, NULL when it has none): held (no class, and a row n the client may
+   still hold), a candidate, or nothing to send; and whether it is not to be held as the base has it (no_hold), which
+   only a candidate can be, its removal then owed. The entity's "event" due, 0 for none. */
+static uint64_t note_kind(se_walk *w, const se_ent *x, const kpnp_class *cls, kpnp_snapenc_note *t)
+{
+	const bool miss = missed(w, x->e, x->b);
+	uint64_t ev = 0u;
+
+	t->what = cls == NULL && x->n.h != 0u ? KPNP_SNAPENC_NOTE_HELD : KPNP_SNAPENC_NOTE_CAND;
+	if (cls != NULL) {
+		ev = note_start(w, x, cls, miss, t);
+	} else if (miss) {
+		t->n.h = 0u;
+		t->what = KPNP_SNAPENC_NOTE_CAND;
+	}
+	t->no_hold = t->what == KPNP_SNAPENC_NOTE_CAND && miss;
+	if (t->no_hold) {
+		kpnp_snapenc_load_add(&w->owed, kpnp_snapenc_removal_bound(t), 0u);
 	}
 	return ev;
 }
 
 /* Notes entity e for hold-back with a base: nothing to send (row n kept), held (cls NULL with a row n: its class
-   not acknowledged), or a candidate with its rank key (a removal when n is none; one that returned, 8.2, has its
-   removal held in the budget, and is removed, not held, when its record is not taken). No record is encoded: rows the
+   not acknowledged, and the client not having missed it after the base), or a candidate with its rank key (a removal
+   when n is none, or when the client missed the entity after the base and it has no record of its own: it is not held
+   as the base has it, 8.4). A candidate the client missed (missed) has its removal held in the budget, and is
+   removed, not held, when its record is not taken. No record is encoded: rows the
    store holds as other bytes have one (canonical packing), unless their only change from the base is in fresh
    fields (8.2), which a record from the base leaves out; such a candidate is found to have nothing to send when its
    record is computed (KPNP_SNAPENC_NOTE_SAME), and until then, held, it ages as any other. The direct path computes
@@ -771,7 +805,7 @@ static kpnp_result note_entity(se_walk *w, const se_ent *x, const kpnp_class *cl
 {
 	kpnp_entity e = x->e;
 	kpnp_snapenc_note *t = &w->notes[w->noted];
-	uint64_t ev = 0u;
+	uint64_t ev;
 
 	if (e.v >= w->enc->entities) {
 		w->unranked = true;
@@ -781,16 +815,21 @@ static kpnp_result note_entity(se_walk *w, const se_ent *x, const kpnp_class *cl
 	t->e = e;
 	t->b = x->b;
 	t->n = x->n;
-	t->what = cls == NULL && x->n.h != 0u ? KPNP_SNAPENC_NOTE_HELD : KPNP_SNAPENC_NOTE_CAND;
-	if (cls != NULL) {
-		ev = note_start(w, x, cls, t);
-	}
-	if (t->returned) {
-		kpnp_snapenc_load_add(&w->owed, kpnp_snapenc_removal_bound(t), 0u);
-	}
+	ev = note_kind(w, x, cls, t);
 	t->key = kpnp_snapenc_key(ev != 0u, w->ages[e.v], w->in->number.v - w->base.num.v, e);
 	w->noted++;
 	return take_direct(w, t, cls, ev);
+}
+
+/* An entity the snapshot sends no record of its own for (not in the view or with no row; its class not acknowledged),
+   which the base holds as row b or not, with no hold-back: removed when the client missed it after the base (8.4: not
+   held as the base has it, even when the parts are full), else removed when it has no row, else held. */
+static kpnp_result unshown(se_walk *w, const se_ent *x)
+{
+	if (missed(w, x->e, x->b)) {
+		return remove_past_full(w, x->e, x->b);
+	}
+	return x->n.h == 0u ? removed(w, x->e, x->b) : hold(w, x->e, x->b);
 }
 
 /* Entity e of the walk: in visible or not, held by the base as row b or not; noted instead with notes. */
@@ -802,14 +841,14 @@ static kpnp_result one_entity(se_walk *w, kpnp_entity e, bool in_visible, kpnp_t
 
 	if (!in_visible || kpnp_tickstore_row_of(w->ts, e, &x.n) != KPNP_OK) {
 		x.n.h = 0u;
-		return b.h == 0u ? KPNP_OK : (w->notes != NULL ? note_entity(w, &x, NULL) : removed(w, e, b));
+		return b.h == 0u ? KPNP_OK : (w->notes != NULL ? note_entity(w, &x, NULL) : unshown(w, &x));
 	}
 	if (kpnp_tickstore_row_get(w->ts, x.n, &x.rn) != KPNP_OK) {
 		return KPNP_E_INVALID;
 	}
 	cls = ctx->class_of(ctx->user, x.rn.cls);
 	if (cls == NULL || cls->kind != KPNP_KIND_ENTITY || !class_acked(w->in, x.rn.cls)) {
-		return w->notes != NULL ? note_entity(w, &x, NULL) : hold(w, e, b);
+		return w->notes != NULL ? note_entity(w, &x, NULL) : unshown(w, &x);
 	}
 	return w->notes != NULL ? note_entity(w, &x, cls) : shown(w, &x, cls);
 }
@@ -870,9 +909,9 @@ static kpnp_result stage_record(void *user, kpnp_snapenc_note *t, kpnp_mspan roo
 }
 
 /* Note t placed: its staged record when it was taken and its part has room (place), else held as the base has it
-   (a held record loses its "event", 16), or removed when the entity returned (8.2) and its record is not sent. A record
-   taken fits its part (the selection holds the removals of the entities that returned in the budget), so place does not
-   hold an entity that returned here. */
+   (a held record loses its "event", 16), or removed when it is not to be held (no_hold) and its record is not sent. A
+   record taken fits its part (the selection holds the removals of the entities not to be held in the budget), so place
+   does not hold such an entity here. */
 static kpnp_result place_note(se_walk *w, kpnp_snapenc_note *t)
 {
 	bool due = (t->key & KPNP_SNAPENC_KEY_EVENT) != 0u;
@@ -885,7 +924,7 @@ static kpnp_result place_note(se_walk *w, kpnp_snapenc_note *t)
 	}
 	if (t->what != KPNP_SNAPENC_NOTE_TAKEN) {
 		w->put.tally.events_lost += due && t->what == KPNP_SNAPENC_NOTE_CAND ? 1u : 0u;
-		return t->returned ? removed(w, t->e, t->b) : hold(w, t->e, t->b);
+		return t->no_hold ? removed(w, t->e, t->b) : hold(w, t->e, t->b);
 	}
 	memset(&rec, 0, sizeof rec);
 	rec.bytes = kpnp_span_of(w->enc->mem.stage + t->at, t->len);
