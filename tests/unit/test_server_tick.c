@@ -484,7 +484,8 @@ static void page_from_the_classes(void)
 
 /* The two bytes presence takes for each client slot (max_connections and as many pending) and entity number of such a
    store, in its fixed part on every level: a budget set by the caller holds them, so a budget tuned for the room it
-   leaves the store's pages or the encoder is raised by them. */
+   leaves the store's pages or the encoder is raised by them, and by twice them where the level blocks take half of
+   what is added (a budget below 262,144 bytes a connection). */
 #define PRESENCE_EXTRA(conns) ((size_t)2u * (conns) * 2048u * 2u)
 
 /* tick_store_budget holds the level blocks, two a connection of at most a quarter of its share each, and the store
@@ -641,16 +642,17 @@ static void hold_back_memory_at_the_default(void)
 	}
 }
 
-/* A tick_store_budget whose store share cannot take the memory of hold-back (16 connections sharing 2,000,000
-   bytes and the bytes of presence: the store's share is about half, which holds the store with the kept events of 16 slots, and an eighth of
-   it is less than the encoder with its work array): no work entry and no block, and snapshots, with a base too, are
-   still made. */
+/* A tick_store_budget whose store share cannot take the memory of hold-back (16 connections sharing 2,000,000 bytes and
+   twice the bytes of presence: below 262,144 bytes a connection the level blocks take half of each byte added, so the
+   store's share is 1,000,000 and the bytes of presence, which holds the store with the kept events of 16 slots, and an
+   eighth of it is less than the encoder with its work array): no work entry and no block, and snapshots, with a base
+   too, are still made. */
 static void hold_back_memory_left_out(void)
 {
 	kpnp_snapenc_out out;
 
 	sh_config(&g, 16u);
-	g.cfg.tick_store_budget = 2000000u + PRESENCE_EXTRA(16u);
+	g.cfg.tick_store_budget = 2000000u + 2u * PRESENCE_EXTRA(16u);
 	TEST_ASSERT(sh_create(&g, KPNP_LEVEL_OPEN) == KPNP_OK);
 	TEST_ASSERT(classes(g.s) == KPNP_OK);
 	world(4u);

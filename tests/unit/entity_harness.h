@@ -149,17 +149,24 @@ static inline void rows_clear(void)
 	g_base = kpnp_snap_num_of(0u);
 }
 
-/* The pair entered in the next level, the profile's with the options opts (KC_OPT_FRESH_OLD_ORIGIN or none). */
-static inline void level_with(uint32_t opts)
+/* The pair entered in the next level, the profile's with the options opts (KC_OPT_FRESH_OLD_ORIGIN or none), which
+   declares the classes from class first on: the entity class is declared later when first is past it. */
+static inline void level_from(uint32_t opts, size_t first)
 {
 	kc_profile_init_opts(&g_fresh, opts);
 	TEST_ASSERT(kpnp_server_level_begin(g_r.s.s, &g_fresh.level) == KPNP_OK);
 	TEST_ASSERT(kpnp_server_tables(g_r.s.s, g_fresh.table, KC_TABLES) == KPNP_OK);
-	TEST_ASSERT(kpnp_server_classes(g_r.s.s, g_fresh.cls, KC_CLASSES) == KPNP_OK);
+	TEST_ASSERT(kpnp_server_classes(g_r.s.s, &g_fresh.cls[first], KC_CLASSES - first) == KPNP_OK);
 	g_lose = false;
 	g_lose_acks = false;
 	TEST_ASSERT(krepl_enter(&g_r) == KPNP_OK);
 	rows_clear();
+}
+
+/* The pair entered in the next level, the profile's with the options opts. */
+static inline void level_with(uint32_t opts)
+{
+	level_from(opts, 0u);
 }
 
 /* The pair in the level whose old origin is fresh (opts) or not, the client stating mtu and max_parts (0: the
@@ -452,14 +459,7 @@ static inline void crowd_settled(void)
    is declared later, with kpnp_server_classes. */
 static inline void level_without_entity_class(uint32_t opts)
 {
-	kc_profile_init_opts(&g_fresh, opts);
-	TEST_ASSERT(kpnp_server_level_begin(g_r.s.s, &g_fresh.level) == KPNP_OK);
-	TEST_ASSERT(kpnp_server_tables(g_r.s.s, g_fresh.table, KC_TABLES) == KPNP_OK);
-	TEST_ASSERT(kpnp_server_classes(g_r.s.s, &g_fresh.cls[KC_PLAYER], KC_CLASSES - KC_PLAYER) == KPNP_OK);
-	g_lose = false;
-	g_lose_acks = false;
-	TEST_ASSERT(krepl_enter(&g_r) == KPNP_OK);
-	rows_clear();
+	level_from(opts, KC_PLAYER);
 }
 
 /* The entity class declared and sent to the client, which then has it. */
