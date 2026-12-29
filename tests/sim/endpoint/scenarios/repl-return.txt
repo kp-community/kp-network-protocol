@@ -57,4 +57,5 @@ expect world removal_starts = 0
 
 # pinned with the returns read against 8.2: each record sent whole is for an entity its base held and a snapshot
 # made for the client above the base lacked, with the world's fresh values; none is held; the healthy client has none
-hash: pending
+# the run is the previous library's, whose trace now also counts the starts: removal_starts and removal_stale
+hash: 738e468aaa373f29bc4f8bb06eeab777362281b3cd27bd136ec194b33a352a36

@@ -33,12 +33,14 @@ expect world held > 0
 expect world streak >= 2
 expect world deep = 0
 expect world unranked = 0
-expect world unsettled <= 35
+# an entity the client's snapshot before lacked is removed, where a base held it and a record waited: a wait or two
+# longer for two clients (36), with the median and the 95th percentile of the waits as before (10 and 30, within one)
+expect world unsettled <= 36
 expect world evictions = 0
 expect world rel_missing = 0
 expect world cmds_missing = 0
 expect world no_room = 0
-# a start outside a snapshot of full parts is the rule failing
+# no snapshot shows an entity again from its base after the client removed it
 expect world removal_starts = 0
 
-hash: 2bc1eca9a5e449284eb4ec015f3bd4aadc08e0208f055ef4d2de776ea9502f3d
+hash: 8761274ab885241bca166ad2f30070f73a867486251e288f2e4fa2d5ba516fb4

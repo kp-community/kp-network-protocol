@@ -213,13 +213,6 @@ static size_t page_cap(const kpnp_tickstore_config *cfg, size_t page)
 	return n < most ? n : most;
 }
 
-/* The bytes of one client slot's presence. For a configuration that layout_of accepted; layout_of checks the same
-   product itself. */
-static size_t presence_slot_bytes(const kpnp_tickstore_config *cfg)
-{
-	return cfg->entities * sizeof(kpnp_tickstore_run);
-}
-
 /* The bytes of every client slot's presence, each product checked. */
 static bool presence_all(const kpnp_tickstore_config *cfg, size_t *out)
 {
@@ -702,7 +695,7 @@ static void events_clear(kpnp_tickstore *ts, size_t k, bool kept)
 /* Client slot k's row of presence, forgotten: no snapshot of the slot is known to have held any entity. */
 static void presence_clear(kpnp_tickstore *ts, size_t k)
 {
-	memset(ts->presence + k * ts->cfg.entities, 0, presence_slot_bytes(&ts->cfg));
+	memset(ts->presence + k * ts->cfg.entities, 0, ts->cfg.entities * sizeof(kpnp_tickstore_run));
 }
 
 /* The snapshot rec, about to be kept as client slot k's newest after prev (0: none yet), held its entries' entities:

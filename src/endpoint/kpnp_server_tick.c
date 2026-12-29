@@ -131,9 +131,10 @@ size_t kpnp_srv_level_block(size_t tick_store_budget, size_t max_connections)
 static size_t store_budget(const kpnp_server *s, const kpnp_tickstore_config *cfg)
 {
 	size_t blocks = kpnp_size_mul(kpnp_size_mul(2u, s->max_conn), s->block_budget);
+	size_t presence = kpnp_tickstore_presence_bytes(cfg);
 
 	if (s->tick_budget == 0u) {
-		return kpnp_size_add(kpnp_tickstore_default_budget(s->max_conn, cfg->entities), kpnp_tickstore_presence_bytes(cfg));
+		return kpnp_size_add(kpnp_tickstore_default_budget(s->max_conn, cfg->entities), presence);
 	}
 	return s->tick_budget > blocks ? s->tick_budget - blocks : 0u;
 }

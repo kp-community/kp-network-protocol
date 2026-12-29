@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The pair of the entity tests (unit.entity_afresh, unit.entity_return): a real server and a real client joined in
-   memory (kpnp_test_repl.h) on a level of the classic profile whose old origin is fresh or not, the rows, the view and
+/* The pair of the entity tests (unit.entity_afresh, unit.entity_return, unit.entity_leave): a real server and a real
+   client joined in memory (kpnp_test_repl.h) on a level of the classic profile whose old origin is fresh or not, the rows, the view and
    the ticks the test's own, a second client on request, and the reads of the client's snapshots. Include it after
    acutest.h and the harness headers; each test program has one copy of its state. Not part of the library. */
 
@@ -13,11 +13,13 @@
 #include <string.h>
 
 #include "client_harness.h"
+#include "endpoint/kpnp_server_impl.h"
 #include "kpnp_test_alloc.h"
 #include "kpnp_test_classic.h"
 #include "kpnp_test_repl.h"
 #include "kpnp_test_result.h"
 #include "server_harness.h"
+#include "sm/kpnp_snapenc.h"
 
 #define ROUNDS 10u
 #define EDICTS 256u
@@ -465,6 +467,69 @@ static inline void declare_entity_class(void)
 {
 	TEST_ASSERT(kpnp_server_classes(g_r.s.s, &g_fresh.cls[KC_ENTITY], 1u) == KPNP_OK);
 	krepl_pump(&g_r, 4u * ROUNDS);
+}
+
+/* The mover as the next tick has it, in the client's view (the one entity of the view) or not. */
+static inline void step_view(float x, float px, bool in_view)
+{
+	mover_set(x, px);
+	g_vis_count = in_view ? 1u : 0u;
+	tick_carried();
+}
+
+/* The encoder has hold-back's memory (a work array) or has not: which of the rule's two callers runs. */
+static inline bool hold_back_memory(void)
+{
+	return kpnp_snapenc_entities(g_r.s.s->enc) != 0u;
+}
+
+/* What a caller's tick_store_budget gives the store's encoder at the first tick. */
+typedef enum budget_effect {
+	BUDGET_NOMEM,    /* the tick is refused: the budget holds no store */
+	BUDGET_UNRANKED, /* the tick is taken, the encoder has no hold-back memory */
+	BUDGET_RANKED    /* the tick is taken, with hold-back's memory */
+} budget_effect;
+
+/* The class the pair's client's latest snapshot gives the mover; UINT32_MAX when it holds none. */
+static inline uint32_t mover_class_read(void)
+{
+	size_t k = read_snapshot();
+	size_t i;
+
+	for (i = 0u; i < k; i++) {
+		if (g_got_e[i].v == MOVER) {
+			return g_got_c[i].v;
+		}
+	}
+	return UINT32_MAX;
+}
+
+#define SECOND_CLASS 5u /* the number of the second entity class a case declares */
+
+static kpnp_field_desc g_desc2[KC_MAX_FIELDS];
+static kpnp_class_desc g_cls2;
+
+/* A second entity class of the level, with the fields of the first (the old origin fresh or not), declared and, when
+   pump is set, sent to the client and acknowledged. */
+static inline void declare_second_class(bool fresh, bool pump)
+{
+	size_t i;
+
+	g_cls2 = g_fresh.cls[KC_ENTITY];
+	memcpy(g_desc2, g_fresh.desc[KC_ENTITY], sizeof g_desc2);
+	for (i = 0u; i < g_cls2.field_count; i++) {
+		if (strncmp(g_desc2[i].bind->name, "old_origin", 10u) == 0) {
+			g_desc2[i].flags = fresh ? (g_desc2[i].flags | KPNP_FIELD_FRESH)
+			                         : (g_desc2[i].flags & ~(uint64_t)KPNP_FIELD_FRESH);
+		}
+	}
+	g_cls2.id = kpnp_class_id_of(SECOND_CLASS);
+	g_cls2.name = "kp.entity2";
+	g_cls2.fields = g_desc2;
+	TEST_ASSERT(kpnp_server_classes(g_r.s.s, &g_cls2, 1u) == KPNP_OK);
+	if (pump) {
+		krepl_pump(&g_r, 4u * ROUNDS);
+	}
 }
 
 #endif

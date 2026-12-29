@@ -250,9 +250,20 @@ uint64_t kpnp_snapenc_parts_budget(const kpnp_snapenc_parts *p)
 
 /* ---- hold-back with a base: the selection ---- */
 
-/* Candidate t reached: its record staged unless it is already, then taken when it fits with those taken before in l
-   (owed: l holds the removal of each flagged candidate (no_hold), t's included, which a record taken is not written
-   with; a flagged removal taken is its own, so the load is as it was). */
+/* Candidate t that staging found nothing to send for owes no removal any more: its bound leaves the reserve and, in
+   the ranked pass, the load l that holds it. */
+static void release_owed(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, kpnp_snapenc_load *l, bool owed)
+{
+	size_t bound = kpnp_snapenc_removal_bound(t);
+
+	s->reserve.sum -= bound;
+	l->sum -= owed ? bound : 0u;
+	t->no_hold = false;
+}
+
+/* Candidate t reached: its record staged unless it is already, then taken when it fits with those taken before in l.
+   With owed, l holds the removal of each flagged candidate (no_hold), t's included. A record taken is not written with
+   its removal, so a flagged one taken leaves the load as it was. */
 static kpnp_result take(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, kpnp_snapenc_load *l, bool owed)
 {
 	size_t len = t->len;
@@ -262,6 +273,9 @@ static kpnp_result take(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, kpnp_snapenc_
 
 	if (len == 0u) {
 		r = s->stage_fn(s->user, t, kpnp_mspan_of(s->stage.p + s->used, s->stage.n - s->used), &len);
+		if (r == KPNP_OK && t->what == KPNP_SNAPENC_NOTE_SAME) {
+			release_owed(s, t, l, owed);
+		}
 		if (r != KPNP_OK || t->what != KPNP_SNAPENC_NOTE_CAND) {
 			return r == KPNP_E_BUFFER ? KPNP_OK : r; /* no room to stage it: not taken */
 		}

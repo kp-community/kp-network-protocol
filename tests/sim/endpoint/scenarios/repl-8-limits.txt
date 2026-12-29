@@ -42,4 +42,6 @@ expect world no_base > 0
 expect world above_max = 0
 expect world rel_missing = 0
 
-hash: c542843be295ccb91d55b62daa9ac66d9e10db90739f3ba0845b6801804dcae2
+# pinned after reading the trace against the same run on the previous library: the first snapshot to differ holds one
+# record fewer back, an entity a kept snapshot lacked being removed where it was held as its base has it
+hash: 4b8c7ee8fef1a8070845234ef1f5c0b13629e910c40f99a9a9c68e76125a6de1

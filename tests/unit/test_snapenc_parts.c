@@ -31,6 +31,7 @@
 
 #define BUDGET ((size_t)32 << 20)
 #define MAX_ENTITIES 1024u
+#define REMOVED_COUNT 21u /* the entities of the case that leave: 2 to this number */
 #define POOL ((size_t)1 << 20)
 #define MAPS 16u
 #define MAP_POOL ((size_t)1 << 16)
@@ -1286,6 +1287,40 @@ static void selection_with_removals_owed(void)
 	g_stage_len[7] = 3u;
 }
 
+/* A flagged candidate that staging finds nothing to send for (its record turns out to be none) owes no removal: its
+   bound leaves the reserve, in the rising pass (the flagged entity has the lowest number) and in the ranked pass (its
+   "event" ranks it first), so that the records that fit the budget are taken whether or not it was flagged. */
+static void selection_releases_owed(void)
+{
+	static const uint16_t flat[7] = {0u, 0u, 0u, 0u, 0u, 0u, 0u};
+	kpnp_snapenc_sel s;
+	size_t e;
+
+	for (e = 1u; e <= 7u; e++) {
+		g_stage_len[e] = 3u; /* bound 4 */
+	}
+	g_stage_len[7] = 0u;
+	s = sel_of(flat, 16u, 1u);
+	g_notes[6].no_hold = true;
+	g_notes[6].key = kpnp_snapenc_key(true, 0u, 1u, g_notes[6].e); /* ranked first */
+	s.reserve.sum = 2u;
+	s.reserve.most = 2u;
+	CHECK_R(kpnp_snapenc_select(&s), KPNP_OK);
+	TEST_CHECK_(s.ranked && g_notes[6].what == KPNP_SNAPENC_NOTE_SAME && !g_notes[6].no_hold && taken_mask() == 0x1Eu,
+	            "ranked pass: the flagged entity turned none, taken %x", taken_mask());
+	g_stage_len[7] = 3u;
+	g_stage_len[1] = 0u;
+	s = sel_of(flat, 16u, 1u);
+	g_notes[0].no_hold = true;
+	s.reserve.sum = 2u;
+	s.reserve.most = 2u;
+	CHECK_R(kpnp_snapenc_select(&s), KPNP_OK);
+	TEST_CHECK_(s.ranked && g_notes[0].what == KPNP_SNAPENC_NOTE_SAME && s.reserve.sum == 0u && taken_mask() == 0x3Cu,
+	            "rising pass: the flagged entity turned none, taken %x, reserve %llu", taken_mask(),
+	            (unsigned long long)s.reserve.sum);
+	g_stage_len[1] = 3u;
+}
+
 /* The entity that is not changed by any tick of the reserve's cases: it keeps the frame of its first row. */
 #define STILL 21u
 
@@ -1348,6 +1383,92 @@ static void reserve_net_zero(void)
 		TEST_CHECK_(away == home, "room %u: %llu records after the return, %llu without it", (unsigned)room,
 		            (unsigned long long)away, (unsigned long long)home);
 	}
+}
+
+/* Entities that snapshot 3 of the case below shows as its base (snapshot 1) holds them, at tick 1's frame, among 2 to
+   count. */
+static size_t shown_as_base(size_t count)
+{
+	size_t e;
+	size_t n = 0u;
+
+	for (e = 2u; e <= count; e++) {
+		n += map_of(3u)->held[e] && sent_at(3u, (uint32_t)e, 1u) ? 1u : 0u;
+	}
+	return n;
+}
+
+/* Snapshot 1 shows entities 1 to REMOVED_COUNT; snapshot 2, kept but not acknowledged, shows entity 1 alone, so that it
+   lacks the rest; snapshot 3 is made on base 1 in a part of `room` body bytes and shows `vis` entities. Whether work
+   is the encoder's work array (hold-back ranks) or none (the rule with no base). Returns whether the case ran, and in *held how many of the entities that snapshot 2 left out snapshot 3 shows as
+   its base holds them, and in *bytes the body of its part. */
+static bool leave_case(size_t work, size_t vis, size_t room, size_t *held, size_t *bytes)
+{
+	if (!open_work(MAX_ENTITIES, work)) {
+		TEST_CHECK(close_work());
+		return false;
+	}
+	g_room = 40u;
+	tick(1u, REMOVED_COUNT);
+	CHECK_R(make_one(1u, 0u, REMOVED_COUNT), KPNP_OK);
+	tick(2u, REMOVED_COUNT);
+	g_room = 4000u;
+	CHECK_R(make_one(2u, 1u, 1u), KPNP_OK);
+	tick(3u, REMOVED_COUNT);
+	g_room = room;
+	CHECK_R(make_one(3u, 1u, vis), KPNP_OK);
+	*held = shown_as_base(REMOVED_COUNT);
+	*bytes = g_out.part_end[0];
+	TEST_CHECK(close_work());
+	return true;
+}
+
+/* The rooms of a configuration that hold an entity as its base has it, and those that hold none. */
+typedef struct held_rooms {
+	size_t with;
+	size_t without;
+} held_rooms;
+
+/* One room of the case: an entity is held only where the part has fewer than two bytes free (a removal takes two at
+   the least). False when the case could not run. */
+static bool check_room(size_t work, size_t view, size_t room, held_rooms *count)
+{
+	size_t held = 0u;
+	size_t bytes = 0u;
+
+	if (!leave_case(work, view, room, &held, &bytes)) {
+		return false;
+	}
+	TEST_CHECK_(held == 0u || bytes + 2u > room, "work %u view %u room %u: %u held, the part has %u of %u bytes",
+	            (unsigned)work, (unsigned)view, (unsigned)room, (unsigned)held, (unsigned)bytes, (unsigned)room);
+	count->with += held != 0u ? 1u : 0u;
+	count->without += held == 0u ? 1u : 0u;
+	return true;
+}
+
+/* 8.4: an entity that snapshot 2, kept for the client, left out is held as the base has it only where not even its
+   removal fits the part: in a part of every size from 20 bytes, with the entities not shown (removals alone) and
+   shown with a record that may not fit (a removal in its place), ranked and unranked. Some sizes hold an entity and
+   some hold none. */
+static void held_only_where_removal_fails(void)
+{
+	static const size_t works[2] = {MAX_ENTITIES, 0u};
+	static const size_t views[2] = {1u, REMOVED_COUNT};
+	held_rooms count = {0u, 0u};
+	size_t w;
+	size_t room;
+
+	for (w = 0u; w < 4u; w++) {
+		for (room = 20u; room <= 160u; room++) {
+			if (!check_room(works[w / 2u], views[w % 2u], room, &count)) {
+				return;
+			}
+		}
+	}
+	printf("held_only_where_removal_fails: %u rooms hold an entity, %u hold none\n", (unsigned)count.with,
+	       (unsigned)count.without);
+	TEST_CHECK_(count.with != 0u && count.without != 0u, "%u rooms hold an entity, %u hold none",
+	            (unsigned)count.with, (unsigned)count.without);
 }
 
 /* Notes of entities 1 to count of ent states before[] (keys of g 2), what[] each, into ages[]. */
@@ -1899,6 +2020,8 @@ TEST_LIST = {
 	{"runs_survive_eviction", runs_survive_eviction},
 	{"selection", selection},
 	{"selection_with_removals_owed", selection_with_removals_owed},
+	{"selection_releases_owed", selection_releases_owed},
+	{"held_only_where_removal_fails", held_only_where_removal_fails},
 	{"reserve_net_zero", reserve_net_zero},
 	{"ages_written", ages_written},
 	{"budget_of_parts", budget_of_parts},

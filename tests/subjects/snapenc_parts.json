@@ -18,6 +18,8 @@
   {"test": "unit.snapenc_parts", "case": "runs_survive_eviction", "level": "L2x", "covers": ["REQ-PART-007", "REQ-BASE-001"], "presets": "all", "reference": null},
   {"test": "unit.snapenc_parts", "case": "selection", "level": "L2", "covers": ["type:kpnp_entity"], "presets": "all", "reference": null},
   {"test": "unit.snapenc_parts", "case": "selection_with_removals_owed", "level": "L2", "covers": ["type:kpnp_entity", "REQ-PART-007"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc_parts", "case": "selection_releases_owed", "level": "L2", "covers": ["type:kpnp_entity", "REQ-PART-007"], "presets": "all", "reference": null},
+  {"test": "unit.snapenc_parts", "case": "held_only_where_removal_fails", "level": "L2", "covers": ["type:kpnp_entity", "REQ-PART-007"], "presets": "all", "reference": null},
   {"test": "unit.snapenc_parts", "case": "reserve_net_zero", "level": "L2x", "covers": ["REQ-PART-007", "record:entity"], "presets": "all", "reference": null},
   {"test": "unit.snapenc_parts", "case": "ages_written", "level": "L2", "covers": ["type:kpnp_entity"], "presets": "all", "reference": null},
   {"test": "unit.snapenc_parts", "case": "budget_of_parts", "level": "L2", "covers": ["param:max_parts"], "presets": "all", "reference": null},

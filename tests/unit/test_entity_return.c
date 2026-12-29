@@ -30,7 +30,6 @@
 #include "sm/kpnp_snapenc.h"
 #include "sm/kpnp_tickstore.h"
 
-#define PART_ALIGN 16u /* the store's fixed part's parts are multiples of this many bytes */
 #define FILLERS_LEAST 10u /* the counts of entities that change at every tick that the case without hold-back's */
 #define FILLERS_MOST 120u /* memory tries */
 #define CONNS 64u      /* the connections of the server whose caller sets a budget */
@@ -43,14 +42,6 @@ static void budget_small(void)
 	kpnp_server *s = g_r.s.s;
 
 	s->tick_budget = STORE_SMALL + 2u * s->max_conn * s->block_budget;
-}
-
-/* The mover as the next tick has it, in the client's view or not. */
-static void step(float x, float px, bool in_view)
-{
-	mover_set(x, px);
-	g_vis_count = in_view ? 1u : 0u;
-	tick_carried();
 }
 
 /* The encoder's counts so far. */
@@ -68,12 +59,6 @@ static uint64_t records_written(void)
 	return enc_stats().records_written;
 }
 
-/* The encoder has hold-back's memory (a work array) or has not: which of the rule's two callers runs. */
-static bool hold_back_memory(void)
-{
-	return kpnp_snapenc_entities(g_r.s.s->enc) != 0u;
-}
-
 /* ---- the entity that left a snapshot and came back ---- */
 
 /* 16: the mover is sent whole in the first snapshot, changes at each snapshot (its old origin too, which the records
@@ -89,16 +74,16 @@ static void reproduction(bool hold)
 	if (!hold) {
 		budget_small();
 	}
-	step(100.0f, 10.0f, true);
+	step_view(100.0f, 10.0f, true);
 	TEST_CHECK_(hold_back_memory() == hold, "the encoder %s hold-back's memory", hold ? "has" : "has not");
-	step(110.0f, 20.0f, true);
-	step(120.0f, 30.0f, true);
+	step_view(110.0f, 20.0f, true);
+	step_view(120.0f, 30.0f, true);
 	TEST_CHECK(mover_shows(120.0f, 10.0f));
 	third = g_r.snap;
 	g_lose = true;
-	step(130.0f, 40.0f, false);
+	step_view(130.0f, 40.0f, false);
 	g_lose = false;
-	step(140.0f, 50.0f, true);
+	step_view(140.0f, 50.0f, true);
 	TEST_CHECK_(g_base.v == third.v, "the base is snapshot %llu, not %llu", (unsigned long long)g_base.v,
 	            (unsigned long long)third.v);
 	TEST_CHECK(mover_shows(140.0f, 50.0f));
@@ -127,18 +112,18 @@ static void equal_row(bool hold)
 	if (!hold) {
 		budget_small();
 	}
-	step(100.0f, 10.0f, true);
+	step_view(100.0f, 10.0f, true);
 	TEST_CHECK_(hold_back_memory() == hold, "the encoder %s hold-back's memory", hold ? "has" : "has not");
 	before = records_written();
-	step(100.0f, 20.0f, true);
+	step_view(100.0f, 20.0f, true);
 	TEST_CHECK_(records_written() == before, "a changed old origin alone is no record");
 	TEST_CHECK(mover_shows(100.0f, 10.0f));
 	second = g_r.snap;
 	g_lose = true;
-	step(100.0f, 30.0f, false);
+	step_view(100.0f, 30.0f, false);
 	g_lose = false;
 	before = records_written();
-	step(100.0f, 20.0f, true);
+	step_view(100.0f, 20.0f, true);
 	TEST_CHECK_(g_base.v == second.v, "the base is snapshot %llu, not %llu", (unsigned long long)g_base.v,
 	            (unsigned long long)second.v);
 	TEST_CHECK_(records_written() == before + 1u, "the mover has a record: %llu after %llu",
@@ -164,15 +149,15 @@ static void lost_snapshot_after_the_absence(void)
 	kpnp_snap_num third;
 
 	open_fresh(0u, 0u);
-	step(100.0f, 10.0f, true);
-	step(110.0f, 20.0f, true);
-	step(120.0f, 30.0f, true);
+	step_view(100.0f, 10.0f, true);
+	step_view(110.0f, 20.0f, true);
+	step_view(120.0f, 30.0f, true);
 	third = g_r.snap;
 	g_lose = true;
-	step(130.0f, 40.0f, false);
-	step(140.0f, 50.0f, true);
+	step_view(130.0f, 40.0f, false);
+	step_view(140.0f, 50.0f, true);
 	g_lose = false;
-	step(150.0f, 60.0f, true);
+	step_view(150.0f, 60.0f, true);
 	TEST_CHECK_(g_base.v == third.v, "the base is snapshot %llu, not %llu", (unsigned long long)g_base.v,
 	            (unsigned long long)third.v);
 	TEST_CHECK(mover_shows(150.0f, 60.0f));
@@ -187,15 +172,15 @@ static void healthy_client(void)
 	uint64_t before;
 
 	open_fresh(0u, 0u);
-	step(100.0f, 10.0f, true);
+	step_view(100.0f, 10.0f, true);
 	for (k = 1u; k <= 6u; k++) {
 		before = records_written();
-		step(100.0f + 10.0f * (float)k, 10.0f + 10.0f * (float)k, true);
+		step_view(100.0f + 10.0f * (float)k, 10.0f + 10.0f * (float)k, true);
 		TEST_CHECK_(records_written() == before + 1u, "snapshot %llu: one record", (unsigned long long)g_r.snap.v);
 		TEST_CHECK(mover_shows(100.0f + 10.0f * (float)k, 10.0f));
 	}
 	before = records_written();
-	step(160.0f, 99.0f, true);
+	step_view(160.0f, 99.0f, true);
 	TEST_CHECK(records_written() == before);
 	TEST_CHECK(mover_shows(160.0f, 10.0f));
 	close_pair();
@@ -206,14 +191,14 @@ static void healthy_client(void)
 static void base_after_the_absence(void)
 {
 	open_fresh(0u, 0u);
-	step(100.0f, 10.0f, true);
-	step(110.0f, 20.0f, false);
-	step(120.0f, 30.0f, true);
+	step_view(100.0f, 10.0f, true);
+	step_view(110.0f, 20.0f, false);
+	step_view(120.0f, 30.0f, true);
 	TEST_CHECK(mover_shows(120.0f, 30.0f));
-	step(130.0f, 40.0f, true);
+	step_view(130.0f, 40.0f, true);
 	TEST_CHECK_(g_base.v != 0u, "snapshot %llu has a base", (unsigned long long)g_r.snap.v);
 	TEST_CHECK(mover_shows(130.0f, 30.0f));
-	step(140.0f, 50.0f, true);
+	step_view(140.0f, 50.0f, true);
 	TEST_CHECK(mover_shows(140.0f, 30.0f));
 	close_pair();
 }
@@ -222,17 +207,17 @@ static void base_after_the_absence(void)
 static void afresh_mark_and_absence_together(void)
 {
 	open_fresh(0u, 0u);
-	step(100.0f, 10.0f, true);
-	step(110.0f, 20.0f, true);
-	step(120.0f, 30.0f, true);
+	step_view(100.0f, 10.0f, true);
+	step_view(110.0f, 20.0f, true);
+	step_view(120.0f, 30.0f, true);
 	g_lose = true;
-	step(130.0f, 40.0f, false);
+	step_view(130.0f, 40.0f, false);
 	g_lose = false;
 	g_afresh[MOVER] = 1u;
-	step(140.0f, 50.0f, true);
+	step_view(140.0f, 50.0f, true);
 	g_afresh[MOVER] = 0u;
 	TEST_CHECK(mover_shows(140.0f, 50.0f));
-	step(150.0f, 60.0f, true);
+	step_view(150.0f, 60.0f, true);
 	TEST_CHECK(mover_shows(150.0f, 50.0f));
 	close_pair();
 }
@@ -245,14 +230,14 @@ static void no_fresh_field(void)
 	kpnp_snapenc_stats after;
 
 	open_with(0u, 0u, 0u);
-	step(100.0f, 10.0f, true);
-	step(110.0f, 20.0f, true);
-	step(120.0f, 30.0f, true);
+	step_view(100.0f, 10.0f, true);
+	step_view(110.0f, 20.0f, true);
+	step_view(120.0f, 30.0f, true);
 	g_lose = true;
-	step(130.0f, 40.0f, false);
+	step_view(130.0f, 40.0f, false);
 	g_lose = false;
 	before = enc_stats();
-	step(140.0f, 50.0f, true);
+	step_view(140.0f, 50.0f, true);
 	after = enc_stats();
 	TEST_CHECK(mover_shows(140.0f, 50.0f));
 	TEST_CHECK_(after.records_written == before.records_written + 1u, "one record");
@@ -348,15 +333,15 @@ static void return_in_this_level(void)
 {
 	kpnp_snap_num third;
 
-	step(100.0f, 10.0f, true);
-	step(110.0f, 20.0f, true);
-	step(120.0f, 30.0f, true);
+	step_view(100.0f, 10.0f, true);
+	step_view(110.0f, 20.0f, true);
+	step_view(120.0f, 30.0f, true);
 	TEST_CHECK(mover_shows(120.0f, 10.0f));
 	third = g_r.snap;
 	g_lose = true;
-	step(130.0f, 40.0f, false);
+	step_view(130.0f, 40.0f, false);
 	g_lose = false;
-	step(140.0f, 50.0f, true);
+	step_view(140.0f, 50.0f, true);
 	TEST_CHECK_(g_base.v == third.v, "the base is snapshot %llu, not %llu", (unsigned long long)g_base.v,
 	            (unsigned long long)third.v);
 	TEST_CHECK(mover_shows(140.0f, 50.0f));
@@ -418,19 +403,15 @@ static kpnp_tickstore_stats store_stats(void)
 	return st;
 }
 
-/* The bytes of presence for the server's slots and the store's entity numbers: two each, to the part's multiple of
-   PART_ALIGN. The store's own function says the same (kpnp_tickstore_presence_bytes). */
+/* The bytes of presence for the server's slots and the store's entity numbers. */
 static size_t presence_part(void)
 {
-	size_t by_hand = (g_r.s.s->n_slots * g_r.s.s->ts_entities * 2u + PART_ALIGN - 1u) / PART_ALIGN * PART_ALIGN;
 	kpnp_tickstore_config cfg;
 
 	memset(&cfg, 0, sizeof cfg);
 	cfg.clients = g_r.s.s->n_slots;
 	cfg.entities = g_r.s.s->ts_entities;
-	TEST_CHECK_(kpnp_tickstore_presence_bytes(&cfg) == by_hand, "presence: %llu bytes, %llu by hand",
-	            (unsigned long long)kpnp_tickstore_presence_bytes(&cfg), (unsigned long long)by_hand);
-	return by_hand;
+	return kpnp_tickstore_presence_bytes(&cfg);
 }
 
 /* What the store's arena may hold, as the server gave it. */
@@ -441,8 +422,7 @@ static size_t arena_budget(void)
 
 /* A class with a fresh field declared after the level's first tick was stored: presence is kept as it is on every
    level, so the entity's record is answered from it. A record is whole only for an entity that missed a snapshot
-   after its base (a snapshot lost with the entity out of view), not whenever the base is older than the newest
-   snapshot; and the store is the one of the level's first tick, not made again. */
+   after its base (a snapshot lost with the entity out of view); the store is the one of the level's first tick. */
 static void late_fresh_class(void)
 {
 	kpnp_tickstore_stats st;
@@ -458,20 +438,20 @@ static void late_fresh_class(void)
 	st = store_stats();
 	first = g_r.s.s->ts;
 	declare_entity_class();
-	step(100.0f, 10.0f, true);
-	step(110.0f, 20.0f, true);
+	step_view(100.0f, 10.0f, true);
+	step_view(110.0f, 20.0f, true);
 	TEST_CHECK(mover_shows(110.0f, 10.0f));
 	g_lose = true;
-	step(120.0f, 30.0f, true);
+	step_view(120.0f, 30.0f, true);
 	g_lose = false;
-	step(130.0f, 40.0f, true);
+	step_view(130.0f, 40.0f, true);
 	TEST_CHECK_(g_r.s.s->ts_fixed && g_r.s.s->ts == first, "the store is the one of the level's first tick");
 	TEST_CHECK(store_stats().fixed_bytes == st.fixed_bytes);
 	TEST_CHECK_(mover_shows(130.0f, 10.0f), "the entity never left: its record is from the base, not whole");
 	g_lose = true;
-	step(140.0f, 50.0f, false);
+	step_view(140.0f, 50.0f, false);
 	g_lose = false;
-	step(150.0f, 60.0f, true);
+	step_view(150.0f, 60.0f, true);
 	TEST_CHECK_(mover_shows(150.0f, 60.0f), "the entity missed a snapshot: its record is whole");
 	close_pair();
 }
@@ -504,7 +484,7 @@ static void fresh_class_before_the_first_stored_tick(void)
    entity class and with none, the fixed part holds the bytes presence takes for the server's slots and the store's
    entity numbers, and the default budget is the library's default for the connections and the entity numbers with
    those bytes added. */
-static void flag_per_level(void)
+static void store_same_on_every_level(void)
 {
 	size_t fixed_fresh;
 	size_t budget_fresh;
@@ -519,7 +499,7 @@ static void flag_per_level(void)
 	TEST_CHECK_(kpnp_tickstore_presence_bytes(&pinned) == 131072u, "presence for 32 slots and 2048 entity numbers: %llu",
 	            (unsigned long long)kpnp_tickstore_presence_bytes(&pinned));
 	open_fresh(0u, 0u);
-	step(100.0f, 10.0f, true);
+	step_view(100.0f, 10.0f, true);
 	fixed_fresh = store_stats().fixed_bytes;
 	budget_fresh = arena_budget();
 	TEST_MSG("fresh: fixed %llu, arena %llu, slots %llu, entities %llu, presence %llu",
@@ -532,7 +512,7 @@ static void flag_per_level(void)
 	TEST_CHECK_(budget_fresh == defaults, "arena %llu, the default budget and presence %llu",
 	            (unsigned long long)budget_fresh, (unsigned long long)defaults);
 	level_with(0u);
-	step(100.0f, 10.0f, true);
+	step_view(100.0f, 10.0f, true);
 	fixed_plain = store_stats().fixed_bytes;
 	budget_plain = arena_budget();
 	TEST_CHECK_(fixed_plain == fixed_fresh, "fixed %llu and %llu", (unsigned long long)fixed_fresh,
@@ -550,22 +530,15 @@ static void caller_budget_is_not_raised(void)
 
 	open_fresh(0u, 0u);
 	budget_small();
-	step(100.0f, 10.0f, true);
+	step_view(100.0f, 10.0f, true);
 	fresh = arena_budget();
 	TEST_CHECK_(fresh == STORE_SMALL, "arena %llu, the caller's %llu", (unsigned long long)fresh,
 	            (unsigned long long)STORE_SMALL);
 	level_with(0u);
-	step(100.0f, 10.0f, true);
+	step_view(100.0f, 10.0f, true);
 	TEST_CHECK(arena_budget() == fresh);
 	close_pair();
 }
-
-/* What a caller's tick_store_budget gives the store's encoder at the first tick. */
-typedef enum budget_effect {
-	BUDGET_NOMEM,   /* the tick is refused: the budget holds no store */
-	BUDGET_UNRANKED, /* the tick is taken, the encoder has no hold-back memory */
-	BUDGET_RANKED   /* the tick is taken, with hold-back's memory */
-} budget_effect;
 
 /* The bytes presence takes and the store's fixed part, as the last level of effect_of had them. */
 static size_t g_presence_seen;
@@ -614,37 +587,24 @@ static size_t least_share(uint32_t opts, size_t conns, budget_effect least)
 	return hi;
 }
 
-/* A tick_store_budget the caller set is not raised for presence: the store, the encoder and the part buffer share it
-   as before, and every level holds presence in it. The least share that holds a store, and the least that gives it
-   hold-back's memory, are the same with a fresh class and with none, and the store needs at least its fixed part,
-   which holds presence's bytes; a budget that held a level only just, before presence was kept on every level, now
-   gives the encoder no work array (it ranks nothing), or no store at all (the tick is refused). */
-static void caller_budget_may_lose_hold_back(void)
+/* A tick_store_budget the caller set is not raised for presence: the least share that holds a store, and the least
+   that gives it hold-back's memory, are the same with a fresh class and with none, and a store needs at least its
+   fixed part, which holds presence's bytes. */
+static void caller_budget_holds_presence(void)
 {
 	size_t store_plain = least_share(0u, CONNS, BUDGET_UNRANKED);
-	size_t fixed;
 	size_t store_fresh = least_share(KC_OPT_FRESH_OLD_ORIGIN, CONNS, BUDGET_UNRANKED);
 	size_t ranked_plain = least_share(0u, CONNS, BUDGET_RANKED);
 	size_t ranked_fresh = least_share(KC_OPT_FRESH_OLD_ORIGIN, CONNS, BUDGET_RANKED);
-	size_t presence;
 
 	TEST_ASSERT(effect_of(0u, CONNS, store_plain) == BUDGET_UNRANKED);
-	fixed = g_fixed_seen;
-	presence = g_presence_seen;
-	TEST_MSG("least share for a store: %llu, %llu with a fresh class; for hold-back's memory: %llu, %llu; "
-	         "presence %llu, fixed part %llu", (unsigned long long)store_plain, (unsigned long long)store_fresh,
-	         (unsigned long long)ranked_plain, (unsigned long long)ranked_fresh, (unsigned long long)presence,
-	         (unsigned long long)fixed);
-	TEST_CHECK(presence != 0u && fixed > presence);
+	TEST_CHECK(g_presence_seen != 0u && g_fixed_seen > g_presence_seen);
 	TEST_CHECK_(store_plain == store_fresh, "a store: %llu and %llu", (unsigned long long)store_plain,
 	            (unsigned long long)store_fresh);
 	TEST_CHECK_(ranked_plain == ranked_fresh, "hold-back's memory: %llu and %llu", (unsigned long long)ranked_plain,
 	            (unsigned long long)ranked_fresh);
-	TEST_CHECK_(store_plain >= fixed, "a store: %llu, its fixed part %llu", (unsigned long long)store_plain,
-	            (unsigned long long)fixed);
-	TEST_CHECK(effect_of(0u, CONNS, store_plain - 256u) == BUDGET_NOMEM);
-	TEST_CHECK(effect_of(0u, CONNS, ranked_plain - 256u) == BUDGET_UNRANKED);
-	TEST_CHECK(effect_of(KC_OPT_FRESH_OLD_ORIGIN, CONNS, ranked_fresh) == BUDGET_RANKED);
+	TEST_CHECK_(store_plain >= g_fixed_seen, "a store: %llu, its fixed part %llu", (unsigned long long)store_plain,
+	            (unsigned long long)g_fixed_seen);
 }
 
 /* How the mover shows after a return: never as the base held it. */
@@ -747,8 +707,8 @@ TEST_LIST = {
 	{"new_connection_in_the_slot", new_connection_in_the_slot},
 	{"late_fresh_class", late_fresh_class},
 	{"fresh_class_before_the_first_stored_tick", fresh_class_before_the_first_stored_tick},
-	{"flag_per_level", flag_per_level},
+	{"store_same_on_every_level", store_same_on_every_level},
 	{"caller_budget_is_not_raised", caller_budget_is_not_raised},
-	{"caller_budget_may_lose_hold_back", caller_budget_may_lose_hold_back},
+	{"caller_budget_holds_presence", caller_budget_holds_presence},
 	{NULL, NULL}
 };

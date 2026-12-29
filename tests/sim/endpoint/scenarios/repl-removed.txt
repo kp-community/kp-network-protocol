@@ -42,10 +42,12 @@ expect world held_starts = 0
 expect world stale_starts = 0
 expect h0 returned_removed = 0
 expect world no_room = 0
-# a start outside a snapshot of full parts is the rule failing
+# no snapshot shows an entity again from its base after the client removed it
 expect world removal_starts = 0
 
 # pinned with the returns read against 8.2: each record sent whole is for an entity its base held and a snapshot
 # made for the client above the base lacked, with the world's fresh values; each removal is of such an entity; none
 # is held
-hash: pending
+# pinned after reading the trace against the same run on the previous library: the first snapshot to differ holds one
+# record fewer back, an entity a kept snapshot lacked being removed where it was held as its base has it
+hash: 77dcd4a02d92b768f1572c3f84e55e691b4aad6f6f98e45271e3648fc57d9279

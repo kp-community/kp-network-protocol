@@ -218,17 +218,16 @@ static void presence_bytes_formula(void)
 	static const size_t want[4] = {131072u, 524288u, 524288u, 2097152u};
 	size_t i;
 	size_t j;
-	kpnp_tickstore_config off;
 	kpnp_tickstore_config c;
 
 	for (i = 0u; i < 2u; i++) {
 		for (j = 0u; j < 2u; j++) {
-			off = config(BIG_BUDGET, clients[i], entities[j], 0u);
-			TEST_CHECK(kpnp_tickstore_presence_bytes(&off) == want[i * 2u + j]);
-			TEST_CHECK(kpnp_tickstore_presence_bytes(&off) < kpnp_tickstore_fixed_bytes(&off));
-			off.budget = 1u; /* nothing here depends on the budget or the page */
-			off.page_bytes = 12345u;
-			TEST_CHECK(kpnp_tickstore_presence_bytes(&off) == want[i * 2u + j]);
+			c = config(BIG_BUDGET, clients[i], entities[j], 0u);
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == want[i * 2u + j]);
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&c) < kpnp_tickstore_fixed_bytes(&c));
+			c.budget = 1u; /* nothing here depends on the budget or the page */
+			c.page_bytes = 12345u;
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == want[i * 2u + j]);
 		}
 	}
 	off = config(BIG_BUDGET, 3u, 3u, 0u); /* 18 bytes, rounded to 32 */
