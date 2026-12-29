@@ -13,9 +13,7 @@
 # them in the next record; l0 loses every datagram it sends for four seconds, so its bases age past the store's
 # budget and are evicted, and it is sent snapshots with no base until its acknowledgements get through again.
 # The store's budget is one at which the 32-bit and the 64-bit builds evict the same snapshots.
-# A snapshot that shows an entity as its base has it, which the client's snapshot before did not show, starts the
-# entity again from a row older than any the client has had since it removed it (removal_starts): the server removes
-# the entity instead, and holds it so only where not even the removal fits.
+# No snapshot shows a client, from its base's row, an entity the client had removed (removal_starts, esim_repl.h).
 scenario: repl-afresh
 seed: 21
 

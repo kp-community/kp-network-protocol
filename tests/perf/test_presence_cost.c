@@ -87,7 +87,7 @@ static uint64_t run(size_t entities)
 		uint64_t before = written(ts);
 		size_t want = entries_of(n);
 
-		snapshot(ts, n, entries_of(n), true);
+		snapshot(ts, n, want, true);
 		TEST_CHECK_(written(ts) - before == want, "entities %u, snapshot %u: %u presence entries, want %u",
 		            (unsigned)entities, (unsigned)n, (unsigned)(written(ts) - before), (unsigned)want);
 		total += written(ts) - before;

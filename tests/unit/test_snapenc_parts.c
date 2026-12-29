@@ -1398,10 +1398,9 @@ static size_t shown_as_base(size_t count)
 	return n;
 }
 
-/* Snapshot 1 shows entities 1 to REMOVED_COUNT; snapshot 2, kept but not acknowledged, shows entity 1 alone, so that it
-   lacks the rest; snapshot 3 is made on base 1 in a part of `room` body bytes and shows `vis` entities. Whether work
-   is the encoder's work array (hold-back ranks) or none (the rule with no base). Returns whether the case ran, and in *held how many of the entities that snapshot 2 left out snapshot 3 shows as
-   its base holds them, and in *bytes the body of its part. */
+/* Snapshot 2, kept but not acknowledged, shows entity 1 alone of snapshot 1's REMOVED_COUNT; snapshot 3 shows `vis`
+   entities on base 1 in `room` body bytes, ranking when `work` is not 0. Gives in *held how many of the entities
+   snapshot 2 lacked it shows from the base, and in *bytes its part's body; false when the case did not run. */
 static bool leave_case(size_t work, size_t vis, size_t room, size_t *held, size_t *bytes)
 {
 	if (!open_work(MAX_ENTITIES, work)) {

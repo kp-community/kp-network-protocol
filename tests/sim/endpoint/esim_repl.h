@@ -198,8 +198,8 @@ typedef struct esim_rcount {
 	                            which is only where not even their removal fitted */
 	uint64_t returned_removed; /* entities that returned whose record was left out and that the snapshot removed: not
 	                              shown, the world's values to come with the record */
-	uint64_t held_starts;    /* of returned_held, those the client's snapshot before did not show, with fresh values that
-	                            are not the tick's: the client starts from stale values */
+	uint64_t held_starts;    /* of returned_held, those the client's snapshot before did not show, with fresh values
+	                            that are not the tick's: the client starts from stale values */
 	uint64_t stale_starts;   /* entities not in the client's snapshot before, shown with fresh values that are not the
 	                            tick's, and not held back: the rule failing */
 	uint64_t removal_starts; /* entities shown as the base's row (held back) that the client's snapshot before did not
@@ -210,7 +210,7 @@ typedef struct esim_rcount {
 	uint64_t gone_max;       /* the most entities a snapshot lacks that its base holds */
 	uint64_t waits;          /* the waits ended (wait_hist's sum), and their median and 95th percentile */
 	uint64_t wait_median, wait_p95;
-	uint64_t wait_hist[ESIM_REPL_WAITS]; /* the waits ended by length in snapshots (streak): the last holds the longer */
+	uint64_t wait_hist[ESIM_REPL_WAITS]; /* the waits ended, by length (streak); the last holds the longer ones */
 } esim_rcount;
 
 /* One peer's side of the world: the server's engine's and the client's engine's. */
