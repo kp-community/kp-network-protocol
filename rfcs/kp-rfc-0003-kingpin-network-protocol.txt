@@ -871,9 +871,12 @@ Table of Contents
    server that runs a level that needs the extension closes a
    connection on which it is not active (reason 3, as below).  Such an
    extension adds no numbered thing and has a base of zero, unless its
-   document says that it needs a block.  The movement of Section 16
-   uses two names instead: a module asks the server for
-   "KP_DRAFT_MOVE_1", and only HELLO carries "KP_DRAFT_MOVE_WIDE_1".
+   document says that it needs a block.  The game HUD uses one name,
+   "KP_DRAFT_HUD_1", for both: a module asks the server for it to put
+   elements on one player's screen, and a client that draws them lists
+   it in HELLO.  The movement of Section 16 uses two names
+   instead: a module asks the server for "KP_DRAFT_MOVE_1", and only
+   HELLO carries "KP_DRAFT_MOVE_WIDE_1".
 
    An extension numbers what it adds from a block of 32 numbers.  The
    server chooses the block for each active extension that needs one and
@@ -1261,9 +1264,17 @@ Table of Contents
    has broken no rule, and it does not send reason 2, which is the
    server's answer to limits that the client stated.  A client MUST NOT
    send reason 7 for a declaration that Section 7.4 requires it to
-   accept, or for anything within the limits it stated in its HELLO.  A
-   client whose movement code works at another divisor than an exact
-   field does not close: it does not predict (Section 7.1).
+   accept, or for anything within the limits it stated in its HELLO,
+   with one exception.  A record of a class defined under a prefix
+   (Section 7.4) can break the rules of the document that defines the
+   class, or pass what the client stated in the bytes after an
+   extension's name in its "ext" parameter (Section 4.7).  A client
+   that cannot keep such a record closes with reason 7, and not with
+   reason 1, because Section 7.4 makes no such value a protocol error.
+   What a client states in "ext" is not one of the limits of
+   Section 7.6.  A client whose movement code works at another divisor
+   than an exact field does not close: it does not predict
+   (Section 7.1).
 
    A side that cannot go on because of a fault of its own, such as a
    lack of memory for what lies within the limits it stated, closes the
@@ -1980,7 +1991,9 @@ Table of Contents
       on a connection pass "max_table_bytes".
 
    Every class counts against "max_classes", whatever its kind, a kind
-   the client does not know included.
+   the client does not know included.  So does a class that the server
+   declares for an extension, also on a connection on which that
+   extension is not active.
 
    A server whose level cannot be served within a client's limits
    closes that connection with reason 2, at the start of the level
@@ -5440,6 +5453,16 @@ Appendix B.  Open Issues
          it.  No byte on the wire changes: the name in HELLO, the close
          with reason 3 and the identity of "kp.pmove.wide" are as
          before.
+         Resolved (2026-12-30), for the game HUD, as KP-RFC 0002
+         resolves its B.9: one name, as recommended.  "KP_DRAFT_HUD_1"
+         is the first name used for both: a module asks the server for
+         it to put elements on one player's screen, and a client that
+         draws them lists it in HELLO, with base 0, no block, and bytes
+         after the name that state what it draws and holds.  The
+         server lists it back with no bytes and closes no connection
+         for its absence.  One document defines both uses, and it stays
+         one name while the extension is a draft; whether it stays one
+         name when the extension becomes final is looked at then.
 
    B.66. A movement name of a draft extension.  Section 16 registers
          "kp.pmove.wide", whose identity is the draft extension name
@@ -6522,14 +6545,22 @@ Appendix C.  Change Log
       not such a change.  An addition that only its users observe can
       take a draft name of its own instead.  The movement uses two
       names: a module asks for "KP_DRAFT_MOVE_1", and only HELLO carries
-      "KP_DRAFT_MOVE_WIDE_1".
+      "KP_DRAFT_MOVE_WIDE_1".  The game HUD uses one name for both,
+      "KP_DRAFT_HUD_1".
+
+   o  Section 5.6: a client that cannot keep a record of a class
+      defined under a prefix, because it breaks the rules of the
+      class's defining document or passes what the client stated in
+      its "ext" bytes, closes with reason 7, not reason 1.
 
    o  Section 7.5: a server may set an entry for one client only, and
       set it again; its next TABLESET of the entry for every client
       replaces it, a new level starts from the values every client is
       sent, and the value counts against that client's limits.
       Section 7.6: "max_table_bytes" counts the values set on a
-      connection.
+      connection, and a class that the server declares for an
+      extension counts against "max_classes" also on a connection on
+      which the extension is not active.
 
    o  Section 9.1: a sound message that a game module writes itself
       travels as an event of "kp.sound" when the server carries its
@@ -6579,4 +6610,5 @@ Appendix C.  Change Log
 
    o  Appendix B: B.22 resolved again and B.59 resolved, both by the
       owner on 2026-12-27; B.65 resolved for movement as KP-RFC 0002
-      resolves its B.9, on 2026-12-30.
+      resolves its B.9, on 2026-12-30, and for the game HUD (one name)
+      on the same day.
