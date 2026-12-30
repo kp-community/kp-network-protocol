@@ -857,10 +857,11 @@ Table of Contents
    error that a reader finds from the server's HELLO alone.  A side
    MUST NOT send anything that an extension adds to the wire after the
    HELLO messages, such as a message type of its block, unless the
-   extension is active.  An extension that adds nothing to the wire
-   tells the server what the client can do, and the client does not test
-   whether it is active before doing it.  The set of active extensions
-   does not change during a connection.
+   extension is active; this section says below when such a message can
+   first be sent.  An extension that adds nothing to the wire tells the
+   server what the client can do, and the client does not test whether
+   it is active before doing it.  The set of active extensions does not
+   change during a connection.
 
    One name MAY identify an extension of the game interface [KPRFC2]
    and, at the same time, an extension of KPNP.  It then identifies one
@@ -4362,18 +4363,19 @@ Appendix B.  Open Issues
    (B.30), but for B.62's resolution and B.67, and the figures can
    move when one is.
 
-   B.32 to B.49 were resolved on 2026-12-20 by the editor on the
-   owner's delegation; the owner may reverse any of them.  B.45 has a
-   second resolution of 2026-12-23 by the owner, B.22 a second
-   resolution of 2026-12-27 by the owner, and B.62 was resolved by the
-   owner on 2026-12-28.  B.50 to B.61 and B.63 to B.70 are open but
-   B.59, which the owner resolved on 2026-12-27; B.54 asks again the
-   question that B.31 settled, B.57 has been put to the owner, B.67
-   has the owner's word on the removal but stays open, and B.69 is
-   resolved for movement and for the game HUD.  B.68 to B.70 were
-   numbered B.64 to B.66 by Draft -19 of 2026-12-27, and B.69 and B.70
-   were opened as B.62 and B.63 by the Draft -16 of 2026-12-24
-   (Appendix C, Drafts -19 and -20).
+   B.32 to B.49 were resolved on 2026-12-20 by the editor on the owner's
+   delegation; the owner may reverse any of them.  B.45 has a second
+   resolution of 2026-12-23 by the owner, B.22 a second resolution of
+   2026-12-27 by the owner, and B.62 was resolved by the owner on
+   2026-12-28.  B.50 to B.61 and B.63 to B.70 are open but B.59, which
+   the owner resolved on 2026-12-27; B.54 asks again the question that
+   B.31 settled, B.57 has been put to the owner, B.67 has the owner's
+   word on the removal but stays open, and B.69 is resolved for movement
+   and for the game HUD but stays open on whether one name stays when
+   such an extension becomes final.  B.68 to B.70 were numbered B.64 to
+   B.66 by Draft -19 of 2026-12-27, and B.69 and B.70 were opened as
+   B.62 and B.63 by the Draft -16 of 2026-12-24 (Appendix C, Drafts -19
+   and -20).
 
    B.1.  Name and identifier.  The text uses the name "Kingpin Network
          Protocol", the word "kpnp", the demo signature "KPNP" and
@@ -5549,14 +5551,14 @@ Appendix B.  Open Issues
          Section 4.7 says; a receiver cannot hold stream bytes back
          (Section 6.4), and a direct message it refused would be lost.
 
-   B.66. Beams in "kp.entity".  Draft -16 gave beams the class "kp.beam"
-         so that the old origin of "kp.entity" could be fresh.  A
-         receiver that finds its entity class by the name "kp.entity"
-         reads nothing of an entity of another class, so that way loses
-         every beam for such a receiver.  Keeping beams in "kp.entity"
-         and setting head bit 1 when the far end has moved reaches every
-         receiver, at the cost of a whole record for each move.  Which
-         should a server use?
+   B.66. Beams in "kp.entity".  The Draft -16 of 2026-12-25 gave beams
+         the class "kp.beam" so that the old origin of "kp.entity" could
+         be fresh.  A receiver that finds its entity class by the name
+         "kp.entity" reads nothing of an entity of another class, so
+         that way loses every beam for such a receiver.  Keeping beams
+         in "kp.entity" and setting head bit 1 when the far end has
+         moved reaches every receiver, at the cost of a whole record for
+         each move.  Which should a server use?
          Affects Sections 14.3 and 16.
          Recommendation: the second while any client may find its entity
          class by name, as Section 16 says, with a client taking a
@@ -6809,18 +6811,24 @@ Appendix C.  Change Log
    numbers of its own draft.  This draft holds the content of every one
    of them and takes a number above every number either line used.
    Between two peers both built to the Draft -18 of 2026-12-28, or both
-   to Draft -19, no byte on the wire changes its meaning.  A server
-   built to this draft can send a sound event, or a TABLESET for one
-   client, in place of a unit that a server built to an earlier draft
-   drops; a client built to an earlier draft reads each as any event or
-   TABLESET.  A client built to this draft that would continue as a
-   protocol 32 client can act on more of a server's stuffed text than
-   one built to an earlier draft.
+   to Draft -19, no byte on the wire changes its meaning.  Between peers
+   built to different lines, what the entries of the Draft -17 of
+   2026-12-27 and the Draft -18 of 2026-12-28 say of a peer built to
+   Draft -16 or Draft -17 holds of one built to Draft -19, and what the
+   entries of the Draft -16 of 2026-12-24 and the Draft -17 of
+   2026-12-26 say of a peer built to Draft -15 or Draft -16 holds of one
+   built to the Draft -18 of 2026-12-28.  A server built to this draft
+   can send a sound event, or a TABLESET for one client, in place of a
+   unit that a server built to an earlier draft drops; a client built to
+   an earlier draft reads each as any event or TABLESET.  A client built
+   to this draft that would continue as a protocol 32 client can act on
+   more of a server's stuffed text than one built to an earlier draft.
 
    o  Sections 4.7, 8.2, 8.3, 8.4, 13, 14.3, 15 and 16, and B.62 and
       B.64 to B.67 of Appendix B: as the Draft -17 of 2026-12-27 and
-      the Draft -18 of 2026-12-28 have them.  Sections 2, 7.5, 7.6,
-      14.3 and 16, the Abstract and B.68 to B.70: as the Draft -17 of
+      the Draft -18 of 2026-12-28 have them.  Sections 2, 4.7, 7.1,
+      7.5, 7.6, 9.2, 9.3, 14.3 and 16, the Abstract, Appendix A.2 and
+      B.68 to B.70: as the Draft -16 of 2026-12-24, the Draft -17 of
       2026-12-26, the Draft -18 of 2026-12-27 and Draft -19 have them.
       The changes below are made to both.
 
