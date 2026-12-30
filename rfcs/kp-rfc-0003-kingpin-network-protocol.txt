@@ -829,16 +829,21 @@ Table of Contents
      extver      = %x31-39 *DIGIT           ; no leading zero
      UPALPHA     = %x41-5A                  ; A-Z
 
-   A name is at most 63 bytes and is compared byte for byte.  The
-   prefix "KP" is reserved for extensions defined by the Community
-   Kingpin project.  Examples: "KP_SEAL_V1", "MYMOD_DRAFT_RAGDOLL_2".  A
-   final name identifies one contract for ever; a changed contract
-   takes a name with a higher version.  A draft name's contract can
-   change only under a new draft number; an addition that only its
-   users observe MAY instead take a draft name of its own, leaving the
-   first name's contract as it was.  Features are named, and not
-   given bits in a fixed word, because small fixed spaces of that kind
-   run out [RFC6709].
+   A name is at most 63 bytes and is compared byte for byte.  The prefix
+   "KP" is reserved for extensions defined by the Community Kingpin
+   project.  Examples: "KP_SEAL_V1", "MYMOD_DRAFT_RAGDOLL_2".  A final
+   name identifies one contract for ever; a changed contract takes a
+   name with a higher version.  Until a release carries a draft name,
+   its contract MAY change in place; a release is a published build,
+   release candidates included, of a provider of the name [KPRFC2], or
+   of a client or server for a name carried in HELLO.  From then on a
+   change to the contract takes a new draft number, and a draft number
+   is never reused.  Appending to a growing table of [KPRFC2] is not a
+   change in this sense.  An addition that only its users observe MAY
+   instead take a draft name of its own, leaving the first name's
+   contract as it was.  Features are named, and not given bits in a
+   fixed word, because small fixed spaces of that kind run out
+   [RFC6709].
 
    The client lists in its HELLO every extension it is willing to use,
    each with a base of zero.  The server lists in its HELLO the
@@ -866,8 +871,9 @@ Table of Contents
    server that runs a level that needs the extension closes a
    connection on which it is not active (reason 3, as below).  Such an
    extension adds no numbered thing and has a base of zero, unless its
-   document says that it needs a block.  Whether one name serves both
-   uses is an open issue (Appendix B).
+   document says that it needs a block.  The movement of Section 16
+   uses two names instead: a module asks the server for
+   "KP_DRAFT_MOVE_1", and only HELLO carries "KP_DRAFT_MOVE_WIDE_1".
 
    An extension numbers what it adds from a block of 32 numbers.  The
    server chooses the block for each active extension that needs one and
@@ -3508,11 +3514,11 @@ Table of Contents
    o  Movement names: "kp.pmove", the player movement of Kingpin 1.21
       as [GAMEAPI] gives it to a game module, with no identity bytes;
       "kp.pmove.wide", the same movement with a position and a
-      velocity held in 32 bits, as the extension "KP_DRAFT_MOVE_WIDE_1"
-      defines it [KPRFC2].  Its identity is the bytes of that name,
-      without a terminating zero byte, as the server's game module
-      asked for it; a final version of the extension will define its
-      own identity.  A level that names "kp.pmove.wide" declares the
+      velocity held in 32 bits, as the movement extension of [KPRFC2]
+      defines it, whose name in HELLO is "KP_DRAFT_MOVE_WIDE_1".  Its
+      identity is the bytes of that name, without a terminating zero
+      byte; a final version of the extension will define its own
+      identity.  A level that names "kp.pmove.wide" declares the
       movement fields as Section 14.3 lists for "kp.pmove": "pm.origin"
       and "pm.velocity" are exact with divisor 8, and the value of
       each is any that fits 32 bits as a signed number.  Registering
@@ -5424,6 +5430,16 @@ Appendix B.  Open Issues
          Recommendation: one name, as written, while the extension is
          a draft, because a second name is a second contract to keep
          in step; look at it again when the extension becomes final.
+         Resolved (2026-12-30), for movement, as KP-RFC 0002 resolves
+         its B.9: two names.  A module asks the server for
+         "KP_DRAFT_MOVE_1", one growing table that replaces
+         "KP_DRAFT_MOVE_STATE_1", "KP_DRAFT_MOVE_VALUES_1" and
+         "KP_DRAFT_MOVE_WIDE_1" as names passed to the game interface's
+         lookup.  "KP_DRAFT_MOVE_WIDE_1" stays a name that only HELLO
+         carries, as clients of the first release with wide levels list
+         it.  No byte on the wire changes: the name in HELLO, the close
+         with reason 3 and the identity of "kp.pmove.wide" are as
+         before.
 
    B.66. A movement name of a draft extension.  Section 16 registers
          "kp.pmove.wide", whose identity is the draft extension name
@@ -6499,9 +6515,13 @@ Appendix C.  Change Log
    o  Sections 2 and 4.1.1: the argument split is used for stuffed
       text that a client reads by the registry.
 
-   o  Section 4.7: a draft name's contract changes only under a new
-      draft number; an addition that only its users observe can take a
-      draft name of its own instead.
+   o  Section 4.7: a draft name's contract can change in place until
+      a release carries the name, and only under a new draft number
+      after that; appending to a growing table of KP-RFC 0002 is not
+      such a change.  An addition that only its users observe can take
+      a draft name of its own instead.  The movement uses two names: a
+      module asks for "KP_DRAFT_MOVE_1", and only HELLO carries
+      "KP_DRAFT_MOVE_WIDE_1".
 
    o  Section 7.5: a server may set an entry for one client only, and
       set it again; its next TABLESET of the entry for every client
@@ -6552,7 +6572,10 @@ Appendix C.  Change Log
       in "cmd".  The registry of KP-RFC 0002 holds the extension names
       that only HELLO carries too, and each entry there says whether
       its name is passed to the game interface's lookup, listed in
-      HELLO, or both.
+      HELLO, or both.  "kp.pmove.wide" is the movement of the movement
+      extension of KP-RFC 0002, whose name in HELLO, and so its
+      identity, is "KP_DRAFT_MOVE_WIDE_1" as before.
 
    o  Appendix B: B.22 resolved again and B.59 resolved, both by the
-      owner on 2026-12-27.
+      owner on 2026-12-27; B.65 resolved for movement as KP-RFC 0002
+      resolves its B.9, on 2026-12-30.
