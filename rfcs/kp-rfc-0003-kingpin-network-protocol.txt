@@ -6531,7 +6531,7 @@ Appendix C.  Change Log
       a draft extension), are B.65 and B.66 here.  B.64 keeps its
       number.  No other item is renumbered, and B.62 to B.66 are open.
 
-   Draft -20 (2026-12-28): the owner's decisions of 2026-12-27 on
+   Draft -20 (2026-12-30): the owner's decisions of 2026-12-27 on
    stuffed text (B.22, resolved again) and on a game module's own sound
    and configuration-string messages (B.59), and a rule for draft
    extension names.  Between two peers built to Draft -19 no byte on
