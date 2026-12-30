@@ -831,31 +831,36 @@ Table of Contents
 
    A name is at most 63 bytes and is compared byte for byte.  The prefix
    "KP" is reserved for extensions defined by the Community Kingpin
-   project.  Examples: "KP_SEAL_V1", "MYMOD_DRAFT_RAGDOLL_2".  A final
-   name identifies one contract for ever; a changed contract takes a
-   name with a higher version.  Until a release carries a draft name,
-   its contract MAY change in place; a release is a tagged release or
-   release candidate of a provider of the name [KPRFC2], or of a client
-   or server for a name carried in HELLO; play-test builds are not
-   releases.  From then on a change to the contract takes a new draft
-   number, and a draft number is never reused.  Appending to a growing
-   table of [KPRFC2] is not a change in this sense.  An addition that
-   only its users observe MAY instead take a draft name of its own,
-   leaving the first name's contract as it was.  Features are named, and
-   not given bits in a fixed word, because small fixed spaces of that
-   kind run out [RFC6709].
+   project.  Examples: "KP_SEAL_V1", "MYMOD_DRAFT_RAGDOLL_2".  Extension
+   names, those that only HELLO carries included, are registered in the
+   extension registry of [KPRFC2], which points to the document that
+   defines each one.  A final name identifies one contract for ever; a
+   changed contract takes a name with a higher version.  Until a release
+   carries a draft name, its contract MAY change in place; a release is
+   a tagged release or release candidate of a provider of the name
+   [KPRFC2], or of a client or server for a name carried in HELLO;
+   play-test builds are not releases.  From then on a change to the
+   contract takes a new draft number, and a draft number is never
+   reused.  Appending to a growing table of [KPRFC2] is not a change in
+   this sense.  An addition that only its users observe MAY instead take
+   a draft name of its own, leaving the first name's contract as it was.
+   Features are named, and not given bits in a fixed word, because small
+   fixed spaces of that kind run out [RFC6709].
 
    The client lists in its HELLO every extension it is willing to use,
    each with a base of zero.  The server lists in its HELLO the
    extensions that are active on the connection.  The server MUST list
-   only extensions the client listed; a name the client did not list,
-   or the same name twice from either side, is a protocol error.  A
-   name in the server's "ext" that does not match the syntax above is
-   a name the client did not list, whatever the client sent, so it is
-   a protocol error that a reader finds from the server's HELLO alone.
-   A side MUST NOT use anything an extension defines unless the
-   extension is active.  The set of active extensions does not change
-   during a connection.
+   only extensions the client listed; a name the client did not list, or
+   the same name twice from either side, is a protocol error.  A name in
+   the server's "ext" that does not match the syntax above is a name the
+   client did not list, whatever the client sent, so it is a protocol
+   error that a reader finds from the server's HELLO alone.  A side
+   MUST NOT send anything that an extension adds to the wire after the
+   HELLO messages, such as a message type of its block, unless the
+   extension is active.  An extension that adds nothing to the wire
+   tells the server what the client can do, and the client does not test
+   whether it is active before doing it.  The set of active extensions
+   does not change during a connection.
 
    One name MAY identify an extension of the game interface [KPRFC2]
    and, at the same time, an extension of KPNP.  It then identifies one
@@ -916,8 +921,10 @@ Table of Contents
    A server that cannot serve a client without an extension the client
    did not offer closes the connection with reason 3 and names the
    missing extensions in the text, so that the user can see what to
-   install.  The server decides this after the HELLO messages or
-   before any LEVEL.
+   install.  The server decides this after the HELLO messages or before
+   any LEVEL.  A client does not close because the server did not list
+   an extension that the client offered, unless the document that
+   defines the extension says so.
 
 4.8.  Local Connections
 
@@ -6546,7 +6553,13 @@ Appendix C.  Change Log
       take a draft name of its own instead.  The movement uses two
       names: a module asks for "KP_DRAFT_MOVE_1", and only HELLO carries
       "KP_DRAFT_MOVE_WIDE_1".  The game HUD uses one name for both,
-      "KP_DRAFT_HUD_1".
+      "KP_DRAFT_HUD_1".  Extension names, those that only HELLO carries
+      included, are registered in the extension registry of KP-RFC 0002.
+      A side does not send what an extension adds to the wire after the
+      HELLO messages unless the extension is active; a client does not
+      test whether an extension that adds nothing to the wire is active,
+      and does not close because the server did not list an extension
+      that it offered, unless the extension's document says so.
 
    o  Section 5.6: a client that cannot keep a record of a class
       defined under a prefix, because it breaks the rules of the
