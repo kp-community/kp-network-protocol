@@ -2,16 +2,22 @@
 # acknowledgements the bases age past the history and the store's budget; once the acknowledgements come back,
 # every client is on a base again within a few snapshots and the store evicts no more. Every connection has a base
 # evicted, and none closes.
-# The store's budget of 2,000,000 bytes leaves no room for hold-back's work array (8 clients' states and the
-# encoder's share), so the encoder ranks nothing: every snapshot with a base is made by the rule with no base and
-# counted in unranked (648 here); nothing is held back, as no snapshot passes the client's room. The budget also
-# holds the 8 clients' kept events (16,648 bytes each), which leave the store fewer pages: given those bytes back,
-# the run is the same as without them.
+# The budget of 2,114,112 bytes leaves no room for hold-back's work array (8 clients' states and the encoder's share),
+# so the encoder ranks nothing: every snapshot with a base is made by the rule with no base and counted in unranked
+# (648 here); nothing is held back, as no snapshot passes the client's room. The budget also holds the 8 clients' kept
+# events (16,648 bytes each), which leave the store fewer pages: given those bytes back, the run is the same as
+# without them. The budget is shared: the connections' level blocks take a quarter of a connection's share each, two a
+# connection, at most 65,536 bytes a block, and the store has the rest. 2,114,112 gives the blocks their most
+# (1,048,576) and the store 1,065,536: 1,000,000 and the 65,536 bytes its presence takes (two bytes for each of the 16
+# client slots, 8 connections and 8 pending, and each of the 2,048 entity numbers: what kpnp_tickstore_presence_bytes
+# gives for those figures). A budget raised by those 65,536 alone gives the blocks half of them and the store two pages
+# fewer: every base is then evicted a tick earlier.
+# No snapshot shows a client, from its base's row, an entity the client had removed (removal_starts, esim_repl.h).
 scenario: repl-8-outage
 seed: 7
 
 server: conns 8
-world: classic present 200 visible 100 seed 7 store 2000000 dump 1
+world: classic present 200 visible 100 seed 7 store 2114112 dump 1
 link: delay 20ms
 clients c 8: host 1
 at 0 connect c0
@@ -35,5 +41,6 @@ expect world rel_missing = 0
 expect world c_closed = 0
 expect world evicted_min >= 1
 expect world no_base > 0
+expect world removal_starts = 0
 
 hash: 3c428370ba9ab17e27a32fef947035f2b420aa99d8cef072f2dffebe14d00db9

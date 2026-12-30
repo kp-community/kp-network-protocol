@@ -61,6 +61,7 @@
 #include "fuzz_check.h"
 #include "kpnp/diag.h"
 #include "kpnp_test_repl.h"
+#include "kpnp_test_wake_oracle.h"
 
 #define MAX_INPUT 4096u
 #define MAX_OPS 64u
@@ -1065,6 +1066,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	for (ops = 0u; ops < MAX_OPS && in.at < in.n && !g_o.ended; ops++) {
 		g_ops[next_byte(&in) % COUNT_OF(g_ops)](&in);
 		take_events();
+		if (ops % (1u + data[0] % 3u) == 0u) { /* every operation, every second or every third, by the first byte */
+			CHECK(kto_check(g_r.s.s, g_r.s.now));
+		}
 	}
 	closed_as_told();
 	kpnp_client_destroy(g_r.c.c);

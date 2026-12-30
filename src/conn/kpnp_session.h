@@ -21,9 +21,9 @@
    Time. A now earlier than the latest one a call took is KPNP_E_INVALID. A call that refuses takes no time.
    Spans in actions and events stay valid until the next non-const call on the session, except where a member
    says longer, and except an event given from a cursor over a message (an INPUT's commands, the records of an
-   EVENT or CEVENT, the body of LEGACY or GAMEDATA): its spans point into that message's body and stay valid
-   until the next kpnp_session_next_event. Hence the body given to kpnp_session_recv stays valid and unchanged
-   until no event waits (kpnp_session_next_event returns KPNP_E_STATE). */
+   EVENT or CEVENT, the body of LEGACY or GAMEDATA, an EXT_MESSAGE's body): its spans point into that message's body
+   and stay valid until the next kpnp_session_next_event. Hence the body given to kpnp_session_recv stays valid and
+   unchanged until no event waits (kpnp_session_next_event returns KPNP_E_STATE). */
 
 #ifndef KPNP_SESSION_H
 #define KPNP_SESSION_H
@@ -107,7 +107,8 @@ typedef enum kpnp_session_ev_kind {
 	KPNP_SESEV_FILE_DATA = 20,   /* 12.3: in-band bytes of the entry (serial, entry, offset, record = the data) */
 	KPNP_SESEV_FILE_DONE = 21,   /* 12.5: the entry is whole and its hash matched (serial, entry) */
 	KPNP_SESEV_FILE_FAILED = 22, /* 12.2-12.4: the entry cannot be had (serial, entry, cause) */
-	KPNP_SESEV_FILE_NEED = 23    /* 12.3, a server's: the game's bytes are wanted (serial, entry, offset, max_bytes) */
+	KPNP_SESEV_FILE_NEED = 23,   /* 12.3, a server's: the game's bytes are wanted (serial, entry, offset, max_bytes) */
+	KPNP_SESEV_EXT_MESSAGE = 24  /* 4.7: a message of an extension's block (type, place, record = its body) */
 } kpnp_session_ev_kind;
 
 /* One event for the endpoint. An event of a record (INPUT, CEVENT, EVENT, BASELINE) carries the record's bytes as
@@ -125,14 +126,16 @@ typedef struct kpnp_session_event {
 	kpnp_span text;              /* COMMAND, USERINFO */
 	kpnp_span record;            /* INPUT, CEVENT, EVENT, BASELINE: the record's bytes; TABLE, TABLE_SET: the
 	                                message's body after its serial; GAME_BYTES: the body after its serial,
-	                                every unit it joins; FILE_DATA: the file's bytes, a span into the message's body */
+	                                every unit it joins; FILE_DATA: the file's bytes, a span into the message's body;
+	                                EXT_MESSAGE: the message's body, as it arrived */
 	kpnp_cmd_num cmd;            /* INPUT: the command's number */
 	kpnp_class_id class_id;      /* CEVENT, EVENT, BASELINE: the record's class */
 	kpnp_table_id table;         /* TABLE, TABLE_SET */
 	kpnp_snap_num snap;          /* SNAPSHOT: its number; INPUT: the "snap" of the INPUT the command was taken
 	                                from (10) */
 	uint32_t entities;           /* SNAPSHOT: the entities it holds */
-	kpnp_msg_type type;          /* GAME_BYTES: the message the unit came in, LEGACY or GAMEDATA */
+	kpnp_msg_type type;          /* GAME_BYTES: the message the unit came in, LEGACY or GAMEDATA; EXT_MESSAGE: its type */
+	kpnp_reg_place place;        /* EXT_MESSAGE: where the message came in: KPNP_PLACE_D, _S0 or _S1 */
 	kpnp_entry_ix entry;         /* FILE_*: the manifest entry */
 	kpnp_file_off offset;        /* FILE_RESUME, FILE_DATA, FILE_NEED: where the bytes start */
 	size_t max_bytes;            /* FILE_NEED: the most bytes the game may answer with */

@@ -127,6 +127,8 @@ static bool peer_create(esim_world *w, esim_repl *r, uint32_t i)
 	rp->last_run = zalloc(r->edicts, sizeof *rp->last_run, &ok);
 	rp->streak = zalloc(r->edicts, sizeof *rp->streak, &ok);
 	rp->unset = zalloc(r->edicts, sizeof *rp->unset, &ok);
+	rp->afs = zalloc(r->edicts, sizeof *rp->afs, &ok);
+	rp->pres = zalloc((size_t)ESIM_REPL_PRES * 2u * bits, 1u, &ok);
 	for (k = 0u; k < ESIM_REPL_SLOTS; k++) {
 		rp->slot[k].ver = zalloc(r->edicts, sizeof *rp->slot[k].ver, &ok);
 		rp->slot[k].dig = zalloc(r->edicts, sizeof *rp->slot[k].dig, &ok);
@@ -175,6 +177,11 @@ static bool oracle_create(esim_repl *r)
 	uint32_t k;
 
 	r->cls = zalloc(e, sizeof *r->cls, &ok);
+	if (r->cfg->afresh != 0u) {
+		r->mark = zalloc(e, 1u, &ok);
+		r->prev_old = zalloc(e * 3u, sizeof *r->prev_old, &ok);
+		r->prev_cls = zalloc(e, sizeof *r->prev_cls, &ok);
+	}
 	r->cut = zalloc(e, sizeof *r->cut, &ok);
 	r->dn = zalloc(e, sizeof *r->dn, &ok);
 	r->db = zalloc(e, sizeof *r->db, &ok);
@@ -313,6 +320,8 @@ static void peer_free(esim_world *w, esim_rpeer *rp, const char *name)
 	free(rp->last_run);
 	free(rp->streak);
 	free(rp->unset);
+	free(rp->afs);
+	free(rp->pres);
 	for (k = 0u; k < ESIM_REPL_SLOTS; k++) {
 		free(rp->slot[k].ver);
 		free(rp->slot[k].dig);
@@ -329,6 +338,9 @@ static void oracle_free(esim_repl *r)
 	uint32_t k;
 
 	free(r->cls);
+	free(r->mark);
+	free(r->prev_old);
+	free(r->prev_cls);
 	free(r->cut);
 	free(r->dn);
 	free(r->db);
@@ -480,6 +492,9 @@ kpnp_result esim_repl_begin_level(esim_world *w)
 	r->tick = 0u;
 	r->tick_us = d.tick_len.v;
 	r->late_on = false;
+	if (r->prev_cls != NULL) {
+		memset(r->prev_cls, 0, r->edicts * sizeof *r->prev_cls); /* a level begins with no mark kept */
+	}
 	for (i = 0u; i < w->sc->npeers; i++) {
 		r->peer[i].entered = 0u;
 		r->peer[i].last_tick = 0u;
@@ -809,6 +824,31 @@ static void tick_rows(const esim_repl *r, kpnp_rows *rows)
 	}
 }
 
+/* "afresh 1": the tick's marks, as an engine marks a beam: a present row whose old origin differs from the entity's
+   row of the tick before, or whose number had no row of that class then (an entity new at a number another held). */
+static void tick_marks(esim_repl *r, kpnp_rows *rows)
+{
+	uint32_t e;
+
+	if (r->mark == NULL) {
+		return;
+	}
+	for (e = 0u; e < rows->count; e++) {
+		const float *old = r->world->stage[e].s.old_origin;
+		float *prev = r->prev_old + (size_t)e * 3u;
+		bool present = e != 0u && r->cls[e].v != 0u; /* entity 0 is never marked (kpnp_rows.afresh) */
+		bool moved = prev[0] != old[0] || prev[1] != old[1] || prev[2] != old[2]; /* the world has no NaN or -0 */
+
+		r->mark[e] = (uint8_t)(present && (r->prev_cls[e] != r->cls[e].v || moved) ? 1u : 0u);
+		memcpy(prev, old, 3u * sizeof *old);
+		r->prev_cls[e] = r->cls[e].v;
+	}
+	for (; e < r->edicts; e++) {
+		r->prev_cls[e] = r->cls[e].v;
+	}
+	rows->afresh = r->mark;
+}
+
 void esim_repl_tick(esim_world *w)
 {
 	esim_repl *r = w->repl;
@@ -827,6 +867,7 @@ void esim_repl_tick(esim_world *w)
 	r->tick++;
 	classes_of_tick(r);
 	tick_rows(r, &rows);
+	tick_marks(r, &rows);
 	ESIM_TIMED(w, ESIM_PH_S_TICK, ESIM_LAB_SERVER, res = kpnp_server_tick(w->s, kpnp_tick_of(r->tick), &rows));
 	esim_line(w, "s tick %" PRIu64 " r=%d", r->tick, (int)res);
 	if (res != KPNP_OK) {

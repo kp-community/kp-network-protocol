@@ -787,19 +787,21 @@ void peer_cli_close(peer_cli *c)
 	if (!c->o->connection_only) {
 		uint64_t held = 0u;
 		uint64_t wait = 0u;
+		uint64_t again = 0u;
 
-		peer_judge_stats(c->judge, &held, &wait);
-		(void)snprintf(detail, sizeof detail, "held %llu rows, longest wait %llu snapshots", (unsigned long long)held,
-			(unsigned long long)wait);
+		peer_judge_stats(c->judge, &held, &wait, &again);
+		(void)snprintf(detail, sizeof detail, "held %llu rows, longest wait %llu snapshots, shown again %llu",
+			(unsigned long long)held, (unsigned long long)wait, (unsigned long long)again);
 		note(c, "judge", detail);
 		if (peer_classes_of(c->o->classes)->fresh_old_origin) {
-			uint64_t f[4];
+			uint64_t f[5];
 
 			peer_judge_fresh_stats(c->judge, f);
 			(void)snprintf(detail, sizeof detail,
-				"fresh old origins: the base's %llu, the world's %llu (a class change %llu); beam rows %llu",
+				"fresh old origins: the base's %llu, the world's %llu (a class change %llu); beam rows %llu, "
+				"returned %llu",
 				(unsigned long long)f[0], (unsigned long long)f[1], (unsigned long long)f[2],
-				(unsigned long long)f[3]);
+				(unsigned long long)f[3], (unsigned long long)f[4]);
 			note(c, "fresh", detail);
 		}
 	}

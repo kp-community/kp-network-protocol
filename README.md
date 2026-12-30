@@ -63,8 +63,12 @@ code includes: `kpnp/kpnp.h`, `kpnp/types.h`, `kpnp/ports.h`, `kpnp/diag.h`, `kp
   as they are.
 - **Not covered.** The tools headers (`kpnp/codec.h` and the rest of `kpnp/codec/`, `kpnp/registry.h`, `kpnp/arena.h`)
   are for tools, which build against the library they ship with.
-- **Pin a release or a commit.** A consumer pins a release tag (the current is `v0.3.1`, after `v0.3.0`, `v0.2.0` and
-  the first, `v0.1.0`; all are pre-releases while the specification is a draft) or a commit of this repository.
+- **Pin a release or a commit.** A consumer pins a release tag (the current is `v0.4.3`, after `v0.4.2`, `v0.4.1`,
+  `v0.4.0`, `v0.3.1`, `v0.3.0`, `v0.2.0` and the first, `v0.1.0`; all are pre-releases while the specification is a
+  draft) or a commit of this repository. `v0.4.0` is the first release at `KPNP_API_REVISION 3`, which adds the messages
+  of an extension's block (`kpnp_server_ext_send`, `kpnp_client_ext_send`, the `EXT_MESSAGE` events and the demo
+  player's list of extensions), the mark of a row whose fresh fields changed (`kpnp_rows.afresh`), and the list of the
+  calls that change the connections due and the wake time.
 
 The test `api.frozen` holds the headers to the lock (`tools/gen_api_lock.py`): every function (exported with
 `KPNP_API`, or `static inline` with its body), typedef, struct member, constant and preprocessor line, members and
@@ -72,7 +76,7 @@ enum constants in their order, with each addition recorded under the revision th
 end of its list" (a new constant only after an enum's locked ones, never with a number the enum uses) and "a struct
 that starts with `size`" (no other struct, and no value type, gains a member). The behaviour half of the promise (what
 a value means, which calls are accepted, a diagnostic's kind) is held by the unit tests and `api.stats`, not by the
-lock. The library's own version (0.3.1) is separate and says nothing about the interface.
+lock. The library's own version (0.4.3) is separate and says nothing about the interface.
 
 ## Status
 

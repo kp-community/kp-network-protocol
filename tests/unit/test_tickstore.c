@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* unit.tickstore: the server's tick store (sm/kpnp_tickstore.h) on the classes of a classic level (RFC 14.3): ticks
    kept or refused whole, the newest "event" of each entity and the greatest since each client's last snapshot (16),
-   histories put, read and dropped below an acknowledgement (8.3), reference counts under random acknowledgements
-   against a model, the order of eviction at the budget and the mark it leaves, the memory a level gives back, the
-   size of a client's level block, and an allocation sweep. The rows of a seeded world, stored and read back, are
-   compared with the wire values the reference model gives (written from the RFC alone). */
+   the marks of entities afresh (8.2), histories put, read and dropped below an acknowledgement (8.3), reference
+   counts under random acknowledgements against a model, the order of eviction at the budget and the mark it leaves,
+   the memory a level gives back, the size of a client's level block, the bytes presence takes, and an allocation
+   sweep. The rows of a seeded world, stored and read back, are compared with the wire values the reference model
+   gives (written from the RFC alone). */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -191,7 +192,8 @@ static void create_refusals(void)
 	           (size_t)64u * (KPNP_TICKSTORE_CLIENT_BUDGET + KPNP_TICKSTORE_EVENT_HEAD));
 	TEST_CHECK(kpnp_tickstore_default_budget(64u, 2048u) ==
 	           (size_t)64u * (KPNP_TICKSTORE_CLIENT_BUDGET + 2048u * 8u + KPNP_TICKSTORE_EVENT_HEAD) +
-	                   (size_t)2048u * KPNP_TICKSTORE_TICKS_HELD * KPNP_TICKSTORE_ROW_BUDGET);
+	                   (size_t)2048u * KPNP_TICKSTORE_TICKS_HELD * KPNP_TICKSTORE_ROW_BUDGET +
+	                   (size_t)2048u * KPNP_TICKSTORE_AFRESH_BYTES); /* and each entity number's afresh mark */
 	TEST_CHECK(kpnp_tickstore_default_budget(2u, SIZE_MAX / 8u) == SIZE_MAX); /* the kept events alone pass it */
 	TEST_CHECK(kpnp_tickstore_default_budget(SIZE_MAX, 0u) == SIZE_MAX);
 	TEST_CHECK(kpnp_tickstore_default_budget(1u, SIZE_MAX / 2u) == SIZE_MAX);
@@ -205,6 +207,62 @@ static void create_refusals(void)
 	c = config(BIG_BUDGET, 2u, ENTITIES, SIZE_MAX / 2u);
 	TEST_CHECK(kpnp_tickstore_fixed_bytes(&c) == 0u);
 	store_close();
+}
+
+/* The fixed part of 32 client slots and 2048 entity numbers with the budget BIG_BUDGET at each pointer width: it holds
+   presence's 131,072 bytes, and a part of the layout dropped or doubled changes it. */
+#if SIZE_MAX <= UINT32_MAX
+#define FIXED_32_2048 833920u
+#else
+#define FIXED_32_2048 836624u
+#endif
+
+/* Presence takes two bytes for each client slot and entity number, whatever the budget and the page say, and the fixed
+   part holds them. */
+static void presence_bytes_formula(void)
+{
+	static const size_t clients[2] = {32u, 128u};
+	static const size_t entities[2] = {2048u, 8192u};
+	static const size_t want[4] = {131072u, 524288u, 524288u, 2097152u};
+	size_t i;
+	size_t j;
+	kpnp_tickstore_config c;
+
+	for (i = 0u; i < 2u; i++) {
+		for (j = 0u; j < 2u; j++) {
+			c = config(BIG_BUDGET, clients[i], entities[j], 0u);
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == want[i * 2u + j]);
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&c) < kpnp_tickstore_fixed_bytes(&c));
+			c.budget = 1u; /* nothing here depends on the budget or the page */
+			c.page_bytes = 12345u;
+			TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == want[i * 2u + j]);
+		}
+	}
+	c = config(BIG_BUDGET, 32u, 2048u, 0u);
+	TEST_CHECK_(kpnp_tickstore_fixed_bytes(&c) == FIXED_32_2048, "the fixed part for 32 slots and 2048 entity numbers "
+	            "is %llu bytes", (unsigned long long)kpnp_tickstore_fixed_bytes(&c));
+	c = config(BIG_BUDGET, 3u, 3u, 0u); /* 18 bytes, rounded to 32 */
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 32u);
+	c = config(BIG_BUDGET, 0u, ENTITIES, 0u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	c = config(BIG_BUDGET, (UINT32_MAX - 2u) / KPNP_TICKSTORE_HISTORY_MAX + 1u, 2u, 0u); /* one slot too many */
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	c = config(BIG_BUDGET, 2u, 1u, 0u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	c = config(BIG_BUDGET, 2u, KPNP_TICKSTORE_ENTITIES_MAX, 0u); /* the most: 8,388,604 bytes, rounded */
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 8388608u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) < kpnp_tickstore_fixed_bytes(&c));
+	c = config(BIG_BUDGET, 2u, (size_t)KPNP_TICKSTORE_ENTITIES_MAX + 1u, 0u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	TEST_CHECK(kpnp_tickstore_presence_bytes(NULL) == 0u);
+	c = config(BIG_BUDGET, (size_t)1 << 20, (size_t)1 << 12, 0u); /* 2^33 bytes: past a 32-bit size_t */
+#if SIZE_MAX <= UINT32_MAX
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+	c = config(BIG_BUDGET, 16383u, 131080u, 0u); /* 2^32 - 16 bytes: the product fits, its rounding does not */
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == 0u);
+#else
+	TEST_CHECK(kpnp_tickstore_presence_bytes(&c) == (size_t)1 << 33);
+#endif
 }
 
 /* A tick is kept or refused whole: a dropped one leaves the newest, its rows and its events as they were. */
@@ -276,6 +334,60 @@ static void newest_event_per_entity(void)
 	CHECK_R(kpnp_tickstore_event(g_ts, kpnp_entity_of(6u), &v, &t), KPNP_OK);
 	TEST_CHECK(v == 9u && t.v == 2u);
 	CHECK_R(kpnp_tickstore_event(g_ts, kpnp_entity_of(ENTITIES), &v, &t), KPNP_E_INVALID);
+	store_close();
+}
+
+/* A tick t that marks the entities in marks (n of them) afresh, kept or dropped. */
+static void mark_tick(uint64_t t, const uint32_t *marks, size_t n, bool keep)
+{
+	size_t i;
+
+	CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(t)), KPNP_OK);
+	for (i = 0u; i < n; i++) {
+		CHECK_R(kpnp_tickstore_mark_afresh(g_ts, kpnp_entity_of(marks[i])), KPNP_OK);
+	}
+	CHECK_R(kpnp_tickstore_tick_end(g_ts, keep), KPNP_OK);
+}
+
+static bool marked_after(uint32_t e, uint64_t row_tick)
+{
+	return kpnp_tickstore_afresh_after(g_ts, kpnp_entity_of(e), kpnp_tick_of(row_tick));
+}
+
+/* 8.2: a mark kept with its tick: an entity is marked after a row's tick when the mark's tick is later, the newest
+   mark is the one kept, a tick refused keeps none (nor its bytes for the next tick), and a reset forgets them. A mark
+   at tick 0 is after no row; the first and the last entity numbers each keep their own. */
+static void afresh_marks(void)
+{
+	kpnp_tickstore_config c = config(BIG_BUDGET, 1u, ENTITIES, 0u);
+	static const uint32_t three[1] = {3u};
+	static const uint32_t four[1] = {4u};
+	static const uint32_t edges[2] = {1u, ENTITIES - 1u};
+
+	store_open(&c, 0u);
+	CHECK_R(kpnp_tickstore_mark_afresh(g_ts, kpnp_entity_of(3u)), KPNP_E_STATE);
+	CHECK_R(kpnp_tickstore_tick_begin(g_ts, kpnp_tick_of(5u)), KPNP_OK);
+	CHECK_R(kpnp_tickstore_mark_afresh(g_ts, kpnp_entity_of(0u)), KPNP_E_INVALID);
+	CHECK_R(kpnp_tickstore_mark_afresh(g_ts, kpnp_entity_of(ENTITIES)), KPNP_E_INVALID);
+	CHECK_R(kpnp_tickstore_mark_afresh(g_ts, kpnp_entity_of(3u)), KPNP_OK);
+	CHECK_R(kpnp_tickstore_mark_afresh(g_ts, kpnp_entity_of(3u)), KPNP_OK);
+	TEST_CHECK(!marked_after(3u, 0u)); /* the tick being built has made none yet */
+	CHECK_R(kpnp_tickstore_tick_end(g_ts, true), KPNP_OK);
+	TEST_CHECK(marked_after(3u, 0u) && marked_after(3u, 4u) && !marked_after(3u, 5u) && !marked_after(3u, 6u));
+	TEST_CHECK(!marked_after(4u, 0u) && !marked_after(0u, 0u) && !marked_after(ENTITIES, 0u));
+	mark_tick(6u, four, 1u, false);
+	TEST_CHECK(!marked_after(4u, 0u));
+	mark_tick(6u, NULL, 0u, true); /* the dropped tick's mark of 4 is not in this one */
+	TEST_CHECK(!marked_after(4u, 0u) && marked_after(3u, 4u) && !marked_after(3u, 5u));
+	mark_tick(7u, three, 1u, true);
+	TEST_CHECK(marked_after(3u, 6u) && !marked_after(3u, 7u));
+	kpnp_tickstore_reset(g_ts);
+	TEST_CHECK(!marked_after(3u, 0u));
+	mark_tick(0u, edges, 2u, true);
+	TEST_CHECK(!marked_after(1u, 0u) && !marked_after(ENTITIES - 1u, 0u));
+	mark_tick(1u, edges, 2u, true);
+	TEST_CHECK(marked_after(1u, 0u) && !marked_after(1u, 1u));
+	TEST_CHECK(marked_after(ENTITIES - 1u, 0u) && !marked_after(ENTITIES - 1u, 1u) && !marked_after(2u, 0u));
 	store_close();
 }
 
@@ -1468,8 +1580,10 @@ static void allocation_sweep(void)
 
 TEST_LIST = {
 	{"create_refusals", create_refusals},
+	{"presence_bytes_formula", presence_bytes_formula},
 	{"tick_kept_or_refused_whole", tick_kept_or_refused_whole},
 	{"newest_event_per_entity", newest_event_per_entity},
+	{"afresh_marks", afresh_marks},
 	{"event_greatest_since_the_snapshot", event_greatest_since_the_snapshot},
 	{"event_greatest_signed", event_greatest_signed},
 	{"event_first_snapshot", event_first_snapshot},

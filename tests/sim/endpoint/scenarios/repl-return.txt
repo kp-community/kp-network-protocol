@@ -1,0 +1,60 @@
+# repl-return: three clients follow a classic world whose entity class declares old_origin fresh (8.2) and whose
+# visible set changes as its players move. An entity that comes back into a client's view brings its present fresh
+# values: a snapshot made for the client after the base that did not hold the entity makes the record of it start
+# afresh, whether that snapshot reached the client or not, and even when no other field of the entity differs from the
+# base's. The judge's rule is that the snapshot shows the world's values at its tick for such an entity, or does not
+# show it (removed, 8.2: no client of this scene is held back, so none is); a record sent from the base with the base's
+# fresh values is a breach, which stale_starts counts: entities shown that the client's snapshot before did not show,
+# with fresh values that are not the tick's. held_starts counts the same for an entity held as its base has it, which
+# is left to a record that does not fit where even its removal does not.
+#
+# l0 and l1 are on a link of 112 ms and 10 ms of jitter that loses five datagrams in a hundred, so their bases are
+# often several snapshots old and entities leave and return between a base and a snapshot. l0 also loses every
+# datagram the server sends it, for a third of a second at a time, so that the snapshot after an absence is lost and a
+# later one is made on the base before it: an entity present in the one after it, and absent in the one before, still
+# starts afresh. h0 is on a link of 5 ms: each snapshot it completes has the one before as its base, no snapshot
+# between, and no entity of it returns.
+# No snapshot shows a client, from its base's row, an entity the client had removed (removal_starts, esim_repl.h).
+# No client of this scene is held back.
+scenario: repl-return
+seed: 31
+
+server: conns 4
+world: classic present 100 visible 60 seed 31 edicts 192 settle 2s fresh 1 count tight
+link: delay 112ms jitter 10ms loss 50
+clients l 2: host 1 retry 500ms
+link: delay 5ms loss 0
+clients h 1: host 3 retry 500ms
+at 0 connect l0
+at 0 connect l1
+at 0 connect h0
+at 2s link l0 s>c loss 1000
+at 2300ms link l0 s>c loss 0
+at 4s link l0 s>c loss 1000
+at 4300ms link l0 s>c loss 0
+at 6s link l0 s>c loss 1000
+at 6300ms link l0 s>c loss 0
+at 8s link l0 s>c loss 1000
+at 8300ms link l0 s>c loss 0
+at 10s link l0 s>c loss 1000
+at 10300ms link l0 s>c loss 0
+
+run until 14s
+
+expect world c_closed = 0
+expect world judged_min > 20
+expect world stale_starts = 0
+expect world held_starts = 0
+expect world returned_held = 0
+expect world returned_taken > 0
+expect world returned_stale > 0
+expect h0 g_max = 1
+expect h0 returned_taken = 0
+expect world no_room = 0
+# no snapshot starts an entity again from its base's row
+expect world removal_starts = 0
+
+# pinned with the returns read against 8.2: each record sent whole is for an entity its base held and a snapshot
+# made for the client above the base lacked, with the world's fresh values; none is held; the healthy client has none
+# the run is the previous library's, whose trace now also counts the starts: removal_starts and removal_stale
+hash: 738e468aaa373f29bc4f8bb06eeab777362281b3cd27bd136ec194b33a352a36

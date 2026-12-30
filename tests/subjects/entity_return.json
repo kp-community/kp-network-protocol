@@ -1,0 +1,23 @@
+{"schema": 1,
+ "subjects": [
+  {"test": "unit.entity_return", "case": "reproduction_with_hold_back_memory", "level": "L2", "covers": ["REQ-RECORD-015", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "reproduction_without_hold_back_memory", "level": "L2", "covers": ["REQ-RECORD-015", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "equal_row_with_hold_back_memory", "level": "L2", "covers": ["REQ-RECORD-015", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "equal_row_without_hold_back_memory", "level": "L2", "covers": ["REQ-RECORD-015", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "lost_snapshot_after_the_absence", "level": "L2", "covers": ["REQ-RECORD-015", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "healthy_client", "level": "L2", "covers": ["REQ-RECORD-011", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "base_after_the_absence", "level": "L2", "covers": ["REQ-RECORD-011", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "afresh_mark_and_absence_together", "level": "L2", "covers": ["REQ-RECORD-015", "REQ-RECORD-011", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "no_fresh_field", "level": "L2", "covers": ["REQ-RECORD-011", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "held_removal", "level": "L2", "covers": ["REQ-RECORD-015", "REQ-PART-007", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "held_return", "level": "L2", "covers": ["REQ-RECORD-015", "REQ-PART-007", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "held_return_unacknowledged", "level": "L2", "covers": ["REQ-RECORD-015", "REQ-PART-007", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "held_return_without_hold_back_memory", "level": "L2", "covers": ["REQ-RECORD-015", "REQ-PART-007", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "level_change", "level": "L2", "covers": ["REQ-RECORD-015", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "new_connection_in_the_slot", "level": "L2", "covers": ["REQ-RECORD-015", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "late_fresh_class", "level": "L2", "covers": ["REQ-RECORD-015", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "fresh_class_before_the_first_stored_tick", "level": "L2", "covers": ["REQ-RECORD-015", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "store_same_on_every_level", "level": "L2", "covers": ["REQ-RECORD-015", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "caller_budget_is_not_raised", "level": "L2", "covers": ["REQ-RECORD-015", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null},
+  {"test": "unit.entity_return", "case": "caller_budget_holds_presence", "level": "L2", "covers": ["REQ-RECORD-015", "record:entity", "api:kpnp_server_tick", "api:kpnp_client_snapshot_read"], "presets": "all", "reference": null}
+ ]}

@@ -250,15 +250,33 @@ uint64_t kpnp_snapenc_parts_budget(const kpnp_snapenc_parts *p)
 
 /* ---- hold-back with a base: the selection ---- */
 
-/* Candidate t reached: its record staged unless it is already, then taken when it fits with those taken before. */
-static kpnp_result take(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, uint64_t *sum, size_t *most)
+/* Candidate t that staging found nothing to send for owes no removal any more: its bound leaves the reserve and, in
+   the ranked pass, the load l that holds it. Their largest bound (most) is left as it is: a load does not keep its
+   next largest, and one too large only makes the fit stricter. */
+static void release_owed(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, kpnp_snapenc_load *l, bool owed)
+{
+	size_t bound = kpnp_snapenc_removal_bound(t);
+
+	s->reserve.sum -= bound;
+	l->sum -= owed ? bound : 0u;
+	t->no_hold = false;
+}
+
+/* Candidate t reached: its record staged unless it is already, then taken when it fits with those taken before in l.
+   With owed, l holds the removal of each flagged candidate (no_hold), t's included. A record taken is not written with
+   its removal, so a flagged one taken leaves the load as it was. */
+static kpnp_result take(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, kpnp_snapenc_load *l, bool owed)
 {
 	size_t len = t->len;
+	size_t release = owed ? kpnp_snapenc_removal_bound(t) : 0u;
 	size_t bound;
 	kpnp_result r;
 
 	if (len == 0u) {
 		r = s->stage_fn(s->user, t, kpnp_mspan_of(s->stage.p + s->used, s->stage.n - s->used), &len);
+		if (r == KPNP_OK && t->what == KPNP_SNAPENC_NOTE_SAME) {
+			release_owed(s, t, l, owed);
+		}
 		if (r != KPNP_OK || t->what != KPNP_SNAPENC_NOTE_CAND) {
 			return r == KPNP_E_BUFFER ? KPNP_OK : r; /* no room to stage it: not taken */
 		}
@@ -268,9 +286,8 @@ static kpnp_result take(kpnp_snapenc_sel *s, kpnp_snapenc_note *t, uint64_t *sum
 		s->staged++;
 	}
 	bound = kpnp_varint_size(t->e.v) + len;
-	if (kpnp_snapenc_fits(s->budget, s->cap, *sum + bound, bound > *most ? bound : *most)) {
-		*sum += bound;
-		*most = bound > *most ? bound : *most;
+	if (kpnp_snapenc_load_fits(l, s->budget, s->cap, bound, release)) {
+		kpnp_snapenc_load_add(l, bound, release);
 		t->what = KPNP_SNAPENC_NOTE_TAKEN;
 	}
 	return KPNP_OK;
@@ -318,15 +335,14 @@ static size_t rank_heap(kpnp_snapenc_sel *s)
 
 kpnp_result kpnp_snapenc_select(kpnp_snapenc_sel *s)
 {
-	uint64_t sum = 0u;
-	size_t most = 0u;
+	kpnp_snapenc_load l = {0u, 0u};
 	size_t m;
 	size_t i;
 	kpnp_result r = KPNP_OK;
 
 	for (i = 0u; i < s->count && r == KPNP_OK; i++) {
 		if (s->notes[i].what == KPNP_SNAPENC_NOTE_CAND) {
-			r = take(s, &s->notes[i], &sum, &most);
+			r = take(s, &s->notes[i], &l, false);
 			if (r == KPNP_OK && s->notes[i].what == KPNP_SNAPENC_NOTE_CAND) {
 				break; /* the first that does not fit: rank */
 			}
@@ -336,14 +352,13 @@ kpnp_result kpnp_snapenc_select(kpnp_snapenc_sel *s)
 		return r;
 	}
 	s->ranked = true;
-	sum = 0u;
-	most = 0u;
+	l = s->reserve;
 	for (m = rank_heap(s); m > 0u && r == KPNP_OK; m--) {
 		kpnp_snapenc_note *t = &s->notes[s->notes[0].order];
 
 		s->notes[0].order = s->notes[m - 1u].order;
 		sift(s->notes, 0u, m - 1u);
-		r = take(s, t, &sum, &most);
+		r = take(s, t, &l, true);
 		if (t->what == KPNP_SNAPENC_NOTE_CAND) {
 			break;
 		}

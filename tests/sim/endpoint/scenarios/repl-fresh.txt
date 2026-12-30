@@ -1,7 +1,9 @@
 # repl-fresh: four clients follow a classic world whose entity class declares old_origin fresh (8.2), and whose
 # level states its entity numbers as the capacity of a tick that gives the rows up to the highest entity in use, plus
 # one. Every snapshot a client completes is judged as in the other worlds, and its fresh values by this library's
-# rule: an entity that stays has its base's value, an entity new to the client the world's at the snapshot's tick.
+# rule: an entity that stays has its base's value, an entity new to the client the world's at the snapshot's tick,
+# and so has one that returned: a snapshot made for the client after the base did not hold it (8.2), whether that
+# snapshot reached the client or not; where its record is left out (8.4), the entity is removed, not held.
 #
 # a0 and a1 are on a link that loses and delays, so their bases are often older than one snapshot and entities come
 # and go between a base and a snapshot. b0 loses every datagram it sends for four seconds: it gets no acknowledgement,
@@ -11,6 +13,7 @@
 # arrived where that was not the newest (7 here). The level change at 8 s starts every client afresh. The bounds
 # show each part: s0 judges about a third of the others' snapshots, b0 completes snapshots with no base in mid-level,
 # and the entries with fresh values pass what the first snapshots of the two levels give (2 x 4 x 60).
+# No snapshot shows a client, from its base's row, an entity the client had removed (removal_starts, esim_repl.h).
 scenario: repl-fresh
 seed: 15
 
@@ -39,5 +42,14 @@ expect world nobase_after >= 3
 expect world ev_lost = 0
 expect world ev_greater > 0
 expect world no_room = 0
+expect world stale_starts = 0
+expect world held_starts = 0
+expect world returned_held = 0
+# no snapshot shows an entity again from its base after the client removed it
+expect world removal_starts = 0
 
-hash: 654ee7b5ea7d1371038a287c3cc8c61f057acdc39193ff749902a30a716d29b4
+# pinned with the returns read against 8.2: each record sent whole is for an entity its base held and a snapshot
+# made for the client above the base lacked (one that did not reach the client among them), with the world's fresh
+# values; the first snapshot to differ from the previous library's holds one record fewer back, its entity being
+# removed where it was held as its base has it
+hash: c65682f8b560f101573800115078bba99e7534a2090ce30f4c57681bce23919d

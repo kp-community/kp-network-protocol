@@ -1,0 +1,368 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* unit.entity_afresh: an entity's record afresh (8.2, 16) through the public calls of a real server and a real client
+   joined in memory (kpnp_test_repl.h), on a level of the classic profile whose old_origin.x, .y and .z are declared
+   fresh, the rows the test's own, and the tick store's marks read white-box (INTERNAL). A caller that marks the row of
+   an entity (kpnp_rows.afresh) gives every client whose base holds an older row of it the record afresh, head bit 1,
+   so the client holds the fresh fields of the row: every snapshot while the mark is made each tick; for the client
+   whose snapshots were lost, the next it receives, while a second client of the same ticks that received them gets
+   ordinary records; for a row equal to the tick before's, which the store copies; and for the client whose snapshot
+   held the record back, the record it is then sent. A client whose base holds the row of the mark's tick, or a later
+   one, gets an ordinary record, whose fresh fields stay as the client holds them, though the mark is of the tick
+   before and the row has not changed since. Unmarked, the client keeps the value of its entry. Then the walk's
+   rules: the byte of an absent row is not read, nor a byte past the rows' count, the first entity number is marked as
+   any, a byte above 1 refuses the tick whole and keeps no mark, afresh NULL and a caller of the first size of
+   kpnp_rows mark nothing, and a level begins with no mark. */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "acutest.h"
+#include "client_harness.h"
+#include "entity_harness.h"
+#include "endpoint/kpnp_server_impl.h"
+#include "kpnp_test_alloc.h"
+#include "kpnp_test_repl.h"
+#include "kpnp_test_result.h"
+#include "sm/kpnp_tickstore.h"
+
+#define OTHER 10u      /* an entity beside the mover that the cases of the walk mark */
+#define SHORT_COUNT 20u /* a count of rows below the level's capacity */
+
+/* The mover as the next tick has it, its row marked afresh or not. */
+static void step(float x, float px, bool mark)
+{
+	mover_set(x, px);
+	g_afresh[MOVER] = mark ? 1u : 0u;
+	tick_carried();
+}
+
+/* Whether the store holds a mark of entity e at a tick after row_tick. */
+static bool marked_after(uint32_t e, uint64_t row_tick)
+{
+	const kpnp_tickstore *ts = kpnp_srv_ticks(g_r.s.s);
+
+	TEST_ASSERT(ts != NULL);
+	return kpnp_tickstore_afresh_after(ts, kpnp_entity_of(e), kpnp_tick_of(row_tick));
+}
+
+/* The rows the server's store has copied from the tick before (kpnp_tickstore_tick_same) so far. */
+static uint64_t rows_copied(void)
+{
+	return store_stats().rows_copied;
+}
+
+/* ---- what the client holds ---- */
+
+/* 8.2, 16: the mover runs 10 units a tick and its old origin changes by 10 as well, the row marked afresh at every
+   tick: each snapshot has a base and gives the client the mover's origin and its old origin of that tick. */
+static void marked_every_tick(void)
+{
+	size_t k;
+
+	open_fresh(0u, 0u);
+	for (k = 0u; k < 8u; k++) {
+		float x = 100.0f + 10.0f * (float)k;
+		float px = 10.0f * (float)k;
+
+		step(x, px, true);
+		TEST_CHECK_(k == 0u || g_base.v != 0u, "snapshot %llu has a base", (unsigned long long)g_r.snap.v);
+		TEST_CHECK(mover_shows(x, px));
+	}
+	close_pair();
+}
+
+/* The same rows, none marked: the client holds the old origin of its entry. */
+static void unmarked_keeps_the_first_value(void)
+{
+	size_t k;
+
+	open_fresh(0u, 0u);
+	for (k = 0u; k < 8u; k++) {
+		float x = 100.0f + 10.0f * (float)k;
+
+		step(x, 10.0f * (float)k, false);
+		TEST_CHECK_(k == 0u || g_base.v != 0u, "snapshot %llu has a base", (unsigned long long)g_r.snap.v);
+		TEST_CHECK(mover_shows(x, 0.0f));
+	}
+	close_pair();
+}
+
+/* 8.3, two clients given the same ticks: both hold the first two snapshots; the mark is made at the third tick.
+   The second client receives every snapshot: the one of the mark's tick has its record afresh, and those after it,
+   whose base holds the row of the mark's tick or later, are ordinary. The first client's snapshots of the mark's
+   tick and the next are lost, so that it acknowledges nothing for two snapshots; its next snapshot has the second as
+   its base, which holds the mover's row of the tick before the mark, so its record is afresh in the same tick in
+   which the second client's is ordinary: the old origin changed then, unmarked, reaches the first client only. After
+   it both get ordinary records. */
+static void lost_snapshots(void)
+{
+	kpnp_snap_num second;
+
+	open_two();
+	step(100.0f, 0.0f, false);
+	TEST_CHECK(mover_shows(100.0f, 0.0f) && b_shows(100.0f, 0.0f));
+	step(110.0f, 0.0f, false);
+	TEST_CHECK(mover_shows(110.0f, 0.0f) && b_shows(110.0f, 0.0f));
+	second = g_r.snap;
+	g_lose = true;
+	step(120.0f, 50.0f, true);
+	TEST_CHECK_(g_b.base.v != 0u, "the second client's snapshot %llu has a base", (unsigned long long)g_b.snap.v);
+	TEST_CHECK(b_shows(120.0f, 50.0f));
+	step(130.0f, 50.0f, false);
+	TEST_CHECK(b_shows(130.0f, 50.0f));
+	g_lose = false;
+	step(140.0f, 70.0f, false);
+	TEST_CHECK_(g_base.v == second.v, "the base is snapshot %llu, not %llu", (unsigned long long)g_base.v,
+	            (unsigned long long)second.v);
+	TEST_CHECK(mover_shows(140.0f, 70.0f));
+	TEST_CHECK_(g_b.base.v != 0u, "the second client's snapshot %llu has a base", (unsigned long long)g_b.snap.v);
+	TEST_CHECK(b_shows(140.0f, 50.0f));
+	step(150.0f, 80.0f, false);
+	TEST_CHECK(mover_shows(150.0f, 70.0f) && b_shows(150.0f, 50.0f));
+	close_two();
+}
+
+/* 8.2: the mark is made at the tick of the row the base holds, which the client acknowledged: the next record is
+   ordinary, though the old origin changes then. */
+static void mark_at_the_rows_own_tick(void)
+{
+	open_fresh(0u, 0u);
+	step(100.0f, 0.0f, false);
+	TEST_CHECK(mover_shows(100.0f, 0.0f));
+	step(110.0f, 50.0f, true);
+	TEST_CHECK(mover_shows(110.0f, 50.0f));
+	step(120.0f, 60.0f, false);
+	TEST_CHECK_(g_base.v != 0u, "snapshot %llu has a base", (unsigned long long)g_r.snap.v);
+	TEST_CHECK(mover_shows(120.0f, 50.0f));
+	step(130.0f, 70.0f, false);
+	TEST_CHECK(mover_shows(130.0f, 50.0f));
+	close_pair();
+}
+
+/* A row marked at a tick where it equals the row of the tick before, which the store copies (kpnp_tickstore_tick_same)
+   under the head of its own tick. Once the client acknowledged the snapshot that carried the record afresh, its base
+   holds a row of the mark's tick or a later one, so the records after it are ordinary: the mark does not resend the
+   record at every snapshot. Two more equal rows are copied, then the old origin changes, unmarked: not sent. */
+static void unchanged_row_sent_once(void)
+{
+	uint64_t copied;
+
+	open_fresh(0u, 0u);
+	step(100.0f, 0.0f, false);
+	step(100.0f, 30.0f, false);
+	step(100.0f, 30.0f, true);
+	TEST_CHECK(mover_shows(100.0f, 30.0f));
+	copied = rows_copied();
+	step(100.0f, 30.0f, false);
+	step(100.0f, 30.0f, false);
+	TEST_CHECK_(rows_copied() >= copied + 2u, "the equal rows are copied: %llu after %llu",
+	            (unsigned long long)rows_copied(), (unsigned long long)copied);
+	step(100.0f, 60.0f, false);
+	TEST_CHECK_(g_base.v != 0u, "snapshot %llu has a base", (unsigned long long)g_r.snap.v);
+	TEST_CHECK(mover_shows(100.0f, 30.0f));
+	close_pair();
+}
+
+/* 8.2: a mark on a row equal to the row of the tick before, which the store copies rather than packs, is a mark:
+   the record is afresh. The client held the old origin of its entry, as the row changed at the tick before without a
+   mark. */
+static void mark_with_an_unchanged_row(void)
+{
+	uint64_t copied;
+
+	open_fresh(0u, 0u);
+	step(100.0f, 0.0f, false);
+	step(100.0f, 30.0f, false);
+	TEST_CHECK(mover_shows(100.0f, 0.0f));
+	copied = rows_copied();
+	step(100.0f, 30.0f, true);
+	TEST_CHECK_(rows_copied() > copied, "the marked row is copied");
+	TEST_CHECK_(g_base.v != 0u, "snapshot %llu has a base", (unsigned long long)g_r.snap.v);
+	TEST_CHECK(mover_shows(100.0f, 30.0f));
+	close_pair();
+}
+
+/* ---- a record held back ---- */
+
+/* 8.4: the client states the least mtu and one part, a snapshot holds a few of the 245 entities that change at every
+   tick, and the mover, whose row changes (and is marked) at the tick of one of them, is the entity that comes last.
+   That snapshot, acknowledged, shows the mover's row of the tick before. The records that follow have it afresh when
+   it is sent: its old origin is the new one, not the old one with the new origin. Their base is the snapshot of the
+   mark's tick or a later one, which holds the row of the tick before (not an older base, as when snapshots are
+   lost). */
+static void held_back_at_the_mark(void)
+{
+	float x = 0.0f;
+	float px = 0.0f;
+	size_t k;
+	bool shown = false;
+	kpnp_snap_num at_mark;
+
+	open_fresh(KPNP_MTU_MIN, 1u);
+	vis_all();
+	mover_set(100.0f, 0.0f);
+	fillers_move(0u);
+	for (k = 0u; k < 200u; k++) {
+		tick_carried(); /* every entity reaches the client, those that do not fit one snapshot in turn */
+		if (read_snapshot() == g_vis_count) {
+			break;
+		}
+	}
+	TEST_ASSERT_(k < 200u, "the client holds every entity");
+	for (k = 1u; k <= 12u; k++) {
+		fillers_move(k);
+		tick_carried();
+	}
+	fillers_move(13u);
+	mover_set(160.0f, 55.0f);
+	g_afresh[MOVER] = 1u;
+	tick_carried();
+	TEST_ASSERT(mover_read(&x, &px));
+	TEST_ASSERT_(x == 100.0f && px == 0.0f, "the snapshot of the mark's tick holds the mover back: %g from %g",
+	             (double)x, (double)px);
+	at_mark = g_r.snap;
+	g_afresh[MOVER] = 0u;
+	for (k = 14u; k < 120u && !shown; k++) {
+		fillers_move(k);
+		tick_carried();
+		TEST_ASSERT(mover_read(&x, &px));
+		shown = x == 160.0f;
+	}
+	TEST_CHECK_(shown, "the mover's record is sent");
+	TEST_CHECK_(px == 55.0f, "the record has the old origin %g, want 55", (double)px);
+	TEST_CHECK_(g_base.v >= at_mark.v, "snapshot %llu has base %llu, the snapshot of the mark's tick %llu or later",
+	            (unsigned long long)g_r.snap.v, (unsigned long long)g_base.v, (unsigned long long)at_mark.v);
+	close_pair();
+}
+
+/* ---- the walk ---- */
+
+/* 8.1: the byte of a row that is not present is not read, a value above 1 included; the marks of present rows are
+   kept at their tick. */
+static void absent_row_not_read(void)
+{
+	open_fresh(0u, 0u);
+	mover_set(100.0f, 0.0f);
+	g_afresh[OTHER] = 7u;
+	g_afresh[MOVER] = 1u;
+	CHECK_R(tick_only(1u), KPNP_OK);
+	TEST_CHECK(!marked_after(OTHER, 0u));
+	TEST_CHECK(marked_after(MOVER, 0u) && !marked_after(MOVER, 1u));
+	g_afresh[MOVER] = 0u;
+	CHECK_R(tick_only(2u), KPNP_OK);
+	TEST_CHECK(marked_after(MOVER, 0u) && !marked_after(MOVER, 1u)); /* the newest mark stays */
+	close_pair();
+}
+
+/* 8.1: a byte above 1 of a present row is KPNP_E_INVALID; the tick before stays the newest, and no mark of the
+   refused tick is kept, the one of the row before the bad one included. The tick given again, right, is kept. */
+static void byte_of_two_refuses_the_tick(void)
+{
+	kpnp_tick newest;
+
+	open_fresh(0u, 0u);
+	mover_set(100.0f, 0.0f);
+	g_class_of[OTHER] = entity_class();
+	CHECK_R(tick_only(1u), KPNP_OK);
+	g_afresh[OTHER] = 1u;
+	g_afresh[MOVER] = 2u;
+	CHECK_R(tick_only(2u), KPNP_E_INVALID);
+	CHECK_R(kpnp_tickstore_newest(kpnp_srv_ticks(g_r.s.s), &newest), KPNP_OK);
+	TEST_CHECK(newest.v == 1u);
+	g_afresh[MOVER] = 0u;
+	g_afresh[OTHER] = 0u;
+	CHECK_R(tick_only(2u), KPNP_OK);
+	TEST_CHECK(!marked_after(OTHER, 0u) && !marked_after(MOVER, 0u));
+	CHECK_R(kpnp_tickstore_newest(kpnp_srv_ticks(g_r.s.s), &newest), KPNP_OK);
+	TEST_CHECK(newest.v == 2u);
+	close_pair();
+}
+
+/* 8.1: the first entity number's row is marked as any other. With a count below the level's capacity (set by the
+   first tick), the afresh the caller gives holds count bytes (allocated at that size, so that a read past it is
+   caught), and a byte past the count is not read (a present row past it, its byte 1, is not marked). A byte of 255
+   is KPNP_E_INVALID; afresh NULL at the struct's size marks nothing. */
+static void walk_edges(void)
+{
+	uint8_t *marks = malloc(SHORT_COUNT);
+
+	TEST_ASSERT(marks != NULL);
+	memset(marks, 0, SHORT_COUNT);
+	open_fresh(0u, 0u);
+	g_class_of[1] = entity_class();
+	g_class_of[OTHER] = entity_class();
+	g_class_of[SHORT_COUNT] = entity_class();
+	CHECK_R(tick_only(1u), KPNP_OK);
+	marks[1] = 1u;
+	g_marks = marks;
+	g_count = SHORT_COUNT;
+	CHECK_R(tick_only(2u), KPNP_OK);
+	TEST_CHECK(marked_after(1u, 1u) && !marked_after(1u, 2u) && !marked_after(OTHER, 0u));
+	g_afresh[SHORT_COUNT] = 1u;
+	g_marks = g_afresh;
+	CHECK_R(tick_only(3u), KPNP_OK);
+	TEST_CHECK(!marked_after(SHORT_COUNT, 0u));
+	marks[OTHER] = 255u;
+	g_marks = marks;
+	CHECK_R(tick_only(4u), KPNP_E_INVALID);
+	g_marks = NULL;
+	g_count = EDICTS;
+	CHECK_R(tick_only(4u), KPNP_OK);
+	TEST_CHECK(marked_after(1u, 1u) && !marked_after(1u, 2u) && !marked_after(OTHER, 0u));
+	TEST_CHECK(!marked_after(SHORT_COUNT, 0u) && !marked_after(MOVER, 0u));
+	free(marks);
+	close_pair();
+}
+
+/* A caller of the first size of kpnp_rows, which ends before afresh, is accepted and marks nothing; the same rows at
+   the size of the struct are refused for the byte of 9. */
+static void first_size_marks_nothing(void)
+{
+	open_fresh(0u, 0u);
+	mover_set(100.0f, 0.0f);
+	g_class_of[OTHER] = entity_class();
+	g_rows_size = offsetof(kpnp_rows, afresh);
+	g_afresh[MOVER] = 1u;
+	g_afresh[OTHER] = 9u;
+	CHECK_R(tick_only(1u), KPNP_OK);
+	CHECK_R(tick_only(2u), KPNP_OK);
+	TEST_CHECK(!marked_after(MOVER, 0u) && !marked_after(OTHER, 0u));
+	g_rows_size = 0u;
+	CHECK_R(tick_only(3u), KPNP_E_INVALID);
+	close_pair();
+}
+
+/* A new level begins with no mark: the store of the level before is not read for it. */
+static void level_change_drops_marks(void)
+{
+	open_fresh(0u, 0u);
+	mover_set(100.0f, 0.0f);
+	CHECK_R(tick_only(1u), KPNP_OK);
+	g_afresh[MOVER] = 1u;
+	CHECK_R(tick_only(2u), KPNP_OK);
+	TEST_CHECK(marked_after(MOVER, 1u));
+	CHECK_R(krepl_level(&g_r, 0u), KPNP_OK);
+	g_afresh[MOVER] = 0u;
+	CHECK_R(tick_only(3u), KPNP_OK);
+	TEST_CHECK(!marked_after(MOVER, 0u));
+	close_pair();
+}
+
+TEST_LIST = {
+	{"marked_every_tick", marked_every_tick},
+	{"unmarked_keeps_the_first_value", unmarked_keeps_the_first_value},
+	{"lost_snapshots", lost_snapshots},
+	{"mark_at_the_rows_own_tick", mark_at_the_rows_own_tick},
+	{"unchanged_row_sent_once", unchanged_row_sent_once},
+	{"mark_with_an_unchanged_row", mark_with_an_unchanged_row},
+	{"held_back_at_the_mark", held_back_at_the_mark},
+	{"absent_row_not_read", absent_row_not_read},
+	{"byte_of_two_refuses_the_tick", byte_of_two_refuses_the_tick},
+	{"walk_edges", walk_edges},
+	{"first_size_marks_nothing", first_size_marks_nothing},
+	{"level_change_drops_marks", level_change_drops_marks},
+	{NULL, NULL}
+};

@@ -11,6 +11,7 @@
 #include "esim_lab.h"
 #include "esim_repl.h"
 #include "esim_world.h"
+#include "kpnp_test_wake_oracle.h"
 #include "sim_dg.h"
 #include "sm/kpnp_tickstore.h"
 
@@ -198,6 +199,7 @@ static bool server_poll_one(esim_world *w, esim_peer *p)
 	memset(&to, 0, sizeof to);
 	to.size = (uint32_t)sizeof to;
 	ESIM_TIMED(w, ESIM_PH_S_POLL, p->index, r = kpnp_server_poll(w->s, p->cid, kpnp_time_of(w->now), &out, &to));
+	esim_wake_check(w);
 	if (r != KPNP_OK) {
 		if (r != KPNP_EMPTY && r != KPNP_E_CLOSED) {
 			esim_breach(w, "%s: server poll gave %d", p->cfg->name, (int)r);
@@ -254,6 +256,18 @@ static bool poll_due(esim_world *w, esim_peer *p, const kpnp_conn_id *ids, size_
 	return any;
 }
 
+void esim_wake_check(esim_world *w)
+{
+	char why[160];
+
+	if (w->wake_every == 0u || w->s == NULL || ++w->wake_calls % w->wake_every != 0u) {
+		return;
+	}
+	if (!kto_compare(w->s, kpnp_time_of(w->now), why, sizeof why)) {
+		esim_breach(w, "the server's kept wake differs from the scan: %s", why);
+	}
+}
+
 size_t esim_server_due(esim_world *w, kpnp_conn_id *ids, bool timed)
 {
 	size_t n = 0u;
@@ -303,6 +317,7 @@ bool esim_server_events(esim_world *w)
 		memset(&ev, 0, sizeof ev);
 		ev.size = (uint32_t)sizeof ev;
 		ESIM_TIMED(w, ESIM_PH_S_EVENTS, ESIM_LAB_SERVER, er = kpnp_server_next_event(w->s, &ev));
+		esim_wake_check(w);
 		if (er != KPNP_OK) {
 			w->s_drained = true;
 			return k != 0u;
@@ -371,6 +386,7 @@ void esim_arrive_server(esim_world *w, esim_peer *p, const kpnp_addr *from, cons
 
 	ESIM_TIMED(w, ESIM_PH_S_RECV, p->index,
 		r = kpnp_server_datagram(w->s, from, kpnp_span_of(b, n), kpnp_time_of(w->now)));
+	esim_wake_check(w);
 	esim_line(w, "s takes from %s port %u r=%d", p->cfg->name, (unsigned)from->port, (int)r);
 	if (r == KPNP_NOT_MINE) {
 		if (esim_connless(b, n)) {

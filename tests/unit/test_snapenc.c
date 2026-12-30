@@ -1602,11 +1602,10 @@ static void fresh_change_alone_after_the_cut(void)
 	TEST_CHECK(close_fixture());
 }
 
-/* 8.2, Appendix B: an entity that leaves the client's view and comes back while the acknowledgement of the
-   snapshot that removed it is on its way. Snapshot 1 (no base) gives it with old origin 97; snapshot 2 removes it;
-   snapshot 3, on base 1, which holds it in the same class, starts its record from the base: no head bit 1, so no
-   old origin. The client shows the new origin from the old origin its base holds (97, not 103), as protocol 32
-   does. */
+/* 8.2: an entity that leaves the client's view and comes back while the acknowledgement of the snapshot that removed
+   it is on its way. Snapshot 1 (no base) gives it with old origin 97; snapshot 2 removes it; snapshot 3, on base 1,
+   which holds it in the same class, is a snapshot made after the base without the entity, so its record starts
+   afresh (head bit 1): the client shows the new origin and the present old origin (103), not the base's (97). */
 static void fresh_back_before_the_removal_is_acknowledged(void)
 {
 	static const fr_ent t[2] = {{1u, KC_ENTITY + 1u, 10u, 100u, 200u, 97u, 198u},
@@ -1629,7 +1628,7 @@ static void fresh_back_before_the_removal_is_acknowledged(void)
 	fr_snap(3u, 1u, 1u, m[0], m[2]);
 	TEST_CHECK_(g_out.records == 1u, "records %llu", (unsigned long long)g_out.records);
 	TEST_CHECK(fr_value(m[2], 1u, "origin.x") == 110u && fr_value(m[2], 1u, "origin.y") == 210u);
-	TEST_CHECK_(fr_value(m[2], 1u, "old_origin.x") == 97u && fr_value(m[2], 1u, "old_origin.y") == 198u,
+	TEST_CHECK_(fr_value(m[2], 1u, "old_origin.x") == 103u && fr_value(m[2], 1u, "old_origin.y") == 205u,
 	            "old origin %llu, %llu", (unsigned long long)fr_value(m[2], 1u, "old_origin.x"),
 	            (unsigned long long)fr_value(m[2], 1u, "old_origin.y"));
 	maps_free(m, 3u);

@@ -18,6 +18,9 @@
        while kpnp_demo_player_next_event plays on, which no feed returns), and then every allocation is given back;
      - the allocator is asked for no more than the player took at create and the level arena's budget.
 
+   Bit 5 of the control byte gives the player a list of two extensions, one with a block (4.7): a file whose server
+   activates it plays its messages, and every rule above holds as it does for a player with none.
+
    The same entry point is linked into the libFuzzer binary fuzz_demoplay (clang-fuzz) and into the smoke test every
    preset runs (fuzz_smoke_main.c). A broken rule aborts, which the fuzzer reports as a crash. */
 
@@ -39,6 +42,7 @@
 #define SEEDS 64u /* the seeds the smoke run goes through first, with room for more */
 
 static kpnp_test_alloc g_alloc;
+static kpnp_ext_offer g_list[2];
 
 /* The pieces the file is fed in, chosen by the low bits of the control byte. */
 static const size_t chunks[8] = {1u, 3u, 7u, 61u, 509u, 4096u, 65536u, SIZE_MAX};
@@ -268,6 +272,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	finish = (ctrl & 0x10u) != 0u;
 	kpnp_test_alloc_init(&g_alloc, 0u, 0u);
 	config(&lim, &cfg);
+	if ((ctrl & 0x20u) != 0u) {
+		memset(g_list, 0, sizeof g_list);
+		g_list[0].size = g_list[1].size = (uint32_t)sizeof g_list[0];
+		g_list[0].name = "KP_SEA_V1";
+		g_list[0].needs_block = 1u;
+		g_list[1].name = "KP_SEB_V1";
+		cfg.ext = g_list;
+		cfg.ext_count = 2u;
+	}
 	memset(&t, 0, sizeof t);
 	r = kpnp_demo_player_create(&cfg, &t.p);
 	CHECK(r == KPNP_OK && t.p != NULL);

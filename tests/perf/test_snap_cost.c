@@ -329,10 +329,13 @@ static void ranked_encodes_each_record_once(void)
 #define WIDE_SEEN 200u
 #define WIDE_STEP 40u          /* client i sees 1 + 3 x (i mod 8), then every WIDE_STEP-th entity */
 #define MEMO ((size_t)4 << 20)
-/* The figures of the late acknowledgements, pinned as those above. */
-#define LATE_WRITTEN UINT64_C(719718)
-#define LATE_ENTRIES UINT64_C(772783)
-#define LATE_COPIED UINT64_C(17465218)
+/* The figures of the late acknowledgements, pinned as those above. An entity that a snapshot between the base and this
+   one lacked is removed where the records once held it as the base has it: 4,381 fewer held, 403 more records written
+   (removals count), 4,872 fewer entries (a removed entity has none); no snapshot was evicted and as many were made
+   with no base (225) as before. */
+#define LATE_WRITTEN UINT64_C(720121)
+#define LATE_ENTRIES UINT64_C(767911)
+#define LATE_COPIED UINT64_C(17463942)
 
 /* A scenario: its clients, each acknowledging late[i] snapshots late (0: at once), and its world. */
 typedef struct scen {
@@ -351,6 +354,8 @@ typedef struct scen {
 typedef struct tally {
 	kpnp_snapenc_stats enc;
 	uint64_t entries;     /* history entries the store wrote */
+	uint64_t evictions;   /* snapshots the store dropped at its budget */
+	uint64_t no_base;     /* snapshots made with no base */
 	uint64_t over;        /* snapshots with a base that computed more records than they may (computed_over) */
 	uint64_t past_bound;  /* ticks that computed more records than the bound */
 	uint64_t bound;       /* the bound, summed over the ticks */
@@ -596,6 +601,7 @@ static void scen_client(scen_run *r, size_t i, unsigned step)
 	if (o.base.v != 0u && computed_over(&a, &b, r->sc->pool != 0u)) {
 		r->out->over++;
 	}
+	r->out->no_base += o.base.v == 0u ? 1u : 0u;
 	if (step == 1u && i == 0u) {
 		r->out->first_bytes = o.parts != 0u ? o.part_end[o.parts - 1u] : 0u;
 		r->out->first_from_baseline = b.from_baseline - a.from_baseline;
@@ -641,6 +647,7 @@ static bool scen_go(const scen *sc, tally *out)
 	kpnp_tickstore_stats_get(r.t->ts, &t1);
 	kpnp_snapenc_stats_get(r.t->enc, &out->enc);
 	out->entries = t1.entries_written - t0.entries_written;
+	out->evictions = t1.evictions - t0.evictions;
 	if (r.w != NULL) {
 		kc_world_destroy(r.w);
 	}
@@ -658,12 +665,14 @@ static void scen_report(const char *name, const scen *sc, const tally *c)
 	       (unsigned long long)(c->enc.records_written / TICKS), (unsigned long long)(c->enc.bytes_copied / TICKS),
 	       (unsigned long long)(c->entries / TICKS));
 	printf("%s, %llu clients, in all: written %llu, entries %llu, copied %llu, held %llu, events lost %llu, "
-	       "unranked %llu, staged %llu, not remembered %llu, from baselines %llu, baseline rows %llu\n",
+	       "unranked %llu, staged %llu, not remembered %llu, from baselines %llu, baseline rows %llu, evictions %llu, "
+	       "without a base %llu\n",
 	       name, (unsigned long long)sc->clients, (unsigned long long)c->enc.records_written,
 	       (unsigned long long)c->entries, (unsigned long long)c->enc.bytes_copied, (unsigned long long)c->enc.held,
 	       (unsigned long long)c->enc.events_lost, (unsigned long long)c->enc.unranked,
 	       (unsigned long long)c->enc.records_staged, (unsigned long long)c->enc.not_remembered,
-	       (unsigned long long)c->enc.from_baseline, (unsigned long long)c->enc.baseline_rows);
+	       (unsigned long long)c->enc.from_baseline, (unsigned long long)c->enc.baseline_rows,
+	       (unsigned long long)c->evictions, (unsigned long long)c->no_base);
 }
 
 static void scen_init(scen *sc, size_t clients, size_t direct_max)

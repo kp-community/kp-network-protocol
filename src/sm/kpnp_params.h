@@ -138,6 +138,17 @@ const kpnp_param_ext *kpnp_params_active_ext_at(const kpnp_params *p, size_t i);
 /* 4.7: whether number lies in the 32-number block of an active extension. */
 bool kpnp_params_ext_owns(const kpnp_params *p, uint64_t number);
 
+/* 4.7: the active extension whose 32-number block holds number (its base other than 0), or NULL. */
+const kpnp_param_ext *kpnp_params_ext_of(const kpnp_params *p, uint64_t number);
+
+/* 4.7: the active extension called name with a block (a base other than 0), or NULL: one of base 0 numbers
+   nothing. */
+const kpnp_param_ext *kpnp_params_ext_named(const kpnp_params *p, kpnp_span name);
+
+/* 4.7: the bases of the blocks of the active extensions (those with a base other than 0, in the order of the active
+   list) into out, at most cap; how many there are, at most KPNP_PARAMS_MAX_EXT. */
+size_t kpnp_params_ext_bases(const kpnp_params *p, uint64_t *out, size_t cap);
+
 /* 4.6, REQ-PARAM-004: whether a server must send a PARAM with "snap_usec" (cleared when it writes one). */
 bool kpnp_params_snap_usec_due(const kpnp_params *p);
 

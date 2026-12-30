@@ -66,6 +66,7 @@ static void lvl_supersede(kpnp_server *s)
 	size_t i;
 
 	for (i = 0u; i < s->n_slots; i++) {
+		kpnp_srv_touch(s, &s->slot[i]);
 		s->slot[i].lvl[0].ctx.input_class = NULL;
 		s->slot[i].lvl[1].ctx.input_class = NULL;
 	}

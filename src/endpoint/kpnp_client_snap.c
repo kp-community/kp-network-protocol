@@ -39,14 +39,16 @@ static bool ack_due(const kpnp_session *sess)
    acknowledgements that have reached it, and builds one every interval. An acknowledgement sent as soon as the
    snapshot is complete reaches it a round trip after the snapshot left; its phase is how far past the latest build
    that is, and the slack is what remains to the next build. A hold may take the slack less a margin (what the round
-   trip is known to vary by, at least an eighth of the interval: rtt less least) but at most
-   KPNP_CLI_ACK_HOLD_US, and nothing when no more than the margin is left. At a round trip of an interval or more an
+   trip is known to vary by, at least an eighth of the interval: rtt less the recent least) but at most
+   KPNP_CLI_ACK_HOLD_US, and nothing when no more than the margin is left. At a round trip from one interval to two an
    acknowledgement just past a build (a phase below an eighth of the interval) is sent at once as well, so that a
    little earlier may make that build. The round trip is read modulo the interval, so the rule holds at every build
    the acknowledgement can make. It is an estimate: where the round trip varies by more than the margin a hold may
    still cost a base, and on a link that does not vary the margin gives up rides that would have made it (a round
    trip of 80 ms at an interval of 100 ms sends six of ten acknowledgements alone). Without the interval
-   (0) the full hold stands. */
+   (0) the full hold stands, and so it does at a round trip of two intervals or more: every base the server can use is
+   then two snapshots old or more, and a base one snapshot newer saves little against a datagram for the
+   acknowledgement alone, so the whole hold stands whatever the phase (8.3). */
 kpnp_dur_us kpnp_cli_hold_room(kpnp_dur_us interval, kpnp_dur_us rtt, kpnp_dur_us least)
 {
 	uint64_t eighth = interval.v / 8u;
@@ -54,7 +56,7 @@ kpnp_dur_us kpnp_cli_hold_room(kpnp_dur_us interval, kpnp_dur_us rtt, kpnp_dur_u
 	uint64_t phase;
 	uint64_t slack;
 
-	if (interval.v == 0u) {
+	if (interval.v == 0u || rtt.v / 2u >= interval.v) {
 		return kpnp_dur_of(KPNP_CLI_ACK_HOLD_US);
 	}
 	margin = margin > eighth ? margin : eighth;

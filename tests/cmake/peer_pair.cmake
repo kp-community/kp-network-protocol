@@ -5,13 +5,17 @@
 #                      seeded world; one process, so none is left behind. Each runs alone (RUN_SERIAL), labelled
 #                      peer;slow, so that a quick tier never runs it beside a build.
 #   peer.pair.demo     the client records the run and the demo plays back to its end, every snapshot judged.
-#   peer.pair.held, .wrong_base, .starved  entities held back, judged by their base (held must have held some);
-#                                         a shifted base and a server that starves entities must be found
+#   peer.pair.held, .held_wan, .wrong_base, .starved  entities held back, judged by their base (held must have held
+#                                         some, and none is shown again after the client removed it); a shifted base
+#                                         and a server that starves entities must be found
 #   peer.pair.wrong_seed, peer.pair.wrong_files  the judge given another seed than the server's must fail, for the
 #                      reason the summary names (not merely fail: a socket error would not pass).
 #   peer.pair.kingpin  the classes Community Kingpin's server declares (--classes kingpin) on both sides, with files
 #                      and a recording played back; fresh old origins held to the base and to the world (after a
 #                      class change too) and beam rows must each have been judged.
+#   peer.pair.kingpin_loss  the same classes on a lossy link: an entity that returns to a client's view after a snapshot
+#                      without it shows the world's old origin, or the base's where its record was held back; and no
+#                      entity is shown again as the base has it after the client's snapshot before did not show it.
 #   peer.pair.cut      clients stating 64 entities against a world numbered to 127: the server cuts each view (it
 #                      must have left some out) and the judge expects the cut, with no protocol error.
 #   peer.pair.slow_files  files at a rate the snapshots nearly fill, judged by progress (peer_client.c): every file
@@ -45,7 +49,11 @@ set_tests_properties(peer.pair.wrong_files PROPERTIES PASS_REGULAR_EXPRESSION "f
 # a low rate makes the server hold entities back (8.4): the judge holds each to its base's row and to its turn; a judge
 # that reads every base one snapshot too old must find the rows differ from the base's
 kpnp_add_peer_pair(held --clients 2 --seconds 4 --seed 2 --link lan --rate 4000)
-set_tests_properties(peer.pair.held PROPERTIES PASS_REGULAR_EXPRESSION "held [1-9][0-9]* rows.*\"ok\":true")
+set_tests_properties(peer.pair.held PROPERTIES PASS_REGULAR_EXPRESSION "held [1-9][0-9]* rows.*\"ok\":true"
+	FAIL_REGULAR_EXPRESSION "shown again [1-9]")
+kpnp_add_peer_pair(held_wan --clients 2 --seconds 4 --seed 2 --link wan --rate 4000)
+set_tests_properties(peer.pair.held_wan PROPERTIES PASS_REGULAR_EXPRESSION "held [1-9][0-9]* rows.*\"ok\":true"
+	FAIL_REGULAR_EXPRESSION "shown again [1-9]")
 kpnp_add_peer_pair(wrong_base --clients 2 --seconds 4 --seed 2 --link lan --rate 4000 --judge-shift 1)
 set_tests_properties(peer.pair.wrong_base PROPERTIES PASS_REGULAR_EXPRESSION "not the base's|of the base left out")
 # a server that never sends one entity of each client's view: only the turn bound finds it
@@ -56,6 +64,13 @@ kpnp_add_peer_pair(kingpin --clients 2 --seconds 3 --seed 14 --classes kingpin -
 	--demo "${PROJECT_BINARY_DIR}/peer-pair-kingpin.kpd")
 set_tests_properties(peer.pair.kingpin PROPERTIES PASS_REGULAR_EXPRESSION
 	"the base's [1-9][0-9]*, the world's [1-9][0-9]* \\(a class change [1-9][0-9]*\\); beam rows [1-9][0-9]*.*\"ok\":true")
+# the same classes on a link that loses and delays: an entity that returns to a client's view after the base shows the
+# world's old origin, which the base's would not give, or is removed, and none is shown again as the base has it after
+# the client's snapshot before did not show it; some entity returns in the run
+kpnp_add_peer_pair(kingpin_loss --clients 2 --seconds 3 --seed 16 --classes kingpin --link lossy)
+set_tests_properties(peer.pair.kingpin_loss PROPERTIES PASS_REGULAR_EXPRESSION
+	"shown again 0[^0-9].*beam rows [1-9][0-9]*, returned [1-9][0-9]*.*\"ok\":true"
+	FAIL_REGULAR_EXPRESSION "shown again [1-9]")
 kpnp_add_peer_pair(cut --clients 2 --seconds 3 --seed 15 --max-entities 64)
 set_tests_properties(peer.pair.cut PROPERTIES PASS_REGULAR_EXPRESSION "[1-9][0-9]* entities at or above.*\"ok\":true")
 kpnp_add_peer_pair(slow_files --clients 1 --seconds 10 --seed 3 --files 3 --link lan --rate 4000)

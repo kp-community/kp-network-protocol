@@ -12,6 +12,7 @@
 #include "codec/kpnp_frame.h"
 #include "conn/kpnp_session_decl.h"
 #include "conn/kpnp_session_events.h"
+#include "conn/kpnp_session_ext.h"
 #include "conn/kpnp_session_files.h"
 #include "conn/kpnp_session_gamebytes.h"
 #include "conn/kpnp_session_hold.h"
@@ -234,15 +235,17 @@ static bool place_ok(kpnp_reg_place place, kpnp_msg_type t)
 	return known && t.v != KPNP_MSG_STREAM && t.v != KPNP_MSG_CLOSE;
 }
 
-/* 6.3, 6.5, 4.5: the frame rule, then the HELLO order of stream 0. A type skipped here is absent, so it does not
-   count as a first message (REQ-HELLO-017). */
-static kpnp_result judge(kpnp_session *s, kpnp_reg_place place, kpnp_msg_type t)
+/* 6.3, 6.5, 4.5, 4.7: the frame rule, a type of an active extension's block (ext) read, then the HELLO order of
+   stream 0. A type skipped here is absent, so it does not count as a first message (REQ-HELLO-017). */
+static kpnp_result judge(kpnp_session *s, kpnp_reg_place place, kpnp_msg_type t, bool ext)
 {
 	kpnp_reg_from from = kpnp_reg_peer_of(s->side);
-	uint32_t rule = 0u;
+	uint32_t rule = KPNP_MSG_READ; /* 4.7: a block's, odd or even */
 	uint32_t diag = 0u;
 
-	(void)kpnp_frame_rule(t, place, from, &rule);
+	if (!ext) {
+		(void)kpnp_frame_rule(t, place, from, &rule);
+	}
 	if (rule == KPNP_MSG_REFUSE) {
 		return kpnp_session_fail(s, kpnp_frame_refusal_diag(t, from), t);
 	}
@@ -259,6 +262,7 @@ kpnp_result kpnp_session_recv(kpnp_session *s, kpnp_reg_place place, kpnp_msg_ty
 	kpnp_time_us now)
 {
 	kpnp_time_us before;
+	bool ext;
 	kpnp_result r = kpnp_session_gate(s, now);
 
 	if (r != KPNP_OK) {
@@ -269,8 +273,11 @@ kpnp_result kpnp_session_recv(kpnp_session *s, kpnp_reg_place place, kpnp_msg_ty
 	}
 	before = s->now;
 	s->now = now;
-	r = judge(s, place, type);
-	if (r == KPNP_OK) {
+	ext = kpnp_session_ext_owns(s, type, place);
+	r = judge(s, place, type, ext);
+	if (r == KPNP_OK && ext) {
+		kpnp_session_ext_rx(s, type, place, body);
+	} else if (r == KPNP_OK) {
 		r = handler_of(type)(s, type, body);
 	}
 	if (r == KPNP_E_NOMEM) {

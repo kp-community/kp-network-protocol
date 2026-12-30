@@ -45,5 +45,10 @@
   {"test": "unit.delivery", "case": "stream_messages_are_read_in_order", "level": "L2", "covers": ["REQ-STREAM-004", "REQ-STREAM-014", "REQ-STREAM-015"], "presets": "all", "reference": null},
   {"test": "unit.delivery", "case": "stream_message_length_and_form", "level": "L2", "covers": ["REQ-FRAME-004", "REQ-INT-005", "REQ-TERM-001"], "presets": "all", "reference": null},
   {"test": "unit.delivery", "case": "the_first_fault_wins", "level": "L2", "covers": ["REQ-TERM-001"], "presets": "all", "reference": null},
-  {"test": "unit.delivery", "case": "create_starts_open_with_the_pre_hello_limits", "level": "L2", "covers": ["type:kpnp_conn_id"], "presets": "all", "reference": null}
+  {"test": "unit.delivery", "case": "create_starts_open_with_the_pre_hello_limits", "level": "L2", "covers": ["type:kpnp_conn_id"], "presets": "all", "reference": null},
+  {"test": "unit.delivery", "case": "ext_blocks_refusals", "level": "L2", "covers": ["REQ-EXT-008", "tb:TB1"], "presets": "all", "reference": null},
+  {"test": "unit.delivery", "case": "hello_acked_before_a_hello", "level": "L2", "covers": ["REQ-EXT-012"], "presets": "all", "reference": null},
+  {"test": "unit.delivery", "case": "a_server_judges_a_datagram_by_its_arrival", "level": "L2", "covers": ["REQ-UNKNOWN-001", "tb:TB1"], "presets": "all", "reference": null},
+  {"test": "unit.delivery", "case": "a_pending_client_hands_up_what_it_read", "level": "L2", "covers": ["REQ-EXT-013", "REQ-UNKNOWN-001", "REQ-UNKNOWN-002", "tb:TB1"], "presets": "all", "reference": null},
+  {"test": "unit.delivery", "case": "pending_opens_no_send", "level": "L2", "covers": ["REQ-UNKNOWN-003"], "presets": "all", "reference": null}
  ]}

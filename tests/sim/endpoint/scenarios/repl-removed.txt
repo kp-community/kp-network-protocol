@@ -1,0 +1,49 @@
+# repl-removed: a classic world whose entity class declares old_origin fresh (8.2), seen by more entities than a
+# snapshot with a base can carry: two clients state the smallest mtu and two a rate, on a link that loses and
+# delays, so their bases are often several snapshots old and entities leave and return to their view between a base
+# and a snapshot. A returned entity's record starts afresh and is the largest kind: where the snapshot has no room
+# for it, the entity is removed in that snapshot, not held as its base has it (which would leave the fresh values it
+# missed unsent for good), and sent whole in a later one, so that the client shows it absent for a snapshot or more.
+# The judge accepts the removal of an entity that returned, counts it (returned_removed), counts the entities a
+# client starts from stale fresh values (stale_starts, and held_starts where it was held, which only happens when
+# even the removal does not fit), and holds a removed entity to the bound as a held one. h0 is on a short link and
+# sees every entity, so none returns to it.
+# No snapshot shows a client, from its base's row, an entity the client had removed (removal_starts, esim_repl.h).
+scenario: repl-removed
+seed: 33
+
+server: conns 6
+world: classic present 300 visible 200 seed 33 edicts 512 settle 2s fresh 1 count tight
+link: delay 112ms jitter 10ms loss 50
+clients m 2: host 1 mtu 576 retry 500ms
+clients r 2: host 3 rate 20000 retry 500ms
+link: delay 5ms loss 0
+clients h 1: host 5 retry 500ms
+at 0 connect m0
+at 0 connect m1
+at 0 connect r0
+at 0 connect r1
+at 0 connect h0
+
+bound: 45
+
+run until 14s
+
+expect world c_closed = 0
+expect world judged_min > 20
+expect world returned_removed > 0
+expect world returned_taken > 0
+expect world returned_held = 0
+expect world held_starts = 0
+expect world stale_starts = 0
+expect h0 returned_removed = 0
+expect world no_room = 0
+# no snapshot shows an entity again from its base after the client removed it
+expect world removal_starts = 0
+
+# pinned with the returns read against 8.2: each record sent whole is for an entity its base held and a snapshot
+# made for the client above the base lacked, with the world's fresh values; each removal is of such an entity; none
+# is held
+# pinned after reading the trace against the same run on the previous library: the first snapshot to differ holds one
+# record fewer back, an entity a kept snapshot lacked being removed where it was held as its base has it
+hash: 77dcd4a02d92b768f1572c3f84e55e691b4aad6f6f98e45271e3648fc57d9279

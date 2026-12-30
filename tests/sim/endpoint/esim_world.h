@@ -204,6 +204,9 @@ typedef struct esim_world {
 	bool judge_off;            /* lab: the replication judge does not run, and no expect line names the world */
 	bool plain_alloc;          /* lab: the endpoints get counting allocators, not the test adapter */
 	bool due_only;             /* no poll of a connection the server's due list leaves out, the probe's included */
+	uint32_t wake_every;       /* the server's wake and due answers are compared with a scan every this many of
+	                              its polls, datagrams, events taken, closes and cancels (esim_wake_check); 0: never */
+	uint64_t wake_calls;       /* those calls of the server, counted for it */
 	sim_clock clock;
 	sim_trace trace;
 	kpnp_test_alloc *alloc;
@@ -247,14 +250,22 @@ typedef struct esim_report {
 
 /* Runs a scenario to its end: every oracle and expect line, and the hash of the trace (the caller compares it).
    due_only: the server's connections the due list leaves out are never polled, not even by the probe after a turn,
-   so a hash equal to the scenario's shows that the list names every connection whose poll has work (5.5). */
-void esim_execute(const esim_scenario *sc, bool due_only, esim_report *rep);
+   so a hash equal to the scenario's shows that the list names every connection whose poll has work (5.5).
+   wake_oracle: when not 0, every that many of the server's polls, datagrams, events taken, closes and cancels (the
+   marks of its other calls wait for the next of these), its kpnp_server_wake and kpnp_server_due answers are
+   compared with a scan of every connection (kpnp_test_wake_oracle.h), a difference a breach; the run is otherwise
+   the same, so its hash is. */
+void esim_execute(const esim_scenario *sc, bool due_only, uint32_t wake_oracle, esim_report *rep);
 
 /* The same with the lab mode's switches and figures (esim_lab.h) when lab is not NULL: the trace, the judge and the
    allocators as it says, the calls timed and the datagrams counted. */
 void esim_execute_lab(const esim_scenario *sc, const struct esim_lab_cfg *lab, esim_report *rep);
 
 /* ---- shared by the files of the simulator ---- */
+
+/* A poll, datagram, event taken, close or cancel of the server was made: every wake_every of them, the comparison
+   of the server's wake and due answers with the scan, at the world's now. */
+void esim_wake_check(esim_world *w);
 
 /* A line of the trace after the time (printf style). */
 void esim_line(esim_world *w, const char *fmt, ...);
