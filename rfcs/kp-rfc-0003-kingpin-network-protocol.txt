@@ -834,16 +834,16 @@ Table of Contents
    project.  Examples: "KP_SEAL_V1", "MYMOD_DRAFT_RAGDOLL_2".  A final
    name identifies one contract for ever; a changed contract takes a
    name with a higher version.  Until a release carries a draft name,
-   its contract MAY change in place; a release is a published build,
-   release candidates included, of a provider of the name [KPRFC2], or
-   of a client or server for a name carried in HELLO.  From then on a
-   change to the contract takes a new draft number, and a draft number
-   is never reused.  Appending to a growing table of [KPRFC2] is not a
-   change in this sense.  An addition that only its users observe MAY
-   instead take a draft name of its own, leaving the first name's
-   contract as it was.  Features are named, and not given bits in a
-   fixed word, because small fixed spaces of that kind run out
-   [RFC6709].
+   its contract MAY change in place; a release is a tagged release or
+   release candidate of a provider of the name [KPRFC2], or of a client
+   or server for a name carried in HELLO; play-test builds are not
+   releases.  From then on a change to the contract takes a new draft
+   number, and a draft number is never reused.  Appending to a growing
+   table of [KPRFC2] is not a change in this sense.  An addition that
+   only its users observe MAY instead take a draft name of its own,
+   leaving the first name's contract as it was.  Features are named, and
+   not given bits in a fixed word, because small fixed spaces of that
+   kind run out [RFC6709].
 
    The client lists in its HELLO every extension it is willing to use,
    each with a base of zero.  The server lists in its HELLO the
@@ -6515,12 +6515,13 @@ Appendix C.  Change Log
    o  Sections 2 and 4.1.1: the argument split is used for stuffed
       text that a client reads by the registry.
 
-   o  Section 4.7: a draft name's contract can change in place until
-      a release carries the name, and only under a new draft number
-      after that; appending to a growing table of KP-RFC 0002 is not
-      such a change.  An addition that only its users observe can take
-      a draft name of its own instead.  The movement uses two names: a
-      module asks for "KP_DRAFT_MOVE_1", and only HELLO carries
+   o  Section 4.7: a draft name's contract can change in place until a
+      release carries the name (a tagged release or release candidate;
+      play-test builds are not releases), and only under a new draft
+      number after that; appending to a growing table of KP-RFC 0002 is
+      not such a change.  An addition that only its users observe can
+      take a draft name of its own instead.  The movement uses two
+      names: a module asks for "KP_DRAFT_MOVE_1", and only HELLO carries
       "KP_DRAFT_MOVE_WIDE_1".
 
    o  Section 7.5: a server may set an entry for one client only, and
