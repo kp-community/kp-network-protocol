@@ -2430,8 +2430,9 @@ Table of Contents
    hands over no byte makes no unit, and the server sends nothing for
    it.
 
-   A server MAY instead carry the meaning of such a unit when the unit
-   holds exactly one message, of one of these two kinds:
+   A server SHOULD instead carry the meaning of such a unit when the
+   unit holds exactly one message, of one of these two kinds, because a
+   KPNP client otherwise misses a change that a protocol 32 client sees:
 
    o  a sound message (11), as an event of "kp.sound" to that client,
       by the mapping of Section 16;
@@ -2614,25 +2615,26 @@ Table of Contents
    will not behave as its author meant and the user would otherwise
    have no way to see why.
 
-   A client that would continue as a protocol 32 client on this
-   server's answer, had the server not answered its connect word
-   (Section 4.3), MAY instead run the text of message 13 as it runs
-   that message on protocol 32, under the restrictions it applies
-   there, since the server can have it do so by not answering.  Such a
-   client applies this to every message 13 of the connection and runs
-   each as protocol 32 does.  The steps above do not apply to it:
-   whether a command continues from one message into the next is as
-   its protocol 32 has it, and a server that wants a command acted on
-   sends it whole in one message, as step 1 says.  On a KPNP connection
-   such a client MUST NOT run "changing" and "precache", the commands
-   with which protocol 32 drives its sign-on and level change, because
-   Section 11 replaces them.  It MUST NOT run or act on a text that
-   begins with the byte 0x7F followed by "p" and a space: that is not
-   console text on protocol 32 either, but a message that kpded2 sends
-   to the clients that ask for it, and kpded2 does not speak KPNP.  A
-   client playing a demo acts only on the registry.  A server MUST NOT
-   rely on a client running, or not running, stuffed text outside the
-   registry.
+   A client that would continue as a protocol 32 client on this server's
+   answer, had the server not answered its connect word (Section 4.3),
+   MAY instead run the text of message 13 as it runs that message on
+   protocol 32, under the restrictions it applies there, since the
+   server can have it do so by not answering.  Such a client applies
+   this to every message 13 of the connection and runs each as protocol
+   32 does.  The steps above do not apply to it: whether a command
+   continues from one message into the next is as its protocol 32 has
+   it, and a server that wants a command acted on sends it whole in one
+   message, as step 1 says.  On a KPNP connection such a client
+   MUST NOT run "changing" and "precache", the commands with which
+   protocol 32 drives its sign-on and level change, because Section 11
+   replaces them; this holds however the text reaches them, through an
+   alias or a command that runs other commands included.  It MUST NOT
+   run or act on a text that begins with the byte 0x7F followed by "p"
+   and a space: that is not console text on protocol 32 either, but a
+   message that kpded2 sends to the clients that ask for it, and kpded2
+   does not speak KPNP.  A client playing a demo acts only on the
+   registry.  A server MUST NOT rely on a client running, or not
+   running, stuffed text outside the registry.
 
    A KPNP server MUST NOT run the sign-on and level change of protocol
    32 on a KPNP connection, because Section 11 replaces them, and so
@@ -5405,6 +5407,8 @@ Appendix B.  Open Issues
          extended to a unit of one sound message, carried as a sound
          event, and to one client's entry: the TABLESET goes to the
          client the unit was for (Sections 7.5 and 9.2).
+         Resolved again (2026-12-31), by the owner: a server should
+         carry such a unit, which is more than an option (Section 9.2).
 
    B.60. Registered layouts of "parts" and "lighting".  A value of
          these fields is the run of bytes that protocol 32 sends for
@@ -6870,28 +6874,31 @@ Appendix C.  Change Log
       unit.
 
    o  Section 9.2: the server looks past the first byte of a unit only
-      to carry its meaning.  A server may carry a unit whose first
+      to carry its meaning.  A server should carry a unit whose first
       byte the table does not list, when it holds exactly one sound
-      message or one configuration-string message, as a "kp.sound"
-      event or as a TABLESET to that client only, a string within the
-      status bar as the status bar's entry as that client would read
-      it, cut as a protocol 32 client cuts the string; a unit it
-      cannot carry so is not sent.  A carried unit does not keep its
-      place among the units of LEGACY or GAMEDATA.
+      message or one configuration-string message, as a "kp.sound" event
+      or as a TABLESET to that client only, a string within the status
+      bar as the status bar's entry as that client would read it, cut as
+      a protocol 32 client cuts the string; a unit it cannot carry so is
+      not sent.  The owner ruled on 2026-12-31 that carrying is
+      recommended, not only allowed, as B.59's resolution reads.  A
+      carried unit does not keep its place among the units of LEGACY or
+      GAMEDATA.
 
    o  Section 9.3: a server that carries a unit's meaning reads its
       items as a client reads them.
 
-   o  Section 9.4: the requirements of the steps bind a client that
-      acts on the registry.  A client that would continue as a
-      protocol 32 client on the server's answer, had the server not
-      answered its connect word, may run the text of every message 13
-      as it runs it on protocol 32, under the restrictions it applies
-      there; it does not run "changing" and "precache" on a KPNP
-      connection, nor run or act on text that begins with the byte
-      0x7F followed by "p" and a space.  A client playing a demo acts
-      only on the registry.  A server does not rely on a client
-      running, or not running, stuffed text outside the registry.
+   o  Section 9.4: the requirements of the steps bind a client that acts
+      on the registry.  A client that would continue as a protocol 32
+      client on the server's answer, had the server not answered its
+      connect word, may run the text of every message 13 as it runs it
+      on protocol 32, under the restrictions it applies there; it does
+      not run "changing" and "precache" on a KPNP connection, however
+      the text reaches them, an alias included, nor run or act on text
+      that begins with the byte 0x7F followed by "p" and a space.  A
+      client playing a demo acts only on the registry.  A server does
+      not rely on a client running, or not running, stuffed text outside
+      the registry.
 
    o  Section 14.3: a server alters a classic module's bytes for a
       KPNP client only by the test of their first byte and the
