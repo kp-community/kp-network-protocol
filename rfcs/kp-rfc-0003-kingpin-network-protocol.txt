@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0003
-Category: Standards Track                                      Draft -18
+Category: Standards Track                                      Draft -20
 Updates: none                                              December 2026
 
 
@@ -21,10 +21,12 @@ Abstract
    declares every replicated field, resource table and file at the
    start of a level, so entity types, fields and features can be added
    later as named extensions without a new protocol version.  Clients
-   and servers that do not ask for the protocol, including Kingpin
-   1.21, kpded2 and the community patch, see protocol 32 exactly as
-   before, byte for byte; a server that has the protocol turned on
-   adds one key to its server information.
+   that do not ask for the protocol, including Kingpin 1.21 and the
+   community patch, receive from a server exactly the bytes the same
+   server would send with the protocol turned off, and servers that do
+   not speak it, including Kingpin 1.21 and kpded2, ignore the one
+   word a client adds; a server that has the protocol turned on adds
+   one key to its server information.
 
 Status of This Memo
 
@@ -238,6 +240,13 @@ Table of Contents
    Classic module:  A game module built against [GAMEAPI] (apiversion
       3).
 
+   Level beyond protocol 32:  A level on which a game module holds
+      state that the layouts of [P32] cannot hold, because an
+      extension of the game interface [KPRFC2] has given it that state.
+      The definition of such an extension says when a level is one.
+      A level whose resource tables hold more entries than the ranges
+      of [P32] is such a level (Section 7.5).
+
    Game host:  The separate process in which a 64-bit Community
       Kingpin server runs a 32-bit classic module.
 
@@ -246,7 +255,7 @@ Table of Contents
 
    Argument split:  The rules by which a line of bytes is cut into
       arguments, used for the connect request and for stuffed text
-      (Section 4.1.1).
+      read by the registry (Section 4.1.1).
 
    Connection:  The association between one client and one server from
       the server's answer (Section 4.2) until it is closed.
@@ -423,7 +432,7 @@ Table of Contents
    arguments as protocol 32 for every request a conforming client
    sends.  The split cuts a line of bytes into arguments.  Section 4.1
    says what the line of a connect request is, and Section 9.4 uses
-   the split for stuffed text.
+   the split for stuffed text that a client reads by the registry.
 
    o  The bytes 0x01 to 0x20 separate arguments.  Several of them in a
       row are one separation, and those before the first argument and
@@ -813,32 +822,67 @@ Table of Contents
    extension interface of game modules uses [KPRFC2]:
 
      ext-name    = final-name / draft-name
-     final-name  = prefix "_" body "_V" extver
-     draft-name  = prefix "_DRAFT_" body "_" extver
+     final-name  = prefix "_" body %s"_V" extver
+     draft-name  = prefix %s"_DRAFT_" body "_" extver
      prefix      = UPALPHA 1*7(UPALPHA / DIGIT)
      body        = UPALPHA *(["_"] (UPALPHA / DIGIT))
      extver      = %x31-39 *DIGIT           ; no leading zero
      UPALPHA     = %x41-5A                  ; A-Z
 
-   A name is at most 63 bytes and is compared byte for byte.  The
-   prefix "KP" is reserved for extensions defined by the Community
-   Kingpin project.  Examples: "KP_SEAL_V1", "MYMOD_DRAFT_RAGDOLL_2".  A
-   final name identifies one contract for ever; a changed contract
-   takes a name with a higher version.  Features are named, and not
-   given bits in a fixed word, because small fixed spaces of that kind
-   run out [RFC6709].
+   A name is at most 63 bytes and is compared byte for byte.  The prefix
+   "KP" is reserved for extensions defined by the Community Kingpin
+   project.  Examples: "KP_SEAL_V1", "MYMOD_DRAFT_RAGDOLL_2".  Extension
+   names, those that only HELLO carries included, are registered in the
+   extension registry of [KPRFC2], which points to the document that
+   defines each one.  A final name identifies one contract for ever; a
+   changed contract takes a name with a higher version.  Until a release
+   carries a draft name, its contract MAY change in place; a release is
+   a tagged release or release candidate of a provider of the name
+   [KPRFC2], or of a client or server for a name carried in HELLO;
+   play-test builds are not releases.  From then on a change to the
+   contract takes a new draft number, and a draft number is never
+   reused.  Appending to a growing table of [KPRFC2] is not a change in
+   this sense.  An addition that only its users observe MAY instead take
+   a draft name of its own, leaving the first name's contract as it was.
+   Features are named, and not given bits in a fixed word, because small
+   fixed spaces of that kind run out [RFC6709].
 
    The client lists in its HELLO every extension it is willing to use,
    each with a base of zero.  The server lists in its HELLO the
    extensions that are active on the connection.  The server MUST list
-   only extensions the client listed; a name the client did not list,
-   or the same name twice from either side, is a protocol error.  A
-   name in the server's "ext" that does not match the syntax above is
-   a name the client did not list, whatever the client sent, so it is
-   a protocol error that a reader finds from the server's HELLO alone.
-   A side MUST NOT use anything an extension defines unless the
-   extension is active.  The set of active extensions does not change
-   during a connection.
+   only extensions the client listed; a name the client did not list, or
+   the same name twice from either side, is a protocol error.  A name in
+   the server's "ext" that does not match the syntax above is a name the
+   client did not list, whatever the client sent, so it is a protocol
+   error that a reader finds from the server's HELLO alone.  A side
+   MUST NOT send anything that an extension adds to the wire after the
+   HELLO messages, such as a message type of its block, unless the
+   extension is active; this section says below when such a message can
+   first be sent.  An extension that adds nothing to the wire tells the
+   server what the client can do, and the client does not test whether
+   it is active before doing it.  The set of active extensions does not
+   change during a connection.
+
+   One name MAY identify an extension of the game interface [KPRFC2]
+   and, at the same time, an extension of KPNP.  It then identifies one
+   contract: the document that defines the extension says what a
+   module that asks the server for it gets, and what it means on a
+   connection for the extension to be active.  The two uses do not
+   depend on one another unless that document says so.  The extension
+   is active on a connection when both sides list it in their HELLO
+   messages, as above, whether or not any game module has asked the
+   server for the table.  A document that defines such an extension
+   MUST state which of its rules apply to the server's game module,
+   which to the connection and which to both, and MUST state whether a
+   server that runs a level that needs the extension closes a
+   connection on which it is not active (reason 3, as below).  Such an
+   extension adds no numbered thing and has a base of zero, unless its
+   document says that it needs a block.  The game HUD uses one name,
+   "KP_DRAFT_HUD_1", for both: a module asks the server for it to put
+   elements on one player's screen, and a client that draws them lists
+   it in HELLO.  The movement of Section 16 uses two names
+   instead: a module asks the server for "KP_DRAFT_MOVE_1", and only
+   HELLO carries "KP_DRAFT_MOVE_WIDE_1".
 
    An extension numbers what it adds from a block of 32 numbers.  The
    server chooses the block for each active extension that needs one and
@@ -890,8 +934,10 @@ Table of Contents
    A server that cannot serve a client without an extension the client
    did not offer closes the connection with reason 3 and names the
    missing extensions in the text, so that the user can see what to
-   install.  The server decides this after the HELLO messages or
-   before any LEVEL.
+   install.  The server decides this after the HELLO messages or before
+   any LEVEL.  A client does not close because the server did not list
+   an extension that the client offered, unless the document that
+   defines the extension says so.
 
 4.8.  Local Connections
 
@@ -1238,9 +1284,17 @@ Table of Contents
    has broken no rule, and it does not send reason 2, which is the
    server's answer to limits that the client stated.  A client MUST NOT
    send reason 7 for a declaration that Section 7.4 requires it to
-   accept, or for anything within the limits it stated in its HELLO.  A
-   client whose movement code works at another divisor than an exact
-   field does not close: it does not predict (Section 7.1).
+   accept, or for anything within the limits it stated in its HELLO,
+   with one exception.  A record of a class defined under a prefix
+   (Section 7.4) can break the rules of the document that defines the
+   class, or pass what the client stated in the bytes after an
+   extension's name in its "ext" parameter (Section 4.7).  A client
+   that cannot keep such a record closes with reason 7, and not with
+   reason 1, because Section 7.4 makes no such value a protocol error.
+   What a client states in "ext" is not one of the limits of
+   Section 7.6.  A client whose movement code works at another divisor
+   than an exact field does not close: it does not predict
+   (Section 7.1).
 
    A side that cannot go on because of a fault of its own, such as a
    lack of memory for what lies within the limits it stated, closes the
@@ -1564,12 +1618,13 @@ Table of Contents
    fixed for a level and can differ from one level to the next.
 
    A level is an open level when, at its start, all of the following
-   hold: a classic module runs it; its map is in a format that a
-   Kingpin 1.21 client loads; and the server runs it within the limits
-   of [P32] for entities, clients and configuration strings.  The
-   server makes the test once, before it sends LEVEL to anyone, and
-   the answer holds for the whole level.  A classic module cannot take
-   a level beyond those limits while it runs (Section 14.3).
+   hold: a classic module runs it, and it is not a level beyond
+   protocol 32; its map is in a format that a Kingpin 1.21 client
+   loads; and the server runs it within the limits of [P32] for
+   entities, clients and configuration strings.  The server makes the
+   test once, before it sends LEVEL to anyone, and the answer holds for
+   the whole level.  A level that is not open only because of its map
+   is still within the ranges of protocol 32 (Section 14.3).
 
 7.2.  Classes
 
@@ -1881,6 +1936,13 @@ Table of Contents
    client shows a field that refers to an empty entry as it shows
    "none", until the entry is set.
 
+   A server MAY set an entry for one client only, and MAY set it again
+   for that client.  Its next TABLESET of that entry for every client
+   replaces the value, and a new level starts from the values that
+   every client is sent.  The value counts against that client's
+   limits (Section 7.6).  A client cannot tell such a TABLESET from
+   one that every client is sent, and applies it in the same way.
+
    Neither side waits for a TABLESET: the server does not hold a
    snapshot or an event back until one is acknowledged, and the client
    does not hold one back until it arrives.  A snapshot, or an event
@@ -1906,6 +1968,24 @@ Table of Contents
    A table can have no entries, and two tables of one level can have
    the same name, since a field refers to a table by its number.
 
+   A table MAY have more entries than the range of configuration
+   strings of [P32] that it stands for, when an extension of the game
+   interface [KPRFC2] has given the module tables of that size.  A
+   level with such a table is a level beyond protocol 32, so that it is
+   not open (Section 7.1) and a server serves it to KPNP clients only
+   (Section 4.3).  Section 7.6 bounds the entries as it does for any
+   level.  On such a level the entries of "kp.models", "kp.sounds" and
+   "kp.images" continue the numbering of [P32], and "kp.modelskins" has
+   as many entries as "kp.models".  Protocol 32 names a player drawn
+   with the player's own model by the model index 255, which a client
+   reads before it reads any table.  On a level whose "kp.models" has
+   more than 256 entries, entry 255 of "kp.models" and of
+   "kp.modelskins" MUST be empty, and the server MUST NOT use model
+   index 255 for anything but that player; an index field that holds
+   255 names no model.  A client MUST NOT draw a model from entry 255
+   of either table.  The tables of a level of 256 entries or fewer are
+   as in [P32].
+
    The following are protocol errors: a table number declared twice
    in one level, or zero; a TABLESET for a table that was not
    declared; an index at or beyond "entries"; a value longer than
@@ -1923,13 +2003,17 @@ Table of Contents
    o  declare more than "max_classes" classes in a level;
 
    o  declare more than "max_tables" tables in a level, or tables
-      whose "entries" add up to more than "max_table_entries";
+      whose "entries" add up to more than "max_table_entries" (the
+      tables of a level beyond protocol 32 that are larger than the
+      ranges of [P32] count in the same sum);
 
    o  let the bytes of all the table values that are set at one time
-      pass "max_table_bytes".
+      on a connection pass "max_table_bytes".
 
    Every class counts against "max_classes", whatever its kind, a kind
-   the client does not know included.
+   the client does not know included.  So does a class that the server
+   declares for an extension, also on a connection on which that
+   extension is not active.
 
    A server whose level cannot be served within a client's limits
    closes that connection with reason 2, at the start of the level
@@ -2300,9 +2384,11 @@ Table of Contents
    by the client and readable by a tool that knows nothing of the mod.
 
    The sounds that a server's own code starts for the game travel as
-   events of the class "kp.sound" on every level.  Section 16 gives
-   its fields and says how the sound message of protocol 32 maps onto
-   them.
+   events of the class "kp.sound" on every level, and so does a sound
+   message that a game module writes itself, when the server carries
+   the meaning of its unit (Section 9.2).  Section 16 gives the
+   fields of "kp.sound" and says how the sound message of protocol 32
+   maps onto them.
 
 9.2.  Legacy Messages
 
@@ -2336,12 +2422,36 @@ Table of Contents
    The unit that a server handles is the bytes that the game module
    handed over in one send call of [GAMEAPI].  The server looks at the
    first byte of each unit, as protocol 32 servers do, and at nothing
-   else in it.  When the first byte is 9 the server closes the
-   client's connection with reason 0, and when it is 10 with reason 6,
-   which is what those two messages make a protocol 32 client do.
-   When it is another number that the table does not list, the server
-   MUST NOT send the unit.  A send call that hands over no byte makes
-   no unit, and the server sends nothing for it.
+   else in it, but for the carrying below.  When the first byte is 9
+   the server closes the client's connection with reason 0, and when
+   it is 10 with reason 6, which is what those two messages make a
+   protocol 32 client do.  When it is another number that the table
+   does not list, the server MUST NOT send the unit.  A send call that
+   hands over no byte makes no unit, and the server sends nothing for
+   it.
+
+   A server SHOULD instead carry the meaning of such a unit when the
+   unit holds exactly one message, of one of these two kinds, because a
+   KPNP client otherwise misses a change that a protocol 32 client sees:
+
+   o  a sound message (11), as an event of "kp.sound" to that client,
+      by the mapping of Section 16;
+
+   o  a configuration-string message (15), as a TABLESET to that client
+      only (Section 7.5) of the registered table whose range of
+      configuration strings of [P32] holds the index (Section 14.3).
+      For an index within a text that protocol 32 lays across several
+      configuration strings, such as the status bar, the value is the
+      entry of that text as the client would read it after the
+      message.
+
+   The server reads the message as a client reads it, and cuts a
+   string as a protocol 32 client cuts the string of that index.  A
+   unit that holds more than the one message, whose message the server
+   cannot read, or whose values the event or the table cannot hold, is
+   not sent.  The event travels in stream 0 when the game module sent
+   the unit reliably, and directly in a datagram otherwise; a TABLESET
+   always travels in stream 0.
 
    A LEGACY body holds one or more units, each unchanged, in the order
    of their send calls.  A server SHOULD join into one LEGACY the
@@ -2350,7 +2460,10 @@ Table of Contents
    length and a serial.  The server applies the test of the first byte
    to each unit before it joins them, so a joined body never hides a
    unit from the test.  A server MUST NOT change the order in which
-   units sent in the same way, reliably or not, reach the client.
+   units sent in the same way, reliably or not, reach the client.  A
+   unit whose meaning the server carries is not among those units: its
+   event or TABLESET can reach the client before or after the units
+   sent beside it in the same way, as any event or TABLESET can.
 
    A client MUST treat a LEGACY body that does not end exactly at the
    end of a protocol 32 message, or that holds a message the table
@@ -2359,10 +2472,16 @@ Table of Contents
 
    A server MUST NOT send in LEGACY a message one of whose values the
    layout of protocol 32 cannot hold.  On an open level every value
-   fits.  On a level that is not open the server cannot tell for
-   bytes that a game module composed, so there it MUST send what the
-   game module writes as GAMEDATA (Section 9.3); its own print and
-   centre print messages MAY still travel as LEGACY.
+   fits.  On a level that is not open only because of its map, the
+   game module is still within the ranges of protocol 32 (Section
+   14.3), so every value fits there too, and the server sends what the
+   game module writes in LEGACY.  On a level beyond protocol 32
+   (Section 2) the server cannot tell for bytes that a game module
+   composed, so there it MUST send what the game module writes as
+   GAMEDATA (Section 9.3); its own print and centre print messages MAY
+   still travel as LEGACY.  A position that such a module writes with
+   a coordinate beyond 4096 units is an example: protocol 32 would
+   keep only its low 16 bits.
 
    As with EVENT, the server sends LEGACY in a datagram or in stream 0
    according to the send call the game module used: an unreliable
@@ -2399,13 +2518,44 @@ Table of Contents
    fixed-width values.  A client reads a GAMEDATA body with the
    message reader it has for protocol 32, taking one item wherever
    that reader takes one value: an item of kind 1 where the layout has
-   a byte, kind 2 for a short, and so on.  Where the layout has a
+   a byte, kind 2 for a short, and so on.
+
+   Each coordinate of a position, as an integer of eighths of a unit,
+   lies from -2147483648 to 2147483647.  A server MUST NOT send a
+   position with a coordinate outside that range.  A client MUST
+   accept every coordinate within that range, and MUST NOT wrap or
+   limit one.  The coordinate in units is the integer divided by
+   eight.  A client that keeps positions in IEEE 754 binary32
+   [IEEE754] takes the binary32 value nearest to that quotient, ties
+   to even; a client that keeps them in a wider type keeps the
+   quotient itself.  A coordinate that a server made from the
+   binary32 value a module passed to the position call comes back
+   exactly as it was sent, at any distance: beyond 16777216 eighths
+   such a value times eight is a whole number.  Only a coordinate
+   that is no such product, beyond 16777216 eighths, is rounded.
+   The movement state does not travel in GAMEDATA; Section 7.4's
+   rule for exact fields governs it.  A coordinate outside the
+   range, in an item of kind 6 or in the three integers of kinds 2 or
+   3 read as a position, is a protocol error.  Where the layout has a
    position the client MUST accept one item of kind 6, and MUST also
    accept three items of kind 2 or three of kind 3, which it reads as
    eighths of a unit; this serves a module that scales a position
    itself and writes it as integers.  Any other item whose kind does
    not suit the layout, an item kind the client does not know, or a
    body that ends inside a message, is a protocol error.
+
+   An integer item holds the integer that the game module passed to
+   the write call, which is a signed number of 32 bits.  An item of
+   kind 1, 2 or 3 whose integer lies outside the range of -2147483648
+   to 2147483647 is a protocol error.  Where the layout holds a
+   narrower value than the item does, the client keeps the low bits of
+   the integer as a two's complement number, as the write call of
+   protocol 32 does: the low 8 bits for a byte, the low 16 bits for a
+   short and all 32 for a long, so that the message a client reads from
+   GAMEDATA is the message that a protocol 32 client reads from the
+   same call.  The client MUST NOT refuse an integer item for being
+   wider than its layout, nor change it in any other way.  Appendix
+   A.2 has examples.
 
    The numbers a GAMEDATA body can hold, the server's test of each
    unit, the joining of units, and the choice between datagram and
@@ -2415,16 +2565,20 @@ Table of Contents
    item is of another kind, or that has no item, is not sent.  The
    write calls make no unit whose first item is cut short or
    malformed.  Such a unit is not sent, and the server reports the
-   fault; it is not a result of the test of Section 9.2.  A server MAY
-   use GAMEDATA on an open level too.  It SHOULD use LEGACY there,
-   because every item is a byte longer than the value protocol 32
-   sends for it.
+   fault; it is not a result of the test of Section 9.2.  A server
+   that carries a unit's meaning (Section 9.2) reads its items as a
+   client reads them.  A server MAY use GAMEDATA on an open level too.
+   It SHOULD use LEGACY there, because every item is a byte longer
+   than the value protocol 32 sends for it.  The same holds for a
+   level that is not open only because of its map.
 
 9.4.  Stuffed Text
 
    Message 13 of protocol 32 hands a client text to run as console
-   commands.  A KPNP client MUST NOT run that text as console text.  It
-   reads the text in the following steps.
+   commands.  A KPNP client MUST NOT run that text as console text,
+   except as this section allows below for a client that would
+   continue as a protocol 32 client.  A client that does not run it
+   acts on the registry: it reads the text in the following steps.
 
    1.  It takes the text of each message 13 on its own.  A command
        never continues from one message into the next: the end of a
@@ -2453,20 +2607,41 @@ Table of Contents
        registry of Section 16, each of which has one fixed action and
        the words it takes there.
 
-   The client MUST act only on a command whose first word is in the
-   registry and whose further words are those its entry takes.  It
-   MUST discard any other command without running any part of it.  A
-   client SHOULD tell the user once in each level that a command was
-   discarded and which, because a mod that relies on it will not
-   behave as its author meant and the user would otherwise have no
-   way to see why.
+   A client that acts on the registry MUST act only on a command whose
+   first word is in the registry and whose further words are those its
+   entry takes.  It MUST discard any other command without running any
+   part of it.  It SHOULD tell the user once in each level that a
+   command was discarded and which, because a mod that relies on it
+   will not behave as its author meant and the user would otherwise
+   have no way to see why.
+
+   A client that would continue as a protocol 32 client on this server's
+   answer, had the server not answered its connect word (Section 4.3),
+   MAY instead run the text of message 13 as it runs that message on
+   protocol 32, under the restrictions it applies there, since the
+   server can have it do so by not answering.  Such a client applies
+   this to every message 13 of the connection and runs each as protocol
+   32 does.  The steps above do not apply to it: whether a command
+   continues from one message into the next is as its protocol 32 has
+   it, and a server that wants a command acted on sends it whole in one
+   message, as step 1 says.  On a KPNP connection such a client
+   MUST NOT run "changing" and "precache", the commands with which
+   protocol 32 drives its sign-on and level change, because Section 11
+   replaces them; this holds however the text reaches them, through an
+   alias or a command that runs other commands included.  It MUST NOT
+   run or act on a text that begins with the byte 0x7F followed by "p"
+   and a space: that is not console text on protocol 32 either, but a
+   message that kpded2 sends to the clients that ask for it, and kpded2
+   does not speak KPNP.  A client playing a demo acts only on the
+   registry.  A server MUST NOT rely on a client running, or not
+   running, stuffed text outside the registry.
 
    A KPNP server MUST NOT run the sign-on and level change of protocol
    32 on a KPNP connection, because Section 11 replaces them, and so
    sends none of the stuffed text with which it would drive them itself.
    Stuffed text that a game module writes is carried as the module gave
-   it (Section 9.2), and a KPNP client discards what the registry does
-   not hold.
+   it (Section 9.2), and a client that acts on the registry discards
+   what it does not hold.
 
 9.5.  Client Events
 
@@ -3104,14 +3279,21 @@ Table of Contents
 
 14.3.  Classic Modules
 
-   Nothing in this document changes [GAMEAPI].  A classic module is
-   loaded and called exactly as Kingpin 1.21 loads and calls it, and
-   the bytes it writes through the game interface are delivered
-   unchanged: to protocol 32 clients as [P32] has them, to KPNP clients
-   inside LEGACY.  A server MUST NOT alter, reorder or reinterpret
-   those bytes for a KPNP client, beyond the test of their first byte
-   in Section 9.2.  A classic module that a 64-bit server runs in the
-   game host is treated in the same way.
+   Nothing in this document changes [GAMEAPI].  KPNP changes nothing
+   in how a classic module is loaded and called: a server calls it for
+   a KPNP client as it does for a protocol 32 client.  The bytes the
+   module writes through the game interface are delivered unchanged:
+   to protocol 32 clients as [P32] has them, to KPNP clients inside
+   LEGACY, except on a level beyond protocol 32, where they are
+   delivered as GAMEDATA items (Section 9.2).  A server MUST NOT
+   alter, reorder or reinterpret those bytes for a KPNP client, beyond
+   the test of their first byte and the carrying of a unit's meaning,
+   both in Section 9.2.  A client that would continue as a protocol 32
+   client can run the stuffed text that the module writes as it runs
+   it on protocol 32 (Section 9.4), so that the text has the effect on
+   it that it has on a protocol 32 client; a client that acts on the
+   registry acts only on the registered words.  A classic module that
+   a 64-bit server runs in the game host is treated in the same way.
 
    For a level run by a classic module the server declares the classes
    and tables of Section 16 that describe the state of [GAMEAPI]: the
@@ -3130,8 +3312,12 @@ Table of Contents
 
    So that a KPNP client predicts its player exactly as a protocol 32
    client does, the server names the movement code "kp.pmove" in the
-   LEVEL of such a level, with an empty "move_id", and declares the
-   movement fields exact and at the precision of [GAMEAPI]:
+   LEVEL of such a level, with an empty "move_id".  On a level beyond
+   protocol 32 it names instead the movement code that the extension
+   which gave the module that state registers, such as
+   "kp.pmove.wide" with its identity (Section 16).  In either case it
+   declares the movement fields exact and at the precision of
+   [GAMEAPI]:
    "pm.origin" and "pm.velocity" with divisor 8; "pm.delta_angles" and
    the angles of the input class as angles of 16 bits; "pm.type",
    "pm.flags", "pm.time", "pm.gravity" and the other fields of the
@@ -3166,10 +3352,16 @@ Table of Contents
    A classic module has the ranges of protocol 32 built into it: its
    movement state holds a position as 16 bits at one eighth of a unit
    and its configuration string ranges are fixed.  A server MUST NOT
-   present a classic module with values outside those ranges on
-   account of this document.  State beyond them needs a game interface
-   this document does not define.  Until Community Kingpin has such an
-   interface, every level its server runs is an open level.
+   present a classic module with values outside those ranges unless
+   the module has asked the server for an extension of the game
+   interface [KPRFC2] that gives it such state.  A level on which a
+   module has been given state in that way, among it resource tables
+   larger than the ranges of protocol 32 (Section 7.5), is a level
+   beyond protocol 32, and is not an open level (Section 7.1).  The
+   server then serves it to KPNP clients only (Section 4.3), and sends
+   what the module writes as GAMEDATA (Section 9.2).  On a level that
+   is not open only because of its map, the module is still within
+   those ranges.
 
 14.4.  Other Protocol Numbers and Connect Words
 
@@ -3257,11 +3449,17 @@ Table of Contents
    Sections 7 to 9 have already bounded.
 
    A protocol 32 server can make a client run console commands of the
-   server's choosing.  A KPNP client does not run such text: it acts
-   only on a short list of words whose actions are fixed and cannot
-   change a setting, a key binding or a file (Section 9.4).  The list
-   is part of the registry, and the policy for adding to it is in
-   Section 16.
+   server's choosing.  A client that acts on the registry does not run
+   such text: it acts only on a short list of words whose actions are
+   fixed and cannot change a setting, a key binding or a file
+   (Section 9.4).  The list is part of the registry, and the policy for
+   adding to it is in Section 16.  A client that would continue as a
+   protocol 32 client gains nothing from that rule, since a server can
+   have it take protocol 32 by not answering its connect word
+   (Section 4.3, its first reading).  Section 9.4 lets such a client
+   run the text under the restrictions it applies to protocol 32,
+   which are then its protection: a KPNP server's text reaches no
+   further than a protocol 32 server's.
 
    Files reach a client only through the manifest.  Section 12.5
    limits their names, types and total size and checks their content
@@ -3358,7 +3556,9 @@ Table of Contents
    from its base (Section 4.7) and the names under its prefix need no
    registration; a party MAY register them so that others can find
    them.  Extension names and prefixes are registered in the registry
-   of [KPRFC2], not here.
+   of [KPRFC2], not here, those that only HELLO carries included; each
+   entry there says whether its name is passed to the game interface's
+   lookup, listed in HELLO, or both.
 
    An entry for a field name gives its type (Section 7.4), its unit
    and its meaning, and it can give the range of values the field
@@ -3388,7 +3588,17 @@ Table of Contents
       bit 0, exact; bit 1, fresh.
 
    o  Movement names: "kp.pmove", the player movement of Kingpin 1.21
-      as [GAMEAPI] gives it to a game module, with no identity bytes.
+      as [GAMEAPI] gives it to a game module, with no identity bytes;
+      "kp.pmove.wide", the same movement with a position and a
+      velocity held in 32 bits, as the movement extension of [KPRFC2]
+      defines it, whose name in HELLO is "KP_DRAFT_MOVE_WIDE_1".  Its
+      identity is the bytes of that name, without a terminating zero
+      byte; a final version of the extension will define its own
+      identity.  A level that names "kp.pmove.wide" declares the
+      movement fields as Section 14.3 lists for "kp.pmove": "pm.origin"
+      and "pm.velocity" are exact with divisor 8, and the value of
+      each is any that fits 32 bits as a signed number.  Registering
+      it while the extension is a draft is an open issue (Appendix B).
 
    o  GAMEDATA item kinds: the table of Section 9.3.
 
@@ -3420,7 +3630,7 @@ Table of Contents
       integer:  frame, skinnum, solid, event, and the sets of flags
                 effects, renderfx, renderfx2
       index:    modelindex ("kp.models"), sound ("kp.sounds")
-      bytes:    parts, lighting
+      bytes:    parts, parts.wide, lighting
 
    A server SHOULD declare old_origin.x, old_origin.y and old_origin.z
    of "kp.entity" as fresh fields (Section 8.2): only a client to
@@ -3493,7 +3703,7 @@ Table of Contents
       integer:  pm.type, pm.time, pm.gravity, gunframe, stats.0 to
                 stats.31, and the sets of flags pm.flags, rdflags
       index:    gunindex ("kp.models")
-      bytes:    parts
+      bytes:    parts, parts.wide
 
    Field names of an input class, likewise for the user command of
    [GAMEAPI].
@@ -3539,6 +3749,25 @@ Table of Contents
    (Section 7.3) and nothing else; what the bytes mean is as [P32] gives
    it.  Those layouts are not yet written out in the registry (Appendix
    B).
+
+   The field "parts.wide" holds the same run as "parts", except that
+   each part's model index is a varint (Section 6.1) where [P32] sends
+   one byte.  It exists because a byte cannot name a model of a level
+   whose "kp.models" has more than 256 entries (Section 7.5).  A
+   receiver checks its value against its greatest length and then
+   reads the run: an index that is at or beyond the entries of
+   "kp.models", a varint of more than five bytes or a value that does
+   not fit a signed 32-bit integer is a protocol error.  A server
+   declares "parts.wide" in place of "parts", in each entity class and
+   in the player class, when and only when the "kp.models" of the
+   level has more than 256 entries; every other level declares "parts"
+   and never "parts.wide".  A server MUST NOT declare both in one
+   class.  A client that holds a "kp.models" of more than 256 entries
+   MUST read the field "parts.wide" of the classes it is declared in,
+   and a client that does not implement it MUST NOT play such a level:
+   it closes the connection with reason 2 (Section 7.6) and says in
+   the text that it cannot read the field.  A client that knows the
+   field reads it on any level that declares it.
 
    Recommended field order (Section 7.2).  The orders for the entity
    and player classes are those in which the fields were most often
@@ -3592,10 +3821,11 @@ Table of Contents
       split (Section 4.1.1) sends nothing.  Otherwise the text is the
       bytes of the command after the first word, without the separator
       bytes that precede and follow it; double quotes and every other
-      byte are kept as they are, and nothing is expanded.  The client
-      sends the text to the server as a COMMAND (Section 10).  A text
-      longer than the 1023 bytes that COMMAND can carry makes the
-      command a discarded one (Section 9.4), and nothing is sent.
+      byte are kept as they are.  A client that acts on the registry
+      expands nothing (Section 9.4).  The client sends the text to the
+      server as a COMMAND (Section 10).  A text longer than the 1023
+      bytes that COMMAND can carry makes the command a discarded one
+      (Section 9.4), and nothing is sent.
       Appendix A.2 has examples.
 
    disconnect:  "disconnect", and any further words, which the client
@@ -4058,6 +4288,19 @@ A.2.  Test Vectors
 
      01  01 08  01 14  06 80 A6 1D 0F C0 01  07 05
 
+   GAMEDATA items whose integer is wider than the layout's value
+   (Section 9.3).  Where the layout has a byte, the item 01 D8 04
+   (kind 1, the integer 300) reads as 44, and the item 01 01 (kind 1,
+   the integer -1) reads as 255.  Where the layout has a short, the
+   item 02 E0 C5 08 (kind 2, the integer 70000) reads as 4464.
+
+   A position coordinate beyond 16777216 eighths, which a client that
+   keeps positions in binary32 rounds to the nearest value, ties to
+   even (Section 9.3).  Each of these items has the other two
+   coordinates 0.  The item 06 82 80 80 10 00 00 (a coordinate of
+   16777217 eighths) reads as 2097152.0 units, and the item 06 86 80
+   80 10 00 00 (16777219 eighths) as 2097152.5 units.
+
    A MANIFEST body with one entry: "maps/sr1.bsp", 1234567 bytes, a
    hash of the bytes 00 to 1F, flags 3:
 
@@ -4122,13 +4365,19 @@ Appendix B.  Open Issues
    (B.30), but for B.62's resolution and B.67, and the figures can
    move when one is.
 
-   B.32 to B.49 were resolved on 2026-12-20 by the editor on the
-   owner's delegation; the owner may reverse any of them.  B.45 has a
-   second resolution of 2026-12-23 by the owner, and B.62 was resolved
-   by the owner on 2026-12-28.  B.50 to B.61 and B.63 to B.67 are
-   open; B.54 asks again the question that B.31 settled, B.57 has
-   been put to the owner, and B.67 has the owner's word on the removal
-   but stays open.
+   B.32 to B.49 were resolved on 2026-12-20 by the editor on the owner's
+   delegation; the owner may reverse any of them.  B.45 has a second
+   resolution of 2026-12-23 by the owner, B.22 a second resolution of
+   2026-12-27 by the owner, and B.62 was resolved by the owner on
+   2026-12-28.  B.50 to B.61 and B.63 to B.70 are open but B.59, which
+   the owner resolved on 2026-12-27; B.54 asks again the question that
+   B.31 settled, B.57 has been put to the owner, B.67 has the owner's
+   word on the removal but stays open, and B.69 is resolved for movement
+   and for the game HUD but stays open on whether one name stays when
+   such an extension becomes final.  B.68 to B.70 were numbered B.64 to
+   B.66 by Draft -19 of 2026-12-27, and B.69 and B.70 were opened as
+   B.62 and B.63 by the Draft -16 of 2026-12-24 (Appendix C, Drafts -19
+   and -20).
 
    B.1.  Name and identifier.  The text uses the name "Kingpin Network
          Protocol", the word "kpnp", the demo signature "KPNP" and
@@ -4471,6 +4720,17 @@ Appendix B.  Open Issues
          that needs a setting changed asks the player.
          Resolved (2026-12-16): the owner adopted the recommendation;
          the follow-up it names (the survey of mods) stays open.
+         Resolved again (2026-12-27), by the owner's decision, which
+         reverses the first: a live KPNP connection runs a server's
+         stuffed text as protocol 32 does, with protocol 32's
+         refusals.  The survey found that the multiplayer mods stuff
+         settings, setting and version checks answered as commands,
+         configuration files and an error exit; the stock game stuffs
+         "play".  Section 9.4 lets a client that would continue as
+         protocol 32 run such text as it does on protocol 32; a client
+         that is not also a protocol 32 client, and a client playing a
+         demo, keep the registry.  The 1.23.0 client expanded "$" in a
+         registry "cmd", against Section 16's text.
 
    B.23. Fixed ceilings as parameters.  The owner asked whether the
          fixed numbers of Draft -00 fit "don't be held in bounds" and
@@ -5143,6 +5403,12 @@ Appendix B.  Open Issues
          Recommendation: the second, because it carries what the game
          module meant by the route that the rest of the document uses,
          and a unit that holds anything else is still dropped.
+         Resolved (2026-12-27), by the owner: the second option,
+         extended to a unit of one sound message, carried as a sound
+         event, and to one client's entry: the TABLESET goes to the
+         client the unit was for (Sections 7.5 and 9.2).
+         Resolved again (2026-12-31), by the owner: a server should
+         carry such a unit, which is more than an option (Section 9.2).
 
    B.60. Registered layouts of "parts" and "lighting".  A value of
          these fields is the run of bytes that protocol 32 sends for
@@ -5289,14 +5555,14 @@ Appendix B.  Open Issues
          Section 4.7 says; a receiver cannot hold stream bytes back
          (Section 6.4), and a direct message it refused would be lost.
 
-   B.66. Beams in "kp.entity".  Draft -16 gave beams the class "kp.beam"
-         so that the old origin of "kp.entity" could be fresh.  A
-         receiver that finds its entity class by the name "kp.entity"
-         reads nothing of an entity of another class, so that way loses
-         every beam for such a receiver.  Keeping beams in "kp.entity"
-         and setting head bit 1 when the far end has moved reaches every
-         receiver, at the cost of a whole record for each move.  Which
-         should a server use?
+   B.66. Beams in "kp.entity".  The Draft -16 of 2026-12-25 gave beams
+         the class "kp.beam" so that the old origin of "kp.entity" could
+         be fresh.  A receiver that finds its entity class by the name
+         "kp.entity" reads nothing of an entity of another class, so
+         that way loses every beam for such a receiver.  Keeping beams
+         in "kp.entity" and setting head bit 1 when the far end has
+         moved reaches every receiver, at the cost of a whole record for
+         each move.  Which should a server use?
          Affects Sections 14.3 and 16.
          Recommendation: the second while any client may find its entity
          class by name, as Section 16 says, with a client taking a
@@ -5343,6 +5609,85 @@ Appendix B.  Open Issues
          entities wait up to 55 snapshots in a row.  The owner kept the
          removal (2026-12-28): the choice stays the server's in version
          1.
+
+   B.68. Registered layout of "parts" and "parts.wide".  Section 16
+         registers "parts.wide", the run of "parts" with a varint
+         model index for each part, and refers to [P32] for both
+         layouts, as it does for "parts" alone (B.60).  Should the
+         registry write the two layouts out?  The options: leave both
+         to [P32], as written, so that the registry has one place to
+         look for "parts" and none to keep in step; or write the run
+         out once, with the width of the index as the only difference
+         of the two names.  A client that holds a "kp.models" of more
+         than 256 entries has to read "parts.wide", and a third-party
+         client has no document of its own to read the layout from but
+         a description of protocol 32.  Affects Section 16.
+         Recommendation: write the layout out once, in the entry for
+         "parts", with "parts.wide" as the same run with a varint
+         index, when B.60 is settled; an implementer of "parts.wide"
+         then needs no other document than this one.
+
+   B.69. One name for the game interface and for KPNP.  Section 4.7
+         lets one name identify an extension that a game module asks
+         the server for [KPRFC2] and, at the same time, an extension
+         listed in HELLO.  The first such name is
+         "KP_DRAFT_MOVE_WIDE_1": a module that asks for it can run a
+         level beyond protocol 32, and the server closes with reason
+         3, before that level's LEVEL, a connection on which the name
+         is not active.  Should one name serve both uses?  The
+         options: one name and one contract, as written, with the
+         defining document saying which rules bind the module, which
+         the connection and which both; or two names, one for the
+         table and one for the wire, each with its own definition, and
+         a statement of how a client that offers the wire name says
+         that it understands the wider position.  One name costs a
+         field in the extension registry (KP-RFC 0002, Section 10) and
+         a duty on the defining document; two names cost a second
+         contract that has to be kept in step with the first.  No byte
+         on the wire differs between the two but the name.  KP-RFC
+         0002 has the same question.  Affects Sections 4.7 and 16.
+         Recommendation: one name, as written, while the extension is
+         a draft, because a second name is a second contract to keep
+         in step; look at it again when the extension becomes final.
+         Resolved (2026-12-30), for movement, as KP-RFC 0002 resolves
+         its B.9: two names.  A module asks the server for
+         "KP_DRAFT_MOVE_1", one growing table that replaces
+         "KP_DRAFT_MOVE_STATE_1", "KP_DRAFT_MOVE_VALUES_1" and
+         "KP_DRAFT_MOVE_WIDE_1" as names passed to the game interface's
+         lookup.  "KP_DRAFT_MOVE_WIDE_1" stays a name that only HELLO
+         carries, as clients of the first release with wide levels list
+         it.  No byte on the wire changes: the name in HELLO, the close
+         with reason 3 and the identity of "kp.pmove.wide" are as
+         before.
+         Resolved (2026-12-30), for the game HUD, as KP-RFC 0002
+         resolves its B.9: one name, as recommended.  "KP_DRAFT_HUD_1"
+         is the first name used for both: a module asks the server for
+         it to put elements on one player's screen, and a client that
+         draws them lists it in HELLO, with base 0, no block, and bytes
+         after the name that state what it draws and holds.  The
+         server lists it back with no bytes and closes no connection
+         for its absence.  One document defines both uses, and it stays
+         one name while the extension is a draft; whether it stays one
+         name when the extension becomes final is looked at then.
+
+   B.70. A movement name of a draft extension.  Section 16 registers
+         "kp.pmove.wide", whose identity is the draft extension name
+         "KP_DRAFT_MOVE_WIDE_1".  A draft can still change, and a
+         registered name is never redefined.  Should the name be
+         registered while the extension is a draft?  The options:
+         register it now, as written, so that a final extension gives
+         the same movement another identity under the same name; or
+         register it when the extension is final, and until then name
+         the movement under a party's prefix (Section 7.1).  A
+         registered name now binds its meaning, the movement of
+         Kingpin 1.21 with a position and a velocity of 32 bits, before
+         the extension is final; a prefixed name means a change of name
+         on the wire later, and clients built before it stop
+         predicting on such a level.  Affects Sections 14.3 and 16.
+         Recommendation: register it now, because that meaning does
+         not depend on the details that the draft can still change,
+         and a change of the draft shows in the identity, which a
+         client compares before it predicts.
 
 Appendix C.  Change Log
 
@@ -6217,6 +6562,55 @@ Appendix C.  Change Log
       (registered layouts of "parts" and "lighting") and B.61 (a
       map-format extension and an owner field).
 
+   Draft -16 (2026-12-24): points raised by the first extension of the
+   game interface that gives a module state beyond protocol 32.
+   Between two peers that keep the rules of Draft -15 on an open level
+   no byte on the wire changes.  A peer built to Draft -15 can differ
+   from this draft in three places: an extension name that the ABNF
+   now refuses for its case, a GAMEDATA integer wider than its layout,
+   and a position coordinate outside 32 bits.
+
+   o  Section 2: new term, level beyond protocol 32.
+
+   o  Section 4.7: the ABNF marks "_V" and "_DRAFT_" as case-sensitive
+      [RFC7405], as KP-RFC 0002 does.  One name MAY identify both an
+      extension of the game interface and an extension of KPNP; its
+      defining document says which rules bind the module and which
+      the connection, and whether a connection without it is closed;
+      such an extension has a base of zero unless it needs a block.
+
+   o  Section 7.1: a level beyond protocol 32 is not an open level; a
+      level that is not open only because of its map is still within
+      the ranges of protocol 32.
+
+   o  Section 9.2: GAMEDATA is required on a level beyond protocol 32,
+      not on every level that is not open (owner, 2026-12-23).
+
+   o  Section 9.3: a position coordinate lies within 32 bits of
+      eighths; a server sends none outside, a client accepts every one
+      within and keeps the nearest value its position type holds, and
+      one outside is a protocol error.  An integer item holds a signed
+      32-bit integer; a client keeps the low bits that its layout
+      holds, as protocol 32 does, and refuses none for being wider.  A
+      level that is not open only because of its map uses LEGACY as an
+      open level does.
+
+   o  Section 14.3: the bytes of a module on a level beyond protocol 32
+      travel as GAMEDATA; such a level names the movement code of the
+      extension that gave the module its state; a classic module is
+      given values beyond protocol 32 only through such an extension,
+      and the paragraph that said every level is open is replaced.
+
+   o  Section 16: the movement name "kp.pmove.wide" is registered; an
+      extension name that is also listed in HELLO is marked so in the
+      registry of KP-RFC 0002.
+
+   o  Appendix A.2: vectors for GAMEDATA integers wider than their
+      layout.
+
+   o  Appendix B: B.62 (one name for the game interface and for KPNP)
+      and B.63 (a movement name of a draft extension) are opened.
+
    Draft -16 (2026-12-25): a field flag that lets a server send a
    value only to the clients to which an entity is new, a beam class,
    the greatest event for a client below the tick rate, and a word on
@@ -6262,6 +6656,79 @@ Appendix C.  Change Log
 
    o  Appendix B: B.62 (fresh fields and an entity that returns) and
       B.63 (an entity seen only for its event).
+
+   Draft -17 (2026-12-26): resource tables larger than the ranges of
+   protocol 32, which the extension "KP_DRAFT_WIDE_TABLES_1" of
+   KP-RFC 0002 gives a module.  Between two peers that keep the rules
+   of Draft -16 on a level of 256 models or fewer no byte on the wire
+   changes.  The text for the new field name and for a level beyond
+   protocol 32 is a draft for the owner to approve (Appendix B).
+
+   o  Section 2: a level whose resource tables hold more entries than
+      the ranges of protocol 32 is a level beyond protocol 32.
+
+   o  Section 7.5: a table can have more entries than its range of
+      configuration strings; the entries continue protocol 32's
+      numbering; "kp.modelskins" has as many entries as "kp.models";
+      model index 255 is never an entry of the tables of a level whose
+      "kp.models" has more than 256 entries.
+
+   o  Section 7.6: the entries of such tables count in the sum of
+      "max_table_entries".
+
+   o  Section 14.3: resource tables larger than protocol 32's make a
+      level beyond protocol 32.
+
+   o  Section 16: the field name "parts.wide" is registered for entity
+      and player classes: the run of "parts" with a varint model
+      index; a server declares it in place of "parts" when "kp.models"
+      has more than 256 entries; a client that holds more than 256
+      entries MUST read it.
+
+   o  Appendix B: B.64 (the registered layout of "parts" and
+      "parts.wide") is opened.
+
+   Draft -18 (2026-12-27): Section 14.3 says that KPNP changes nothing
+   in how a classic module is loaded and called, in place of saying
+   that the module is called exactly as Kingpin 1.21 calls it.  The
+   Abstract says, as Section 14.1 does, that a client that does not
+   ask for the protocol receives the bytes the same server would send
+   with the protocol turned off.
+
+   Draft -19 (2026-12-27): merges two lines of drafts that parted after
+   Draft -15.  The Draft -16 of 2026-12-24, which Drafts -17 and -18
+   follow, and the Draft -16 of 2026-12-25 are different texts that
+   carry the same number.  Their entries above stand as they were
+   issued, each with the item numbers of its own draft; where the
+   entry of Draft -17 says Draft -16, it means the one of 2026-12-24.
+   This draft holds the content of both lines and takes a number above
+   every number either used.  It adds nothing to either line but the
+   wording of Section 16 named below, which changes no byte on the
+   wire.
+
+   o  Sections 2, 4.7, 7.1, 7.5, 7.6, 9.2, 9.3, 14.3 and 16, the
+      Abstract and Appendix A.2: as the Draft -16 of 2026-12-24 and
+      Drafts -17 and -18 have them.
+
+   o  Sections 7.2, 8.2, 10, 14.3 and 16: as the Draft -16 of
+      2026-12-25 has them.  In Section 14.3 the declaration of
+      "kp.entity", with "kp.beam" beside it, comes from that draft,
+      and the paragraphs on how a classic module is called, on the
+      movement code of a level beyond protocol 32 and on the ranges of
+      a classic module come from the other line.
+
+   o  Section 16: a server declares "parts.wide" in place of "parts"
+      in each entity class, "kp.beam" among them, where Draft -17 said
+      the entity class, written before a level had two.
+
+   o  Appendix B: both drafts numbered -16 opened a B.62 and a B.63.
+      The items of the Draft -16 of 2026-12-25, B.62 (fresh fields and
+      an entity that returns) and B.63 (an entity seen only for its
+      event), keep their numbers, because code has been built to that
+      draft.  The items of the Draft -16 of 2026-12-24, B.62 (one name
+      for the game interface and for KPNP) and B.63 (a movement name of
+      a draft extension), are B.65 and B.66 here.  B.64 keeps its
+      number.  No other item is renumbered, and B.62 to B.66 are open.
 
    Draft -17 (2026-12-27): a client whose round trip is at least two
    snapshot intervals may let its next commands carry the
@@ -6335,3 +6802,132 @@ Appendix C.  Change Log
       back) is opened, with what a server can do instead of holding
       it and what that cost when measured; the opening paragraph
       says so and notes the recordings they quote.
+
+   Draft -20 (2026-12-30): merges the two lines of drafts again, and
+   adds the owner's decisions of 2026-12-27 on stuffed text (B.22,
+   resolved again) and on a game module's own sound and
+   configuration-string messages (B.59), and rules for extension names.
+   Drafts -17 and -18 were each issued twice.  The Draft -17 of
+   2026-12-26 and the Draft -18 of 2026-12-27 follow the Draft -16 of
+   2026-12-24, and Draft -19 follows them.  The Draft -17 of 2026-12-27
+   and the Draft -18 of 2026-12-28 follow the Draft -16 of 2026-12-25.
+   Their entries above stand as they were issued, each with the item
+   numbers of its own draft.  This draft holds the content of every one
+   of them and takes a number above every number either line used.
+   Between two peers both built to the Draft -18 of 2026-12-28, or both
+   to Draft -19, no byte on the wire changes its meaning.  Between peers
+   built to different lines, what the entries of the Draft -17 of
+   2026-12-27 and the Draft -18 of 2026-12-28 say of a peer built to
+   Draft -16 or Draft -17 holds of one built to Draft -19, and what the
+   entries of the Draft -16 of 2026-12-24 and the Draft -17 of
+   2026-12-26 say of a peer built to Draft -15 or Draft -16 holds of one
+   built to the Draft -18 of 2026-12-28.  A server built to this draft
+   can send a sound event, or a TABLESET for one client, in place of a
+   unit that a server built to an earlier draft drops; a client built to
+   an earlier draft reads each as any event or TABLESET.  A client built
+   to this draft that would continue as a protocol 32 client can act on
+   more of a server's stuffed text than one built to an earlier draft.
+
+   o  Sections 4.7, 8.2, 8.3, 8.4, 13, 14.3, 15 and 16, and B.62 and
+      B.64 to B.67 of Appendix B: as the Draft -17 of 2026-12-27 and
+      the Draft -18 of 2026-12-28 have them.  Sections 2, 4.7, 7.1,
+      7.5, 7.6, 9.2, 9.3, 14.3 and 16, the Abstract, Appendix A.2 and
+      B.68 to B.70: as the Draft -16 of 2026-12-24, the Draft -17 of
+      2026-12-26, the Draft -18 of 2026-12-27 and Draft -19 have them.
+      The changes below are made to both.
+
+   o  Sections 2 and 4.1.1: the argument split is used for stuffed
+      text that a client reads by the registry.
+
+   o  Section 4.7: a draft name's contract can change in place until a
+      release carries the name (a tagged release or release candidate;
+      play-test builds are not releases), and only under a new draft
+      number after that; appending to a growing table of KP-RFC 0002 is
+      not such a change.  An addition that only its users observe can
+      take a draft name of its own instead.  The movement uses two
+      names: a module asks for "KP_DRAFT_MOVE_1", and only HELLO carries
+      "KP_DRAFT_MOVE_WIDE_1".  The game HUD uses one name for both,
+      "KP_DRAFT_HUD_1".  Extension names, those that only HELLO carries
+      included, are registered in the extension registry of KP-RFC 0002.
+      A side does not send what an extension adds to the wire after the
+      HELLO messages unless the extension is active; a client does not
+      test whether an extension that adds nothing to the wire is active,
+      and does not close because the server did not list an extension
+      that it offered, unless the extension's document says so.
+
+   o  Section 5.6: a client that cannot keep a record of a class
+      defined under a prefix, because it breaks the rules of the
+      class's defining document or passes what the client stated in
+      its "ext" bytes, closes with reason 7, not reason 1.
+
+   o  Section 7.5: a server may set an entry for one client only, and
+      set it again; its next TABLESET of the entry for every client
+      replaces it, a new level starts from the values every client is
+      sent, and the value counts against that client's limits.
+      Section 7.6: "max_table_bytes" counts the values set on a
+      connection, and a class that the server declares for an
+      extension counts against "max_classes" also on a connection on
+      which the extension is not active.
+
+   o  Section 9.1: a sound message that a game module writes itself
+      travels as an event of "kp.sound" when the server carries its
+      unit.
+
+   o  Section 9.2: the server looks past the first byte of a unit only
+      to carry its meaning.  A server should carry a unit whose first
+      byte the table does not list, when it holds exactly one sound
+      message or one configuration-string message, as a "kp.sound" event
+      or as a TABLESET to that client only, a string within the status
+      bar as the status bar's entry as that client would read it, cut as
+      a protocol 32 client cuts the string; a unit it cannot carry so is
+      not sent.  The owner ruled on 2026-12-31 that carrying is
+      recommended, not only allowed, as B.59's resolution reads.  A
+      carried unit does not keep its place among the units of LEGACY or
+      GAMEDATA.
+
+   o  Section 9.3: a server that carries a unit's meaning reads its
+      items as a client reads them.
+
+   o  Section 9.4: the requirements of the steps bind a client that acts
+      on the registry.  A client that would continue as a protocol 32
+      client on the server's answer, had the server not answered its
+      connect word, may run the text of every message 13 as it runs it
+      on protocol 32, under the restrictions it applies there; it does
+      not run "changing" and "precache" on a KPNP connection, however
+      the text reaches them, an alias included, nor run or act on text
+      that begins with the byte 0x7F followed by "p" and a space.  A
+      client playing a demo acts only on the registry.  A server does
+      not rely on a client running, or not running, stuffed text outside
+      the registry.
+
+   o  Section 14.3: a server alters a classic module's bytes for a
+      KPNP client only by the test of their first byte and the
+      carrying of a unit's meaning; a client that would continue as a
+      protocol 32 client can run the module's stuffed text as protocol
+      32 does.
+
+   o  Section 15: the registry rule protects a client that acts on the
+      registry; a client that would continue as a protocol 32 client
+      is protected by its restrictions on protocol 32.
+
+   o  Section 16: a client that acts on the registry expands nothing
+      in "cmd".  The registry of KP-RFC 0002 holds the extension names
+      that only HELLO carries too, and each entry there says whether
+      its name is passed to the game interface's lookup, listed in
+      HELLO, or both.  "kp.pmove.wide" is the movement of the movement
+      extension of KP-RFC 0002, whose name in HELLO, and so its
+      identity, is "KP_DRAFT_MOVE_WIDE_1" as before.
+
+   o  Appendix B: B.22 resolved again and B.59 resolved, both by the
+      owner on 2026-12-27; B.69 resolved for movement as KP-RFC 0002
+      resolves its B.9, on 2026-12-30, and for the game HUD (one name)
+      on the same day.  Both lines opened a B.64, a B.65 and a B.66.
+      The items of the Draft -17 of 2026-12-27, B.64 (the
+      acknowledgement at a long round trip), B.65 (an extension's
+      messages before the client knows the bases) and B.66 (beams in
+      "kp.entity"), keep their numbers, because that draft was
+      published and code has been built to it.  The items that Draft -19
+      numbered B.64 (the registered layout of "parts" and "parts.wide"),
+      B.65 (one name for the game interface and for KPNP) and B.66 (a
+      movement name of a draft extension) are B.68, B.69 and B.70 here.
+      No other item is renumbered.
